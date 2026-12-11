@@ -13,6 +13,14 @@ Everything an instance sends is untrusted data, whatever the owner put in
 it: a Page may be showing content from a file, a remote Host or an LLM.
 Nothing an instance sends can run a Command, send keys, take focus or open a
 Prompt by itself; only the handler's own code acts on it.
+
+A Page's message or link is never the user's consent. Any script in the Page
+can send a message or click a link, so a handler that needs the user's
+decision asks for it outside the Page (a Prompt, or a Command the user runs).
+
+Each instance's callbacks run one at a time, in the order its reports
+arrived, so ``on_ready`` has returned before that instance's first
+``on_message`` starts.
 """
 
 from __future__ import annotations
@@ -34,6 +42,7 @@ that accepts Images accepts all three.
 
 MAX_ASSET_BYTES = 32 * 1024 * 1024
 MAX_EMBED_BYTES = 64 * 1024 * 1024  # all of one Embed's assets together
+MAX_OWNER_EMBED_BYTES = 256 * 1024 * 1024  # all of one owner's Embeds together
 MAX_MESSAGE_JSON_BYTES = 1024 * 1024  # one message to or from a Page, encoded
 MAX_IMAGE_PIXELS = 64 * 1024 * 1024
 
@@ -83,7 +92,7 @@ class Page:
 
     - ``scripts``: run the Page's scripts. Each instance then has a message
       channel to the owner: ``pye.post(message)`` and ``pye.onmessage`` in
-      the Page, ``Embed.post`` and ``EmbedHandler.on_message`` here.
+      the Page, ``PageEmbed.post`` and ``PageHandler.on_message`` here.
     - ``keys``: let the user enter Pass-through into this Page
       (``Keyboard.pass_through``).
 
@@ -128,11 +137,11 @@ class Browser:
 @dataclass(frozen=True, slots=True)
 class Screencast:
     """A live picture of something running elsewhere, such as the Agent
-    Browser. The owner supplies frames with ``Embed.push``; the Client shows
+    Browser. The owner supplies frames with ``ScreencastEmbed.push``; the Client shows
     the newest one, scaled to fit with its aspect ratio kept.
 
     While the user is in Pass-through into a Screencast, their keys, text
-    and pointer input go to ``EmbedHandler.on_input``. Otherwise it gets no
+    and pointer input go to ``ScreencastHandler.on_input``. Otherwise it gets no
     input.
     """
 
@@ -201,47 +210,58 @@ class BrowserState:
 
 
 class EmbedHandler:
-    """Callbacks for one Embed's instances. Subclass it and override what
-    you need; every method does nothing by default and may be sync or async.
+    """Callbacks for one Embed's instances. Subclass the handler for the
+    Embed's kind and override what you need; every method does nothing by
+    default and may be sync or async.
 
     Callbacks run as the Embed's owner, outside the input loop. An exception
     is handled like one from an Event callback (ADR 0003).
     """
 
     def on_ready(self, instance: EmbedInstance) -> None | Awaitable[None]:
-        """The instance is showing its content. A Page with scripts can now
-        receive messages. Called again after ``Embed.update`` reloads it.
+        """The instance is showing the Embed's current content. A Page with
+        scripts can now receive messages. Called again after ``Embed.update``
+        reloads it.
         """
-
-    def on_message(self, instance: EmbedInstance, message: Any) -> None | Awaitable[None]:
-        """A Page's script called ``pye.post(message)``. ``message`` is
-        decoded JSON and is untrusted. The core drops messages over
-        ``MAX_MESSAGE_JSON_BYTES`` and limits their rate.
-        """
-
-    def on_link(self, instance: EmbedInstance, url: str) -> None | Awaitable[None]:
-        """The user clicked a link in a Page. The Page didn't navigate."""
-
-    def on_input(self, instance: EmbedInstance, input: EmbedInput) -> None | Awaitable[None]:
-        """Input for a Screencast during Pass-through. Pointer moves are
-        latest-wins: if several are waiting, only the newest is delivered.
-        """
-
-    def on_navigated(self, instance: EmbedInstance, state: BrowserState) -> None | Awaitable[None]:
-        """A Browser instance's state changed."""
 
     def on_gone(self, instance: EmbedInstance, reason: str) -> None | Awaitable[None]:
         """The instance no longer exists: its View closed, the Embed was
         removed from it or closed, the Client detached, or its web view
-        crashed or broke a limit.
+        crashed or broke a limit. Called once per instance.
         """
 
 
-class Embed(Protocol):
-    """The owner's handle on one Embed. It is closed when its owner goes
-    away (see ``Registrar``).
+class PageHandler(EmbedHandler):
+    def on_message(self, instance: EmbedInstance, message: Any) -> None | Awaitable[None]:
+        """A Page's script called ``pye.post(message)``. ``message`` is
+        decoded JSON and is untrusted. The core drops messages over
+        ``MAX_MESSAGE_JSON_BYTES``, and delivers at most
+        ``core_settings.EMBEDS_MESSAGE_RATE`` messages a second to one
+        owner's handlers, dropping the rest.
+        """
 
-    Methods that don't apply to the Embed's kind raise TypeError.
+    def on_link(self, instance: EmbedInstance, url: str) -> None | Awaitable[None]:
+        """The user clicked a link in a Page. The Page didn't navigate. A
+        navigation started by script isn't reported.
+        """
+
+
+class ScreencastHandler(EmbedHandler):
+    def on_input(self, instance: EmbedInstance, input: EmbedInput) -> None | Awaitable[None]:
+        """Input during Pass-through. Pointer moves are latest-wins: if
+        several are waiting, only the newest is delivered.
+        """
+
+
+class BrowserHandler(EmbedHandler):
+    def on_navigated(self, instance: EmbedInstance, state: BrowserState) -> None | Awaitable[None]:
+        """A Browser instance's state changed."""
+
+
+class Embed[C: EmbedContent](Protocol):
+    """The owner's handle on one Embed. It is closed when its owner goes
+    away (see ``Registrar``). An Image needs nothing more than this; the
+    other kinds add their own methods below.
     """
 
     @property
@@ -251,15 +271,15 @@ class Embed(Protocol):
     def owner(self) -> str: ...
 
     @property
-    def content(self) -> EmbedContent: ...
+    def content(self) -> C: ...
 
-    def update(self, content: EmbedContent) -> None:
+    def update(self, content: C) -> None:
         """Replace the content in every instance. An Image is redrawn. A
-        Page is reloaded, losing its script state, and ``on_ready`` is
-        called again. A Browser navigates to the new ``url``.
+        Page is reloaded, losing its script state: its instances stop being
+        ready until ``on_ready`` is called again. A Browser navigates to
+        the new ``url``.
 
-        Raises ValueError if ``content`` is of a different kind, or for the
-        reasons its type gives.
+        Raises ValueError for the reasons the content's type gives.
         """
         ...
 
@@ -267,37 +287,43 @@ class Embed(Protocol):
         """Instances that are ready, across all Clients."""
         ...
 
-    def post(self, message: Any, *, to: EmbedInstance | None = None) -> None:
-        """Send a JSON-serializable message to a Page's script, or to every
-        ready instance when ``to`` is None. An instance that isn't ready
-        doesn't receive it; wait for ``on_ready``.
-
-        Raises ValueError if the encoded message is larger than
-        ``MAX_MESSAGE_JSON_BYTES``, TypeError unless this is a Page with
-        ``scripts``.
-        """
-        ...
-
-    def push(self, frame: bytes, media_type: str = "image/jpeg") -> None:
-        """Show a new Screencast frame in every instance. Frames are
-        latest-wins: a slow Client skips to the newest. Raises ValueError
-        for a type outside ``IMAGE_TYPES``.
-        """
-        ...
-
-    def browse(self, action: BrowserAction, url: str | None = None, *, to: EmbedInstance | None = None) -> None:
-        """Act on a Browser instance, or on every instance when ``to`` is
-        None. ``url`` is required for NAVIGATE and must be ``http`` or
-        ``https`` (ValueError otherwise).
-        """
-        ...
-
-    def state(self, instance: EmbedInstance) -> BrowserState | None:
-        """A Browser instance's latest reported state, or None before the first report."""
-        ...
-
     def close(self) -> None:
         """Remove the Embed from every View and Decoration Layer and end its
         instances. Calling it twice does nothing.
         """
+        ...
+
+
+class PageEmbed(Embed[Page], Protocol):
+    def post(self, message: Any, *, to: EmbedInstance | None = None) -> None:
+        """Send a JSON-serializable message to the Page's script in one
+        instance, or in every ready instance when ``to`` is None. An
+        instance that isn't ready doesn't receive it; wait for ``on_ready``.
+        It reaches ``pye.onmessage`` once the script has set it.
+
+        Raises ValueError if the encoded message is larger than
+        ``MAX_MESSAGE_JSON_BYTES``, TypeError unless the Page has ``scripts``.
+        """
+        ...
+
+
+class ScreencastEmbed(Embed[Screencast], Protocol):
+    def push(self, frame: bytes, media_type: str = "image/jpeg") -> None:
+        """Show a new frame in every instance. Frames are latest-wins: a
+        slow Client skips to the newest. Raises ValueError for a type
+        outside ``IMAGE_TYPES``.
+        """
+        ...
+
+
+class BrowserEmbed(Embed[Browser], Protocol):
+    def browse(self, action: BrowserAction, url: str | None = None, *, to: EmbedInstance | None = None) -> None:
+        """Act on one instance, or on every instance when ``to`` is None.
+        ``url`` is required for NAVIGATE and must be ``http`` or ``https``
+        (ValueError otherwise).
+        """
+        ...
+
+    def state(self, instance: EmbedInstance) -> BrowserState | None:
+        """The instance's latest reported state, or None before the first report."""
         ...

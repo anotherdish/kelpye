@@ -19,11 +19,24 @@ from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Any, ClassVar, Protocol
+from typing import Any, ClassVar, Protocol, overload
 
 from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.ui.decoration import DecorationLayer, ViewDecorator
-from pye.interfaces.ui.embed import Embed, EmbedContent, EmbedHandler
+from pye.interfaces.ui.embed import (
+    Browser,
+    BrowserEmbed,
+    BrowserHandler,
+    Embed,
+    EmbedHandler,
+    Image,
+    Page,
+    PageEmbed,
+    PageHandler,
+    Screencast,
+    ScreencastEmbed,
+    ScreencastHandler,
+)
 from pye.interfaces.runtime.events import Callback, Event, Subscription
 from pye.interfaces.runtime.service import ServiceKey
 from pye.interfaces.ui.keymap import Keymap
@@ -85,13 +98,22 @@ class Registrar(Protocol):
         """
         ...
 
-    def embed(self, content: EmbedContent, handler: EmbedHandler | None = None) -> Embed:
+    @overload
+    def embed(self, content: Image, handler: EmbedHandler | None = None) -> Embed[Image]: ...
+    @overload
+    def embed(self, content: Page, handler: PageHandler | None = None) -> PageEmbed: ...
+    @overload
+    def embed(self, content: Screencast, handler: ScreencastHandler | None = None) -> ScreencastEmbed: ...
+    @overload
+    def embed(self, content: Browser, handler: BrowserHandler | None = None) -> BrowserEmbed:
         """Create an Embed owned by this owner (see ui/embed.py). It shows
         nothing until it is placed with ``View.set_embed`` or a
         ``decoration.EmbedBlock``.
 
-        Raises ValueError for the reasons the content's type gives, and
-        PermissionError when a labelled owner asks for a Browser.
+        Raises ValueError for the reasons the content's type gives, or if
+        this owner's Embeds together would exceed
+        ``embed.MAX_OWNER_EMBED_BYTES``, and PermissionError when a labelled
+        owner asks for a Browser.
         """
         ...
 
@@ -153,10 +175,12 @@ class Registrar(Protocol):
         screen can't pass for the editor's own UI. While it is acting:
 
         - Every View it opens, and every View showing one of its Buffers
-          or Embeds, shows ``label`` in the ``owner-label`` face, which the core draws
-          itself and outside the Embed: a title row on a Floating View or
-          above an ``EmbedBlock``, or the start of the mode line on a split
-          View.
+          or Embeds, shows ``label`` in the ``owner-label`` face, which the
+          core draws itself and outside the Embed: a title row on a
+          Floating View, a label row on an ``EmbedBlock`` (see
+          ``decoration.EmbedBlock``), or the start of the mode line on a
+          split View. The label is on screen whenever any part of what it
+          labels is.
         - It can't take focus: ``Layout.float(focus=True)``,
           ``Layout.focus`` and ``Keyboard.pass_through`` raise
           PermissionError. The user can still focus its Views and enter
@@ -168,7 +192,7 @@ class Registrar(Protocol):
         - It can't create a Browser, read the clipboard
           (``ClientContext.read_clipboard``) or cover a View it didn't
           open (``View.set_embed`` raises PermissionError). It can add an
-          ``EmbedBlock`` to any Buffer, where its label is drawn above it.
+          ``EmbedBlock`` to any Buffer, where the core labels it.
         - It can't provide a Service (``provide`` raises PermissionError),
           or change ``read_only`` on a Buffer it didn't create
           (``Buffer.set_read_only`` raises PermissionError).

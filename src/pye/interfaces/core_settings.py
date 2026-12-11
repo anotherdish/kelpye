@@ -130,6 +130,13 @@ EMBEDS_MAX_WEB_VIEWS: Setting[int] = Setting(
     "The most Page and Browser instances a Client shows at once. The rest show their text alternative.",
     workspace="never",
 )
+EMBEDS_MESSAGE_RATE: Setting[int] = Setting(
+    "embeds.message_rate",
+    int,
+    100,
+    "The most Page messages a second the core delivers to one owner's handlers. The rest are dropped.",
+    workspace="never",
+)
 FILES_MAX_SIZE: Setting[int] = Setting(
     "files.max_size", int, 50 * 1024 * 1024, "Files larger than this need confirmation to open.", workspace="never"
 )

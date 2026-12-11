@@ -66,6 +66,13 @@ class EmbedBlock:
     given, and scrolls with the text. Cursors skip over it. A line's blocks
     are stacked in priority order, highest first.
 
+    For a labelled owner's Embed the core reserves one more row and draws
+    the owner's label in it. That row stays at the top of whatever part of
+    the block is visible, so the label can't be scrolled away from the
+    Embed, and the Embed is never drawn in it. The core also marks the
+    gutter of every row of the block in the ``owner-label`` face, widening
+    the gutter to one Cell if the View has none.
+
     A Client that can't draw the Embed's kind shows its ``alt`` text in the
     reserved rows. ``DecorationLayer.replace`` raises ValueError if ``rows``
     or ``cols`` is less than 1.

@@ -23,7 +23,9 @@ Input loop:
 
 Reports (``ClientReport``) are about Embeds, Tunnels and the clipboard. They
 aren't numbered and are handled outside the input loop, so a busy command
-never holds up a Page's messages or an asset download.
+never holds up a Page's messages or an asset download. A Client writes its
+inputs ahead of any reports it has waiting, so a Page that floods its
+channel can't delay a key.
 
 Keys always come to the core first. During Pass-through
 (``Frame.pass_through``) the Client checks each key against the escape
@@ -49,6 +51,11 @@ The core keeps every message under ``MAX_MESSAGE_BYTES``: it truncates run
 text, and sends assets in chunks of at most ``CHUNK_BYTES``. A Client must
 do the same with what it sends.
 
+Neither side takes the other's word for a limit. The core checks every
+report against the limits here and in ``embed``, and a Client checks
+everything the core sends, because a core may one day run on another
+machine.
+
 The core computes all geometry. Positions and sizes are in Cells of the
 Client's base font, with wide characters taking two, and are absolute
 window coordinates unless stated otherwise.
@@ -70,9 +77,11 @@ PROTOCOL_VERSION = 2
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 MAX_CLIPBOARD_BYTES = 1024 * 1024
 CHUNK_BYTES = 256 * 1024
-"""The most asset or Tunnel bytes in one message. A Frame never waits behind
-more than one chunk.
-"""
+"""The most asset or Tunnel bytes in one message."""
+MAX_PENDING_EMBED_MESSAGES = 64
+"""The most ``EmbedMessage`` reports a Client holds unsent for one instance."""
+MAX_PAGE_MEMORY_BYTES = 1024 * 1024 * 1024
+"""The most memory one Page instance's web view may use."""
 
 ClientId = NewType("ClientId", str)
 TunnelId = NewType("TunnelId", int)
@@ -177,15 +186,14 @@ class ClipboardText:
 
 @dataclass(frozen=True, slots=True)
 class AssetRequest:
-    """Ask for part of an asset the Client doesn't have. The core answers
-    with an ``AssetChunk`` or an ``AssetError``. It serves only hashes named
-    in an ``EmbedOpen`` it sent to this Client. A Client keeps at most two
-    requests outstanding.
+    """Ask for an asset the Client doesn't have. The core answers with the
+    whole asset as ``AssetChunk`` messages in order, or with an
+    ``AssetError``. It serves only hashes named by the current revision of
+    an Embed it has opened for this Client, and ignores a request for an
+    asset it is already sending.
     """
 
     sha256: str
-    offset: int
-    length: int  # at most CHUNK_BYTES
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,8 +207,13 @@ class EmbedReady:
 
 @dataclass(frozen=True, slots=True)
 class EmbedGone:
-    """The Client ended an instance by itself: its web view crashed, or it
-    broke a limit. The core shows the text alternative there.
+    """The Client ended an instance by itself. The core shows the text
+    alternative there and stops placing it. The reasons:
+
+    - its web view crashed;
+    - a Page used more than ``MAX_PAGE_MEMORY_BYTES``, or had more than
+      ``MAX_PENDING_EMBED_MESSAGES`` messages waiting to be sent;
+    - what the core sent for it broke a limit (see ``AssetRef``).
     """
 
     embed: EmbedId
@@ -219,7 +232,10 @@ class EmbedMessage:
 
 @dataclass(frozen=True, slots=True)
 class EmbedLink:
-    """The user clicked a link in a Page. The Page didn't navigate."""
+    """The user clicked a link in a Page. The Page didn't navigate. A
+    Client sends this only for a navigation the user started; one started
+    by script is refused without a report.
+    """
 
     embed: EmbedId
     view: ViewId
@@ -421,7 +437,8 @@ class Cursor:
 @dataclass(frozen=True, slots=True)
 class Bar:
     """Something the core draws around Views: a separator line, a row of
-    tabs, a title row, an owner label, or a Browser's address row. Fill
+    tabs, a title row, an owner label, the Pass-through row, or a Browser's
+    address row. Fill
     ``area`` with ``Frame.styles[style]``, then draw ``runs`` from its
     top-left cell, clipped to ``area``.
     """
@@ -444,8 +461,11 @@ class Font:
 @dataclass(frozen=True, slots=True)
 class PassThrough:
     """Keys go to this instance. A key matching one of ``escape`` is sent
-    to the core as a ``Key`` and not to the Embed. ``escape`` always
-    includes C-g.
+    to the core as a ``Key`` and not to the Embed. A Client treats C-g as
+    an escape whether or not ``escape`` lists it.
+
+    The same Frame has a ``Bar`` on the instance's View saying so (see
+    ``Keyboard.pass_through``).
     """
 
     embed: EmbedId
@@ -472,8 +492,17 @@ class Frame:
       ``floats`` or ``echo``.
     - ``cursor`` is None when the cursor is hidden or off screen.
     - An Embed named in a placement has been opened by an earlier
-      ``EmbedOpen``. An instance with no placement in this Frame is hidden,
-      not ended: it keeps its state until ``EmbedClose``.
+      ``EmbedOpen``.
+
+    Instances. A Client creates the instance of an Embed in a View the
+    first time a Frame places it there, and starts fetching its assets
+    then. Until the instance is ready the Client draws nothing for it, so
+    whatever the Frame draws beneath shows. An instance with no placement
+    in this Frame is hidden, not ended: it keeps its state. A hidden Page
+    is frozen, so its scripts and timers don't run, and an ``EmbedPost``
+    for it waits until it is placed again. An instance ends on
+    ``EmbedClose`` or when the Client sends ``EmbedGone``; a later
+    placement of the same Embed in that View is a new instance.
 
     A new Frame is scheduled by any state change visible through the
     interfaces (text, Selections, scroll, layers, Embeds, Settings, prompt).
@@ -514,6 +543,11 @@ class AssetRef:
     """One asset of an Embed. ``sha256`` is lowercase hex. A Client may keep
     assets it has fetched, keyed by hash, and must check the hash of
     anything it uses.
+
+    A Client refuses an Embed, with ``EmbedGone``, if a ``path`` is absolute
+    or contains ``..``, a ``size`` is over ``embed.MAX_ASSET_BYTES``, the
+    sizes together are over ``embed.MAX_EMBED_BYTES``, or an asset's chunks
+    add up to more than its ``size``.
     """
 
     path: str
@@ -523,17 +557,44 @@ class AssetRef:
 
 
 @dataclass(frozen=True, slots=True)
+class OpenImage:
+    image: AssetRef
+
+
+@dataclass(frozen=True, slots=True)
+class OpenPage:
+    """``assets`` are the Page's files and ``entry`` is the path loaded
+    first. ``scripts`` says whether scripts run and the channel exists.
+    """
+
+    entry: str
+    assets: tuple[AssetRef, ...]
+    scripts: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class OpenBrowser:
+    """``url`` is where a new instance starts. On a higher revision,
+    existing instances navigate to it.
+    """
+
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
+class OpenScreencast:
+    """Pictures arrive as ``ScreencastFrame``."""
+
+
+@dataclass(frozen=True, slots=True)
 class EmbedOpen:
     """Declare an Embed, or replace its content when ``revision`` is higher
     than the one the Client has. Sent before any Frame that places it, and
     again to a Client that attaches later.
 
-    - IMAGE: ``assets`` holds the image at ``entry``.
-    - PAGE: ``assets`` are its files and ``entry`` is loaded first.
-      ``scripts`` says whether scripts run and the channel exists.
-    - BROWSER: ``url`` is where a new instance starts. On a higher
-      revision, existing instances navigate to it.
-    - SCREENCAST: no assets; pictures arrive as ``ScreencastFrame``.
+    On a higher revision a Client abandons any load of the older one, and
+    each instance is ready again only once it sends ``EmbedReady`` for the
+    new revision. The core ignores an ``EmbedReady`` for any other.
 
     ``label`` is set for an Embed from a labelled owner. The core draws the
     label itself, outside the Embed; a Client uses it only for the
@@ -542,12 +603,8 @@ class EmbedOpen:
 
     embed: EmbedId
     revision: int
-    kind: EmbedKind
     alt: str
-    entry: str = ""
-    assets: tuple[AssetRef, ...] = ()
-    scripts: bool = False
-    url: str = ""
+    content: OpenImage | OpenPage | OpenBrowser | OpenScreencast
     label: str | None = None
 
 
@@ -555,6 +612,12 @@ class EmbedOpen:
 class EmbedClose:
     """End the instance of ``embed`` in ``view``, or every instance when
     ``view`` is None, which also forgets the Embed.
+
+    The core sends it for one View as soon as nothing places the Embed
+    there any more: ``View.set_embed`` replaced or removed it, its
+    ``EmbedBlock`` was removed or its line deleted, or the View closed or
+    now shows another Buffer. Scrolling an instance out of sight, or its
+    View going behind a tab, only hides it.
     """
 
     embed: EmbedId
@@ -563,11 +626,11 @@ class EmbedClose:
 
 @dataclass(frozen=True, slots=True)
 class AssetChunk:
-    """Part of an asset, answering an ``AssetRequest``. ``total`` is the asset's size."""
+    """The next part of an asset, answering an ``AssetRequest``. Chunks of
+    one asset arrive in order; it is complete at its ``AssetRef.size``.
+    """
 
     sha256: str
-    offset: int
-    total: int
     data: bytes
 
 
@@ -582,7 +645,9 @@ class AssetError:
 @dataclass(frozen=True, slots=True)
 class EmbedPost:
     """Deliver ``json`` to ``pye.onmessage`` in one Page instance, in the
-    order sent. Sent only after that instance's ``EmbedReady``.
+    order sent. Sent only after that instance's ``EmbedReady``. If the
+    script hasn't set ``pye.onmessage`` yet, the Client holds the message
+    until it does.
     """
 
     embed: EmbedId
@@ -656,9 +721,18 @@ type ServerOutput = (
     | TunnelStop
     | Exit
 )
-"""The core writes these in priority order: ``Exit``, clipboard and Embed
-lifecycle first, then the newest Frame, then everything else in the order
-it was queued, with at most one asset chunk between Frames.
+"""The core writes these from two queues, each in the order it was filled.
+
+- The main queue holds everything but bulk data. Queuing a Frame removes
+  any Frame still waiting in it, so a Client gets only the newest Frame and
+  never one older than a message already written.
+- The bulk queue holds ``AssetChunk``, ``AssetError``, ``ScreencastFrame``,
+  ``TunnelData`` and ``TunnelClosed``. Queuing a ``ScreencastFrame``
+  removes one still waiting for the same Embed.
+
+The main queue is written first, and one bulk message is written whenever
+it is empty, so a Frame never waits behind more than one chunk. A Client
+ignores bulk data for an Embed or Tunnel it no longer has.
 """
 
 

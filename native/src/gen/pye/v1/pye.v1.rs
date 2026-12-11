@@ -94,9 +94,6 @@ pub struct KeyEvent {
     #[prost(string, optional, tag = "3")]
     pub text: ::core::option::Option<::prost::alloc::string::String>,
 }
-/// Cells only; the core works out what was hit. Clients don't send pointer
-/// movement with no button held. A press over a Page or Browser is sent
-/// here as well as to its web view.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct MouseEvent {
     #[prost(enumeration = "MouseKind", tag = "1")]
@@ -125,7 +122,6 @@ pub struct Resize {
     #[prost(float, tag = "5")]
     pub scale: f32,
 }
-/// Text committed by an input method.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TextInput {
     #[prost(string, tag = "1")]
@@ -136,12 +132,9 @@ pub struct WindowFocus {
     #[prost(bool, tag = "1")]
     pub focused: bool,
 }
-/// The user asked to close the window. The Client waits for Exit.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CloseRequested {
 }
-/// Answers ClipboardRead. text is unset when the clipboard holds no text or
-/// more than 1 MiB.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ClipboardText {
     #[prost(uint64, tag = "1")]
@@ -149,17 +142,11 @@ pub struct ClipboardText {
     #[prost(string, optional, tag = "2")]
     pub text: ::core::option::Option<::prost::alloc::string::String>,
 }
-/// Answered by AssetChunk or AssetError. At most two outstanding.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AssetRequest {
     /// lowercase hex
     #[prost(string, tag = "1")]
     pub sha256: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "2")]
-    pub offset: u64,
-    /// at most 256 KiB
-    #[prost(uint32, tag = "3")]
-    pub length: u32,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct EmbedReady {
@@ -170,7 +157,6 @@ pub struct EmbedReady {
     #[prost(uint64, tag = "3")]
     pub revision: u64,
 }
-/// The Client ended an instance by itself, e.g. its web view crashed.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct EmbedGone {
     #[prost(string, tag = "1")]
@@ -180,7 +166,6 @@ pub struct EmbedGone {
     #[prost(string, tag = "3")]
     pub reason: ::prost::alloc::string::String,
 }
-/// A Page's script called pye.post.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct EmbedMessage {
     #[prost(string, tag = "1")]
@@ -191,7 +176,6 @@ pub struct EmbedMessage {
     #[prost(string, tag = "3")]
     pub json: ::prost::alloc::string::String,
 }
-/// The user clicked a link in a Page. The Page didn't navigate.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct EmbedLink {
     #[prost(string, tag = "1")]
@@ -201,8 +185,6 @@ pub struct EmbedLink {
     #[prost(string, tag = "3")]
     pub url: ::prost::alloc::string::String,
 }
-/// x and y are fractions of the picture's width and height from its top-left
-/// corner.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Pointer {
     #[prost(enumeration = "PointerKind", tag = "1")]
@@ -221,7 +203,6 @@ pub struct Pointer {
     #[prost(float, tag = "7")]
     pub dy: f32,
 }
-/// Input for a Screencast during Pass-through.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EmbedInputReport {
     #[prost(string, tag = "1")]
@@ -268,7 +249,6 @@ pub struct BrowserReport {
     #[prost(message, optional, tag = "3")]
     pub state: ::core::option::Option<BrowserState>,
 }
-/// Refused unless a BrowserAnswer allows it.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct BrowserAsk {
     #[prost(uint64, tag = "1")]
@@ -285,7 +265,6 @@ pub struct BrowserAsk {
     #[prost(string, tag = "6")]
     pub detail: ::prost::alloc::string::String,
 }
-/// Answers TunnelListen. port is unset if the Client couldn't listen.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TunnelListening {
     #[prost(uint64, tag = "1")]
@@ -293,7 +272,6 @@ pub struct TunnelListening {
     #[prost(uint32, optional, tag = "2")]
     pub port: ::core::option::Option<u32>,
 }
-/// A local program connected to the Tunnel's port.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TunnelConnected {
     #[prost(uint64, tag = "1")]
@@ -301,7 +279,6 @@ pub struct TunnelConnected {
     #[prost(uint64, tag = "2")]
     pub conn: u64,
 }
-/// Either direction. At most 256 KiB.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TunnelData {
     #[prost(uint64, tag = "1")]
@@ -311,7 +288,6 @@ pub struct TunnelData {
     #[prost(bytes = "vec", tag = "3")]
     pub data: ::prost::alloc::vec::Vec<u8>,
 }
-/// Either direction.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TunnelClosed {
     #[prost(uint64, tag = "1")]
@@ -400,34 +376,55 @@ pub struct AssetRef {
     #[prost(string, tag = "4")]
     pub media_type: ::prost::alloc::string::String,
 }
-/// Declares an Embed, or replaces its content when revision is higher. Sent
-/// before any Frame that places it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OpenImage {
+    #[prost(message, optional, tag = "1")]
+    pub image: ::core::option::Option<AssetRef>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct OpenPage {
+    #[prost(string, tag = "1")]
+    pub entry: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "2")]
+    pub assets: ::prost::alloc::vec::Vec<AssetRef>,
+    #[prost(bool, tag = "3")]
+    pub scripts: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OpenBrowser {
+    #[prost(string, tag = "1")]
+    pub url: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OpenScreencast {
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EmbedOpen {
     #[prost(string, tag = "1")]
     pub embed: ::prost::alloc::string::String,
     #[prost(uint64, tag = "2")]
     pub revision: u64,
-    #[prost(enumeration = "EmbedKind", tag = "3")]
-    pub kind: i32,
-    #[prost(string, tag = "4")]
+    #[prost(string, tag = "3")]
     pub alt: ::prost::alloc::string::String,
-    /// IMAGE: the image; PAGE: the file loaded first
-    #[prost(string, tag = "5")]
-    pub entry: ::prost::alloc::string::String,
-    #[prost(message, repeated, tag = "6")]
-    pub assets: ::prost::alloc::vec::Vec<AssetRef>,
-    /// PAGE: run scripts and provide the channel
-    #[prost(bool, tag = "7")]
-    pub scripts: bool,
-    /// BROWSER: where an instance starts or navigates
-    #[prost(string, tag = "8")]
-    pub url: ::prost::alloc::string::String,
-    /// set for a labelled owner's Embed
-    #[prost(string, optional, tag = "9")]
+    #[prost(string, optional, tag = "4")]
     pub label: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(oneof = "embed_open::Content", tags = "5, 6, 7, 8")]
+    pub content: ::core::option::Option<embed_open::Content>,
 }
-/// Ends one instance, or every instance and the Embed when view is unset.
+/// Nested message and enum types in `EmbedOpen`.
+pub mod embed_open {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Content {
+        #[prost(message, tag = "5")]
+        Image(super::OpenImage),
+        #[prost(message, tag = "6")]
+        Page(super::OpenPage),
+        #[prost(message, tag = "7")]
+        Browser(super::OpenBrowser),
+        #[prost(message, tag = "8")]
+        Screencast(super::OpenScreencast),
+    }
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct EmbedClose {
     #[prost(string, tag = "1")]
@@ -439,11 +436,7 @@ pub struct EmbedClose {
 pub struct AssetChunk {
     #[prost(string, tag = "1")]
     pub sha256: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "2")]
-    pub offset: u64,
-    #[prost(uint64, tag = "3")]
-    pub total: u64,
-    #[prost(bytes = "vec", tag = "4")]
+    #[prost(bytes = "vec", tag = "2")]
     pub data: ::prost::alloc::vec::Vec<u8>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -453,7 +446,6 @@ pub struct AssetError {
     #[prost(string, tag = "2")]
     pub reason: ::prost::alloc::string::String,
 }
-/// Delivered to pye.onmessage in one Page instance, after its EmbedReady.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct EmbedPost {
     #[prost(string, tag = "1")]
@@ -463,7 +455,6 @@ pub struct EmbedPost {
     #[prost(string, tag = "3")]
     pub json: ::prost::alloc::string::String,
 }
-/// The newest picture for every instance of a Screencast.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ScreencastFrame {
     #[prost(string, tag = "1")]
@@ -493,7 +484,6 @@ pub struct BrowserAnswer {
     #[prost(bool, tag = "2")]
     pub allow: bool,
 }
-/// Listen on a loopback port; answered by TunnelListening.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TunnelListen {
     #[prost(uint64, tag = "1")]
@@ -504,7 +494,6 @@ pub struct TunnelStop {
     #[prost(uint64, tag = "1")]
     pub tunnel: u64,
 }
-/// A concrete style with every face already applied. Colours are "#rrggbb".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Style {
     #[prost(string, tag = "1")]
@@ -518,7 +507,6 @@ pub struct Style {
     #[prost(bool, tag = "5")]
     pub underline: bool,
 }
-/// Text drawn with Frame.styles\[style\].
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Run {
     #[prost(string, tag = "1")]
@@ -526,7 +514,6 @@ pub struct Run {
     #[prost(uint32, tag = "2")]
     pub style: u32,
 }
-/// top and left are negative only in EmbedPlacement.area.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Rect {
     #[prost(sint32, tag = "1")]
@@ -538,9 +525,6 @@ pub struct Rect {
     #[prost(uint32, tag = "4")]
     pub height: u32,
 }
-/// One visible line of text, drawn at row within the View's area. runs cover
-/// only the visible columns. gutter is already padded to the View's
-/// gutter_width.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Line {
     /// Buffer line index
@@ -558,8 +542,6 @@ pub struct ModeLine {
     #[prost(message, repeated, tag = "1")]
     pub runs: ::prost::alloc::vec::Vec<Run>,
 }
-/// Where to draw this View's instance of an Embed. area is the whole
-/// instance and may extend outside the View; draw only what is inside clip.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct EmbedPlacement {
     #[prost(string, tag = "1")]
@@ -569,9 +551,6 @@ pub struct EmbedPlacement {
     #[prost(message, optional, tag = "3")]
     pub clip: ::core::option::Option<Rect>,
 }
-/// Fill area with Frame.styles\[base\], then draw each Line at its row: its
-/// gutter in the first gutter_width cells and its runs after them, clipped
-/// to area. Then draw embeds. The mode line, if set, is the last row of area.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ViewFrame {
     #[prost(string, tag = "1")]
@@ -598,10 +577,6 @@ pub struct Cursor {
     #[prost(enumeration = "CursorShape", tag = "3")]
     pub shape: i32,
 }
-/// Something the core draws around Views: a separator line, a row of tabs, a
-/// title row, an owner label or a Browser's address row. Fill area with
-/// Frame.styles\[style\], then draw runs from its top-left cell, clipped to
-/// area.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Bar {
     #[prost(message, optional, tag = "1")]
@@ -611,8 +586,6 @@ pub struct Bar {
     #[prost(message, repeated, tag = "3")]
     pub runs: ::prost::alloc::vec::Vec<Run>,
 }
-/// The base font. The Client substitutes a monospace font if it lacks the
-/// family, and sends a Resize if the Cell size changes.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Font {
     #[prost(string, tag = "1")]
@@ -621,8 +594,6 @@ pub struct Font {
     #[prost(float, tag = "2")]
     pub size: f32,
 }
-/// Keys go to this instance, except a key matching one of escape, which is
-/// sent to the core as a KeyEvent.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PassThrough {
     #[prost(string, tag = "1")]
@@ -633,10 +604,6 @@ pub struct PassThrough {
     #[prost(message, repeated, tag = "3")]
     pub escape: ::prost::alloc::vec::Vec<KeyEvent>,
 }
-/// A complete snapshot of the text and the arrangement: a Client can draw it
-/// without any earlier Frame. Draw order: views, bars, floats (in order),
-/// echo. views holds only Views that are showing. An instance with no
-/// placement is hidden, not ended.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Frame {
     #[prost(uint64, tag = "1")]

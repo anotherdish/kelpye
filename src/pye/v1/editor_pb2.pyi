@@ -216,14 +216,10 @@ class ClipboardText(_message.Message):
     def __init__(self, request: _Optional[int] = ..., text: _Optional[str] = ...) -> None: ...
 
 class AssetRequest(_message.Message):
-    __slots__ = ("sha256", "offset", "length")
+    __slots__ = ("sha256",)
     SHA256_FIELD_NUMBER: _ClassVar[int]
-    OFFSET_FIELD_NUMBER: _ClassVar[int]
-    LENGTH_FIELD_NUMBER: _ClassVar[int]
     sha256: str
-    offset: int
-    length: int
-    def __init__(self, sha256: _Optional[str] = ..., offset: _Optional[int] = ..., length: _Optional[int] = ...) -> None: ...
+    def __init__(self, sha256: _Optional[str] = ...) -> None: ...
 
 class EmbedReady(_message.Message):
     __slots__ = ("embed", "view", "revision")
@@ -449,27 +445,51 @@ class AssetRef(_message.Message):
     media_type: str
     def __init__(self, path: _Optional[str] = ..., sha256: _Optional[str] = ..., size: _Optional[int] = ..., media_type: _Optional[str] = ...) -> None: ...
 
-class EmbedOpen(_message.Message):
-    __slots__ = ("embed", "revision", "kind", "alt", "entry", "assets", "scripts", "url", "label")
-    EMBED_FIELD_NUMBER: _ClassVar[int]
-    REVISION_FIELD_NUMBER: _ClassVar[int]
-    KIND_FIELD_NUMBER: _ClassVar[int]
-    ALT_FIELD_NUMBER: _ClassVar[int]
+class OpenImage(_message.Message):
+    __slots__ = ("image",)
+    IMAGE_FIELD_NUMBER: _ClassVar[int]
+    image: AssetRef
+    def __init__(self, image: _Optional[_Union[AssetRef, _Mapping]] = ...) -> None: ...
+
+class OpenPage(_message.Message):
+    __slots__ = ("entry", "assets", "scripts")
     ENTRY_FIELD_NUMBER: _ClassVar[int]
     ASSETS_FIELD_NUMBER: _ClassVar[int]
     SCRIPTS_FIELD_NUMBER: _ClassVar[int]
-    URL_FIELD_NUMBER: _ClassVar[int]
-    LABEL_FIELD_NUMBER: _ClassVar[int]
-    embed: str
-    revision: int
-    kind: EmbedKind
-    alt: str
     entry: str
     assets: _containers.RepeatedCompositeFieldContainer[AssetRef]
     scripts: bool
+    def __init__(self, entry: _Optional[str] = ..., assets: _Optional[_Iterable[_Union[AssetRef, _Mapping]]] = ..., scripts: _Optional[bool] = ...) -> None: ...
+
+class OpenBrowser(_message.Message):
+    __slots__ = ("url",)
+    URL_FIELD_NUMBER: _ClassVar[int]
     url: str
+    def __init__(self, url: _Optional[str] = ...) -> None: ...
+
+class OpenScreencast(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class EmbedOpen(_message.Message):
+    __slots__ = ("embed", "revision", "alt", "label", "image", "page", "browser", "screencast")
+    EMBED_FIELD_NUMBER: _ClassVar[int]
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    ALT_FIELD_NUMBER: _ClassVar[int]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    IMAGE_FIELD_NUMBER: _ClassVar[int]
+    PAGE_FIELD_NUMBER: _ClassVar[int]
+    BROWSER_FIELD_NUMBER: _ClassVar[int]
+    SCREENCAST_FIELD_NUMBER: _ClassVar[int]
+    embed: str
+    revision: int
+    alt: str
     label: str
-    def __init__(self, embed: _Optional[str] = ..., revision: _Optional[int] = ..., kind: _Optional[_Union[EmbedKind, str]] = ..., alt: _Optional[str] = ..., entry: _Optional[str] = ..., assets: _Optional[_Iterable[_Union[AssetRef, _Mapping]]] = ..., scripts: _Optional[bool] = ..., url: _Optional[str] = ..., label: _Optional[str] = ...) -> None: ...
+    image: OpenImage
+    page: OpenPage
+    browser: OpenBrowser
+    screencast: OpenScreencast
+    def __init__(self, embed: _Optional[str] = ..., revision: _Optional[int] = ..., alt: _Optional[str] = ..., label: _Optional[str] = ..., image: _Optional[_Union[OpenImage, _Mapping]] = ..., page: _Optional[_Union[OpenPage, _Mapping]] = ..., browser: _Optional[_Union[OpenBrowser, _Mapping]] = ..., screencast: _Optional[_Union[OpenScreencast, _Mapping]] = ...) -> None: ...
 
 class EmbedClose(_message.Message):
     __slots__ = ("embed", "view")
@@ -480,16 +500,12 @@ class EmbedClose(_message.Message):
     def __init__(self, embed: _Optional[str] = ..., view: _Optional[str] = ...) -> None: ...
 
 class AssetChunk(_message.Message):
-    __slots__ = ("sha256", "offset", "total", "data")
+    __slots__ = ("sha256", "data")
     SHA256_FIELD_NUMBER: _ClassVar[int]
-    OFFSET_FIELD_NUMBER: _ClassVar[int]
-    TOTAL_FIELD_NUMBER: _ClassVar[int]
     DATA_FIELD_NUMBER: _ClassVar[int]
     sha256: str
-    offset: int
-    total: int
     data: bytes
-    def __init__(self, sha256: _Optional[str] = ..., offset: _Optional[int] = ..., total: _Optional[int] = ..., data: _Optional[bytes] = ...) -> None: ...
+    def __init__(self, sha256: _Optional[str] = ..., data: _Optional[bytes] = ...) -> None: ...
 
 class AssetError(_message.Message):
     __slots__ = ("sha256", "reason")

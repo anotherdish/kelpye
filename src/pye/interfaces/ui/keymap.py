@@ -191,7 +191,12 @@ class Keyboard(Protocol):
         instance goes away. The chord that ends it is consumed.
 
         Where the keys go depends on the Embed: into the web view of a Page
-        or Browser, or to ``EmbedHandler.on_input`` for a Screencast.
+        or Browser, or to ``ScreencastHandler.on_input`` for a Screencast.
+
+        While it lasts, the core draws a title row on the instance's View
+        saying that keys are going to the Embed and which chord ends it.
+        The row is outside the Embed, so an Embed can't hide it or fake
+        that Pass-through has ended.
 
         Raises ValueError for an Image, for a Page without ``keys``, or if
         the instance isn't in this Client's Layout. Raises PermissionError
