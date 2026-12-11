@@ -1,0 +1,22 @@
+[project]
+name = "pye"
+version = "0.1.0"
+description = "A small, scriptable, Emacs-style editor core in Python"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = ["protobuf>=7.36.2,<8"]
+
+[build-system]
+requires = ["maturin==1.14.1"]
+build-backend = "maturin"
+
+[tool.maturin]
+python-source = "src"
+module-name = "pye._native"
+manifest-path = "native/Cargo.toml"
+# Build only from native/Cargo.lock, so dependency versions can't drift.
+locked = true
+
+[tool.uv]
+# Rebuild the native module when Rust sources change.
+cache-keys = [{ file = "pyproject.toml" }, { file = "native/Cargo.toml" }, { file = "native/Cargo.lock" }, { file = "native/src/**/*.rs" }]

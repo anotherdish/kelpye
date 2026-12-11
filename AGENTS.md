@@ -1,0 +1,56 @@
+# Guidance
+
+- Before implementing a new large feature or request, do research on existing popular libraries or open source projects (with permissive licenses for commericalization) that we can use to implement the feature instead of building it from scratch.
+- If i ever ask you to do something or suggest something that you think (based on research) is a bad idea, tell me about why it is a bad idea and check if i still want to do it BEFORE doing it. 
+- Architecture and technical decisions and choices in this codebase are based on the best available known information at the time of authoring, so during the process of developement, technical requirements or scope may change that requires refactoring of existing code and conflicing with existing decisions. at all times, try to take into account the new direction being presented, understand the overall intent, and make any refactors and updates to that best support a secure, consise, and reliable  software solution. Look to remove unnessecary abstration and complexity if not needed
+- When making refactors and updates to plans, audit and cut out any unnessecary assertions in documentation/comments, and align with best practices and architecture decisions that align with the overall intent of what i am trying to build, and not just the current implementation for that plan
+- security is a top priority - always build with a secure software architecture in mind. envision possible threat vectors to the code/architecture, and build to mitigate the attack surface a
+- i am currently in the development and ideation phase of development, so preserving existing infracture, data, and client contracts is not important. documentation may be out of date and conflict a simpler soltion that better fits an architecture change, and the best practices that come along with the proposed change. a simple, coherent right design for the application i am trying to build is the most important thing to build, and ensure that the codebase reflects this
+- always look for the most simple and elegant solution for things, instead of overcomplicating the design. we do not need to envision all future scenarios in our designs, but should design for the future with extensibility in mind. try to make architecture decisions that are 'two way doors'
+- before performing an implementation or interface design, use design subagents to evauluate the planned implmentation or interfaces for architectual soundness, clarity, simplicity, and alignment with best practices.
+- When performing implementations or planning/reviewing design proposals. prefer to use subagents so that we get a fresh perspective and approach to the problem. When providing context and instructions to the subagent, for verification tasks, ask the subagent not to "validate if something is a good idea" but to determine "what is the best way to achieve the objective", and let the ideal implementation come out of that research
+- When building the UX, we want to manage user expectations by ensuring that the flow of information is understandable. This ensures users can understand themselves why resources exist, how they got there, etc. we can expose soome of this information through provenance visualization experiences. these expereinces should not be intrusive or part of the core workflows, but we do need to support the abilitiy for users and agents to userstand how things are connected if they want the knowledge
+- We want architecture and value offerings to users to be simple and userful. If we ware designing a feature that from a user facing perspective seems clunky/the UX can be improved, suggest improvements and alternative design approaches. 
+
+## Models
+
+- Use opus 5.5 for subagents 
+
+
+# interface engineering conventions
+
+when building out codebases interfaces (see the interface engineering skill), structure code like this (or whatever version of this makes sense within the target language)
+
+
+``
+src
+    interfaces/ # this is where you put all of the interfaces for this level of the codebase
+        a   # some interface file in some programming language
+        b
+        c
+    implementations/
+        a/  # implementations for interfaces in that lanauage
+            implementation_file_1
+            implementation_file_2
+            implementation_file_3
+        b/
+            implementation_file_1
+            implementation_file_2
+            interfaces/     # if we want to build interfaces+implementations for a implementation, we can 
+                interface_1/
+                interface_2/
+            implementations/
+                ...
+        c/
+            ...
+tests/
+    unit/ # unit tests
+        interfaces/ # tdd style tests for the interfaces
+        implementations/ # tests for the implementations
+    integration/ # integration tests
+        interfaces/ # integration tests for the interfaces (as needed)
+        implementations/ # tests for the implementations (as needed)
+``
+
+
+

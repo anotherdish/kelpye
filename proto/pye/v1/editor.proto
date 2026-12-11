@@ -1,0 +1,196 @@
+// The pye Client contract (ADR 0001). It is the wire form of
+// src/pye/interfaces/ui/client.py.
+//
+// Text safety: every string the core sends has had control characters
+// (C0, DEL, C1) replaced with caret notation (^[), lone surrogates replaced
+// with U+FFFD, and bidirectional-override and zero-width characters shown
+// as <U+202E>. Clipboard.text is the one exception: it is sent unchanged,
+// and a Client must pass it to the terminal encoded (OSC 52 base64).
+//
+// Geometry: the core computes all of it. Positions and sizes are absolute
+// screen coordinates in terminal cells.
+//
+// Framing: each message is sent as a varint length prefix followed by the
+// encoded bytes. The core never sends more than 4 MiB in one message. A
+// longer message in either direction is a protocol error and closes the
+// session.
+//
+// Session: the Client sends Hello first, then the core replies with Welcome
+// or Exit. After that, inputs are numbered implicitly (1, 2, 3, ...) in the
+// order they're sent and handled in that order. Frames are latest-wins
+// snapshots; Clipboard and Exit are never dropped.
+syntax = "proto3";
+
+package pye.v1;
+
+service Editor {
+  rpc Attach(stream ClientMsg) returns (stream ServerMsg);
+}
+
+// --- client → core -----------------------------------------------------------
+
+message ClientMsg {
+  oneof msg {
+    Hello hello = 1;
+    KeyEvent key = 2;
+    Resize resize = 3;
+    Paste paste = 4;
+    MouseEvent mouse = 5;
+  }
+}
+
+message Hello {
+  uint32 protocol_version = 1;
+  string client_name = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  bool kitty_keys = 5;
+  uint32 colors = 6;        // 16, 256 or 16777216
+  optional bool dark = 7;   // unset when the Client can't tell
+}
+
+message KeyEvent {
+  string key = 1;        // a single character, or a named key such as "tab" or "f5"
+  uint32 modifiers = 2;  // bits as in pye.interfaces.ui.keymap.Mod: SHIFT=1 CTRL=2 META=4 SUPER=8 HYPER=16
+  optional string text = 3;
+}
+
+enum MouseKind {
+  MOUSE_KIND_UNSPECIFIED = 0;
+  MOUSE_KIND_PRESS = 1;
+  MOUSE_KIND_RELEASE = 2;
+  MOUSE_KIND_DRAG = 3;  // moved to another cell with a button held
+  MOUSE_KIND_WHEEL_UP = 4;
+  MOUSE_KIND_WHEEL_DOWN = 5;
+  MOUSE_KIND_WHEEL_LEFT = 6;
+  MOUSE_KIND_WHEEL_RIGHT = 7;
+}
+
+// Screen cells only; the core works out what was hit. Clients don't send
+// pointer movement with no button held.
+message MouseEvent {
+  MouseKind kind = 1;
+  uint32 row = 2;
+  uint32 col = 3;
+  uint32 button = 4;     // 1 left, 2 middle, 3 right; 0 for the wheel
+  uint32 modifiers = 5;  // same bits as KeyEvent.modifiers
+}
+
+message Resize {
+  uint32 width = 1;
+  uint32 height = 2;
+}
+
+message Paste {
+  string text = 1;
+}
+
+// --- core → client -----------------------------------------------------------
+
+message ServerMsg {
+  oneof msg {
+    Welcome welcome = 1;
+    Frame frame = 2;
+    Clipboard clipboard = 3;
+    Exit exit = 4;
+  }
+}
+
+message Welcome {
+  uint32 protocol_version = 1;
+  string client_id = 2;
+}
+
+message Clipboard {
+  string text = 1;
+}
+
+message Exit {
+  string reason = 1;
+}
+
+// A concrete style with every face already applied. A colour is "#rrggbb"
+// or an ANSI name such as "red" or "bright-blue"; unset means the
+// terminal's default.
+message Style {
+  optional string fg = 1;
+  optional string bg = 2;
+  bool bold = 3;
+  bool italic = 4;
+  bool underline = 5;
+  bool reverse = 6;
+}
+
+// Text drawn with Frame.styles[style].
+message Run {
+  string text = 1;
+  uint32 style = 2;
+}
+
+message Rect {
+  uint32 top = 1;
+  uint32 left = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+}
+
+// One visible row. runs cover only the visible columns. gutter is already
+// padded to the View's gutter_width.
+message Line {
+  uint32 number = 1;  // Buffer line index
+  repeated Run runs = 2;
+  repeated Run gutter = 3;
+}
+
+message ModeLine {
+  repeated Run runs = 1;
+}
+
+// Fill area with Frame.styles[base], then draw each Line: its gutter in the
+// first gutter_width cells and its runs after them, clipped to area. The
+// mode line, if set, is the last row of area.
+message ViewFrame {
+  string view = 1;
+  Rect area = 2;
+  uint32 base = 3;
+  repeated Line lines = 4;
+  uint32 gutter_width = 5;
+  optional ModeLine mode_line = 6;
+}
+
+enum CursorShape {
+  CURSOR_SHAPE_UNSPECIFIED = 0;
+  CURSOR_SHAPE_BLOCK = 1;
+  CURSOR_SHAPE_BAR = 2;
+  CURSOR_SHAPE_UNDERLINE = 3;
+}
+
+message Cursor {
+  uint32 row = 1;
+  uint32 col = 2;
+  CursorShape shape = 3;
+}
+
+// Something the core draws around Views: a separator line, a row of tabs or
+// a title row. Fill area with Frame.styles[style], then draw runs from its
+// top-left cell, clipped to area.
+message Bar {
+  Rect area = 1;
+  uint32 style = 2;
+  repeated Run runs = 3;
+}
+
+// A complete snapshot: a Client can draw it without any earlier message.
+// Draw order: views, bars, floats (in order), echo. views holds only Views
+// that are showing.
+message Frame {
+  uint64 frame_id = 1;
+  uint64 last_input_seq = 2;
+  repeated Style styles = 3;      // index 0 is the default style
+  repeated ViewFrame views = 4;
+  ViewFrame echo = 5;             // the active prompt's View, or the latest message
+  string active = 6;              // the View with focus: in views, floats or echo
+  repeated Bar bars = 7;
+  repeated ViewFrame floats = 8;
+  optional Cursor cursor = 9;     // unset when hidden or off screen
+}
