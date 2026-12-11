@@ -17,7 +17,17 @@ BufferId = NewType("BufferId", str)
 
 
 class ReadOnlyError(Exception):
-    pass
+    """An edit to a read-only Buffer was refused. A Command that lets it
+    escape fails with the message ``"{buffer} is read-only"``, followed by
+    ``" (written by {writer})"`` when there is a writer, so the user can
+    see where the Buffer's content comes from.
+    """
+
+    def __init__(self, buffer: str, writer: str | None) -> None:
+        by = f" (written by {writer})" if writer else ""
+        super().__init__(f"{buffer} is read-only{by}")
+        self.buffer = buffer
+        self.writer = writer
 
 
 class Buffer(Protocol):
@@ -32,6 +42,13 @@ class Buffer(Protocol):
     @property
     def location(self) -> Location | None:
         """None for Buffers not backed by a file."""
+        ...
+
+    @property
+    def owner(self) -> str | None:
+        """The owner whose code created it with ``Buffers.create``. None
+        for a Buffer loaded by ``Buffers.open``.
+        """
         ...
 
     @property
@@ -67,12 +84,37 @@ class Buffer(Protocol):
     def modified(self) -> bool:
         """True when the text differs from the last load or save.
 
-        Undoing back to the saved state makes it False again.
+        Undoing back to the saved state makes it False again. Always False
+        for a Buffer with no Location.
         """
         ...
 
     @property
-    def read_only(self) -> bool: ...
+    def read_only(self) -> bool:
+        """While True, ``apply``, ``undo`` and ``redo`` raise ReadOnlyError
+        unless the running owner is ``writer``.
+        """
+        ...
+
+    @property
+    def writer(self) -> str | None:
+        """The owner that may still change a read-only Buffer: the creator
+        of a Buffer made with ``read_only=True``, otherwise None. It never
+        changes.
+
+        The writer's changes while the Buffer is read-only publish
+        ``BufferChanged`` and increase ``version`` as usual, but aren't
+        undo steps, and the first one drops the Buffer's undo history.
+        """
+        ...
+
+    def set_read_only(self, value: bool) -> None:
+        """How the user locks a file Buffer, or unlocks a generated one to
+        edit a copy of its content; the writer's next change may overwrite
+        what they typed. Raises PermissionError when a labelled owner calls
+        it on a Buffer it didn't create.
+        """
+        ...
 
     @property
     def codec(self) -> CodecInfo | None: ...
@@ -124,12 +166,16 @@ class Buffer(Protocol):
 class Buffers(Protocol):
     """The registry of open Buffers."""
 
-    def create(self, name: str, *, text: str = "", listed: bool = True) -> Buffer:
+    def create(
+        self, name: str, *, text: str = "", listed: bool = True, read_only: bool = False
+    ) -> Buffer:
         """Create a Buffer with no Location. If the name is taken, a suffix
         like ``<2>`` is added.
 
         An unlisted Buffer is left out of ``all()``; use it for popup and
-        panel content. The Buffer is owned by whoever's code created it and
+        panel content. With ``read_only`` the calling owner becomes the
+        Buffer's ``writer``; use it for generated content such as a tree,
+        process output or a transcript. The Buffer is owned by whoever's code created it and
         closes when that owner goes away (see ``Registrar``).
         """
         ...

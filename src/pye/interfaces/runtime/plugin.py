@@ -26,7 +26,7 @@ from pye.interfaces.hosts.location import HostId
 from pye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
 from pye.interfaces.config.settings import Setting
 from pye.interfaces.hosts.workspace import Workspaces
-from pye.interfaces.ui.view import View
+from pye.interfaces.ui.view import View, ViewId
 
 
 class PluginApi(Registrar, Protocol):
@@ -82,6 +82,13 @@ class PluginApi(Registrar, Protocol):
 
     def active_client(self) -> ClientContext | None:
         """The most recently active Client, or None if none is attached."""
+        ...
+
+    def view(self, id: ViewId) -> View | None:
+        """The open View with this id in any Client's Layout: in the tree,
+        floating, or the prompt View. None once it has closed. Events and
+        ``EmbedInstance`` carry ids; this turns one back into the View.
+        """
         ...
 
     def client_for(self, view: View) -> ClientContext | None:

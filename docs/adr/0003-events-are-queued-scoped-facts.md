@@ -1,13 +1,11 @@
-# Events report facts: queued, scoped and causally linked; no before-hooks, advice or event sourcing
+# Events report facts: queued, scoped and causally linked
 
-Every action produces typed, immutable Events in a class hierarchy, published on an in-memory bus. Events are published after the action's Edit Group commits. They're queued in order and drained before the next Frame is built. Events that callbacks emit go onto the same queue, with a depth limit. Each Event carries its Scope path, Cause and source. An Extension's Subscriptions only receive Events inside the Extension's Scope.
+The goal for Events was a record of what happened that people and agents can follow, from an action through everything it set off. Emacs's `before-*` hooks and advice were set aside because they scatter control flow across every subscriber and break that causal chain. Events are typed, immutable notifications published after an action's Edit Group commits, queued in order and drained before the next Frame. Each carries its Scope path, Cause and source, and an Extension hears only Events inside its own Scope. Changing or cancelling an action was kept to Command Middleware and a few named Transform Points, such as transforming text on save.
 
-Events can't cancel or change actions. Interception happens only through Command Middleware and a few named Transform Points, such as transforming text on save. We rejected `before-*` hooks and Emacs-style advice because they spread control flow across every subscriber and break the causal chain that provenance views rely on.
-
-Events are notifications, not the source of truth. Buffer text lives in the Undo Tree, and other state lives in ordinary objects. Event sourcing was rejected because it would make the event log responsible for state, complicating memory use, undo and Client reconnects.
+Event sourcing was considered and set aside. Making the log the source of truth would complicate memory, undo and Client reconnects, when Buffer text already lives in the Undo Tree and other state in ordinary objects.
 
 ## Consequences
 
-- If a subscriber raises an exception, it is caught, logged against the owning Plugin, and doesn't stop other subscribers. A subscriber that keeps failing is detached automatically.
-- A ring buffer of recent Events backs `describe-event-log`. Causes map onto OpenTelemetry spans.
-- Granularity is chosen on purpose. For example, `BufferChanged` fires once per Edit Group, not once per keystroke.
+- A failing subscriber is logged against its Plugin without stopping the others, and one that keeps failing is detached.
+- Recent Events stay in a ring buffer for `describe-event-log`, and Causes map onto OpenTelemetry spans.
+- Granularity is deliberate: `BufferChanged` fires once per Edit Group, not per keystroke.

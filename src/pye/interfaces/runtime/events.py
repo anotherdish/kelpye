@@ -218,6 +218,15 @@ class SelectionChanged(ViewEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class WindowFocusChanged(ViewEvent):
+    """A Client's window gained or lost the desktop's keyboard focus.
+    ``view`` is that Client's active View.
+    """
+
+    focused: bool
+
+
+@dataclass(frozen=True, kw_only=True)
 class HostEvent(Event):
     host: HostId
 

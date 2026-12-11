@@ -10,6 +10,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from pye.interfaces.text.text import Position, Range
+from pye.interfaces.ui.embed import EmbedId
 from pye.interfaces.ui.style import Face, StyledRun
 from pye.interfaces.ui.view import View
 
@@ -55,12 +56,34 @@ class GutterMark:
     run: StyledRun
 
 
-type Decoration = Span | VirtualText | GutterMark
+@dataclass(frozen=True, slots=True)
+class EmbedBlock:
+    """Reserves ``rows`` rows below ``line`` and draws an Embed in them,
+    e.g. a plot under the code that made it. Dropped when the line is
+    deleted.
+
+    The block is as wide as the View's text area, or ``cols`` Cells if
+    given, and scrolls with the text. Cursors skip over it. A line's blocks
+    are stacked in priority order, highest first.
+
+    A Client that can't draw the Embed's kind shows its ``alt`` text in the
+    reserved rows. ``DecorationLayer.replace`` raises ValueError if ``rows``
+    or ``cols`` is less than 1.
+    """
+
+    line: int
+    embed: EmbedId
+    rows: int
+    cols: int | None = None
+
+
+type Decoration = Span | VirtualText | GutterMark | EmbedBlock
 
 type ViewDecorator = Callable[[View, int, int], Iterable[Decoration]]
 """``fn(view, first_line, last_line)`` returns Decorations for the visible
-lines only (``last_line`` is inclusive). The core calls it while building
-each Frame and doesn't store the result, so it suits anything computed from
+lines only (``last_line`` is inclusive). An EmbedBlock it returns is
+ignored: blocks change the layout, so they belong in a layer. The core calls
+it while building each Frame and doesn't store the result, so it suits anything computed from
 what is on screen: line numbers, the current-line highlight, or syntax
 highlighting of a large file. It must be fast and must not block. Register
 one with ``Registrar.view_decorator``.
@@ -93,7 +116,11 @@ class DecorationLayer(Protocol):
     ) -> bool:
         """Remove every Decoration that intersects ``within`` (or all of them,
         if ``within`` is None), then add ``decorations``. A VirtualText
-        intersects at ``at``; a GutterMark at any position on its line.
+        intersects at ``at``; a GutterMark or EmbedBlock at any position
+        on its line.
+
+        Raises ValueError for an EmbedBlock whose Embed belongs to another
+        owner or is closed.
 
         ``version`` is the Buffer version the positions were computed
         against. The core maps them through the edits made since that

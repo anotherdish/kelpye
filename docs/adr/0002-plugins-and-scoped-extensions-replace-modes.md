@@ -1,10 +1,8 @@
 # Plugins and scoped Extensions replace major and minor modes
 
-pye has no modes. A Plugin is loaded once and registers Commands, Settings, Event types and Extension classes. Extension instances, such as `PythonSupport(indent=4)`, are attached to a Scope by Activation Rules. While attached, an instance contributes keymaps, Subscriptions, Decoration Layers and Setting values. A narrower Scope can replace or reconfigure an instance, and detaching it removes everything it contributed.
-
-We chose this over Emacs's major and minor modes because modes mix several unrelated mechanisms, and their order depends on when hooks happen to run. Typed instances attached to a known Scope can be inspected, so "why is this key bound here?" has a direct answer: an instance, at a Scope, attached by a rule.
+Emacs's modes mix several unrelated mechanisms, and their combined behaviour depends on the order hooks happen to run in. The wish was for a direct answer to "why is this key bound here?". That led to Plugins, loaded once, that register Commands, Settings, Event types and Extension classes, and to Extension instances attached to a Scope by Activation Rules. An attached instance contributes keymaps, Subscriptions, Decoration Layers and Setting values. A narrower Scope can replace or reconfigure it, and detaching it removes everything it added. The answer to the question becomes: an instance, at a Scope, attached by a rule.
 
 ## Consequences
 
-- Behaviour that is about language, like highlighting and indentation, attaches at buffer Scope. Behaviour about presentation, like a review keymap, attaches at view Scope.
-- Workspace config files can only set constructor arguments for registered Extension classes, never code (see ADR 0005).
+- Language behaviour, such as highlighting and indentation, attaches at buffer Scope. Presentation, such as a review keymap, attaches at view Scope.
+- Workspace config can only supply constructor arguments for registered Extension classes, never code (ADR 0005).

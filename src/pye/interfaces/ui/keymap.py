@@ -9,9 +9,12 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import IntFlag
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from pye.interfaces.config.scope import Provenance, ScopePath
+
+if TYPE_CHECKING:
+    from pye.interfaces.ui.embed import EmbedInstance
 
 
 class Mod(IntFlag):
@@ -29,8 +32,7 @@ class KeyChord:
     (e.g. ``"tab"``, ``"return"``, ``"f5"``, ``"left"``).
 
     For printable characters, SHIFT is folded into ``key`` ("X", not shift+x).
-    ``C-i`` and ``tab`` are distinct chords. Whether a Client can produce
-    both depends on the terminal.
+    ``C-i`` and ``tab`` are distinct chords.
 
     Mouse input uses the same type, so it is bound in Keymaps like any key.
     The mouse keys, for buttons 1 (left), 2 (middle) and 3 (right), are:
@@ -177,6 +179,31 @@ class Keyboard(Protocol):
 
     def set_prefix(self, n: int | None) -> None:
         """Set the prefix argument for the next command run from a key."""
+        ...
+
+    def pass_through(self, instance: EmbedInstance) -> None:
+        """Enter Pass-through: this Client's keys go to ``instance``, not
+        to captures or Keymaps, until it ends. Its View becomes active.
+
+        It ends when the user presses a chord in
+        ``core_settings.PASS_THROUGH_ESCAPE`` or C-g, on
+        ``end_pass_through``, when another View is focused, or when the
+        instance goes away. The chord that ends it is consumed.
+
+        Where the keys go depends on the Embed: into the web view of a Page
+        or Browser, or to ``EmbedHandler.on_input`` for a Screencast.
+
+        Raises ValueError for an Image, for a Page without ``keys``, or if
+        the instance isn't in this Client's Layout. Raises PermissionError
+        when called by a labelled owner: only the user enters Pass-through.
+        """
+        ...
+
+    @property
+    def passing_through(self) -> EmbedInstance | None: ...
+
+    def end_pass_through(self) -> None:
+        """Does nothing when Pass-through isn't active."""
         ...
 
     async def read_key(self) -> Key:

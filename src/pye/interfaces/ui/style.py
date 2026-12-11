@@ -20,10 +20,6 @@ nobody declared contributes nothing.
 ``inherit`` list.
 """
 
-ANSI_COLORS = frozenset(
-    {"black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"}
-    | {f"bright-{c}" for c in ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white")}
-)
 _HEX = re.compile(r"#[0-9a-fA-F]{6}\Z")
 _FACE = re.compile(r"[a-z0-9][a-z0-9.-]*\Z")
 
@@ -32,7 +28,7 @@ _FACE = re.compile(r"[a-z0-9][a-z0-9.-]*\Z")
 class Style:
     """How a face is drawn.
 
-    - A colour is ``"#rrggbb"`` or a name from ``ANSI_COLORS``.
+    - A colour is ``"#rrggbb"``.
     - Every field is three-state: None means "take it from below". So a
       face can turn bold off with ``bold=False``.
     - ``inherit`` names faces this one builds on, lowest priority first.
@@ -51,7 +47,7 @@ class Style:
 
     def __post_init__(self) -> None:
         for colour in (self.fg, self.bg):
-            if colour is not None and colour not in ANSI_COLORS and not _HEX.match(colour):
+            if colour is not None and not _HEX.match(colour):
                 raise ValueError(f"not a colour: {colour!r}")
         for flag in (self.bold, self.italic, self.underline, self.reverse):
             if flag is not None and not isinstance(flag, bool):

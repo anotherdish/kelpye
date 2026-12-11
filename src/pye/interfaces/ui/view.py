@@ -5,13 +5,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import NewType, Protocol
+from typing import TYPE_CHECKING, NewType, Protocol
 
 from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.config.scope import ScopePath
 from pye.interfaces.text.selection import SelectionSet
 from pye.interfaces.text.text import Position
 from pye.interfaces.ui.style import Face
+
+if TYPE_CHECKING:
+    from pye.interfaces.ui.embed import Embed
 
 ViewId = NewType("ViewId", str)
 
@@ -49,8 +52,19 @@ class View(Protocol):
         ...
 
     @property
+    def top_row(self) -> int:
+        """How many rows of ``top_line`` are scrolled out above the View.
+        Row 0 is the line's text; the rows after it are the ones its
+        ``EmbedBlock`` Decorations reserve. It is 0 for a line with none.
+        """
+        ...
+
+    @property
     def height(self) -> int:
-        """The number of visible text lines, as laid out by the core."""
+        """The number of visible rows, as laid out by the core. Rows
+        reserved by ``EmbedBlock`` Decorations count, so fewer text lines
+        than this may be showing.
+        """
         ...
 
     @property
@@ -63,9 +77,10 @@ class View(Protocol):
         """The number of visible text columns, excluding the gutter."""
         ...
 
-    def scroll_to(self, line: int, left_col: int | None = None) -> None:
-        """Clamp ``line`` into the Buffer and make it the top line. If
-        ``left_col`` is given, scroll horizontally to it too.
+    def scroll_to(self, line: int, left_col: int | None = None, *, row: int = 0) -> None:
+        """Clamp ``line`` into the Buffer and make it the top line, with
+        ``row`` (clamped) as ``top_row``. If ``left_col`` is given, scroll
+        horizontally to it too.
         """
         ...
 
@@ -75,7 +90,26 @@ class View(Protocol):
 
     def show(self, buffer: Buffer) -> None:
         """Show a different Buffer in this View. Selections go back to where
-        this View last left that Buffer, or to the start.
+        this View last left that Buffer, or to the start. Removes the
+        View's Embed.
+        """
+        ...
+
+    @property
+    def embed(self) -> Embed | None:
+        """The Embed drawn over this View's text area, if any."""
+        ...
+
+    def set_embed(self, embed: Embed | None) -> None:
+        """Draw ``embed`` over the whole text area, or remove it with None.
+
+        The View still shows its Buffer, which is the Embed's text form:
+        a Client that can't draw the Embed's kind shows the Buffer, and so
+        do agents and tests. Selections and scrolling still apply to it.
+        The mode line and title row stay visible.
+
+        The Embed is removed when its owner goes away. Raises ValueError for
+        the prompt View.
         """
         ...
 
@@ -98,7 +132,7 @@ class Direction(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Cells:
-    """A fixed size in terminal cells along the Container's axis."""
+    """A fixed size in Cells along the Container's axis."""
 
     n: int
 
@@ -272,6 +306,7 @@ class Layout(Protocol):
           ``max_height`` and the screen, and resizes as the content changes.
         - ``face`` is its base face, so its background can differ from the
           text beneath.
+        - With an Embed set on it, it is ``max_width`` by ``max_height``.
         - Later floats are drawn over earlier ones.
         - With ``focus`` it becomes active and receives keys; otherwise the
           active View doesn't change.

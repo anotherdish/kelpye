@@ -1,24 +1,26 @@
-// The pye Client contract (ADR 0001). It is the wire form of
-// src/pye/interfaces/ui/client.py.
+// The pye Client contract (ADR 0001, ADR 0010). It is the wire form of
+// src/pye/interfaces/ui/client.py, which documents each message's meaning.
 //
 // Text safety: every string the core sends has had control characters
 // (C0, DEL, C1) replaced with caret notation (^[), lone surrogates replaced
 // with U+FFFD, and bidirectional-override and zero-width characters shown
-// as <U+202E>. Clipboard.text is the one exception: it is sent unchanged,
-// and a Client must pass it to the terminal encoded (OSC 52 base64).
+// as <U+202E>. The exceptions are sent unchanged: Clipboard.text, bytes
+// fields, and EmbedPost.json.
 //
 // Geometry: the core computes all of it. Positions and sizes are absolute
-// screen coordinates in terminal cells.
+// window coordinates in Cells of the Client's base font.
 //
 // Framing: each message is sent as a varint length prefix followed by the
-// encoded bytes. The core never sends more than 4 MiB in one message. A
-// longer message in either direction is a protocol error and closes the
-// session.
+// encoded bytes. Neither side sends more than 4 MiB in one message; assets
+// and Tunnel data are sent in chunks of at most 256 KiB. A longer message
+// in either direction is a protocol error and closes the session.
 //
 // Session: the Client sends Hello first, then the core replies with Welcome
-// or Exit. After that, inputs are numbered implicitly (1, 2, 3, ...) in the
-// order they're sent and handled in that order. Frames are latest-wins
-// snapshots; Clipboard and Exit are never dropped.
+// or Exit. After that, inputs (key, mouse, resize, text_input, window_focus,
+// close_requested) are numbered implicitly (1, 2, 3, ...) in the order
+// they're sent and handled in that order. Every other Client message is a
+// report: it isn't numbered and is handled outside the input loop. Frames
+// and ScreencastFrames are latest-wins; no other core message is dropped.
 syntax = "proto3";
 
 package pye.v1;
@@ -32,21 +34,48 @@ service Editor {
 message ClientMsg {
   oneof msg {
     Hello hello = 1;
+    // Inputs.
     KeyEvent key = 2;
     Resize resize = 3;
-    Paste paste = 4;
-    MouseEvent mouse = 5;
+    MouseEvent mouse = 4;
+    TextInput text_input = 5;
+    WindowFocus window_focus = 6;
+    CloseRequested close_requested = 7;
+    // Reports.
+    ClipboardText clipboard_text = 8;
+    AssetRequest asset_request = 9;
+    EmbedReady embed_ready = 10;
+    EmbedGone embed_gone = 11;
+    EmbedMessage embed_message = 12;
+    EmbedLink embed_link = 13;
+    EmbedInputReport embed_input = 14;
+    BrowserReport browser_report = 15;
+    BrowserAsk browser_ask = 16;
+    TunnelListening tunnel_listening = 17;
+    TunnelConnected tunnel_connected = 18;
+    TunnelData tunnel_data = 19;
+    TunnelClosed tunnel_closed = 20;
   }
+}
+
+enum EmbedKind {
+  EMBED_KIND_UNSPECIFIED = 0;
+  EMBED_KIND_IMAGE = 1;
+  EMBED_KIND_PAGE = 2;
+  EMBED_KIND_BROWSER = 3;
+  EMBED_KIND_SCREENCAST = 4;
 }
 
 message Hello {
   uint32 protocol_version = 1;
   string client_name = 2;
-  uint32 width = 3;
-  uint32 height = 4;
-  bool kitty_keys = 5;
-  uint32 colors = 6;        // 16, 256 or 16777216
-  optional bool dark = 7;   // unset when the Client can't tell
+  uint32 width = 3;         // Cells
+  uint32 height = 4;        // Cells
+  float cell_width = 5;     // logical pixels
+  float cell_height = 6;    // logical pixels
+  float scale = 7;          // device pixels per logical pixel
+  optional bool dark = 8;   // unset when the Client can't tell
+  repeated EmbedKind embeds = 9;  // the kinds the Client can draw
 }
 
 message KeyEvent {
@@ -66,8 +95,9 @@ enum MouseKind {
   MOUSE_KIND_WHEEL_RIGHT = 7;
 }
 
-// Screen cells only; the core works out what was hit. Clients don't send
-// pointer movement with no button held.
+// Cells only; the core works out what was hit. Clients don't send pointer
+// movement with no button held. A press over a Page or Browser is sent
+// here as well as to its web view.
 message MouseEvent {
   MouseKind kind = 1;
   uint32 row = 2;
@@ -79,10 +109,149 @@ message MouseEvent {
 message Resize {
   uint32 width = 1;
   uint32 height = 2;
+  float cell_width = 3;
+  float cell_height = 4;
+  float scale = 5;
 }
 
-message Paste {
+// Text committed by an input method.
+message TextInput {
   string text = 1;
+}
+
+message WindowFocus {
+  bool focused = 1;
+}
+
+// The user asked to close the window. The Client waits for Exit.
+message CloseRequested {}
+
+// Answers ClipboardRead. text is unset when the clipboard holds no text or
+// more than 1 MiB.
+message ClipboardText {
+  uint64 request = 1;
+  optional string text = 2;
+}
+
+// Answered by AssetChunk or AssetError. At most two outstanding.
+message AssetRequest {
+  string sha256 = 1;  // lowercase hex
+  uint64 offset = 2;
+  uint32 length = 3;  // at most 256 KiB
+}
+
+message EmbedReady {
+  string embed = 1;
+  string view = 2;
+  uint64 revision = 3;
+}
+
+// The Client ended an instance by itself, e.g. its web view crashed.
+message EmbedGone {
+  string embed = 1;
+  string view = 2;
+  string reason = 3;
+}
+
+// A Page's script called pye.post.
+message EmbedMessage {
+  string embed = 1;
+  string view = 2;
+  string json = 3;  // at most 1 MiB
+}
+
+// The user clicked a link in a Page. The Page didn't navigate.
+message EmbedLink {
+  string embed = 1;
+  string view = 2;
+  string url = 3;
+}
+
+enum PointerKind {
+  POINTER_KIND_UNSPECIFIED = 0;
+  POINTER_KIND_MOVE = 1;
+  POINTER_KIND_PRESS = 2;
+  POINTER_KIND_RELEASE = 3;
+  POINTER_KIND_WHEEL = 4;
+}
+
+// x and y are fractions of the picture's width and height from its top-left
+// corner.
+message Pointer {
+  PointerKind kind = 1;
+  float x = 2;
+  float y = 3;
+  uint32 button = 4;
+  uint32 modifiers = 5;
+  float dx = 6;  // wheel steps
+  float dy = 7;
+}
+
+// Input for a Screencast during Pass-through.
+message EmbedInputReport {
+  string embed = 1;
+  string view = 2;
+  oneof input {
+    KeyEvent key = 3;
+    string text = 4;
+    Pointer pointer = 5;
+  }
+}
+
+message BrowserState {
+  string url = 1;
+  string title = 2;
+  bool secure = 3;  // https with a valid certificate
+  bool loading = 4;
+  bool can_go_back = 5;
+  bool can_go_forward = 6;
+}
+
+message BrowserReport {
+  string embed = 1;
+  string view = 2;
+  BrowserState state = 3;
+}
+
+enum BrowserAskKind {
+  BROWSER_ASK_KIND_UNSPECIFIED = 0;
+  BROWSER_ASK_KIND_DOWNLOAD = 1;
+  BROWSER_ASK_KIND_PERMISSION = 2;
+}
+
+// Refused unless a BrowserAnswer allows it.
+message BrowserAsk {
+  uint64 request = 1;
+  string embed = 2;
+  string view = 3;
+  BrowserAskKind kind = 4;
+  string origin = 5;
+  string detail = 6;  // the file name, or the permission's name
+}
+
+// Answers TunnelListen. port is unset if the Client couldn't listen.
+message TunnelListening {
+  uint64 tunnel = 1;
+  optional uint32 port = 2;
+}
+
+// A local program connected to the Tunnel's port.
+message TunnelConnected {
+  uint64 tunnel = 1;
+  uint64 conn = 2;
+}
+
+// Either direction. At most 256 KiB.
+message TunnelData {
+  uint64 tunnel = 1;
+  uint64 conn = 2;
+  bytes data = 3;
+}
+
+// Either direction.
+message TunnelClosed {
+  uint64 tunnel = 1;
+  uint64 conn = 2;
 }
 
 // --- core → client -----------------------------------------------------------
@@ -93,6 +262,19 @@ message ServerMsg {
     Frame frame = 2;
     Clipboard clipboard = 3;
     Exit exit = 4;
+    ClipboardRead clipboard_read = 5;
+    EmbedOpen embed_open = 6;
+    EmbedClose embed_close = 7;
+    AssetChunk asset_chunk = 8;
+    AssetError asset_error = 9;
+    EmbedPost embed_post = 10;
+    ScreencastFrame screencast_frame = 11;
+    BrowserCommand browser_command = 12;
+    BrowserAnswer browser_answer = 13;
+    TunnelListen tunnel_listen = 14;
+    TunnelData tunnel_data = 15;
+    TunnelClosed tunnel_closed = 16;
+    TunnelStop tunnel_stop = 17;
   }
 }
 
@@ -105,20 +287,104 @@ message Clipboard {
   string text = 1;
 }
 
+message ClipboardRead {
+  uint64 request = 1;
+}
+
 message Exit {
   string reason = 1;
 }
 
-// A concrete style with every face already applied. A colour is "#rrggbb"
-// or an ANSI name such as "red" or "bright-blue"; unset means the
-// terminal's default.
+message AssetRef {
+  string path = 1;
+  string sha256 = 2;  // lowercase hex; the Client checks it
+  uint64 size = 3;
+  string media_type = 4;
+}
+
+// Declares an Embed, or replaces its content when revision is higher. Sent
+// before any Frame that places it.
+message EmbedOpen {
+  string embed = 1;
+  uint64 revision = 2;
+  EmbedKind kind = 3;
+  string alt = 4;
+  string entry = 5;              // IMAGE: the image; PAGE: the file loaded first
+  repeated AssetRef assets = 6;
+  bool scripts = 7;              // PAGE: run scripts and provide the channel
+  string url = 8;                // BROWSER: where an instance starts or navigates
+  optional string label = 9;     // set for a labelled owner's Embed
+}
+
+// Ends one instance, or every instance and the Embed when view is unset.
+message EmbedClose {
+  string embed = 1;
+  optional string view = 2;
+}
+
+message AssetChunk {
+  string sha256 = 1;
+  uint64 offset = 2;
+  uint64 total = 3;
+  bytes data = 4;
+}
+
+message AssetError {
+  string sha256 = 1;
+  string reason = 2;
+}
+
+// Delivered to pye.onmessage in one Page instance, after its EmbedReady.
+message EmbedPost {
+  string embed = 1;
+  string view = 2;
+  string json = 3;
+}
+
+// The newest picture for every instance of a Screencast.
+message ScreencastFrame {
+  string embed = 1;
+  bytes data = 2;
+  string media_type = 3;  // image/png, image/jpeg or image/webp
+}
+
+enum BrowserAction {
+  BROWSER_ACTION_UNSPECIFIED = 0;
+  BROWSER_ACTION_NAVIGATE = 1;
+  BROWSER_ACTION_BACK = 2;
+  BROWSER_ACTION_FORWARD = 3;
+  BROWSER_ACTION_RELOAD = 4;
+  BROWSER_ACTION_STOP = 5;
+}
+
+message BrowserCommand {
+  string embed = 1;
+  string view = 2;
+  BrowserAction action = 3;
+  string url = 4;  // for NAVIGATE
+}
+
+message BrowserAnswer {
+  uint64 request = 1;
+  bool allow = 2;
+}
+
+// Listen on a loopback port; answered by TunnelListening.
+message TunnelListen {
+  uint64 tunnel = 1;
+}
+
+message TunnelStop {
+  uint64 tunnel = 1;
+}
+
+// A concrete style with every face already applied. Colours are "#rrggbb".
 message Style {
-  optional string fg = 1;
-  optional string bg = 2;
+  string fg = 1;
+  string bg = 2;
   bool bold = 3;
   bool italic = 4;
   bool underline = 5;
-  bool reverse = 6;
 }
 
 // Text drawn with Frame.styles[style].
@@ -127,28 +393,39 @@ message Run {
   uint32 style = 2;
 }
 
+// top and left are negative only in EmbedPlacement.area.
 message Rect {
-  uint32 top = 1;
-  uint32 left = 2;
+  sint32 top = 1;
+  sint32 left = 2;
   uint32 width = 3;
   uint32 height = 4;
 }
 
-// One visible row. runs cover only the visible columns. gutter is already
-// padded to the View's gutter_width.
+// One visible line of text, drawn at row within the View's area. runs cover
+// only the visible columns. gutter is already padded to the View's
+// gutter_width.
 message Line {
   uint32 number = 1;  // Buffer line index
   repeated Run runs = 2;
   repeated Run gutter = 3;
+  uint32 row = 4;
 }
 
 message ModeLine {
   repeated Run runs = 1;
 }
 
-// Fill area with Frame.styles[base], then draw each Line: its gutter in the
-// first gutter_width cells and its runs after them, clipped to area. The
-// mode line, if set, is the last row of area.
+// Where to draw this View's instance of an Embed. area is the whole
+// instance and may extend outside the View; draw only what is inside clip.
+message EmbedPlacement {
+  string embed = 1;
+  Rect area = 2;
+  Rect clip = 3;
+}
+
+// Fill area with Frame.styles[base], then draw each Line at its row: its
+// gutter in the first gutter_width cells and its runs after them, clipped
+// to area. Then draw embeds. The mode line, if set, is the last row of area.
 message ViewFrame {
   string view = 1;
   Rect area = 2;
@@ -156,6 +433,7 @@ message ViewFrame {
   repeated Line lines = 4;
   uint32 gutter_width = 5;
   optional ModeLine mode_line = 6;
+  repeated EmbedPlacement embeds = 7;
 }
 
 enum CursorShape {
@@ -171,18 +449,35 @@ message Cursor {
   CursorShape shape = 3;
 }
 
-// Something the core draws around Views: a separator line, a row of tabs or
-// a title row. Fill area with Frame.styles[style], then draw runs from its
-// top-left cell, clipped to area.
+// Something the core draws around Views: a separator line, a row of tabs, a
+// title row, an owner label or a Browser's address row. Fill area with
+// Frame.styles[style], then draw runs from its top-left cell, clipped to
+// area.
 message Bar {
   Rect area = 1;
   uint32 style = 2;
   repeated Run runs = 3;
 }
 
-// A complete snapshot: a Client can draw it without any earlier message.
-// Draw order: views, bars, floats (in order), echo. views holds only Views
-// that are showing.
+// The base font. The Client substitutes a monospace font if it lacks the
+// family, and sends a Resize if the Cell size changes.
+message Font {
+  string family = 1;
+  float size = 2;  // points
+}
+
+// Keys go to this instance, except a key matching one of escape, which is
+// sent to the core as a KeyEvent.
+message PassThrough {
+  string embed = 1;
+  string view = 2;
+  repeated KeyEvent escape = 3;  // key and modifiers only
+}
+
+// A complete snapshot of the text and the arrangement: a Client can draw it
+// without any earlier Frame. Draw order: views, bars, floats (in order),
+// echo. views holds only Views that are showing. An instance with no
+// placement is hidden, not ended.
 message Frame {
   uint64 frame_id = 1;
   uint64 last_input_seq = 2;
@@ -193,4 +488,6 @@ message Frame {
   repeated Bar bars = 7;
   repeated ViewFrame floats = 8;
   optional Cursor cursor = 9;     // unset when hidden or off screen
+  Font font = 10;
+  optional PassThrough pass_through = 11;
 }

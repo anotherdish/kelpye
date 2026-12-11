@@ -11,6 +11,8 @@
 - When performing implementations or planning/reviewing design proposals. prefer to use subagents so that we get a fresh perspective and approach to the problem. When providing context and instructions to the subagent, for verification tasks, ask the subagent not to "validate if something is a good idea" but to determine "what is the best way to achieve the objective", and let the ideal implementation come out of that research
 - When building the UX, we want to manage user expectations by ensuring that the flow of information is understandable. This ensures users can understand themselves why resources exist, how they got there, etc. we can expose soome of this information through provenance visualization experiences. these expereinces should not be intrusive or part of the core workflows, but we do need to support the abilitiy for users and agents to userstand how things are connected if they want the knowledge
 - We want architecture and value offerings to users to be simple and userful. If we ware designing a feature that from a user facing perspective seems clunky/the UX can be improved, suggest improvements and alternative design approaches. 
+- Make it so that all of the functionality of pye can be llm-driven
+- When producing an ADR, i dont want the language to be forceful (aka "we will" or "we must") do this, but should be a consise nartative of what the user's desires were during the design process, rather than assertions about design or implementations/interfaces
 
 ## Models
 

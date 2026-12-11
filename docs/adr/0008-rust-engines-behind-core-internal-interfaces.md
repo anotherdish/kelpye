@@ -1,25 +1,21 @@
 # Rust data engines under a Python core, with shared types in protobuf
 
-pye must be fast on large files, and the user must be able to drive every part of it from Python. The core therefore stays in Python: every decision (key resolution, Commands, Events, Settings, Layout, Frame building) is Python code that user code can reach and replace. Rust is used only for data engines that make no decisions and whose cost grows with the size of the data. The MVP has one: text storage. Search, position and range mapping, and candidate ranking move to Rust only when profiling shows the need.
+Two goals pulled against each other: speed on large files, and the user being able to drive and replace every part of the editor from Python. The resolution was to keep every decision in Python (key resolution, Commands, Events, Settings, Layout, Frame building) and use Rust only for data engines that make no decisions and whose cost grows with the data. Text storage is the first. Search, position mapping and candidate ranking follow only when profiling shows the need.
 
-Each engine sits behind an interface in `pye.implementations.core.interfaces`, so Plugins can't tell which implementation is loaded, and the interface contract tests apply to every implementation. Calls across the boundary are coarse: one call per edit batch or per search, never one per character. Engines work on immutable text snapshots, so they can release the GIL and run on worker threads while the asyncio loop remains the only writer.
+Each engine sits behind a core-internal interface, so Plugins can't tell which implementation is loaded and the same contract tests cover both. Calls are coarse, per edit batch or search and never per character, and engines work on immutable snapshots so they can release the GIL while the asyncio loop stays the only writer. The Rust code is one crate, built by Maturin into the `pye` package.
 
-The Rust code is one crate, `native/`, built by Maturin as the `pye._native` module of the `pye` package. Installing from source needs a Rust toolchain.
+Shared values are defined once in protobuf, generated for both languages with local plugins only, and checked in. Rust reads the Python dataclasses of the same name field by field, so nothing is serialized on an in-process call; protobuf bytes appear only on the Client wire. The dataclasses stay what Plugins see, and a test keeps their fields in step with the schema.
 
-Structured values that both languages use are defined once, in `proto/pye/v1`, and `buf generate` produces the bindings for both sides. Generated code is checked in, and generation uses local plugins only, so schemas never leave the machine.
-
-Nothing is serialized on a call into Rust. The generated Rust types for text values also derive PyO3's `FromPyObject`, so Rust reads the Python dataclasses of the same names field by field. Those dataclasses in `pye.interfaces` remain what Plugins see, because they validate their invariants and are immutable and hashable. A test compares their fields with the protobuf descriptors so the two can't drift. Protobuf bytes are used only on the Client wire (ADR 0001).
-
-A Rust panic reaches Python as PyO3's `PanicException`, which is a `BaseException` and would skip the error isolation promised for Commands and Event callbacks, taking the core and its unsaved Buffers down. Every function exposed to Python therefore catches panics and raises an ordinary exception, and the crate is never built with `panic = "abort"`.
+A Rust panic reaches Python as a `BaseException`, which would skip the error isolation around Commands and Event callbacks and take unsaved Buffers down with the core. Exposed functions catch panics and raise ordinary exceptions instead, and the crate never aborts on panic.
 
 ## Considered options
 
-- **A Rust core that embeds Python** (the Emacs C-and-Lisp shape). Rejected: whatever lives in Rust is out of reach of user code unless deliberately exposed, and every Plugin callback would cross the language boundary on the per-keystroke path.
-- **Protobuf bytes across the in-process boundary.** One schema, but an encode and decode on every call, including small hot ones such as mapping a position. Rejected for the direct-read approach above, which keeps the single schema without the cost.
-- **Hand-written PyO3 types with no schema.** Rejected: each shape would be written twice with nothing to catch drift.
-- **A separate optional native package with a silent Python fallback.** Rejected: a fallback hides performance regressions. The Python reference implementation of each engine stays selectable by an explicit switch, for tests and for patching from `init.py`.
+- **A Rust core embedding Python**, as Emacs embeds Lisp in C: anything in Rust would be out of the user's reach unless deliberately exposed, and every Plugin callback would cross languages on each keystroke.
+- **Protobuf bytes across the in-process boundary**: one schema, but an encode and decode on every call, including tiny hot ones.
+- **Hand-written PyO3 types**: every shape written twice, with nothing to catch drift.
+- **An optional native package with a silent Python fallback**: it would hide performance regressions. The Python reference engine stays available behind an explicit switch, for tests and for `init.py`.
 
 ## Consequences
 
-- The build is locked to `native/Cargo.lock`, the module uses Python's stable ABI so one build serves every Python from 3.13 up, and the code generators are pinned to exact versions.
-- If profiling shows per-keystroke cost is dominated by Frame building or drawing, that piece moves to Rust (or the Client is rewritten in Rust) under this same rule; the core does not.
+- Building from source needs a Rust toolchain. Builds use the lockfile and Python's stable ABI, so one build serves 3.13 and up, and code generators are pinned.
+- If profiling shows Frame building or drawing dominates per-keystroke cost, that piece moves to Rust under the same rule. The core does not.

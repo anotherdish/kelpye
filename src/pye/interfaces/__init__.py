@@ -3,7 +3,7 @@
 Settings the core itself declares.
 
 - ``text``: text, Selections, Buffers, decorations
-- ``ui``: Views, keys, prompts, styles, the Client contract
+- ``ui``: Views, Embeds, keys, prompts, styles, the Client contract
 - ``hosts``: Locations, Hosts, Workspaces
 - ``config``: Scopes and Settings
 - ``runtime``: Commands, Events, Extensions, the Plugin API

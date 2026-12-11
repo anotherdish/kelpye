@@ -1,27 +1,39 @@
-"""The Client contract, as core-side types (ADR 0001).
+"""The Client contract, as core-side types (ADR 0001, ADR 0010).
 
 ``proto/pye/v1/editor.proto`` is the wire form of these types. The two are
-converted only at the transport boundary. Clients such as the Textual TUI
+converted only at the transport boundary. Clients such as the desktop Client
 are launchers that attach through ``Core``; they aren't Plugins.
 
 Input loop:
 
-- Inputs are handled one at a time, in order. The loop waits for each
-  command, except that a command waiting on Prompt or Keyboard lets later
-  inputs through to the prompt or capture.
+- Inputs (``ClientInput``) are handled one at a time, in order. The loop
+  waits for each command, except that a command waiting on Prompt or
+  Keyboard lets later inputs through to the prompt or capture.
 - C-g cancels the running command's task.
 - ``Frame.last_input_seq`` means every input up to and including that
   sequence number has been fully handled.
 - A ``Mouse`` is turned into a mouse key (see ``keymap.KeyChord``) and
   dispatched like a key, through captures and then the Keymaps of the View
   under the pointer. The core works out what was hit; Clients send only
-  screen cells. Drags are latest-wins: if several are waiting, only the
-  newest is handled. A Mouse outside the screen is dropped.
-- A ``Paste`` runs the command named by ``core_settings.PASTE_COMMAND`` with ``text=``.
+  Cells. Drags are latest-wins: if several are waiting, only the newest is
+  handled. A Mouse outside the window is dropped.
+- A ``TextInput`` runs the command named by ``core_settings.TEXT_INPUT_COMMAND``
+  with ``text=``. A ``CloseRequested`` runs ``core_settings.CLOSE_COMMAND``.
+- A ``WindowFocus`` publishes ``WindowFocusChanged``.
 
-Text safety. Text can come from untrusted files, file names and remote
-hosts, so every string in every ``ServerOutput`` is made safe once, where it
-leaves the core (``Session.output``), for both transports:
+Reports (``ClientReport``) are about Embeds, Tunnels and the clipboard. They
+aren't numbered and are handled outside the input loop, so a busy command
+never holds up a Page's messages or an asset download.
+
+Keys always come to the core first. During Pass-through
+(``Frame.pass_through``) the Client checks each key against the escape
+chords and sends a match to the core as a ``Key``; every other key goes to
+the Embed. Pointer input over a Page or a Browser goes to its web view, and
+a press is also sent as a ``Mouse`` so the core can focus the View.
+
+Text safety. Text can come from untrusted files, file names, web pages and
+remote hosts, so every string in every ``ServerOutput`` is made safe once,
+where it leaves the core (``Session.output``), for both transports:
 
 - C0 controls, DEL and C1 controls become caret notation such as ``^[``
   (the core has already expanded tabs).
@@ -29,16 +41,17 @@ leaves the core (``Session.output``), for both transports:
 - Bidirectional-override and zero-width characters are shown visibly, as
   ``<U+202E>``, so text can't be displayed differently from what it is.
 
-``Clipboard.text`` is the one exception: it is delivered unchanged, capped
-at ``MAX_CLIPBOARD_BYTES``, and a Client must hand it to the terminal
-encoded (OSC 52 base64), never written raw.
+The exceptions are delivered unchanged: ``Clipboard.text``, capped at
+``MAX_CLIPBOARD_BYTES``; asset, Screencast and Tunnel bytes; and
+``EmbedPost.json``, which only a Page's script reads.
 
-The core keeps every message under ``MAX_MESSAGE_BYTES`` by truncating run
-text, so a Client never has to drop a session over an oversized Frame.
+The core keeps every message under ``MAX_MESSAGE_BYTES``: it truncates run
+text, and sends assets in chunks of at most ``CHUNK_BYTES``. A Client must
+do the same with what it sends.
 
-The core computes all geometry. Positions and sizes are in terminal cells,
-with wide characters taking two, and are absolute screen coordinates unless
-stated otherwise.
+The core computes all geometry. Positions and sizes are in Cells of the
+Client's base font, with wide characters taking two, and are absolute
+window coordinates unless stated otherwise.
 """
 
 from __future__ import annotations
@@ -49,44 +62,78 @@ from enum import StrEnum
 from pathlib import Path
 from typing import NewType, Protocol
 
-from pye.interfaces.ui.keymap import Key, Mod
+from pye.interfaces.ui.embed import BrowserAction, BrowserState, EmbedId, EmbedInput, EmbedKind
+from pye.interfaces.ui.keymap import Key, KeyChord, Mod
 from pye.interfaces.ui.view import ViewId
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 MAX_CLIPBOARD_BYTES = 1024 * 1024
+CHUNK_BYTES = 256 * 1024
+"""The most asset or Tunnel bytes in one message. A Frame never waits behind
+more than one chunk.
+"""
 
 ClientId = NewType("ClientId", str)
+TunnelId = NewType("TunnelId", int)
 
 
-# --- client → core -----------------------------------------------------------
+# --- client → core: inputs ---------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
 class Hello:
-    """What the Client's terminal can do. ``colors`` is 16, 256 or
-    16777216. ``dark`` is whether the background is dark, or None if the
-    Client can't tell.
+    """The Client's window and what it can show.
+
+    ``width`` and ``height`` are in Cells. ``cell_width`` and
+    ``cell_height`` are the size of one Cell in logical pixels, and
+    ``scale`` is device pixels per logical pixel. ``dark`` is whether the
+    desktop prefers a dark appearance, or None if the Client can't tell.
+    ``embeds`` is the Embed kinds it can draw; for any other kind the core
+    shows the Embed's text alternative.
     """
 
     protocol_version: int
     client_name: str
     width: int
     height: int
-    kitty_keys: bool  # whether the Client can distinguish C-i from tab, etc.
-    colors: int = 16
+    cell_width: float
+    cell_height: float
+    scale: float = 1.0
     dark: bool | None = None
+    embeds: frozenset[EmbedKind] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
 class Resize:
+    """Sent when the window, the font metrics or the scale change. Applying
+    a new ``Frame.font`` normally leads to one.
+    """
+
     width: int
     height: int
+    cell_width: float
+    cell_height: float
+    scale: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
-class Paste:
+class TextInput:
+    """Text committed by an input method, which isn't a single key press."""
+
     text: str
+
+
+@dataclass(frozen=True, slots=True)
+class WindowFocus:
+    focused: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CloseRequested:
+    """The user asked the window system to close the window. The Client
+    keeps it open until the core sends ``Exit``.
+    """
 
 
 class MouseKind(StrEnum):
@@ -112,25 +159,182 @@ class Mouse:
     mods: Mod = Mod.NONE
 
 
-type ClientInput = Key | Mouse | Resize | Paste
+type ClientInput = Key | Mouse | Resize | TextInput | WindowFocus | CloseRequested
 
 
-# --- core → client -----------------------------------------------------------
+# --- client → core: reports --------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ClipboardText:
+    """The answer to a ``ClipboardRead``. ``text`` is None if the clipboard
+    holds no text or is larger than ``MAX_CLIPBOARD_BYTES``.
+    """
+
+    request: int
+    text: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AssetRequest:
+    """Ask for part of an asset the Client doesn't have. The core answers
+    with an ``AssetChunk`` or an ``AssetError``. It serves only hashes named
+    in an ``EmbedOpen`` it sent to this Client. A Client keeps at most two
+    requests outstanding.
+    """
+
+    sha256: str
+    offset: int
+    length: int  # at most CHUNK_BYTES
+
+
+@dataclass(frozen=True, slots=True)
+class EmbedReady:
+    """The instance is showing the content of ``revision``."""
+
+    embed: EmbedId
+    view: ViewId
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class EmbedGone:
+    """The Client ended an instance by itself: its web view crashed, or it
+    broke a limit. The core shows the text alternative there.
+    """
+
+    embed: EmbedId
+    view: ViewId
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class EmbedMessage:
+    """A Page's script called ``pye.post``. ``json`` is the encoded message."""
+
+    embed: EmbedId
+    view: ViewId
+    json: str
+
+
+@dataclass(frozen=True, slots=True)
+class EmbedLink:
+    """The user clicked a link in a Page. The Page didn't navigate."""
+
+    embed: EmbedId
+    view: ViewId
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
+class EmbedInputReport:
+    """Input for a Screencast during Pass-through."""
+
+    embed: EmbedId
+    view: ViewId
+    input: EmbedInput
+
+
+@dataclass(frozen=True, slots=True)
+class BrowserReport:
+    """A Browser instance's state changed."""
+
+    embed: EmbedId
+    view: ViewId
+    state: BrowserState
+
+
+class BrowserAskKind(StrEnum):
+    DOWNLOAD = "download"
+    PERMISSION = "permission"
+
+
+@dataclass(frozen=True, slots=True)
+class BrowserAsk:
+    """A Browser instance wants to download a file or use a permission such
+    as the camera. The Client waits for a ``BrowserAnswer`` and refuses if
+    none comes. ``detail`` is the file name or the permission's name.
+    """
+
+    request: int
+    embed: EmbedId
+    view: ViewId
+    kind: BrowserAskKind
+    origin: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
+class TunnelListening:
+    """The answer to a ``TunnelListen``. ``port`` is the loopback port the
+    Client is listening on, or None if it couldn't listen.
+    """
+
+    tunnel: TunnelId
+    port: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class TunnelConnected:
+    """A local program connected to the Tunnel's port. ``conn`` numbers the
+    connection within the Tunnel.
+    """
+
+    tunnel: TunnelId
+    conn: int
+
+
+@dataclass(frozen=True, slots=True)
+class TunnelData:
+    """Bytes for one Tunnel connection, in either direction, at most
+    ``CHUNK_BYTES``. Each side stops reading its socket while its outgoing
+    queue is full, so a fast sender can't grow memory without limit.
+    """
+
+    tunnel: TunnelId
+    conn: int
+    data: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class TunnelClosed:
+    """One Tunnel connection ended, in either direction."""
+
+    tunnel: TunnelId
+    conn: int
+
+
+type ClientReport = (
+    ClipboardText
+    | AssetRequest
+    | EmbedReady
+    | EmbedGone
+    | EmbedMessage
+    | EmbedLink
+    | EmbedInputReport
+    | BrowserReport
+    | BrowserAsk
+    | TunnelListening
+    | TunnelConnected
+    | TunnelData
+    | TunnelClosed
+)
+
+
+# --- core → client: Frames ---------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
 class ResolvedStyle:
-    """A concrete style, with every face already applied. A None colour is
-    the terminal's own default. Clients only reduce colours to what their
-    terminal supports.
+    """A concrete style, with every face already applied. Colours are
+    ``"#rrggbb"``. The core has already swapped them for a reversed face.
     """
 
-    fg: str | None = None
-    bg: str | None = None
+    fg: str
+    bg: str
     bold: bool = False
     italic: bool = False
     underline: bool = False
-    reverse: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,22 +355,41 @@ class Rect:
 
 @dataclass(frozen=True, slots=True)
 class Line:
-    """One visible row. ``runs`` cover only the visible columns; Selections,
-    secondary cursors and Virtual Text are already applied. ``gutter`` is
-    padded by the core to exactly the View's ``gutter_width`` cells.
+    """One visible line of text, drawn at ``row`` within the View's area.
+    Rows between Lines are reserved for Embeds. ``runs`` cover only the
+    visible columns; Selections, secondary cursors and Virtual Text are
+    already applied. ``gutter`` is padded by the core to exactly the View's
+    ``gutter_width`` cells.
     """
 
+    row: int
     number: int  # Buffer line index
     runs: tuple[Run, ...]
     gutter: tuple[Run, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
+class EmbedPlacement:
+    """Where to draw one instance: the instance of ``embed`` in this View.
+
+    ``area`` is the instance's whole rectangle; its ``top`` and ``left``
+    can be negative or beyond the View when it is partly scrolled out.
+    Draw only the part inside ``clip``. The Client never draws an Embed
+    outside ``clip``.
+    """
+
+    embed: EmbedId
+    area: Rect
+    clip: Rect
+
+
+@dataclass(frozen=True, slots=True)
 class ViewFrame:
     """Everything needed to draw one View. Fill ``area`` with
-    ``Frame.styles[base]``, then draw each Line: its gutter in the first
-    ``gutter_width`` cells and its runs after them, clipped to ``area``.
-    The mode line, if there is one, is the last row of ``area``.
+    ``Frame.styles[base]``, then draw each Line at its row: its gutter in
+    the first ``gutter_width`` cells and its runs after them, clipped to
+    ``area``. Then draw ``embeds``. The mode line, if there is one, is the
+    last row of ``area``.
     """
 
     view: ViewId
@@ -175,6 +398,7 @@ class ViewFrame:
     lines: tuple[Line, ...]  # top to bottom
     gutter_width: int = 0
     mode_line: tuple[Run, ...] | None = None
+    embeds: tuple[EmbedPlacement, ...] = ()
 
 
 class CursorShape(StrEnum):
@@ -185,8 +409,8 @@ class CursorShape(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Cursor:
-    """The terminal cursor: the active View's primary cursor. Other cursors
-    are drawn by the core as the ``cursor-secondary`` face.
+    """The active View's primary cursor. Other cursors are drawn by the
+    core as the ``cursor-secondary`` face.
     """
 
     row: int
@@ -197,8 +421,9 @@ class Cursor:
 @dataclass(frozen=True, slots=True)
 class Bar:
     """Something the core draws around Views: a separator line, a row of
-    tabs, or a title row. Fill ``area`` with ``Frame.styles[style]``, then
-    draw ``runs`` from its top-left cell, clipped to ``area``.
+    tabs, a title row, an owner label, or a Browser's address row. Fill
+    ``area`` with ``Frame.styles[style]``, then draw ``runs`` from its
+    top-left cell, clipped to ``area``.
     """
 
     area: Rect
@@ -207,11 +432,35 @@ class Bar:
 
 
 @dataclass(frozen=True, slots=True)
-class Frame:
-    """A complete snapshot. A Client can draw it without having seen any
-    earlier output, and needs no knowledge of Layouts, faces or prompts.
+class Font:
+    """The base font, from ``core_settings.FONT_FAMILY`` and ``FONT_SIZE``.
+    The Client substitutes a monospace font if it doesn't have the family.
+    """
 
-    Draw order: ``views``, ``bars``, ``floats`` (in order), ``echo``.
+    family: str
+    size: float  # points
+
+
+@dataclass(frozen=True, slots=True)
+class PassThrough:
+    """Keys go to this instance. A key matching one of ``escape`` is sent
+    to the core as a ``Key`` and not to the Embed. ``escape`` always
+    includes C-g.
+    """
+
+    embed: EmbedId
+    view: ViewId
+    escape: tuple[KeyChord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Frame:
+    """A complete snapshot of the text and the arrangement. A Client can
+    draw it without having seen any earlier Frame, and needs no knowledge
+    of Layouts, faces or prompts.
+
+    Draw order: ``views``, ``bars``, ``floats`` (in order), ``echo``. A
+    Floating View is drawn above every Embed beneath it.
 
     - ``views`` holds only Views that are showing; a View behind another
       tab is left out.
@@ -222,9 +471,12 @@ class Frame:
     - ``active`` is the View that has focus. It may be in ``views``,
       ``floats`` or ``echo``.
     - ``cursor`` is None when the cursor is hidden or off screen.
+    - An Embed named in a placement has been opened by an earlier
+      ``EmbedOpen``. An instance with no placement in this Frame is hidden,
+      not ended: it keeps its state until ``EmbedClose``.
 
     A new Frame is scheduled by any state change visible through the
-    interfaces (text, Selections, scroll, layers, Settings, prompt).
+    interfaces (text, Selections, scroll, layers, Embeds, Settings, prompt).
     """
 
     frame_id: int
@@ -233,16 +485,152 @@ class Frame:
     views: tuple[ViewFrame, ...]
     echo: ViewFrame
     active: ViewId
+    font: Font
     bars: tuple[Bar, ...] = ()
     floats: tuple[ViewFrame, ...] = ()  # hidden floats are left out
     cursor: Cursor | None = None
+    pass_through: PassThrough | None = None
+
+
+# --- core → client: everything else ------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
 class Clipboard:
-    """Sent once per ``set_clipboard`` call, separately from Frames."""
+    """Put ``text`` on the system clipboard. Sent once per ``set_clipboard`` call."""
 
     text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ClipboardRead:
+    """Ask for the system clipboard's text; answered by ``ClipboardText``."""
+
+    request: int
+
+
+@dataclass(frozen=True, slots=True)
+class AssetRef:
+    """One asset of an Embed. ``sha256`` is lowercase hex. A Client may keep
+    assets it has fetched, keyed by hash, and must check the hash of
+    anything it uses.
+    """
+
+    path: str
+    sha256: str
+    size: int
+    media_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class EmbedOpen:
+    """Declare an Embed, or replace its content when ``revision`` is higher
+    than the one the Client has. Sent before any Frame that places it, and
+    again to a Client that attaches later.
+
+    - IMAGE: ``assets`` holds the image at ``entry``.
+    - PAGE: ``assets`` are its files and ``entry`` is loaded first.
+      ``scripts`` says whether scripts run and the channel exists.
+    - BROWSER: ``url`` is where a new instance starts. On a higher
+      revision, existing instances navigate to it.
+    - SCREENCAST: no assets; pictures arrive as ``ScreencastFrame``.
+
+    ``label`` is set for an Embed from a labelled owner. The core draws the
+    label itself, outside the Embed; a Client uses it only for the
+    instance's accessible name.
+    """
+
+    embed: EmbedId
+    revision: int
+    kind: EmbedKind
+    alt: str
+    entry: str = ""
+    assets: tuple[AssetRef, ...] = ()
+    scripts: bool = False
+    url: str = ""
+    label: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EmbedClose:
+    """End the instance of ``embed`` in ``view``, or every instance when
+    ``view`` is None, which also forgets the Embed.
+    """
+
+    embed: EmbedId
+    view: ViewId | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AssetChunk:
+    """Part of an asset, answering an ``AssetRequest``. ``total`` is the asset's size."""
+
+    sha256: str
+    offset: int
+    total: int
+    data: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class AssetError:
+    """The core won't serve this hash to this Client."""
+
+    sha256: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class EmbedPost:
+    """Deliver ``json`` to ``pye.onmessage`` in one Page instance, in the
+    order sent. Sent only after that instance's ``EmbedReady``.
+    """
+
+    embed: EmbedId
+    view: ViewId
+    json: str
+
+
+@dataclass(frozen=True, slots=True)
+class ScreencastFrame:
+    """The newest picture for every instance of a Screencast. Latest-wins,
+    like Frames. ``media_type`` is one of ``embed.IMAGE_TYPES``.
+    """
+
+    embed: EmbedId
+    data: bytes
+    media_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class BrowserCommand:
+    """Act on one Browser instance. ``url`` is set for NAVIGATE."""
+
+    embed: EmbedId
+    view: ViewId
+    action: BrowserAction
+    url: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class BrowserAnswer:
+    """The user's answer to a ``BrowserAsk``."""
+
+    request: int
+    allow: bool
+
+
+@dataclass(frozen=True, slots=True)
+class TunnelListen:
+    """Listen on a loopback port for a new Tunnel; answered by ``TunnelListening``."""
+
+    tunnel: TunnelId
+
+
+@dataclass(frozen=True, slots=True)
+class TunnelStop:
+    """Stop listening and close the Tunnel's connections."""
+
+    tunnel: TunnelId
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,7 +638,28 @@ class Exit:
     reason: str
 
 
-type ServerOutput = Frame | Clipboard | Exit
+type ServerOutput = (
+    Frame
+    | Clipboard
+    | ClipboardRead
+    | EmbedOpen
+    | EmbedClose
+    | AssetChunk
+    | AssetError
+    | EmbedPost
+    | ScreencastFrame
+    | BrowserCommand
+    | BrowserAnswer
+    | TunnelListen
+    | TunnelData
+    | TunnelClosed
+    | TunnelStop
+    | Exit
+)
+"""The core writes these in priority order: ``Exit``, clipboard and Embed
+lifecycle first, then the newest Frame, then everything else in the order
+it was queued, with at most one asset chunk between Frames.
+"""
 
 
 # --- session -----------------------------------------------------------------
@@ -263,9 +672,9 @@ class ProtocolMismatch(Exception):
 class Session(Protocol):
     """One attached Client.
 
-    Inputs are numbered 1, 2, 3, ... in the order they're sent. Frames are
-    latest-wins: a slow Client may skip Frames, but always gets the newest
-    one eventually. Clipboard and Exit are never dropped.
+    Inputs are numbered 1, 2, 3, ... in the order they're sent. Frames
+    and ``ScreencastFrame`` are latest-wins: a slow Client may skip some,
+    but always gets the newest one eventually. No other output is dropped.
     """
 
     @property
@@ -275,15 +684,26 @@ class Session(Protocol):
         """Queue an input and return its sequence number."""
         ...
 
+    async def report(self, report: ClientReport) -> None:
+        """Deliver a report. It isn't numbered and doesn't wait for the
+        input loop. A report that names an Embed, View, Tunnel or request
+        this Client doesn't have is dropped.
+        """
+        ...
+
     def output(self) -> AsyncIterator[ServerOutput]:
-        """Yields the current Frame immediately, then each new output. Ends
+        """Yields an ``EmbedOpen`` for every Embed placed in this Client's
+        Layout and the current Frame, then each new output. Ends
         after Exit, or when the session closes. Everything yielded has had
         the text-safety rules above applied.
         """
         ...
 
     async def close(self) -> None:
-        """Detach this Client. Its Floating Views close; Buffers stay open."""
+        """Detach this Client. Every View in its Layout closes, each
+        publishing ``ViewClosed``, and so do its Embed instances and
+        Tunnels. Buffers stay open.
+        """
         ...
 
 

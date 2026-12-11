@@ -9,6 +9,8 @@ from typing import Any, Protocol
 
 from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.runtime.events import EventId
+from pye.interfaces.hosts.location import HostId
+from pye.interfaces.ui.embed import EmbedInstance
 from pye.interfaces.ui.keymap import Key, Keyboard
 from pye.interfaces.ui.prompt import Prompt
 from pye.interfaces.ui.style import StyledRun
@@ -33,6 +35,7 @@ class Region(StrEnum):
     GUTTER = "gutter"
     MODE_LINE = "mode-line"
     TITLE = "title"  # the View's tab or title row
+    EMBED = "embed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,7 +45,8 @@ class MouseTarget:
     ``pos`` is the nearest Buffer position: on Virtual Text or past the end
     of a line it is the closest real position, and outside the text (mode
     line, title) it is None. ``row`` and ``col`` are cells relative to the
-    View's area.
+    View's area. ``embed`` is set when the region is EMBED; for an
+    ``EmbedBlock``, ``pos`` is the start of its line.
     """
 
     view: View
@@ -50,6 +54,20 @@ class MouseTarget:
     pos: Position | None
     row: int
     col: int
+    embed: EmbedInstance | None = None
+
+
+class Tunnel(Protocol):
+    """A loopback port on a Client's machine that leads to a TCP port on a
+    Host (CONTEXT.md). Any local program can connect to it.
+    """
+
+    @property
+    def local_port(self) -> int: ...
+
+    async def close(self) -> None:
+        """Stop listening and close its connections. Calling it twice does nothing."""
+        ...
 
 
 class ClientContext(Protocol):
@@ -72,17 +90,31 @@ class ClientContext(Protocol):
         ...
 
     @property
-    def colors(self) -> int:
-        """How many colours the Client's terminal has: 16, 256 or 16777216."""
-        ...
-
-    @property
     def dark(self) -> bool | None:
-        """Whether the terminal's background is dark, or None if unknown."""
+        """Whether the Client's desktop prefers a dark appearance, or None if unknown."""
         ...
 
     def set_clipboard(self, text: str) -> None:
         """Ask the Client to put ``text`` on the system clipboard."""
+        ...
+
+    async def read_clipboard(self) -> str | None:
+        """The system clipboard's text, or None if it holds no text or more
+        than ``MAX_CLIPBOARD_BYTES``. Raises PermissionError when called by
+        a labelled owner.
+        """
+        ...
+
+    async def open_tunnel(self, host: HostId, port: int) -> Tunnel:
+        """Open a Tunnel from this Client's machine to ``port`` on the
+        loopback interface of ``host``, so a Browser can reach a server
+        running there. Each connection to it is carried through the core
+        and ``Host.connect_tcp``.
+
+        The Tunnel is owned by the caller and closes when that owner goes
+        away or the Client detaches. Raises HostUnavailable, or OSError if
+        the Client can't listen.
+        """
         ...
 
     def detach(self, reason: str) -> None:

@@ -5,10 +5,12 @@ Everything registered through a Registrar is owned by it and removed when
 its owner is unloaded or detached. Owners never write cleanup code.
 
 Ownership also covers things made through other interfaces. The core tracks
-whose code is running (command functions, Event callbacks, spawned tasks,
-``Extension.attach``, ``Plugin.activate``), and records that owner on every
-Buffer created, Floating View opened and key capture started. They are
-closed with the rest when the owner goes away.
+whose code is running (command functions, Event callbacks, Embed handlers,
+spawned tasks, ``Extension.attach``, ``Plugin.activate``), and records that
+owner on every Buffer created, Floating View opened, key capture started
+and Tunnel opened. They are closed with the rest when the owner goes away.
+A function called directly, including a Service method, runs as its
+caller's owner.
 """
 
 from __future__ import annotations
@@ -21,10 +23,12 @@ from typing import Any, ClassVar, Protocol
 
 from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.ui.decoration import DecorationLayer, ViewDecorator
+from pye.interfaces.ui.embed import Embed, EmbedContent, EmbedHandler
 from pye.interfaces.runtime.events import Callback, Event, Subscription
+from pye.interfaces.runtime.service import ServiceKey
 from pye.interfaces.ui.keymap import Keymap
 from pye.interfaces.hosts.location import HostId
-from pye.interfaces.config.scope import ScopeKind, ScopeRef
+from pye.interfaces.config.scope import Provenance, ScopeKind, ScopePath, ScopeRef
 from pye.interfaces.config.settings import Settings, SettingValues
 from pye.interfaces.ui.view import View
 from pye.interfaces.hosts.workspace import Workspace
@@ -81,6 +85,51 @@ class Registrar(Protocol):
         """
         ...
 
+    def embed(self, content: EmbedContent, handler: EmbedHandler | None = None) -> Embed:
+        """Create an Embed owned by this owner (see ui/embed.py). It shows
+        nothing until it is placed with ``View.set_embed`` or a
+        ``decoration.EmbedBlock``.
+
+        Raises ValueError for the reasons the content's type gives, and
+        PermissionError when a labelled owner asks for a Browser.
+        """
+        ...
+
+    def provide[T](self, key: ServiceKey[T], impl: T) -> None:
+        """Offer ``impl`` as the Service ``key`` at ``self.scope``. An
+        Extension attached to a Buffer serves that Buffer; a Plugin at USER
+        Scope serves everything without a closer provider.
+
+        At one Scope the newest provider wins, and when it goes away the
+        one it replaced is back (the same rule as commands).
+
+        Raises ValueError for a malformed key name, and PermissionError for
+        a labelled owner.
+        """
+        ...
+
+    def service[T](self, key: ServiceKey[T], at: ScopePath | None = None) -> T:
+        """The provider of ``key`` closest along ``at`` (default: the path
+        of ``self.scope``). Raises ServiceUnavailable if there is none.
+
+        Look it up each time it is used, not once in ``activate``: the
+        provider may not be loaded yet, and an object kept after its
+        provider unloads is stale. A Plugin that can't work without a
+        provider names that Plugin in ``Plugin.requires``.
+
+        A call on the result is a plain call, so it runs as the caller's
+        owner: ownership, ``source``, Cause and the limits on a labelled
+        owner all stay the caller's. It doesn't pass through Command
+        Middleware (see ADR 0011 for what that means for agents).
+        """
+        ...
+
+    def provider(self, key: ServiceKey[Any], at: ScopePath | None = None) -> Provenance | None:
+        """Who ``service`` would return right now, for describe commands
+        and provenance views.
+        """
+        ...
+
     def at(self, scope: ScopeRef) -> Registrar:
         """A child Registrar for the same owner at another Scope, e.g. to
         give a popup View its own Keymap. It goes away with the owner, or
@@ -96,20 +145,33 @@ class Registrar(Protocol):
 
     def child(self, name: str, *, label: str | None = None) -> ChildRegistrar:
         """A sub-owner named ``"{owner}:{name}"`` with its own lifetime, for
-        work done on behalf of someone else, such as one agent session.
+        work done on behalf of someone else, such as one Agent Session
+        (ADR 0009).
         Raises ValueError if the name is in use or isn't ``[a-z0-9-]+``.
 
         With ``label`` set, the child is a *labelled* owner: what it puts on
         screen can't pass for the editor's own UI. While it is acting:
 
-        - Every View it opens shows ``label`` in the ``owner-label`` face,
-          which the core draws itself: a title row on a Floating View, or
-          the start of the mode line on a split View.
-        - It can't take focus: ``Layout.float(focus=True)`` and
-          ``Layout.focus`` raise PermissionError. The user can still focus
-          its Views.
+        - Every View it opens, and every View showing one of its Buffers
+          or Embeds, shows ``label`` in the ``owner-label`` face, which the core draws
+          itself and outside the Embed: a title row on a Floating View or
+          above an ``EmbedBlock``, or the start of the mode line on a split
+          View.
+        - It can't take focus: ``Layout.float(focus=True)``,
+          ``Layout.focus`` and ``Keyboard.pass_through`` raise
+          PermissionError. The user can still focus its Views and enter
+          Pass-through into its Embeds.
         - ``ClientContext.message`` text is prefixed with ``label``.
-        - ``Prompt`` and ``Keyboard`` calls raise ``Unattended``.
+        - ``Prompt`` and ``Keyboard`` calls raise ``Unattended``, so it
+          never uses the Echo Area and never reads secret input. It asks
+          the user things in its own labelled Views.
+        - It can't create a Browser, read the clipboard
+          (``ClientContext.read_clipboard``) or cover a View it didn't
+          open (``View.set_embed`` raises PermissionError). It can add an
+          ``EmbedBlock`` to any Buffer, where its label is drawn above it.
+        - It can't provide a Service (``provide`` raises PermissionError),
+          or change ``read_only`` on a Buffer it didn't create
+          (``Buffer.set_read_only`` raises PermissionError).
         """
         ...
 

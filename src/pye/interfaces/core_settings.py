@@ -55,10 +55,14 @@ def _style_from_config(value: Any) -> Style:
 
 # Faces follow the default policy: an untrusted Workspace can't restyle
 # text, e.g. to hide code by making it the background colour.
-FACE_DEFAULT = face("default", Style(), "The base face of Views in the Container tree and the Echo Area.")
+FACE_DEFAULT = face(
+    "default",
+    Style(fg="#d4d4d4", bg="#1e1e1e"),
+    "The base face of Views in the Container tree and the Echo Area. It must set both colours.",
+)
 FACE_SELECTION = face("selection", Style(reverse=True), "Non-empty Selections.")
 FACE_CURSOR_SECONDARY = face(
-    "cursor-secondary", Style(reverse=True), "Cursors other than the terminal cursor."
+    "cursor-secondary", Style(reverse=True), "Cursors other than the primary cursor."
 )
 FACE_MODE_LINE = face("mode-line", Style(reverse=True), "The active View's mode line.")
 FACE_MODE_LINE_INACTIVE = face("mode-line-inactive", Style(), "Other Views' mode lines.")
@@ -70,7 +74,7 @@ FACE_OWNER_LABEL: Setting[Style] = Setting(
     "face.owner-label",
     Style,
     Style(reverse=True, bold=True),
-    "The label the core draws on Views opened by a labelled owner, such as an agent session. "
+    "The label the core draws on Views and Embeds of a labelled owner, such as an Agent Session. "
     "The core ignores this face anywhere a Plugin or config asks for it.",
     workspace="never",
     validate=_style_from_config,
@@ -78,7 +82,7 @@ FACE_OWNER_LABEL: Setting[Style] = Setting(
 FACE_UNSAFE = face("unsafe", Style(reverse=True), "Characters shown in caret or <U+...> notation.")
 
 CURSOR_SHAPE: Setting[CursorShapeName] = Setting(
-    "ui.cursor_shape", str, "block", "The terminal cursor's shape.", workspace="always",
+    "ui.cursor_shape", str, "block", "The primary cursor's shape.", workspace="always",
     validate=lambda v: _one_of(v, ("block", "bar", "underline")),
 )
 
@@ -100,8 +104,31 @@ PROMPT_RANK: Setting[Ranker | None] = Setting(
 PROMPT_MAX_CANDIDATES: Setting[int] = Setting(
     "prompt.max_candidates", int, 200, "The most candidates a prompt keeps after ranking.", workspace="never"
 )
-PASTE_COMMAND: Setting[str] = Setting(
-    "input.paste_command", str, "insert-text", "Command run with text=... for a Client Paste.", workspace="never"
+FONT_FAMILY: Setting[str] = Setting(
+    "ui.font_family", str, "monospace", "The base font. Resolved at USER Scope: one font per Client.", workspace="never"
+)
+FONT_SIZE: Setting[float] = Setting(
+    "ui.font_size", float, 11.0, "The base font's size in points.", workspace="never"
+)
+TEXT_INPUT_COMMAND: Setting[str] = Setting(
+    "input.text_command", str, "insert-text", "Command run with text=... for a Client TextInput.", workspace="never"
+)
+CLOSE_COMMAND: Setting[str] = Setting(
+    "input.close_command", str, "detach-client", "Command run when the user closes a Client's window.", workspace="never"
+)
+PASS_THROUGH_ESCAPE: Setting[tuple[str, ...]] = Setting(
+    "input.pass_through_escape",
+    tuple,
+    ("C-g",),
+    "Key chords that end Pass-through, in parse_keys notation. C-g always does.",
+    workspace="never",
+)
+EMBEDS_MAX_WEB_VIEWS: Setting[int] = Setting(
+    "embeds.max_web_views",
+    int,
+    16,
+    "The most Page and Browser instances a Client shows at once. The rest show their text alternative.",
+    workspace="never",
 )
 FILES_MAX_SIZE: Setting[int] = Setting(
     "files.max_size", int, 50 * 1024 * 1024, "Files larger than this need confirmation to open.", workspace="never"

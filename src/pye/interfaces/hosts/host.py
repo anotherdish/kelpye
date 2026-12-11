@@ -97,6 +97,20 @@ class Process(Protocol):
     async def kill(self) -> None: ...
 
 
+class ByteStream(Protocol):
+    """A two-way stream of bytes, such as a TCP connection."""
+
+    async def read(self, max_bytes: int) -> bytes:
+        """Up to ``max_bytes``; empty at end of stream."""
+        ...
+
+    async def write(self, data: bytes) -> None: ...
+
+    async def close(self) -> None:
+        """Calling it twice does nothing."""
+        ...
+
+
 type Expect = FileStat | Literal["absent"] | None
 
 
@@ -161,8 +175,18 @@ class Host(Protocol):
         """
         ...
 
+    async def connect_tcp(self, port: int) -> ByteStream:
+        """Connect to ``port`` on this Host's loopback interface, as seen
+        from the Host itself. Used for Tunnels.
+
+        Only loopback: a Host can't be used to reach other machines on its
+        network. Raises ConnectionRefusedError if nothing is listening, and
+        ValueError for a port outside 1-65535.
+        """
+        ...
+
     async def close(self) -> None:
-        """Close the Host, ending its watches and killing its processes.
+        """Close the Host, ending its watches, connections and killing its processes.
         Calling it twice does nothing.
         """
         ...
