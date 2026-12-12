@@ -7,7 +7,7 @@ An editor in the spirit of Emacs, written in Python. It has a small, headless co
 ### Text
 
 **Buffer**:
-Text being edited, plus its undo history, its decorations and an optional Location it was loaded from. A read-only Buffer can still be changed by its writer, the owner that created it.
+Text being edited, plus its undo history, its decorations and an optional Location it was loaded from. A read-only Buffer can still be changed by its owner, the code that created it; those changes aren't undo steps.
 _Avoid_: document, file (a file is what a Location points to), special buffer, virtual document
 
 **Position**:
@@ -23,12 +23,16 @@ The ordered Selections of one View. One of them is the primary Selection.
 _Avoid_: cursors, multi-cursor
 
 **Edit Group**:
-A set of text edits applied, undone and redone as one unit. One Command run produces one Edit Group.
+A set of text edits applied, undone and redone as one unit. A Command run makes at most one Edit Group per Buffer it edits, and nested runs join it.
 _Avoid_: transaction, change
 
 **Undo Tree**:
 A Buffer's history of Edit Groups. Undoing and then editing starts a new branch, so no history is ever lost.
 _Avoid_: undo ring, undo stack
+
+**Undo Step**:
+What one undo or redo moves over: an Edit Group, or a run of Edit Groups that one actor made in one View while an Undo Hold lasted, such as a vim insert session.
+_Avoid_: open group, amalgamation
 
 **Decoration Layer**:
 A named set of annotations over a Buffer, owned by one plugin: styled ranges, Virtual Text, gutter marks and Embeds in rows reserved between lines. They move as the text is edited.
@@ -81,7 +85,7 @@ An Embed showing a live picture of something running elsewhere, such as the Agen
 _Avoid_: stream, remote view, mirror
 
 **Pass-through**:
-A state the user enters in which keys go to one Embed, not to Keymaps, until an escape key ends it.
+A state the user enters in which keys go to one Embed, not to Keymaps, until an escape key ends it or focus moves to another View.
 _Avoid_: mode, edit mode, focus
 
 **Face**:
@@ -89,12 +93,20 @@ A named style, such as `keyword` or `selection`. Plugins style text by Face name
 _Avoid_: highlight group, style class, token type
 
 **Prompt**:
-The core's way of asking the user for input, such as a file name or a choice from candidates. While a prompt is active, its input is a one-line Buffer shown in a prompt View in the Echo Area, and a plugin draws its candidates.
+The core's way of asking the user for input, such as a file name or a choice from candidates, optionally several marked candidates and a named action. While a prompt is active, its input is a one-line Buffer shown in a prompt View in the Echo Area, and a plugin draws its candidates. The prompt View takes the Key State a Plugin chooses, so with evil it opens in insert state and has a normal state too.
 _Avoid_: minibuffer, input box
 
-**Key Capture**:
-A temporary keymap that one Client checks before its Scope chain. Commands like incremental search and the numeric prefix use it, and it ends when a key it doesn't handle arrives.
-_Avoid_: transient map, mode
+**Transient Keymap**:
+A temporary keymap that one Client checks before its Scope chain. Commands like incremental search, C-u and reading a single key use it. It ends when a key it doesn't handle arrives, on C-g, when focus moves, or after one use if it is one-shot.
+_Avoid_: key capture, overriding map, mode
+
+**Key State**:
+A name a View carries, such as `normal` or `insert`, chosen by Plugins. Keymaps bound for a View's Key State are checked before its stateless Keymaps at each Scope.
+_Avoid_: mode, evil state, editing mode
+
+**Pending Arguments**:
+Named values, such as a count or a register, that one command leaves for the next command run from input on the same View. They are kept with any keys typed so far, belong to the actor that left them, and are cleared by C-g, an unbound key, a focus change, a Key State change or input from a different actor.
+_Avoid_: prefix argument, numeric argument, operator state
 
 **Echo Area**:
 The rows at the bottom of a Client's screen that show the latest message or the active Prompt.
@@ -107,6 +119,10 @@ _Avoid_: screen, render (and not Emacs's "frame")
 **Client**:
 A frontend process or task connected to the core. It receives Frames and sends input.
 _Avoid_: UI, frontend instance
+
+**Wire**:
+The user-only Unix socket that carries a Client's messages to and from a core in another process, as length-prefixed protobuf. One connection is one Client.
+_Avoid_: transport (that is a Host's byte stream), RPC, gRPC
 
 ### Scopes and behaviour
 
@@ -126,20 +142,32 @@ A Setting's rule for whether a Workspace's config may set it: never, only once t
 _Avoid_: dangerous setting, safe setting
 
 **Plugin**:
-A unit of trusted Python code that is installed and enabled explicitly, and loaded once per process. It registers Commands, Settings, Event types and Extension classes.
+A unit of trusted Python code that is installed and enabled explicitly, and loaded once per process. It registers Commands, Settings, Event types and Extension classes. Configuration enables a Plugin by importing its class and passing it to `api.enable`; installed Plugins are listed by name through their entry points without being imported. Its `name` identifies it once enabled and prefixes its Settings.
 _Avoid_: package, module, mode
+
+**System Init**:
+`system-init.py`, the configuration shipped in the core package: it enables the bundled Plugins and binds whole-Plugin defaults such as the `SPC` leader. The user's `init.py` runs it with `api.system_init()` and overrides what it likes; without that call the core stays bare.
+_Avoid_: default plugins, built-in config
 
 **Extension**:
 An instance of a class provided by a plugin, attached to one Scope. While attached, it contributes keymaps, event subscriptions, Decoration Layers and Setting values to that Scope. Its configuration is a set of Settings named after it.
 _Avoid_: major mode, minor mode, feature
 
 **Service**:
-A typed object that a Plugin or Extension provides at a Scope for other Plugins to call, found by name through the Scope chain.
-_Avoid_: export, token, hook, API
+An object that a Plugin or Extension provides at a Scope for other Plugins to call, found by its interface (an abstract class it implements) through the Scope chain.
+_Avoid_: export, token, hook, API, service key
 
-**Labelled Owner**:
-A sub-owner of a plugin, such as an Agent Session, whose Views, Buffers and Embeds the core marks with a label so they can't pass for the editor's own UI. It can't take focus or ask for secret input.
-_Avoid_: sandbox, guest, untrusted plugin
+**Owner Label**:
+A display name the core draws on everything a sub-owner shows, such as an Agent Session's Views, Embeds, messages and prompts, so it can't pass for the editor's own UI. Sub-owners inherit it. It is provenance, not a limit: a labelled owner can do whatever any other owner can.
+_Avoid_: sandbox, guest, untrusted plugin, labelled owner
+
+**Actor**:
+Whose behalf code runs on: the innermost sub-owner acting, otherwise the owner whose code is running. The actor is the `source` of Events and Command runs. A Command's function runs as the Plugin that registered it, but its run's actor is whoever asked.
+_Avoid_: caller, principal, user (unless it is the `user` Plugin)
+
+**Attachment**:
+An Extension attached to a Scope directly by an owner, without an Activation Rule, for as long as that owner needs it, such as a Picker's keys on the prompt View while the picker is open. It ends when closed, when the owner goes away or when the Scope closes.
+_Avoid_: manual attach, temporary extension
 
 **Activation Rule**:
 A condition that attaches an Extension to a Scope, for example "every buffer whose location matches `*.py`".
@@ -158,22 +186,52 @@ A named, ordered spot where plugins can change data before the core acts on it, 
 _Avoid_: before-hook, filter
 
 **Keymap**:
-A mapping from key sequences to Commands, attached to a Scope.
+A set of Key Binds and Key Prefixes, attached to a Scope and optionally to one Key State. Its default Command handles printable keys and typed text that it doesn't bind.
 _Avoid_: bindings table
+
+**Key Bind**:
+A key sequence that runs a Command by name, optionally with fixed arguments. It has no label of its own: displays show the Command's label, else the first line of its docstring.
+
+**Key Prefix**:
+A name for a key prefix in which-key displays, such as `SPC f` → `file`. It isn't a binding.
+
+### Finding and picking
+
+**Picker**:
+An Extension class that finds Entries for a query and acts on the ones the user picks, such as files, Buffers or commands. findandpick lists every registered Picker, from any Plugin. Its Config, including the keys it adds while open, is a set of Settings named after it.
+_Avoid_: finder (that is its search), source, telescope, picker plugin
+
+**Entry**:
+One thing a Picker found: a label to show and match, a value, and optionally a Location with a line and column.
+_Avoid_: result, item, candidate (a Candidate is what the Prompt shows for it)
+
+**Finder**:
+One run of a Picker's search, streaming Entries until it ends or is closed. Closing it stops its work, such as killing `rg`. A live Picker runs its finder again for each query; the others run it once and the Prompt ranks what it found.
+_Avoid_: search job, query
+
+**Refine**:
+Freezing a picker's current results and filtering them again with a new fuzzy query, without running the finder.
+_Avoid_: narrow, filter mode
+
+**Export Buffer**:
+A read-only Buffer holding a picker's marked Entries, or all its results, one `path:line:col: text` line each, that the user can step through from any View.
+_Avoid_: quickfix list, results buffer, location list
+
+### Layers
+
+**Configuration**:
+What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions can't change it.
+_Avoid_: settings layer, preferences
+
+**Runtime**:
+Everything a running core does with its Configuration: Buffers, edits and saves, Views, Commands, Services, prompts, Embeds, the Browser, processes on Hosts and profiling. Agent Sessions can do everything here that the user can.
+_Avoid_: session state, live layer
 
 ### Agents
 
 **Agent Session**:
-One connected LLM agent, from when it attaches until it is stopped. It is a Labelled Owner, so everything it does or shows is attributed to it.
+One connected LLM agent, from when it attaches until it is stopped. Its sub-owner carries an Owner Label, so everything it does or shows is attributed to it. It can do anything in the Runtime that the user can, and nothing to the Configuration.
 _Avoid_: agent, bot, conversation
-
-**Access Level**:
-How much an Agent Session may do: observe, assist or full. The user chooses it.
-_Avoid_: mode, tier, permission mode, role
-
-**Grant**:
-A remembered decision by the user that lets one agent, in one Workspace, use an Access Level or open a web origin without being asked again.
-_Avoid_: permission, approval, allowlist entry
 
 **Inbox**:
 An Agent Session's queue of things that happened to what it made, such as a message from its Page or a Takeover, which the agent reads when it next asks.
@@ -201,6 +259,14 @@ _Avoid_: listener, handler, hook function
 The Command run or Event that directly led to an Event. Following causes back gives an Event's provenance.
 _Avoid_: parent, trigger
 
+**Span**:
+A timed piece of work attributed to the owner whose code ran, such as one Command run or one Event delivery. Spans are recorded only while profiling is on, carry names and durations but never content, and link to Events by id.
+_Avoid_: trace, timing, measurement
+
+**Profile**:
+The Spans recorded between starting and stopping profiling, and the questions asked of them: what cost the most, and which inputs were slowest.
+_Avoid_: trace log, benchmark
+
 ### Hosts and locations
 
 **Host**:
@@ -223,7 +289,7 @@ A way of opening a byte stream to a command on a Host, such as ssh or `docker ex
 _Avoid_: connection, tunnel
 
 **Tunnel**:
-A connection from the Client's machine to a TCP port on a Host, carried through the core.
+A loopback port on the Client's machine whose connections lead to a TCP port on a Host's loopback interface, carried through the core under a per-connection window.
 _Avoid_: port forward, proxy
 
 **Host Protocol**:

@@ -22,7 +22,8 @@ class Workspaces(Protocol):
         publish ``WorkspaceOpened``.
 
         Values the file sets are subject to each Setting's ``WorkspacePolicy``:
-        most stay inactive until the Workspace is trusted, and it can't bind keys. Opening an open Workspace returns the existing one.
+        most stay inactive until the Workspace is trusted, and it can't bind
+        keys. Opening an open Workspace returns the existing one.
         """
         ...
 
@@ -42,6 +43,8 @@ class Workspaces(Protocol):
 
     def trust(self, workspace: Workspace, trusted: bool) -> None:
         """Save the decision for the ``(host, root)`` pair, and re-resolve the
-        affected Settings (which may rebuild Extensions).
+        affected Settings (which may rebuild Extensions). With
+        ``config_dir=None`` the decision is kept in memory only (see
+        ``start_core``).
         """
         ...

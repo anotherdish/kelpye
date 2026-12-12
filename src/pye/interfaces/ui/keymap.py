@@ -1,20 +1,84 @@
-"""Keys, Keymaps and per-Client keyboard input (CONTEXT.md).
+"""Keys, Keymaps and per-Client keyboard input (CONTEXT.md, ADR 0015).
 
 ``parse_keys`` and ``format_keys`` are shared value behaviour, implemented in
 this module.
+
+One path for every input. Each Client has one ordered input queue; keys,
+mouse keys and committed text all go through its ``Keyboard``, in this order:
+
+0. Pass-through: a mouse press in the passing View is the Embed's; an escape
+   chord (C-g always among them) ends it; other keys are dropped.
+1. C-g, which can't be bound: it clears Pending input and ends the newest
+   Transient Keymap; failing that, it cancels the active prompt; failing
+   that, the newest command run from input.
+2. A mouse key: Transient Keymaps' explicit bindings, then the Scope chain
+   of the View under the pointer, in that View's Key State. Mouse keys
+   never join a pending sequence, and an unbound one does nothing.
+3. Keys from a different actor than the pending keys' clear them first.
+4. Transient Keymaps, newest first, when no keys are pending.
+5. Committed text of more than one code point goes to Keymap defaults.
+   Text of one code point is handled exactly like the key that types it.
+6. The Scope chain of the active View in its Key State (``KeyResolver``);
+   an unbound key falls back through ``KEY_FALLBACKS`` and is otherwise
+   reported.
+
+A command started from input runs as its own task with the input's actor as
+its source, takes the Pending Arguments for its View, and the queue waits
+until it finishes or waits for the user before the next input.
+
+Conventional Pending Argument names, not enforced: ``count: int`` (vim
+counts and C-u share it), ``register: str`` and ``universal: int`` (the
+number of C-u presses, absent when digits were typed).
 """
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import IntFlag
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
-from pye.interfaces.config.scope import Provenance, ScopePath
+from pye.interfaces.config.scope import ScopePath, ScopeRef
+from pye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
     from pye.interfaces.ui.embed import EmbedInstance
+
+
+_NAMED_KEY = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+_MOUSE_KEY = re.compile(r"(double-|triple-)?mouse-[0-9]+|mouse-[0-9]+-(release|drag)|wheel-(up|down|left|right)")
+
+MAX_KEY_NAME = 32
+"""Characters in a named key."""
+MAX_KEY_TEXT = 16
+"""Code points in ``Key.text``."""
+MAX_SEQUENCE = 8
+"""Chords in a binding or in pending keys."""
+MAX_TRANSIENT_DEPTH = 16
+"""Transient Keymaps active on one Client at once."""
+MAX_KEY_STATE = 32
+"""Characters in a Key State name."""
+MAX_PENDING_ARGS = 16
+"""Pending Arguments held at once."""
+MAX_ARG_TEXT = 256
+"""Characters in a ``str`` ArgValue."""
+MAX_BINDING_ARGS = 8
+"""Fixed arguments one binding carries."""
+MAX_FEED = 1024
+"""Keys per ``Keyboard.feed`` call."""
+MAX_LABEL = 32
+"""Characters in any label: a command's, a ``KeyPrefix``'s or a Transient Keymap's."""
+
+type ArgValue = str | int | bool
+"""A binding argument or Pending Argument: scalars only."""
+
+type EndReason = Literal["ended", "other-key", "used", "quit", "focus", "owner-gone", "client-gone"]
+"""Why a Transient Keymap ended: ``end()``, a key it didn't handle, its one
+use, C-g, a focus change, its owner going away, or its Client detaching."""
+
+_ARG_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
 class Mod(IntFlag):
@@ -31,13 +95,20 @@ class KeyChord:
     """``key`` is one character (e.g. ``"x"``, ``"X"``) or a named key
     (e.g. ``"tab"``, ``"return"``, ``"f5"``, ``"left"``).
 
-    For printable characters, SHIFT is folded into ``key`` ("X", not shift+x).
-    ``C-i`` and ``tab`` are distinct chords.
+    For characters, SHIFT is folded into ``key`` ("X", not shift+x), so
+    SHIFT appears only with named keys. ``C-i`` and ``tab`` are distinct
+    chords.
+
+    Raises ValueError for an empty key, a control character, SHIFT with a
+    single-character key, or a named key that isn't
+    ``[a-z0-9]+(-[a-z0-9]+)*`` or is longer than ``MAX_KEY_NAME``.
 
     Mouse input uses the same type, so it is bound in Keymaps like any key.
     The mouse keys, for buttons 1 (left), 2 (middle) and 3 (right), are:
 
     - ``"mouse-1"``: button pressed
+    - ``"double-mouse-1"``, ``"triple-mouse-1"``: the second and third
+      press of a double or triple click (``Mouse.clicks``)
     - ``"mouse-1-drag"``: pointer moved to another cell with the button held
     - ``"mouse-1-release"``: button released
     - ``"wheel-up"``, ``"wheel-down"``, ``"wheel-left"``, ``"wheel-right"``
@@ -46,18 +117,65 @@ class KeyChord:
     key: str
     mods: Mod = Mod.NONE
 
+    def __post_init__(self) -> None:
+        key = self.key
+        if len(key) == 1:
+            if unicodedata.category(key) == "Cc":
+                raise ValueError(f"control character as key: {key!r}")
+            if self.mods & Mod.SHIFT:
+                raise ValueError(f"SHIFT is folded into character keys: {key!r}")
+        elif len(key) > MAX_KEY_NAME or not _NAMED_KEY.fullmatch(key):
+            raise ValueError(f"invalid key name: {key[:MAX_KEY_NAME + 1]!r}")
+
     @property
     def printable(self) -> bool:
-        """True for a single character with no modifiers other than SHIFT."""
-        return len(self.key) == 1 and not (self.mods & ~Mod.SHIFT)
+        """True for a single character with no modifiers."""
+        return len(self.key) == 1 and self.mods == Mod.NONE
+
+    @property
+    def is_mouse(self) -> bool:
+        """A mouse button or wheel key (``mouse-N``, ``double-mouse-N``,
+        ``triple-mouse-N``, ``mouse-N-release``, ``mouse-N-drag``, ``wheel-*``)."""
+        return _MOUSE_KEY.fullmatch(self.key) is not None
+
+
+C_G = KeyChord("g", Mod.CTRL)
+"""Keyboard quit. Reserved: it can't be bound, so it always works."""
+
+
+def check_text(text: str, limit: int) -> None:
+    """Raises ValueError for empty text, a control character, or more than ``limit`` code points."""
+    if not isinstance(text, str) or not text:
+        raise ValueError("empty text")
+    if len(text) > limit:
+        raise ValueError(f"text longer than {limit} code points")
+    if any(unicodedata.category(ch) in ("Cc", "Cs") for ch in text):
+        raise ValueError("control character in text")
+
+
+def check_key_state(state: str) -> str:
+    """Returns ``state`` if it is a valid Key State name:
+    ``[a-z0-9]+(-[a-z0-9]+)*``, at most ``MAX_KEY_STATE`` characters.
+    Raises ValueError otherwise.
+    """
+    if not isinstance(state, str) or len(state) > MAX_KEY_STATE or not _NAMED_KEY.fullmatch(state):
+        raise ValueError(f"invalid Key State: {state!r:.40}")
+    return state
 
 
 @dataclass(frozen=True, slots=True)
 class Key:
-    """One key press from a Client. ``text`` is what the key produces, if anything."""
+    """One key press from a Client. ``text`` is what the key produces, if
+    anything: at most ``MAX_KEY_TEXT`` code points, no control characters
+    (ValueError otherwise).
+    """
 
     chord: KeyChord
     text: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.text is not None:
+            check_text(self.text, MAX_KEY_TEXT)
 
 
 type KeySequence = tuple[KeyChord, ...]
@@ -66,44 +184,252 @@ type KeySequence = tuple[KeyChord, ...]
 def parse_keys(spec: str) -> KeySequence:
     """Parse Emacs key notation such as ``"C-x C-f"``, ``"M-<f5>"``, ``"C-M-%"`` or ``"s-<return>"``.
 
-    Prefixes are C-, M-, S-, s- (super) and H-. Named keys go in ``<...>``,
-    including mouse keys such as ``"<mouse-1>"`` or ``"C-<wheel-up>"``.
-    ``"TAB"``, ``"RET"``, ``"ESC"``, ``"SPC"`` and ``"DEL"`` are accepted
-    as aliases. Raises ValueError for invalid notation.
+    Chords are separated by whitespace. Prefixes are C-, M-, S-, s- (super)
+    and H-, in any order but not repeated. ``S-`` applies only to named keys
+    (write ``X``, not ``S-x``). Named keys go in ``<...>``, including mouse
+    keys such as ``"<mouse-1>"`` or ``"C-<wheel-up>"``. Aliases: ``TAB`` →
+    ``tab``, ``RET`` → ``return``, ``ESC`` → ``escape``, ``DEL`` →
+    ``backspace``, ``SPC`` → ``" "``.
+
+    Raises ValueError for invalid notation, including an empty spec,
+    modifiers inside ``<...>`` (``<C-tab>``), upper-case names (``<F5>``)
+    and a bare named key (``C-tab``).
     """
-    raise NotImplementedError
+    seq = tuple(_parse_chord(token) for token in spec.split())
+    if not seq:
+        raise ValueError("empty key spec")
+    return seq
 
 
 def format_keys(seq: KeySequence) -> str:
-    """The inverse of ``parse_keys``, in canonical modifier order C- M- S- s- H-."""
-    raise NotImplementedError
+    """The inverse of ``parse_keys``, in canonical modifier order C- M- S- s- H-.
+    Uses the aliases above, and ``<name>`` for other named keys.
+    """
+    return " ".join(_format_chord(chord) for chord in seq)
+
+
+# Prefixes in canonical order.
+_PREFIXES = {"C": Mod.CTRL, "M": Mod.META, "S": Mod.SHIFT, "s": Mod.SUPER, "H": Mod.HYPER}
+_ALIASES = {"TAB": "tab", "RET": "return", "ESC": "escape", "DEL": "backspace", "SPC": " "}
+_ALIAS_OF = {key: alias for alias, key in _ALIASES.items()}
+
+
+def _parse_chord(token: str) -> KeyChord:
+    mods, rest = Mod.NONE, token
+    # A prefix needs a key after it, so ``-`` and ``C--`` end with the key ``-``.
+    while len(rest) > 2 and rest[1] == "-" and rest[0] in _PREFIXES:
+        mod = _PREFIXES[rest[0]]
+        if mods & mod:
+            raise ValueError(f"repeated modifier in {token!r}")
+        mods, rest = mods | mod, rest[2:]
+    if rest in _ALIASES:
+        key = _ALIASES[rest]
+    elif len(rest) == 1:
+        key = rest
+    elif rest.startswith("<") and rest.endswith(">") and len(rest) > 3:
+        key = rest[1:-1]
+        if key[0] in _PREFIXES and key[1] == "-":
+            raise ValueError(f"modifiers go outside <...>: {token!r}")
+    else:
+        raise ValueError(f"invalid key notation: {token!r}")
+    return KeyChord(key, mods)
+
+
+def _format_chord(chord: KeyChord) -> str:
+    prefix = "".join(f"{p}-" for p, mod in _PREFIXES.items() if chord.mods & mod)
+    key = chord.key
+    if key in _ALIAS_OF:
+        return prefix + _ALIAS_OF[key]
+    return prefix + (key if len(key) == 1 else f"<{key}>")
+
+
+KEY_FALLBACKS: Mapping[str, str] = {"kp-enter": "return"}
+"""Key names tried, with the same modifiers, when a chord resolves Unbound,
+like Emacs's ``local-function-key-map``: an unbound ``<kp-enter>`` runs what
+``<return>`` runs."""
+
+
+def check_args(args: Mapping[str, ArgValue], limit: int) -> tuple[tuple[str, ArgValue], ...]:
+    """Validate binding arguments or Pending Arguments: names
+    ``[a-z][a-z0-9_]*``, ArgValue values (a ``str`` at most ``MAX_ARG_TEXT``
+    characters), at most ``limit`` of them. Raises ValueError.
+    """
+    if len(args) > limit:
+        raise ValueError(f"more than {limit} arguments")
+    out = []
+    for name, value in args.items():
+        if not isinstance(name, str) or not _ARG_NAME.fullmatch(name):
+            raise ValueError(f"invalid argument name: {name!r}")
+        if not isinstance(value, (str, int, bool)):
+            raise ValueError(f"argument {name!r} isn't a str, int or bool")
+        if isinstance(value, str) and len(value) > MAX_ARG_TEXT:
+            raise ValueError(f"argument {name!r} is longer than {MAX_ARG_TEXT} characters")
+        out.append((name, value))
+    return tuple(out)
+
+
+def command_name(command: str | Callable[..., object]) -> str:
+    """The command name a binding stores: ``command`` itself, or the name a
+    function marked with ``@command`` carries. Raises ValueError for an
+    empty name and TypeError for anything else, an unmarked callable
+    included, so every binding names a registered command.
+    """
+    if isinstance(command, str):
+        if not command:
+            raise ValueError("a binding needs a command name")
+        return command
+    if callable(command):
+        from pye.interfaces.runtime.command import mark_of  # command.py imports this module
+
+        mark = mark_of(command)
+        if mark is not None:
+            return mark.name
+        raise TypeError(f"{getattr(command, '__name__', command)!r} isn't marked with @command")
+    raise TypeError(f"a binding's command is a name or an @command function, not {type(command).__name__}")
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class KeyBind:
+    """One binding: ``keys`` run ``command`` with ``args``.
+
+    ``keys`` is ``parse_keys`` notation, a ``KeyChord`` or a
+    ``KeySequence``, and is stored as a ``KeySequence``. ``command`` is a command name, resolved when the key is pressed,
+    or a function marked with ``@command``, stored as its name. What the
+    binding shows in which-key and describe-key comes from the command (its
+    label and docstring), never from the binding.
+
+    ``args`` are passed to the command as explicit arguments (see
+    ``CommandSpec``), so one command can serve a family of keys, e.g.
+    ``KeyBind("w", "vi.operator", {"motion": "word"})``.
+
+    Raises ValueError for C-g anywhere in ``keys``, more than
+    ``MAX_SEQUENCE`` chords, a mouse chord inside a longer sequence, or
+    ``args`` that fail ``check_args`` (at most ``MAX_BINDING_ARGS``); see
+    ``command_name`` for ``command``.
+    """
+
+    keys: KeySequence
+    command: str
+    args: tuple[tuple[str, ArgValue], ...] = ()
+
+    def __init__(self, keys: str | KeyChord | KeySequence, command: str | Callable[..., object],
+                 args: Mapping[str, ArgValue] = {}) -> None:
+        seq = key_sequence(keys)
+        if C_G in seq:
+            raise ValueError("C-g can't be bound")
+        if len(seq) > MAX_SEQUENCE:
+            raise ValueError(f"a binding has at most {MAX_SEQUENCE} chords")
+        if len(seq) > 1 and any(c.is_mouse for c in seq):
+            raise ValueError("a mouse key can only be bound on its own")
+        object.__setattr__(self, "keys", seq)
+        object.__setattr__(self, "command", command_name(command))
+        object.__setattr__(self, "args", check_args(args, MAX_BINDING_ARGS))
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class KeyPrefix:
+    """A name for a prefix in which-key displays, e.g.
+    ``KeyPrefix("SPC f", "file")``. It isn't a binding: it doesn't make
+    ``keys`` a prefix, and shows only while bindings sit under it.
+    ``KeyChoice.label`` reports it.
+
+    Raises ValueError for a label longer than ``MAX_LABEL``, with control
+    characters, or for ``keys`` with C-g or more than ``MAX_SEQUENCE``
+    chords.
+    """
+
+    keys: KeySequence
+    label: str
+
+    def __init__(self, keys: str | KeyChord | KeySequence, label: str) -> None:
+        seq = key_sequence(keys)
+        if C_G in seq or len(seq) > MAX_SEQUENCE:
+            raise ValueError(f"invalid prefix: {format_keys(seq)[:64]}")
+        check_text(label, MAX_LABEL)
+        object.__setattr__(self, "keys", seq)
+        object.__setattr__(self, "label", label)
+
+
+def key_sequence(keys: str | KeyChord | KeySequence) -> KeySequence:
+    """``keys`` parsed (``parse_keys``), one chord, or checked as a
+    non-empty tuple of ``KeyChord``. Raises ValueError or TypeError."""
+    if isinstance(keys, str):
+        return parse_keys(keys)
+    if isinstance(keys, KeyChord):
+        return (keys,)
+    seq = tuple(keys)
+    if not seq:
+        raise ValueError("empty key sequence")
+    if not all(isinstance(c, KeyChord) for c in seq):
+        raise TypeError("a key sequence holds KeyChords")
+    return seq
 
 
 class Keymap(Protocol):
-    """One Plugin's or Extension's bindings at one Scope. Removed with its owner."""
+    """One Plugin's or Extension's bindings at one Scope, optionally for one
+    Key State. Removed with its owner.
 
-    def bind(self, keys: str | KeySequence, command: str) -> None:
-        """Bind to a command *name*, which is resolved when the key is pressed.
+    Keymaps are configuration (ADR 0009): ``bind``, ``unbind`` and
+    ``set_default`` raise ``ConfigurationRefused`` when the actor is an
+    Agent Session or acts for one.
+    """
 
-        Every proper prefix of ``keys`` becomes a prefix key. Raises
-        ValueError if that would conflict with an existing full binding in
-        this Keymap.
+    @property
+    def state(self) -> str | None:
+        """The Key State this Keymap applies in, or None for every state."""
+        ...
+
+    def bind(self, *items: KeyBind | KeyPrefix) -> None:
+        """Add bindings and prefix names, all or none: every item is checked
+        before any is applied. An item replaces whatever this Keymap had at
+        the same keys, a later item in the call replacing an earlier one.
+        A binding's command is resolved by name when the key is pressed; a
+        name with no command then is reported in the Echo Area and runs
+        nothing.
+
+        Every proper prefix of a ``KeyBind``'s keys becomes a prefix key.
+        Raises ValueError if a proper prefix is already bound, or if the
+        keys are already a prefix of a binding, in this Keymap or among
+        ``items``.
         """
         ...
 
-    def unbind(self, keys: str | KeySequence) -> None: ...
+    def unbind(self, keys: str | KeySequence) -> None:
+        """Remove the binding or prefix name at ``keys``, if any."""
+        ...
 
-    def set_default(self, command: str | None) -> None:
-        """The command to run for a single printable chord that this Keymap
-        doesn't bind. The editing plugin uses this for self-insert.
+    def set_default(self, command: str | Callable[..., object] | None) -> None:
+        """The command to run for a single printable chord, or committed
+        text, that this Keymap doesn't bind (a name or an ``@command``
+        function, see ``command_name``). The run reads what to insert from
+        ``CommandContext.text``. The editing Plugin uses this for
+        self-insert.
         """
         ...
+
+
+type BindingLayer = Literal["transient", "keymap", "default"]
 
 
 @dataclass(frozen=True, slots=True)
 class Bound:
+    """What a key sequence runs, and where the binding came from.
+
+    ``label`` and ``doc`` (the first line of its docstring) describe the
+    command registered under ``command`` when the key was resolved: None
+    and ``""`` when there is none. Displays show the label, else the doc,
+    else the command name, then ``args``.
+    """
+
     command: str
-    provenance: Provenance
+    args: tuple[tuple[str, ArgValue], ...] = ()
+    label: str | None = None
+    doc: str = ""
+    owner: str = ""  # the owner of the Keymap or Transient Keymap
+    scope: ScopeRef | None = None  # None for a Transient Keymap
+    state: str | None = None  # the Keymap's Key State, None if stateless
+    layer: BindingLayer = "keymap"
+    file: str | None = None  # the user config file that bound it: "system-init.py" or "init.py"
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,76 +445,198 @@ class Unbound:
 type KeyResolution = Bound | Prefix | Unbound
 
 
+@dataclass(frozen=True, slots=True)
+class KeyChoice:
+    """One next chord after a prefix, as it would resolve now. ``bound`` is
+    None for a prefix of longer bindings, ``under`` then being how many
+    bindings are under it and ``label`` its ``KeyPrefix`` name: the newest
+    in the layer that decides it, if any. A bound chord's label is
+    ``bound.label``, its command's.
+    """
+
+    chord: KeyChord
+    bound: Bound | None
+    under: int = 0
+    label: str | None = None
+
+
 class KeyResolver(Protocol):
-    def resolve(self, seq: KeySequence, at: ScopePath) -> KeyResolution:
-        """Check each Scope in ``at`` from most specific to least. Within a
-        Scope, Keymaps are checked newest first.
+    def resolve(self, seq: KeySequence, at: ScopePath, state: str | None = None) -> KeyResolution:
+        """Check layers from most specific to least: for each Scope in
+        ``at``, its Keymaps for ``state`` (when ``state`` is set), then its
+        stateless Keymaps.
 
-        For a key, the core passes the active View's Scope. For a mouse key
-        it passes the Scope of the View under the pointer, so a click acts
-        on what was clicked without that View needing focus.
+        In each layer, the newest Keymap that has ``seq`` as an exact
+        binding or as a proper prefix of one decides it (Bound or Prefix).
+        Failing that, for a single printable chord, the newest Keymap with a
+        default in that layer gives ``Bound(layer="default")``. The first
+        layer that decides wins.
 
-        At each Scope, try in order: an exact binding, then a prefix, then
-        (for a single printable chord) a default. The first Scope that gives
-        any of these wins.
+        For a key, the core passes the active View's Scope and Key State.
+        For a mouse key it passes those of the View under the pointer, so a
+        click acts on what was clicked without that View needing focus.
         """
         ...
 
-    def bindings_under(self, prefix: KeySequence, at: ScopePath) -> Mapping[KeySequence, Bound]:
-        """Every binding that starts with ``prefix`` and isn't shadowed at
-        this Scope path, keyed by its full sequence (for which-key).
+    def default(self, at: ScopePath, state: str | None = None) -> Bound | None:
+        """The default of the first layer, in the order above, that has one:
+        what committed text runs.
         """
         ...
 
-    def bindings_for(self, command: str, at: ScopePath) -> Sequence[KeySequence]:
-        """Sequences that reach ``command`` at this Scope path and aren't shadowed (for describe-command)."""
+    def describe(self, prefix: KeySequence, at: ScopePath, state: str | None = None) -> Sequence[KeyChoice]:
+        """Every chord that can follow ``prefix`` and how the sequence
+        resolves, in layer order, leaving out what is shadowed. Empty when
+        ``prefix`` isn't itself a prefix here. Takes time in proportion to
+        the choices, not to every binding.
+        """
+        ...
+
+    def where_is(self, command: str, at: ScopePath, state: str | None = None) -> Sequence[KeySequence]:
+        """Sequences that resolve to ``command`` here (for describe-command)."""
         ...
 
 
-class KeyCapture(Protocol):
+class TransientKeymap(Protocol):
+    """A temporary Keymap checked before the Scope chain (CONTEXT.md)."""
+
+    @property
+    def label(self) -> str | None: ...
+
+    @property
+    def owner(self) -> str: ...
+
     def end(self) -> None:
-        """Remove the capture and call its ``on_end``. Calling it twice does nothing."""
+        """Remove it and call its ``on_end("ended")``. Calling it twice does nothing."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class Pending:
+    """Input waiting for the next command on one View: keys typed so far
+    and Pending Arguments left by earlier commands (counts, registers, C-u).
+    ``actor`` is who typed ``keys``.
+    """
+
+    view: ViewId | None = None
+    keys: KeySequence = ()
+    args: tuple[tuple[str, ArgValue], ...] = ()
+    actor: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TransientInfo:
+    label: str | None
+    owner: str
+    once: bool
+    default: str | None
+    bindings: tuple[KeyBind, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class KeyDescription:
+    """What the keyboard would do now: the data behind which-key displays,
+    describe-key and agents asking what keys do here.
+
+    ``choices`` are the chords after the described prefix, with Transient
+    Keymaps merged in ahead of the Scope chain when the prefix is empty.
+    ``default`` is what an unbound printable chord or committed text runs,
+    reported for an empty prefix only.
+    """
+
+    view: ViewId
+    state: str | None
+    pending: Pending
+    transients: tuple[TransientInfo, ...]  # newest first
+    passing_through: EmbedInstance | None
+    choices: tuple[KeyChoice, ...]
+    default: Bound | None
 
 
 class Keyboard(Protocol):
-    """One Client's keyboard. Captures are checked before the Scope chain.
-
-    C-g is offered to the newest capture first, so isearch can bind it to
-    restore the cursor. If no capture binds it, all captures end and C-g
-    cancels the running command (see ui/client.py).
+    """One Client's keyboard (see the module docstring for the order input
+    takes through it).
     """
 
-    def capture(
+    def transient(
         self,
-        bindings: Mapping[str | KeySequence, str],
-        *,
-        default: str | None = None,
-        on_end: Callable[[], None] | None = None,
-    ) -> KeyCapture:
-        """Take over keys temporarily, like Emacs ``set-transient-map``.
+        *binds: KeyBind,
+        default: str | Callable[..., object] | None = None,
+        once: bool = False,
+        label: str | None = None,
+        on_end: Callable[[EndReason], None] | None = None,
+    ) -> TransientKeymap:
+        """Push a Transient Keymap, like Emacs ``set-transient-map``, used by
+        incremental search, C-u, vim's ``f``/``r`` and similar commands.
+        Each ``KeyBind`` is a single chord, mouse chords allowed; a longer
+        one raises ValueError, and a later one replaces an earlier one for
+        the same chord. ``default`` (see ``command_name``) runs for a
+        printable chord or committed text the bindings don't cover.
 
-        Captures form a stack, and the newest is checked first. A key that
-        the capture neither binds nor handles with ``default`` (for printable
-        chords) ends the capture, and is then dispatched normally. Used by
-        isearch, the C-u prefix and similar modal commands.
+        Transient Keymaps form a stack and the newest is checked first,
+        while no keys are pending. A key the newest neither binds nor
+        handles with ``default`` ends it ("other-key") and is then offered
+        to the next one, and finally to the Scope chain. Mouse keys only
+        use explicit bindings and never end one. It also ends on C-g
+        ("quit"), on a focus change ("focus"), when its owner goes away
+        ("owner-gone"), when the Client detaches ("client-gone"), and,
+        with ``once``, after it handles one input ("used").
 
-        The capture ends when its owner goes away (see ``Registrar``).
+        ``label`` (at most ``MAX_LABEL`` characters) is shown in the active
+        View's mode line, after the owner's Owner Label if it has one, so
+        a modal layer is never invisible. ``on_end`` runs as the owner and
+        its errors are logged against it.
+
+        Raises RuntimeError past ``MAX_TRANSIENT_DEPTH``, and ``Unattended``
+        in an unattended run (``Commands.run``).
         """
         ...
 
-    def set_prefix(self, n: int | None) -> None:
-        """Set the prefix argument for the next command run from a key."""
+    async def read_key(self) -> Key:
+        """Wait for the next keyboard key, or committed text of one code
+        point, which is consumed and not dispatched. It is a one-shot
+        Transient Keymap, so mouse keys dispatch normally meanwhile.
+
+        Raises PromptCancelled on C-g or when the Transient Keymap ends any
+        other way (a focus change, or multi-code-point text, which is then
+        dispatched normally); RuntimeError if a read is already waiting on
+        this Client; ``Unattended`` in an unattended run.
+        """
         ...
+
+    @property
+    def pending(self) -> Pending: ...
+
+    def pend(self, **args: ArgValue) -> None:
+        """Merge Pending Arguments for the next command run from input on the
+        active View; a Pending for another View is cleared first. They are
+        taken by that command as it starts (``PendingArg``,
+        ``CommandContext.pending``), so a command may pend again for the
+        one after it. Publishes ``KeyPending``.
+
+        Pending input is cleared by C-g, an unbound key, a focus change
+        (a prompt opening included), its View's Key State changing or
+        closing, Pass-through starting, and keys from a different actor.
+
+        Raises ValueError for arguments that fail ``check_args`` together
+        with those already pending (at most ``MAX_PENDING_ARGS``).
+        """
+        ...
+
+    def clear_pending(self) -> None: ...
 
     def pass_through(self, instance: EmbedInstance) -> None:
         """Enter Pass-through: this Client's keys go to ``instance``, not
-        to captures or Keymaps, until it ends. Its View becomes active.
+        to Transient Keymaps or Keymaps, until it ends. Its View becomes
+        active, Pending input is cleared and Transient Keymaps end
+        ("focus").
 
         It ends when the user presses a chord in
         ``core_settings.PASS_THROUGH_ESCAPE`` or C-g, on
         ``end_pass_through``, when another View is focused, or when the
-        instance goes away. The chord that ends it is consumed.
+        instance goes away. The chord that ends it is consumed. A mouse
+        press in the instance's View keeps it; keys fed with ``feed`` are
+        dropped, since the core never routes keys into an Embed.
 
         Where the keys go depends on the Embed: into the web view of a Page
         or Browser, or to ``ScreencastHandler.on_input`` for a Screencast.
@@ -199,8 +647,7 @@ class Keyboard(Protocol):
         that Pass-through has ended.
 
         Raises ValueError for an Image, for a Page without ``keys``, or if
-        the instance isn't in this Client's Layout. Raises PermissionError
-        when called by a labelled owner: only the user enters Pass-through.
+        the instance isn't in this Client's Layout.
         """
         ...
 
@@ -211,8 +658,38 @@ class Keyboard(Protocol):
         """Does nothing when Pass-through isn't active."""
         ...
 
-    async def read_key(self) -> Key:
-        """Wait for the next key, which is consumed and not dispatched.
-        Raises PromptCancelled on C-g.
+    async def feed(self, keys: str | Sequence[Key]) -> None:
+        """Send keys as input of this Client, attributed to the current
+        actor. They take the same path as typed keys, and the actor is the
+        ``source`` of their ``KeyInput`` and of the runs they start, so the
+        configuration check of ADR 0009 applies to those runs.
+
+        Called from a command run started by this Client's input, the keys
+        are handled right after the current input, ahead of later input
+        (Emacs's ``unread-command-events``), and the call returns at once,
+        since waiting there would deadlock. Otherwise they queue behind
+        earlier input and the call returns once they are handled (each run
+        done or waiting for the user).
+
+        A string is ``parse_keys`` notation; a printable chord carries its
+        character as ``text``. Raises ValueError for a mouse chord, or for
+        more than ``MAX_FEED`` keys, and RuntimeError when too many fed keys
+        are already queued on this Client. Fed keys are dropped during
+        Pass-through. Their ``KeyInput`` has ``fed`` set.
+
+        One call is one unit, like a keyboard macro: a key that is unbound,
+        or that starts a run that fails or is cancelled, drops the call's
+        remaining keys and those of every feed it was made inside, which is
+        what ends a recursive macro. A C-g from the Client drops every fed
+        key still queued, so a runaway macro can't starve typing.
         """
+        ...
+
+    def describe(self, prefix: KeySequence | None = None) -> KeyDescription:
+        """What keys do now on the active View. ``prefix`` None means the
+        pending keys."""
+        ...
+
+    def where_is(self, command: str) -> Sequence[KeySequence]:
+        """Sequences that run ``command`` now, Transient Keymaps' chords included."""
         ...

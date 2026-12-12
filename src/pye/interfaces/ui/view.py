@@ -36,6 +36,13 @@ class View(Protocol):
         ...
 
     @property
+    def prompt(self) -> bool:
+        """True for a Client's prompt View, which lives for as long as the
+        Client does. Activation Rules use it to bind keys only in prompts.
+        """
+        ...
+
+    @property
     def selections(self) -> SelectionSet:
         """Always valid in ``buffer.text``. Edits to the Buffer move the Selections automatically."""
         ...
@@ -91,7 +98,7 @@ class View(Protocol):
     def show(self, buffer: Buffer) -> None:
         """Show a different Buffer in this View. Selections go back to where
         this View last left that Buffer, or to the start. Removes the
-        View's Embed.
+        View's Embed. Raises ValueError for a closed Buffer.
         """
         ...
 
@@ -110,6 +117,23 @@ class View(Protocol):
 
         The Embed is removed when its owner goes away. Raises ValueError for
         the prompt View.
+        """
+        ...
+
+    @property
+    def key_state(self) -> str | None:
+        """The View's Key State, chosen by Plugins (e.g. ``"normal"``,
+        ``"insert"``). Keymaps bound for it are checked before stateless
+        ones at each Scope (``KeyResolver.resolve``). None by default.
+        """
+        ...
+
+    def set_key_state(self, state: str | None) -> None:
+        """Set the Key State: ``[a-z0-9]+(-[a-z0-9]+)*``, at most
+        ``keymap.MAX_KEY_STATE`` characters (ValueError otherwise). If it
+        changes, publishes ``KeyStateChanged`` and clears this View's Pending
+        input, so a command that changes state and pends arguments does it
+        in that order. It is runtime, not configuration, so agents may set it.
         """
         ...
 
@@ -197,7 +221,23 @@ class AtCorner:
     view: ViewId | None = None
 
 
-type Anchor = AtPosition | AtCorner
+@dataclass(frozen=True, slots=True)
+class AtCenter:
+    """Centred on ``view``'s text area, or on the whole screen above the
+    Echo Area when ``view`` is None.
+    """
+
+    view: ViewId | None = None
+
+
+type Anchor = AtPosition | AtCorner | AtCenter
+
+type Extent = int | float
+"""A fixed float size: a number of cells (an ``int`` >= 1), or a fraction
+in (0, 1] (a ``float``) of the anchor's base, which is the anchored View's
+text area for ``AtCorner`` and ``AtCenter`` with a ``view``, and the screen
+otherwise. Always clamped to the screen; a fraction is at least one cell.
+"""
 
 
 class Layout(Protocol):
@@ -231,7 +271,7 @@ class Layout(Protocol):
         ...
 
     def focus(self, view: View) -> None:
-        """Publishes ``ViewFocused``."""
+        """Make ``view`` active. Publishes ``ViewFocused``."""
         ...
 
     def open(
@@ -258,8 +298,10 @@ class Layout(Protocol):
         """
         ...
 
-    def split(self, view: View, side: Direction = Direction.RIGHT) -> View:
-        """``open`` the same Buffer beside ``view``, with a copy of its Selections."""
+    def split(self, view: View, side: Direction = Direction.RIGHT, *, focus: bool = True) -> View:
+        """``open`` the same Buffer beside ``view``, with a copy of its
+        Selections. Raises like ``open``.
+        """
         ...
 
     def set_mode(self, view: View, mode: Mode) -> None:
@@ -293,8 +335,10 @@ class Layout(Protocol):
         buffer: Buffer,
         anchor: Anchor,
         *,
-        max_width: int,
-        max_height: int,
+        width: Extent | None = None,
+        height: Extent | None = None,
+        max_width: int | None = None,
+        max_height: int | None = None,
         face: Face = "float",
         focus: bool = False,
     ) -> View:
@@ -302,11 +346,13 @@ class Layout(Protocol):
 
         - It is an ordinary View (Selections, Scope, Decoration Layers) with
           no mode line.
-        - It is as large as its Buffer's content, up to ``max_width`` by
-          ``max_height`` and the screen, and resizes as the content changes.
+        - Each axis is sized one of two ways. A fixed ``width`` / ``height``
+          (an ``Extent``) keeps that size whatever the content. Otherwise it
+          is as large as its Buffer's content, up to ``max_width`` /
+          ``max_height`` (default: the screen), and resizes as the content
+          changes. With an Embed set on it, it is as large as allowed.
         - ``face`` is its base face, so its background can differ from the
           text beneath.
-        - With an Embed set on it, it is ``max_width`` by ``max_height``.
         - Later floats are drawn over earlier ones.
         - With ``focus`` it becomes active and receives keys; otherwise the
           active View doesn't change.
@@ -314,16 +360,27 @@ class Layout(Protocol):
         Lifetime: it closes when the View it is anchored to closes, when its
         owner goes away (see ``Registrar``), or when the Client detaches.
 
-        Raises ValueError if a maximum is less than 1, or if the anchor
-        names a View that isn't in this Layout.
+        Raises ValueError for a maximum or a cell count less than 1, a
+        fraction outside (0, 1], both a size and a maximum for one axis, or
+        an anchor naming a View that isn't in this Layout.
         """
         ...
 
     def place(
-        self, view: View, anchor: Anchor, *, max_width: int | None = None, max_height: int | None = None
+        self,
+        view: View,
+        anchor: Anchor,
+        *,
+        width: Extent | None = None,
+        height: Extent | None = None,
+        max_width: int | None = None,
+        max_height: int | None = None,
     ) -> None:
-        """Move a Floating View, and optionally change its size limits.
-        Raises ValueError if ``view`` isn't a float of this Layout.
+        """Move a Floating View. An axis given a ``width`` / ``height``
+        becomes fixed at it; one given a maximum goes back to fitting its
+        content up to it; an axis given neither keeps how it is sized.
+        Raises ValueError if ``view`` isn't a float of this Layout, and like
+        ``float`` for the sizes.
         """
         ...
 
@@ -336,6 +393,7 @@ class Layout(Protocol):
         If the closed View was active, the most recently active View in the
         tree becomes active.
 
-        Raises ValueError when ``view`` is the only View in the tree.
+        Raises ValueError when ``view`` is the only View in the tree or is
+        the prompt View.
         """
         ...

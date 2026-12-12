@@ -4,7 +4,25 @@ version = "0.1.0"
 description = "A small, scriptable, Emacs-style editor core in Python"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = ["protobuf>=7.36.2,<8"]
+dependencies = [
+    "opentelemetry-sdk>=1.46.1",
+    "pathspec>=1.1.1",
+    "protobuf>=7.36.2,<8",
+    "regex>=2025.1",
+    "wcwidth>=0.9.6,<0.10",
+]
+
+[project.scripts]
+pye-core = "pye.__main__:main"
+
+# Installed isn't enabled: the core lists these by name and imports one
+# only when configuration enables it (system-init.py does for all of them).
+[project.entry-points."pye.plugins"]
+editing = "pye_core_plugins.editing:EditingPlugin"
+evil = "pye_core_plugins.evil:EvilPlugin"
+which-key = "pye_core_plugins.which_key:WhichKeyPlugin"
+completion = "pye_core_plugins.completion:CompletionPlugin"
+findandpick = "pye_core_plugins.findandpick:FindAndPickPlugin"
 
 [build-system]
 requires = ["maturin==1.14.1"]
@@ -13,15 +31,30 @@ build-backend = "maturin"
 [tool.maturin]
 python-source = "src"
 module-name = "pye._native"
+# The core Plugins live beside pye; pye.plugins re-exports their classes.
+python-packages = ["pye_core_plugins"]
 manifest-path = "native/Cargo.toml"
 # Build only from native/Cargo.lock, so dependency versions can't drift.
 locked = true
 
 [tool.uv]
+# pye-desktop (desktop/) is a second distribution in this workspace; it adds
+# pye.desktop to the pye package (see src/pye/__init__.py).
 # Rebuild the native module when Rust sources change.
 cache-keys = [{ file = "pyproject.toml" }, { file = "native/Cargo.toml" }, { file = "native/Cargo.lock" }, { file = "native/src/**/*.rs" }]
 
+[tool.uv.workspace]
+members = ["desktop"]
+
 [dependency-groups]
 dev = [
+    "hypothesis>=6.173.0",
+    "ipdb>=0.13.13",
     "pytest>=9.2.0",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--strict-markers --import-mode=importlib"
+markers = ["security: guards a trust or safety boundary"]

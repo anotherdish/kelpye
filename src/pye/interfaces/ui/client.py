@@ -1,31 +1,54 @@
 """The Client contract, as core-side types (ADR 0001, ADR 0010).
 
 ``proto/pye/v1/editor.proto`` is the wire form of these types. The two are
-converted only at the transport boundary. Clients such as the desktop Client
-are launchers that attach through ``Core``; they aren't Plugins.
+converted only at the wire, the user-only Unix socket behind ``serve`` and
+``connect``. Clients such as the desktop Client are launchers that attach
+through ``Core``; they aren't Plugins.
 
 Input loop:
 
-- Inputs (``ClientInput``) are handled one at a time, in order. The loop
-  waits for each command, except that a command waiting on Prompt or
-  Keyboard lets later inputs through to the prompt or capture.
-- C-g cancels the running command's task.
+- Inputs (``ClientInput``) are handled one at a time, in order, with keys
+  fed by ``Keyboard.feed`` in the same queue. A command started from input
+  runs as its own task, and the Client tracks every such run. After each
+  input the loop waits until every tracked run has finished or is waiting
+  for the user (a prompt or ``read_key``), so a waiting command never holds
+  up the keys that answer it, and one that resumes finishes before the
+  next input is handled.
+- C-g cancels the newest running command's task as soon as it is sent, in
+  process or over the wire, even behind other inputs (``Session.send``);
+  that C-g then does nothing more when its turn comes.
 - ``Frame.last_input_seq`` means every input up to and including that
   sequence number has been fully handled.
 - A ``Mouse`` is turned into a mouse key (see ``keymap.KeyChord``) and
-  dispatched like a key, through captures and then the Keymaps of the View
-  under the pointer. The core works out what was hit; Clients send only
+  dispatched like a key, through Transient Keymaps and then the Keymaps of
+  the View under the pointer (see ``keymap``). The core works out what was hit; Clients send only
   Cells. Drags are latest-wins: if several are waiting, only the newest is
   handled. A Mouse outside the window is dropped.
-- A ``TextInput`` runs the command named by ``core_settings.TEXT_INPUT_COMMAND``
-  with ``text=``. A ``CloseRequested`` runs ``core_settings.CLOSE_COMMAND``.
-- A ``WindowFocus`` publishes ``WindowFocusChanged``.
+- A ``TextInput`` goes through the keyboard like a key: one code point is
+  handled exactly as ``Key(KeyChord(c), text=c)``, and longer text goes to
+  Keymap defaults (see ``keymap``). A ``CloseRequested`` runs
+  ``core_settings.CLOSE_COMMAND``.
+- A ``WindowFocus`` publishes ``WindowFocusChanged``. A ``Resize`` whose
+  ``dark`` differs from the Client's last one publishes ``AppearanceChanged``.
+- Files named in ``Hello.visit`` are opened by the ``visit-files`` Command,
+  run as the Client's first input, before anything it sends.
 
 Reports (``ClientReport``) are about Embeds, Tunnels and the clipboard. They
 aren't numbered and are handled outside the input loop, so a busy command
 never holds up a Page's messages or an asset download. A Client writes its
 inputs ahead of any reports it has waiting, so a Page that floods its
 channel can't delay a key.
+
+Tunnels. A Tunnel carries TCP connections from a loopback port on the
+Client's machine to a port on a Host (``ClientContext.open_tunnel``). The
+core asks the Client to listen (``TunnelListen``); the Client numbers each
+connection it accepts (``TunnelConnected``), and the core connects it with
+``Host.connect_tcp``. Bytes travel as ``TunnelData`` in both directions,
+under a window per connection and direction: a sender never has more than
+``TUNNEL_WINDOW_BYTES`` sent that the receiver hasn't yet acknowledged with
+``TunnelAck``, which the receiver sends once it has written those bytes to
+its socket. So neither side stops reading the shared stream for one slow
+connection, and neither side's memory grows past the window.
 
 Keys always come to the core first. During Pass-through
 (``Frame.pass_through``) the Client checks each key against the escape
@@ -35,17 +58,21 @@ a press is also sent as a ``Mouse`` so the core can focus the View.
 
 Text safety. Text can come from untrusted files, file names, web pages and
 remote hosts, so every string in every ``ServerOutput`` is made safe once,
-where it leaves the core (``Session.output``), for both transports:
+where it leaves the core (``Session.output``), in process and over the
+wire:
 
 - C0 controls, DEL and C1 controls become caret notation such as ``^[``
-  (the core has already expanded tabs).
+  (the core has already expanded tabs, to ``core_settings.TAB_WIDTH``).
 - Lone surrogates become U+FFFD.
 - Bidirectional-override and zero-width characters are shown visibly, as
   ``<U+202E>``, so text can't be displayed differently from what it is.
 
-The exceptions are delivered unchanged: ``Clipboard.text``, capped at
-``MAX_CLIPBOARD_BYTES``; asset, Screencast and Tunnel bytes; and
-``EmbedPost.json``, which only a Page's script reads.
+The exceptions are delivered unchanged, except that lone surrogates still
+become U+FFFD, since UTF-8 can't carry them: ``Clipboard.text``, capped at
+``MAX_CLIPBOARD_BYTES``; ``EmbedPost.json``, which only a Page's script
+reads; and asset, Screencast and Tunnel bytes, which are never text. A
+Client reached through ``connect`` applies the same rules again to what it
+receives.
 
 The core keeps every message under ``MAX_MESSAGE_BYTES``: it truncates run
 text, and sends assets in chunks of at most ``CHUNK_BYTES``. A Client must
@@ -57,27 +84,69 @@ everything the core sends, because a core may one day run on another
 machine.
 
 The core computes all geometry. Positions and sizes are in Cells of the
-Client's base font, with wide characters taking two, and are absolute
-window coordinates unless stated otherwise.
+Client's base font, and are absolute window coordinates unless stated
+otherwise. Each grapheme cluster of a Run's text takes the Cells
+``cells.graphemes`` gives it, one or two; a Client splits each Run into
+clusters on its own, starting at the Cell after the previous Run.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import NewType, Protocol
+from typing import TYPE_CHECKING, NewType, Protocol
 
 from pye.interfaces.ui.embed import BrowserAction, BrowserState, EmbedId, EmbedInput, EmbedKind
-from pye.interfaces.ui.keymap import Key, KeyChord, Mod
+from pye.interfaces.ui.keymap import Key, KeyChord, Mod, check_text
 from pye.interfaces.ui.view import ViewId
 
-PROTOCOL_VERSION = 2
+if TYPE_CHECKING:
+    from pye.interfaces.runtime.plugin import UserApi
+
+PROTOCOL_VERSION = 6
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
+MAX_COLS, MAX_ROWS = 1024, 512
+"""The largest window, in Cells. The core lays out no more than this
+whatever size a ``Hello`` or ``Resize`` gives, so a Frame stays well under
+``MAX_MESSAGE_BYTES``. A Client with a larger window reports the maximum;
+the wire refuses a larger size."""
+MAX_PENDING_INPUTS = 1024
+"""The most inputs a Session holds unhandled. ``Session.send`` waits while
+that many are waiting. Over the wire, a Client may have as many again sent
+but not yet taken in; past that it gets ``Exit`` and is detached."""
+MAX_PENDING_OUTPUTS = 4096
+"""The most outputs a Session holds unwritten. A Client that falls further
+behind gets ``Exit`` and is detached."""
+MAX_VISIT = 64
+"""The most files one ``Hello`` may name in ``visit``."""
+MAX_PATH_BYTES = 4096
+"""The longest path in ``Hello``, in UTF-8 bytes."""
+HANDSHAKE_SECONDS = 5.0
+"""How long the wire waits for ``Hello``, and then for its answer."""
 MAX_CLIPBOARD_BYTES = 1024 * 1024
 CHUNK_BYTES = 256 * 1024
 """The most asset or Tunnel bytes in one message."""
+TUNNEL_WINDOW_BYTES = 512 * 1024
+"""The most bytes of one Tunnel connection, in one direction, sent and not
+yet acknowledged with ``TunnelAck``."""
+MAX_TUNNELS = 16
+"""The most Tunnels open, or opening, for one Client."""
+MAX_TUNNEL_CONNS = 64
+"""The most Tunnel connections open for one Client, all its Tunnels together."""
+TUNNEL_LISTEN_SECONDS = 5.0
+"""How long the core waits for ``TunnelListening``."""
+TUNNEL_CONNECT_SECONDS = 10.0
+"""How long the core waits for ``Host.connect_tcp`` for one connection."""
+BROWSER_ASK_SECONDS = 60.0
+"""How long a ``BrowserAsk`` waits for its answer, from when the core
+receives it. Both sides then refuse it on their own."""
+BROWSER_PERMISSIONS = frozenset(
+    {"camera", "microphone", "camera-and-microphone", "location", "notifications", "clipboard-read", "screen-capture"}
+)
+"""The permissions a Browser can ask for. The core words the question
+itself; a page's own text never reaches it."""
 MAX_PENDING_EMBED_MESSAGES = 64
 """The most ``EmbedMessage`` reports a Client holds unsent for one instance."""
 MAX_PAGE_MEMORY_BYTES = 1024 * 1024 * 1024
@@ -100,6 +169,12 @@ class Hello:
     desktop prefers a dark appearance, or None if the Client can't tell.
     ``embeds`` is the Embed kinds it can draw; for any other kind the core
     shows the Embed's text alternative.
+
+    ``visit`` names files to open in this Client's window, absolute or
+    relative to ``cwd``, the Client's working directory on the core's
+    local Host. At most ``MAX_VISIT``; each path, and ``cwd``, at most
+    ``MAX_PATH_BYTES`` with no NUL; ``cwd`` must be absolute when ``visit``
+    isn't empty. A Hello that breaks these raises ValueError.
     """
 
     protocol_version: int
@@ -111,12 +186,26 @@ class Hello:
     scale: float = 1.0
     dark: bool | None = None
     embeds: frozenset[EmbedKind] = frozenset()
+    cwd: str = ""
+    visit: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if len(self.visit) > MAX_VISIT:
+            raise ValueError(f"more than {MAX_VISIT} files to visit")
+        for path in (self.cwd, *self.visit):
+            if "\0" in path or len(path.encode("utf-8", "surrogatepass")) > MAX_PATH_BYTES:
+                raise ValueError("a path holds NUL or is longer than MAX_PATH_BYTES")
+        if any(not p for p in self.visit):
+            raise ValueError("an empty path to visit")
+        if self.visit and not self.cwd.startswith("/"):
+            raise ValueError("cwd must be absolute when there are files to visit")
 
 
 @dataclass(frozen=True, slots=True)
 class Resize:
-    """Sent when the window, the font metrics or the scale change. Applying
-    a new ``Frame.font`` normally leads to one.
+    """Sent when the window, the font metrics, the scale or the desktop's
+    appearance change. Applying a new ``Frame.font`` normally leads to one.
+    ``dark`` is as in ``Hello``, and replaces it.
     """
 
     width: int
@@ -124,13 +213,24 @@ class Resize:
     cell_width: float
     cell_height: float
     scale: float = 1.0
+    dark: bool | None = None
+
+
+MAX_TEXT_INPUT = 4096
+"""Code points in one ``TextInput``."""
 
 
 @dataclass(frozen=True, slots=True)
 class TextInput:
-    """Text committed by an input method, which isn't a single key press."""
+    """Text committed by an input method or a dead key. Raises ValueError
+    for empty text, a control character, or more than ``MAX_TEXT_INPUT``
+    code points.
+    """
 
     text: str
+
+    def __post_init__(self) -> None:
+        check_text(self.text, MAX_TEXT_INPUT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +259,12 @@ class MouseKind(StrEnum):
 class Mouse:
     """``button`` is 1 (left), 2 (middle) or 3 (right), and 0 for the
     wheel. Clients don't send pointer movement with no button held.
+
+    ``clicks`` counts a PRESS among quick presses of the same button at the
+    same Cell: 2 for a double click, 3 for a triple click, by the platform's
+    double-click interval, which only the Client knows. It is 1 for other
+    kinds. A PRESS with 2 or 3 is the key ``double-mouse-N`` or
+    ``triple-mouse-N``; the decoder clamps it to 1-3.
     """
 
     kind: MouseKind
@@ -166,6 +272,7 @@ class Mouse:
     col: int
     button: int = 0
     mods: Mod = Mod.NONE
+    clicks: int = 1
 
 
 type ClientInput = Key | Mouse | Resize | TextInput | WindowFocus | CloseRequested
@@ -207,8 +314,9 @@ class EmbedReady:
 
 @dataclass(frozen=True, slots=True)
 class EmbedGone:
-    """The Client ended an instance by itself. The core shows the text
-    alternative there and stops placing it. The reasons:
+    """The Client ended an instance by itself, ready or not. The core shows
+    the text alternative there, stops placing it, and calls the owner's
+    ``EmbedHandler.on_gone`` with ``reason``. The reasons:
 
     - its web view crashed;
     - a Page used more than ``MAX_PAGE_MEMORY_BYTES``, or had more than
@@ -268,8 +376,17 @@ class BrowserAskKind(StrEnum):
 @dataclass(frozen=True, slots=True)
 class BrowserAsk:
     """A Browser instance wants to download a file or use a permission such
-    as the camera. The Client waits for a ``BrowserAnswer`` and refuses if
-    none comes. ``detail`` is the file name or the permission's name.
+    as the camera. ``request`` numbers the ask within the instance.
+    ``origin`` is the asking page's origin. ``detail`` is the suggested
+    file name for DOWNLOAD, and one of ``BROWSER_PERMISSIONS`` for
+    PERMISSION.
+
+    The Client waits for a ``BrowserAnswer`` and refuses by itself after
+    ``BROWSER_ASK_SECONDS``. The core refuses at once an ask it can't show
+    safely (an origin that isn't http or https, an unknown permission, too
+    many asks waiting, or the same ask refused within the last minute),
+    and asks the user only while the instance's View is active (see
+    ``embed.Browser``).
     """
 
     request: int
@@ -282,8 +399,9 @@ class BrowserAsk:
 
 @dataclass(frozen=True, slots=True)
 class TunnelListening:
-    """The answer to a ``TunnelListen``. ``port`` is the loopback port the
-    Client is listening on, or None if it couldn't listen.
+    """The answer to a ``TunnelListen``. ``port`` is the port the Client is
+    listening on at ``127.0.0.1``, or None if it couldn't listen. A port
+    outside 1-65535 counts as None.
     """
 
     tunnel: TunnelId
@@ -293,7 +411,12 @@ class TunnelListening:
 @dataclass(frozen=True, slots=True)
 class TunnelConnected:
     """A local program connected to the Tunnel's port. ``conn`` numbers the
-    connection within the Tunnel.
+    connection within the Tunnel: each is larger than the last, so a number
+    is never used twice. The core answers a number it has already seen, or
+    one past ``MAX_TUNNEL_CONNS`` open connections, with
+    ``TunnelClosed(reset=True)``, as it does when ``Host.connect_tcp`` fails.
+    The Client may send data for the connection at once; the core holds it
+    until it has connected.
     """
 
     tunnel: TunnelId
@@ -303,8 +426,11 @@ class TunnelConnected:
 @dataclass(frozen=True, slots=True)
 class TunnelData:
     """Bytes for one Tunnel connection, in either direction, at most
-    ``CHUNK_BYTES``. Each side stops reading its socket while its outgoing
-    queue is full, so a fast sender can't grow memory without limit.
+    ``CHUNK_BYTES``. A sender never has more than ``TUNNEL_WINDOW_BYTES``
+    unacknowledged, and stops reading its socket while the window is full.
+    The core resets (``TunnelClosed(reset=True)``) a connection whose Client
+    breaks the window, sends more than ``CHUNK_BYTES`` at once, or sends
+    after its own ``TunnelClosed``.
     """
 
     tunnel: TunnelId
@@ -313,11 +439,29 @@ class TunnelData:
 
 
 @dataclass(frozen=True, slots=True)
-class TunnelClosed:
-    """One Tunnel connection ended, in either direction."""
+class TunnelAck:
+    """In either direction: the receiver has written ``bytes`` more of this
+    connection's data to its socket, so the sender may send that many more.
+    An ack for more than is outstanding resets the connection.
+    """
 
     tunnel: TunnelId
     conn: int
+    bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class TunnelClosed:
+    """In either direction. With ``reset`` False, the sender will send no
+    more data (a half-close, like TCP's FIN), and the receiver passes the
+    end on after the data before it; the connection ends once both sides
+    have sent it. With ``reset`` True, the connection is gone both ways and
+    data not yet written is dropped.
+    """
+
+    tunnel: TunnelId
+    conn: int
+    reset: bool = False
 
 
 type ClientReport = (
@@ -333,6 +477,7 @@ type ClientReport = (
     | TunnelListening
     | TunnelConnected
     | TunnelData
+    | TunnelAck
     | TunnelClosed
 )
 
@@ -379,7 +524,7 @@ class Line:
     """
 
     row: int
-    number: int  # Buffer line index
+    number: int  # Buffer line index, or -1 for a row the core draws in a Floating View
     runs: tuple[Run, ...]
     gutter: tuple[Run, ...] = ()
 
@@ -449,6 +594,18 @@ class Bar:
 
 
 @dataclass(frozen=True, slots=True)
+class Size:
+    """A window size in Cells, from 1 by 1 to ``MAX_COLS`` by ``MAX_ROWS``."""
+
+    width: int
+    height: int
+
+    def __post_init__(self) -> None:
+        if not (1 <= self.width <= MAX_COLS and 1 <= self.height <= MAX_ROWS):
+            raise ValueError("a Size is outside 1 by 1 to MAX_COLS by MAX_ROWS")
+
+
+@dataclass(frozen=True, slots=True)
 class Font:
     """The base font, from ``core_settings.FONT_FAMILY`` and ``FONT_SIZE``.
     The Client substitutes a monospace font if it doesn't have the family.
@@ -493,6 +650,9 @@ class Frame:
     - ``cursor`` is None when the cursor is hidden or off screen.
     - An Embed named in a placement has been opened by an earlier
       ``EmbedOpen``.
+    - ``initial_size`` is ``core_settings.INITIAL_SIZE``: the size a Client
+      gives a new window before it first shows it. A Client ignores it
+      after that.
 
     Instances. A Client creates the instance of an Embed in a View the
     first time a Frame places it there, and starts fetching its assets
@@ -519,6 +679,7 @@ class Frame:
     floats: tuple[ViewFrame, ...] = ()  # hidden floats are left out
     cursor: Cursor | None = None
     pass_through: PassThrough | None = None
+    initial_size: Size = Size(100, 36)
 
 
 # --- core → client: everything else ------------------------------------------
@@ -596,7 +757,7 @@ class EmbedOpen:
     each instance is ready again only once it sends ``EmbedReady`` for the
     new revision. The core ignores an ``EmbedReady`` for any other.
 
-    ``label`` is set for an Embed from a labelled owner. The core draws the
+    ``label`` is the Embed owner's Owner Label, if it has one. The core draws the
     label itself, outside the Embed; a Client uses it only for the
     instance's accessible name.
     """
@@ -678,7 +839,15 @@ class BrowserCommand:
 
 @dataclass(frozen=True, slots=True)
 class BrowserAnswer:
-    """The user's answer to a ``BrowserAsk``."""
+    """The answer to a ``BrowserAsk``. The Client ignores an answer for a
+    request or instance it no longer has. When ``allow`` is True:
+
+    - DOWNLOAD: the Client saves the file in its downloads directory under
+      the suggested name's last path component, never overwrites a file
+      (it adds a numbered suffix), and never opens it.
+    - PERMISSION: granted to that origin for that permission until the
+      Client process exits. Grants are never written to disk.
+    """
 
     request: int
     allow: bool
@@ -686,7 +855,9 @@ class BrowserAnswer:
 
 @dataclass(frozen=True, slots=True)
 class TunnelListen:
-    """Listen on a loopback port for a new Tunnel; answered by ``TunnelListening``."""
+    """Listen for a new Tunnel on ``127.0.0.1``, never another address, on
+    a port the system picks; answered by ``TunnelListening``.
+    """
 
     tunnel: TunnelId
 
@@ -700,7 +871,16 @@ class TunnelStop:
 
 @dataclass(frozen=True, slots=True)
 class Exit:
+    """The session is over. ``error`` is False when the Client was closed
+    on purpose (``Session.close``, ``ClientContext.detach``, the core
+    exiting) and True when the core detached it for a failure: it fell
+    behind (``MAX_PENDING_OUTPUTS``, ``MAX_PENDING_INPUTS``), broke the
+    wire contract, or its Hello was refused. A Client closes its window on
+    the first and shows that it is disconnected on the second.
+    """
+
     reason: str
+    error: bool = False
 
 
 type ServerOutput = (
@@ -717,6 +897,7 @@ type ServerOutput = (
     | BrowserAnswer
     | TunnelListen
     | TunnelData
+    | TunnelAck
     | TunnelClosed
     | TunnelStop
     | Exit
@@ -725,10 +906,14 @@ type ServerOutput = (
 
 - The main queue holds everything but bulk data. Queuing a Frame removes
   any Frame still waiting in it, so a Client gets only the newest Frame and
-  never one older than a message already written.
+  never one older than a message already written. ``TunnelAck`` goes here,
+  merged with one still waiting for the same connection.
 - The bulk queue holds ``AssetChunk``, ``AssetError``, ``ScreencastFrame``,
   ``TunnelData`` and ``TunnelClosed``. Queuing a ``ScreencastFrame``
-  removes one still waiting for the same Embed.
+  removes one still waiting for the same Embed. A Tunnel connection's
+  bytes wait as one entry, cut into ``TunnelData`` of at most
+  ``CHUNK_BYTES`` as they are written, with its ``TunnelClosed`` after
+  the last of them.
 
 The main queue is written first, and one bulk message is written whenever
 it is empty, so a Frame never waits behind more than one chunk. A Client
@@ -748,14 +933,30 @@ class Session(Protocol):
 
     Inputs are numbered 1, 2, 3, ... in the order they're sent. Frames
     and ``ScreencastFrame`` are latest-wins: a slow Client may skip some,
-    but always gets the newest one eventually. No other output is dropped.
+    but always gets the newest one eventually. No other output is dropped,
+    unless the Client falls ``MAX_PENDING_OUTPUTS`` behind: then everything
+    waiting is dropped for an ``Exit`` and the session closes.
     """
 
     @property
     def id(self) -> ClientId: ...
 
     async def send(self, input: ClientInput) -> int:
-        """Queue an input and return its sequence number."""
+        """Queue an input and return its sequence number, given in the
+        order ``send`` is called. The core holds at most
+        ``MAX_PENDING_INPUTS`` unhandled inputs; ``send`` waits while that
+        many are waiting, and waiting sends are queued in the order they
+        were numbered. A C-g cancels the busy command before waiting, so it
+        always gets through.
+
+        Over the wire the core reads ahead of a full Session, so a C-g
+        behind other inputs still cancels the busy command as soon as it
+        arrives. A Client more than ``MAX_PENDING_INPUTS`` inputs past a
+        full Session gets ``Exit`` and is detached, rather than holding a
+        C-g up behind them.
+
+        Raises RuntimeError once the session is closed.
+        """
         ...
 
     async def report(self, report: ClientReport) -> None:
@@ -770,41 +971,147 @@ class Session(Protocol):
         Layout and the current Frame, then each new output. Ends
         after Exit, or when the session closes. Everything yielded has had
         the text-safety rules above applied.
+
+        Iterate it once per Session. A Client that needs a fresh start,
+        such as after reconnecting, attaches again.
         """
         ...
 
     async def close(self) -> None:
         """Detach this Client. Every View in its Layout closes, each
         publishing ``ViewClosed``, and so do its Embed instances and
-        Tunnels. Buffers stay open.
+        Tunnels. Buffers stay open. Over the wire it returns once the core
+        has detached the Client, or after a short timeout.
         """
         ...
 
 
 class Core(Protocol):
     async def attach(self, hello: Hello) -> Session:
-        """Raises ProtocolMismatch if ``hello.protocol_version`` isn't supported."""
+        """Attach a Client. Its Layout starts with one View showing the most
+        recently shown listed Buffer, or a new ``*scratch*`` Buffer (owner
+        None) if there is none; ``ViewCreated`` and ``ViewFocused`` are
+        published for it. A failed ``user`` Plugin's ``*init-error*``
+        Buffer, if any, is shown instead.
+
+        Raises ProtocolMismatch if ``hello.protocol_version`` isn't
+        supported, or, through ``connect``, if the core refused the Hello
+        for any other reason.
+        """
+        ...
+
+    async def close(self) -> None:
+        """Shut the core down: detach every Client, unload Plugins in
+        reverse activation order (undoing ``UserApi.patch`` patches and
+        removing everything they own), then close Hosts. For a Core from
+        ``connect``, only its connections close, each as ``Session.close``.
+        Calling it twice does nothing.
+        """
         ...
 
 
-async def start_core(*, config_dir: Path | None) -> Core:
+async def start_core(
+    *,
+    config_dir: Path | None,
+    init: Callable[[UserApi], None | Awaitable[None]] | None = None,
+) -> Core:
     """Start a core in this process. It loads ``config_dir/init.py`` as the
-    ``user`` Plugin (see ``plugin.UserApi``). Used by tests and by the
-    socket server.
+    ``user`` Plugin (see ``plugin.UserApi``), first writing a starter
+    ``init.py`` there if there is none (ADR 0017). Used by tests and,
+    through ``serve``, by Clients in other processes.
 
-    If ``init.py`` raises, the core still starts, with the bundled default
-    Plugins, and shows the traceback in a Buffer. ``config_dir=None`` skips
-    ``init.py`` and starts with the same defaults (``--no-init``).
+    ``init``, when given, is the ``user`` Plugin's ``activate`` in place of
+    ``config_dir/init.py``, so tests set the core up through the same path
+    as the user's own config. It runs with the same authority ``init.py``
+    has, so no trust boundary moves. Like ``init.py``, it gets the shipped
+    defaults only by calling ``api.system_init()``.
+
+    If ``init`` (or ``init.py``) raises, what the ``user`` Plugin registered
+    is removed, the traceback is shown in a Buffer named ``*init errors*``,
+    and the core runs ``system-init.py`` so the editor still works.
+    ``config_dir=None`` with no ``init`` skips ``init.py`` and runs
+    ``system-init.py`` (``--no-init``).
+
+    With ``config_dir=None``, nothing is read from or written to disk for
+    configuration: no plugin directory, no user config files, and Workspace
+    Trust decisions are kept in memory for this core only.
     """
-    raise NotImplementedError
+    # Like ``serve`` and ``connect``, an entry point from an interface
+    # module into its implementation, imported when called.
+    from pye.implementations.core.core import start_core as _start_core
+
+    return await _start_core(config_dir=config_dir, init=init)
+
+
+# --- the wire ------------------------------------------------------------------
+
+
+def default_socket() -> Path:
+    """``$XDG_RUNTIME_DIR/pye/core.sock``, or ``<tempdir>/pye-<uid>/core.sock``
+    when ``XDG_RUNTIME_DIR`` is unset. Nothing is created.
+    """
+    from pye.implementations.wire.unix import default_socket as _default_socket
+
+    return _default_socket()
+
+
+class Server(Protocol):
+    """A core being served on a Unix socket, from ``serve``."""
+
+    @property
+    def socket(self) -> Path:
+        """The socket's path, with its directory resolved."""
+        ...
+
+    async def close(self) -> None:
+        """Stop accepting, close every connection (each one's Session
+        closes, as ``Session.close``), remove the socket and release its
+        lock. The core stays up; close the Server before the core. Calling
+        it twice does nothing.
+        """
+        ...
+
+
+async def serve(core: Core, socket: Path) -> Server:
+    """Expose ``core`` on a Unix socket only this user can reach. One
+    connection is one Session: ``Hello``, then ``Welcome`` or ``Exit``,
+    then the two streams (``proto/pye/v1/editor.proto``).
+
+    ``socket`` must be absolute. Its directory is created with mode 0700 if
+    missing, and must be a directory owned by this user with no group or
+    other permission bits. Every directory above it must belong to root or
+    this user and, if others can write to it, have the sticky bit. The
+    socket is created with mode 0600. A socket left at the path by a core
+    that is gone is replaced.
+
+    Each connecting process's user id is checked (SO_PEERCRED, or
+    LOCAL_PEERCRED on macOS and BSD) and any other user is closed on
+    without a reply. A Client gets ``HANDSHAKE_SECONDS`` to send Hello. A
+    message that breaks the wire contract is answered with ``Exit`` and
+    closes the connection. At most 64 connections are open at once.
+
+    Raises FileExistsError if another core is serving at ``socket`` or
+    something other than a socket of this user's is there, PermissionError
+    if a directory fails the checks, ValueError if the path is relative or
+    too long for a Unix socket, and OSError on a platform that can't check
+    a peer's user id.
+    """
+    from pye.implementations.wire.server import serve as _serve
+
+    return await _serve(core, socket)
 
 
 async def connect(socket: Path) -> Core:
-    """Connect to a core over its Unix socket. The returned ``Core`` speaks
-    the protobuf contract; Clients can't tell it from an in-process core.
+    """Connect to a core serving at ``socket``. Each ``attach`` opens one
+    connection, which is one Session. Clients can't tell the result from an
+    in-process core, except that ``Session.output`` can be iterated only
+    once.
 
-    Raises PermissionError unless the socket is owned by the current user
-    with mode ``0600``. The server also checks each peer's user id
-    (SO_PEERCRED) and refuses any other user.
+    Raises PermissionError unless ``socket`` and its directories pass the
+    checks in ``serve``, the socket belongs to this user with no group or
+    other permission bits, and, on each ``attach``, the process serving it
+    belongs to this user. Raises FileNotFoundError if nothing is there.
     """
-    raise NotImplementedError
+    from pye.implementations.wire.client import connect as _connect
+
+    return await _connect(socket)

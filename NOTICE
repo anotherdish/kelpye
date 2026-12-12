@@ -1,0 +1,71 @@
+pye
+Copyright the pye authors.
+
+This product includes code ported from third-party software:
+
+codemirror-vim (https://github.com/replit/codemirror-vim)
+  Word scanning and the word text object in
+  src/pye/implementations/plugins/editing/implementations/text.py are
+  ported from its findWord, moveToWord and expandWordUnderCursor.
+
+  CodeMirror, copyright (c) by Marijn Haverbeke and others
+  Distributed under an MIT license:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  THE SOFTWARE.
+
+fzy (https://github.com/jhawthorn/fzy)
+  The fuzzy scoring in
+  src/pye_core_plugins/completion/implementations/fuzzy.py is written from
+  its matching algorithm and scoring constants.
+
+  The MIT License (MIT)
+
+  Copyright (c) 2014 John Hawthorn
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  THE SOFTWARE.
+
+fzf (https://github.com/junegunn/fzf)
+  The query syntax in the same file follows fzf's extended search syntax.
+  Copyright (c) 2013-2024 Junegunn Choi. Distributed under an MIT license
+  (text as above). No fzf code is included.
+
+This product depends on third-party software distributed unmodified:
+
+pathspec (https://github.com/cpburnz/python-pathspec)
+  Used by the findandpick Plugin to read .gitignore files
+  (src/pye_core_plugins/findandpick/implementations/walk.py).
+  Copyright (c) Caleb P. Burns and contributors.
+  Distributed under the Mozilla Public License 2.0
+  (https://mozilla.org/MPL/2.0/). Its source is available at the URL above.

@@ -1,0 +1,183 @@
+"""ADR 0017: installed Plugins aren't enabled; system-init.py, the starter
+init.py, ``*init errors*`` and describe-plugins.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+import stat
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from pye.interfaces.config.scope import DEFAULT, USER
+from pye.interfaces.core_settings import TAB_WIDTH
+from pye.interfaces.runtime.extension import Extension
+from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from pye.interfaces.ui.client import start_core
+from pye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
+from pye.plugins import EditingPlugin, WhichKeyPlugin
+from tests.unit.interfaces.harness import async_test, core
+
+GLOBAL = (USER, DEFAULT)
+BUNDLED = {"editing", "evil", "which-key", "completion", "findandpick"}
+
+
+@async_test
+async def test_bundled_plugins_are_installed_but_not_enabled() -> None:
+    c = await start_core(config_dir=None, init=lambda api: None)
+    try:
+        assert BUNDLED <= set(c.plugins.installed())
+        assert c.plugins.enabled() == []
+    finally:
+        await c.close()
+
+
+@async_test
+async def test_system_init_enables_bundled_plugins_and_binds_the_leader() -> None:
+    async with core(lambda api: api.system_init(), attach=False) as (api, _):
+        bound = api.keys.resolve(parse_keys("SPC f F"), GLOBAL, "normal")
+        assert isinstance(bound, Bound)
+        assert (bound.command, bound.owner, bound.file) == ("find-file", "user", "system-init.py")
+        bound = api.keys.resolve(parse_keys("SPC f f"), GLOBAL, "normal")
+        assert isinstance(bound, Bound)
+        assert (bound.command, bound.args) == ("findandpick-files", ())
+        [f] = [c for c in api.keys.describe(parse_keys("SPC"), GLOBAL, "normal") if c.chord == parse_keys("f")[0]]
+        assert f.label == "file"
+        assert api.core.plugins.system_init_ran
+        assert BUNDLED <= set(api.core.plugins.enabled())
+
+
+@async_test
+async def test_init_wins_over_system_init_and_provenance_names_the_file() -> None:
+    def setup(api: UserApi) -> None:
+        api.system_init()
+        api.values.set(TAB_WIDTH, 2)
+        api.state_keymap("normal").bind(KeyBind("SPC f F", "save-buffer"))
+
+    async with core(setup, attach=False) as (api, _):
+        r = api.settings.resolve(TAB_WIDTH, GLOBAL)
+        assert (r.value, r.provenance.file) == (2, "init.py")
+        bound = api.keys.resolve(parse_keys("SPC f F"), GLOBAL, "normal")
+        assert isinstance(bound, Bound) and (bound.command, bound.file) == ("save-buffer", "init.py")
+
+
+@async_test
+async def test_system_init_runs_once() -> None:
+    def setup(api: UserApi) -> None:
+        api.system_init()
+        api.disable(WhichKeyPlugin)
+        api.system_init()
+
+    async with core(setup, attach=False) as (api, _):
+        assert "which-key" not in api.core.plugins.enabled()
+
+
+@async_test
+async def test_no_init_runs_system_init() -> None:
+    c = await start_core(config_dir=None)
+    try:
+        assert BUNDLED <= set(c.plugins.enabled())
+    finally:
+        await c.close()
+
+
+@pytest.mark.security
+@async_test
+async def test_first_run_writes_a_private_starter_init(tmp_path: Path) -> None:
+    config = tmp_path / "pye"
+    c = await start_core(config_dir=config)
+    try:
+        init = config / "init.py"
+        assert "api.system_init()" in init.read_text()
+        assert stat.S_IMODE(config.stat().st_mode) == 0o700
+        assert stat.S_IMODE(init.stat().st_mode) == 0o600
+        assert BUNDLED <= set(c.plugins.enabled())  # the starter calls system_init
+        assert c.plugins.notice is not None and "starter" in c.plugins.notice
+    finally:
+        await c.close()
+
+
+@pytest.mark.security
+@async_test
+async def test_starter_never_overwrites_or_follows_a_symlink(tmp_path: Path) -> None:
+    config = tmp_path / "pye"
+    config.mkdir()
+    target = tmp_path / "elsewhere.py"
+    os.symlink(target, config / "init.py")  # dangling: exists() is False
+    c = await start_core(config_dir=config)
+    try:
+        assert not target.exists()
+        assert c.plugins.system_init_ran  # fell back to the defaults
+    finally:
+        await c.close()
+
+
+@async_test
+async def test_init_py_error_shows_init_errors_with_the_file(tmp_path: Path) -> None:
+    config = tmp_path / "pye"
+    config.mkdir(mode=0o700)
+    (config / "init.py").write_text("def activate(api):\n    api.system_init()\n    1 / 0\n")
+    c = await start_core(config_dir=config)
+    try:
+        assert c.plugins.init_error is not None
+        assert c.plugins.init_error.name == "*init errors*"
+        text = str(c.plugins.init_error.text)
+        assert "ZeroDivisionError" in text and str(config / "init.py") in text
+        assert BUNDLED <= set(c.plugins.enabled())
+    finally:
+        await c.close()
+
+
+@async_test
+async def test_describe_plugins_lists_installed_and_enabled() -> None:
+    def setup(api: UserApi) -> None:
+        api.enable(EditingPlugin)
+
+    async with core(setup) as (api, _):
+        body = await api.commands.run("describe-plugins")
+        lines = {line.split()[1]: line.split()[0] for line in body.splitlines()[2:] if line.strip()}
+        assert lines["editing"] == "enabled"
+        assert lines["evil"] == "disabled"
+
+
+@async_test
+async def test_describe_plugins_lists_an_enabled_plugin_without_an_entry_point() -> None:
+    class Local(Plugin):
+        name: ClassVar[str] = "local"
+
+        def activate(self, api: PluginApi) -> None:
+            pass
+
+    async with core(lambda api: api.enable(Local)) as (api, _):
+        body = await api.commands.run("describe-plugins")
+        [row] = [line for line in body.splitlines() if " local " in line]
+        assert row.split()[0] == "enabled" and "Local" in row
+
+
+@async_test
+async def test_system_init_writes_out_every_bundled_plugin_setting() -> None:
+    """system-init.py is the complete default configuration (ADR 0017): every
+    Setting a bundled Plugin declares under its own name is set there, to the
+    Plugin's declared default unless deliberately changed. Code-only hooks
+    such as ``editing.indent_function`` are for Plugins to fill, not users.
+    """
+    async with core(lambda api: api.system_init(), attach=False) as (api, _):
+        prefixes = tuple(f"{name}." for name in BUNDLED)
+        ours = [s for s in api.core.settings.declared() if s.name.startswith(prefixes) and not s.code_only]
+        assert ours
+        # The Config Settings of Extensions the bundled Plugins register too
+        # (e.g. findandpick's Pickers), except ``{name}.enabled``.
+        extensions = [c for c in api.extension_types(Extension) if c.__module__.startswith("pye_core_plugins.")]
+        fields = [f"{c.name}.{f.name}" for c in extensions for f in dataclasses.fields(c.Config)]
+        assert "findandpick-buffers.keys" in fields
+        for name in fields:
+            setting = api.settings.find(name)
+            assert setting is not None, name
+            ours.append(setting)
+        for setting in ours:
+            r = api.settings.resolve(setting, GLOBAL)
+            assert r.provenance.file == "system-init.py", setting.name
+            assert r.value == setting.default, setting.name

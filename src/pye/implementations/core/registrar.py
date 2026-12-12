@@ -1,0 +1,315 @@
+"""Registrar facades: what Plugins, Extensions and sub-owners hold (WP1,
+runtime kernel).
+
+A facade keeps only the core, its owner and its Scope. Ownership of what a
+call creates comes from the running owner (``owners``), not from which
+facade was called; the facade's own owner matters for registrations.
+"""
+
+from __future__ import annotations
+
+import builtins
+import inspect
+from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AbstractContextManager
+from typing import TYPE_CHECKING, Any
+
+from pye.implementations.core.implementations.trace.otel import check_attr
+from pye.implementations.core.owners import Owner, acting
+from pye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
+from pye.interfaces.config.settings import Setting, Settings, SettingValues
+from pye.interfaces.runtime import events as _events
+from pye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
+from pye.interfaces.runtime.events import Callback, Event, EventId, EventRecord, Subscription
+from pye.interfaces.runtime.extension import ActivationRule, Extension
+from pye.interfaces.runtime.plugin import Patch, Plugin
+from pye.interfaces.runtime.service import interface_name
+from pye.interfaces.runtime.trace import Cost, Span, SpanId, SpanRecord, SpanValue
+from pye.interfaces.text.buffer import Buffer, Buffers
+from pye.interfaces.ui.decoration import DecorationLayer, ViewDecorator
+from pye.interfaces.ui.keymap import Keymap, KeyResolver, check_key_state
+from pye.interfaces.ui.view import View, ViewId
+
+if TYPE_CHECKING:
+    from pye.implementations.core.core import Core
+    from pye.interfaces.hosts.host import Host, HostFactory
+    from pye.interfaces.hosts.location import HostId
+    from pye.interfaces.hosts.workspace import Workspaces
+
+_FAMILY_BASES = (Event, _events.BufferEvent, _events.ViewEvent, _events.HostEvent)
+CORE_FACTS: tuple[type[Event], ...] = tuple(
+    cls
+    for cls in vars(_events).values()
+    if isinstance(cls, type)
+    and issubclass(cls, Event)
+    and cls.__module__ == _events.__name__
+    and cls not in _FAMILY_BASES
+)
+"""Event classes only the core publishes (``Registrar.emit``)."""
+
+
+def check_emittable(event: Event) -> None:
+    if not isinstance(event, Event):
+        raise TypeError(f"not an Event: {type(event).__name__}")
+    if isinstance(event, CORE_FACTS):
+        raise TypeError(f"{type(event).__qualname__} is a core fact and can't be emitted by a Plugin")
+
+
+class RegistrarImpl:
+    """``Registrar`` for ``owner`` at ``scope``."""
+
+    def __init__(self, core: Core, owner: Owner, scope: ScopeRef) -> None:
+        self._core = core
+        self._owner = owner
+        self._scope = scope
+
+    @property
+    def owner(self) -> str:
+        return self._owner.name
+
+    @property
+    def scope(self) -> ScopeRef:
+        return self._scope
+
+    @property
+    def keymap(self) -> Keymap:
+        return self._core.keys.keymap(self._owner, self._scope)
+
+    def state_keymap(self, state: str) -> Keymap:
+        return self._core.keys.keymap(self._owner, self._scope, check_key_state(state))
+
+    @property
+    def settings(self) -> Settings:
+        return self._core.settings
+
+    @property
+    def values(self) -> SettingValues:
+        return self._core.settings.values_for(self._owner, self._scope)
+
+    def subscribe[E: Event](self, type: type[E], callback: Callback[E]) -> Subscription:
+        if not (isinstance(type, builtins.type) and issubclass(type, Event)):
+            raise TypeError("subscribe needs an Event class")
+        sub = self._core.bus.subscribe(type, callback, owner=self._owner, within=self._scope)
+        untrack = self._core.scopes.own(self._owner, self._scope, sub.cancel)
+        return _Subscription(sub, untrack)
+
+    def emit(self, event: Event) -> None:
+        check_emittable(event)
+        self._core.publish(event)
+
+    def decoration_layer(
+        self, buffer: Buffer, name: str, *, view: View | None = None, priority: int = 0
+    ) -> DecorationLayer:
+        return self._core.decorations.layer(self._owner, buffer, name, view=view, priority=priority)  # type: ignore[arg-type]
+
+    def view_decorator(self, fn: ViewDecorator, *, priority: int = 0) -> None:
+        self._core.decorations.add_view_decorator(self._owner, self._scope, fn, priority)
+
+    def embed(self, content: Any, handler: Any = None) -> Any:
+        return self._core.embeds.create(self._owner, content, handler)
+
+    def provide[T](self, interface: type[T], impl: T) -> None:
+        if not (isinstance(interface, type) and inspect.isabstract(interface)):
+            raise TypeError(f"provide needs an abstract class (an ABC with abstract methods), not {interface!r}")
+        if not isinstance(impl, interface):
+            raise TypeError(f"{impl!r} isn't a {interface_name(interface)}")
+        self._core.services.provide(interface, impl, self._owner, self._scope)
+
+    def service[T](self, interface: type[T], at: ScopePath | None = None) -> T:
+        _check_class(interface)
+        path = at if at is not None else self._core.scopes.path_of(self._scope)
+        return self._core.services.get(interface, path)  # type: ignore[no-any-return]
+
+    def provider(self, interface: type[Any], at: ScopePath | None = None) -> Provenance | None:
+        _check_class(interface)
+        path = at if at is not None else self._core.scopes.path_of(self._scope)
+        return self._core.services.provider(interface, path)
+
+    def at(self, scope: ScopeRef) -> RegistrarImpl:
+        if not self._core.scopes.is_open(scope):
+            raise ValueError(f"{scope} isn't open")
+        return RegistrarImpl(self._core, self._owner, scope)
+
+    def span(self, name: str, **attrs: SpanValue) -> AbstractContextManager[Span]:
+        for key, value in attrs.items():
+            check_attr(key, value)
+        return self._core.tracer.span(name, **attrs)
+
+    def spawn_task(self, coro: Awaitable[Any], *, name: str) -> None:
+        self._core.spawn(coro, owner=self._owner, name=name)
+
+    def attach(self, cls: type[Extension], target: Any) -> Any:
+        return self._core.extensions.attach(cls, target, self._owner)
+
+    def child(self, name: str, *, label: str | None = None, agent_session: bool = False) -> ChildRegistrarImpl:
+        return ChildRegistrarImpl(self._core, self._owner.child(name, label, agent_session=agent_session), self._scope)
+
+
+class ChildRegistrarImpl(RegistrarImpl):
+    def acting(self) -> AbstractContextManager[None]:
+        return acting(self._owner)
+
+    def close(self) -> None:
+        self._owner.close()
+
+
+class _Subscription:
+    __slots__ = ("_sub", "_untrack")
+
+    def __init__(self, sub: Subscription, untrack: Callable[[], None]) -> None:
+        self._sub = sub
+        self._untrack = untrack
+
+    def cancel(self) -> None:
+        self._sub.cancel()
+        self._untrack()
+
+
+class EventLogView:
+    """``PluginApi.events``: reading only. Publishing goes through ``emit``."""
+
+    def __init__(self, core: Core) -> None:
+        self._core = core
+
+    def recent(self, limit: int = 200) -> Sequence[EventRecord[Event]]:
+        return self._core.bus.recent(limit)
+
+    def get(self, id: EventId) -> EventRecord[Event] | None:
+        return self._core.bus.get(id)
+
+
+class ProfileView:
+    """``PluginApi.profile``: control and questions, never exporters."""
+
+    def __init__(self, core: Core) -> None:
+        self._core = core
+
+    @property
+    def recording(self) -> bool:
+        return self._core.tracer.recording
+
+    def start(self) -> None:
+        self._core.tracer.start()
+
+    def stop(self) -> None:
+        self._core.tracer.stop()
+
+    def costs(self) -> Sequence[Cost]:
+        return self._core.tracer.costs()
+
+    def turns(self, limit: int = 50) -> Sequence[SpanRecord]:
+        return self._core.tracer.turns(limit)
+
+    def tree(self, root: SpanId) -> Sequence[SpanRecord]:
+        return self._core.tracer.tree(root)
+
+    def for_event(self, id: EventId) -> Sequence[SpanRecord]:
+        return self._core.tracer.for_event(id)
+
+
+class PluginApiImpl(RegistrarImpl):
+    """``PluginApi`` at USER Scope. Service properties read ``core.<attr>``
+    on every access, so replacing one takes effect at once (ADR 0006).
+    """
+
+    def register_command(self, fn: Callable[..., Any]) -> None:
+        self._core.commands.register(fn, self._owner)
+
+    def declare_setting(self, setting: Setting[Any]) -> None:
+        self._core.settings.declare(setting, self._owner)
+
+    def register_extension(self, cls: type[Extension]) -> None:
+        self._core.extensions.register(cls, self._owner)
+
+    def add_rule(self, rule: ActivationRule) -> None:
+        self._core.extensions.add_rule(rule, self._owner)
+
+    def add_middleware(self, middleware: Middleware) -> None:
+        self._core.commands.add_middleware(middleware, self._owner)
+
+    def add_save_transform(self, fn: SaveTransform, *, order: int = 0) -> None:
+        self._core.buffers.add_save_transform(fn, order, self._owner)
+
+    def provide_hosts(self, type: str, factory: HostFactory) -> None:
+        self._core.hosts.provide(type, factory, self._owner)
+
+    @property
+    def commands(self) -> Commands:
+        return self._core.commands
+
+    @property
+    def buffers(self) -> Buffers:
+        return self._core.buffers
+
+    @property
+    def workspaces(self) -> Workspaces:
+        return self._core.workspaces
+
+    @property
+    def events(self) -> EventLogView:
+        return EventLogView(self._core)
+
+    @property
+    def keys(self) -> KeyResolver:
+        return self._core.keys
+
+    @property
+    def profile(self) -> ProfileView:
+        return ProfileView(self._core)
+
+    def active_client(self) -> ClientContext | None:
+        client = self._core.clients.active()
+        return client.context if client is not None else None
+
+    def view(self, id: ViewId) -> View | None:
+        return self._core.clients.view(id)
+
+    def client_for(self, view: View) -> ClientContext | None:
+        client = self._core.clients.client_of(view.id)
+        return client.context if client is not None else None
+
+    def extensions(self, at: ScopePath) -> Sequence[tuple[str, ScopeRef, Provenance]]:
+        return self._core.extensions.attached(at)
+
+    def extension_types(self, base: type[Any]) -> Sequence[type[Any]]:
+        return self._core.extensions.types(base)
+
+    async def host(self, id: HostId) -> Host:
+        return await self._core.hosts.get(id)
+
+
+class UserApiImpl(PluginApiImpl):
+    """``UserApi``: the ``user`` Plugin, ``init.py``."""
+
+    def enable(self, plugin: type[Plugin], **config: Any) -> None:
+        self._core.plugins.enable(plugin, config)
+
+    def disable(self, plugin: type[Plugin]) -> None:
+        self._core.plugins.disable(plugin)
+
+    def configure(self, extension: type[Extension], **fields: Any) -> None:
+        from pye.implementations.core.settings import validate
+
+        settings = self._core.extensions.config_settings(extension, list(fields))
+        checked = [validate(s, v) for s, v in zip(settings, fields.values())]  # all or nothing
+        values = self._core.settings.values_for(self._owner, self._scope)
+        for setting, value in zip(settings, checked):
+            values.set(setting, value)
+
+    def system_init(self) -> None:
+        self._core.plugins.system_init(self)
+
+    @property
+    def core(self) -> Any:
+        return self._core
+
+    def patch(self, obj: Any, attr: str, wrapper: Callable[[Any], Any]) -> None:
+        self._core.plugins.patch(obj, attr, wrapper)
+
+    def patches(self) -> Sequence[Patch]:
+        return self._core.plugins.patches()
+
+
+def _check_class(interface: object) -> None:
+    if not isinstance(interface, type):
+        raise TypeError(f"a service is looked up by its interface class, not {interface!r}")

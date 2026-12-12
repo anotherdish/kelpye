@@ -1,0 +1,314 @@
+"""A core in this process for interface contract tests.
+
+Every test sets the core up through ``start_core(init=...)``, the same path
+as the user's ``init.py``, and observes it only through public interfaces:
+the ``UserApi`` it was given and a Client ``Session``. No bundled Plugin is
+loaded, so tests register the commands and Keymaps they need (see
+``editing``).
+
+With ``PYE_WIRE=socket`` in the environment, every Client attaches through
+the wire instead: the core is served on a Unix socket (``serve``) and
+reached with ``connect``, while ``UserApi`` stays in process. The same
+tests then check that the wire changes nothing a Client can see.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+import inspect
+import os
+import shutil
+import tempfile
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from pye.interfaces.hosts.location import Location
+from pye.interfaces.runtime.command import CommandContext, command, mark_of
+from pye.interfaces.runtime.events import Event, EventRecord
+from pye.interfaces.runtime.plugin import PluginApi, UserApi
+from pye.interfaces.text.buffer import Buffer
+from pye.interfaces.text.text import Position, Range, TextEdit
+from pye.interfaces.ui.client import (
+    PROTOCOL_VERSION,
+    ClientInput,
+    Clipboard,
+    ClipboardRead,
+    ClipboardText,
+    Core,
+    Frame,
+    Hello,
+    ServerOutput,
+    Session,
+    ViewFrame,
+    connect,
+    serve,
+    start_core,
+)
+from pye.interfaces.ui.keymap import Key, KeyBind, parse_keys
+from pye.interfaces.ui.view import View, ViewId
+
+HELLO = Hello(
+    protocol_version=PROTOCOL_VERSION,
+    client_name="test",
+    width=80,
+    height=24,
+    cell_width=8.0,
+    cell_height=16.0,
+)
+
+TIMEOUT = 10
+
+WIRE = os.environ.get("PYE_WIRE", "")
+if WIRE not in ("", "socket"):
+    raise RuntimeError(f"PYE_WIRE must be unset or 'socket', not {WIRE!r}")
+
+_client_cores: dict[int, Core] = {}
+
+type Setup = Callable[[UserApi], None | Awaitable[None]]
+
+
+def run[T](coro: Coroutine[Any, Any, T]) -> T:
+    return asyncio.run(asyncio.wait_for(coro, timeout=TIMEOUT))
+
+
+def async_test[**P](fn: Callable[P, Coroutine[Any, Any, None]]) -> Callable[P, None]:
+    """Run an ``async def`` test with a timeout; pytest fixtures still work."""
+
+    @functools.wraps(fn)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> None:
+        run(fn(*args, **kwargs))
+
+    return wrapper
+
+
+class Driver:
+    """One attached Client. A background reader keeps the newest Frame and
+    every other output, so tests can send input and look at the result. It
+    answers ``ClipboardRead`` with ``clipboard``, the text of the last
+    ``Clipboard`` it got, as a desktop's clipboard would.
+    """
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+        self.clipboard: str | None = None
+        self.frame: Frame | None = None
+        self.outputs: list[ServerOutput] = []
+        self._changed = asyncio.Condition()
+        self._reader = asyncio.create_task(self._read())
+
+    async def _read(self) -> None:
+        async for out in self.session.output():
+            async with self._changed:
+                if isinstance(out, Frame):
+                    self.frame = out
+                else:
+                    self.outputs.append(out)
+                    if isinstance(out, Clipboard):
+                        self.clipboard = out.text
+                    elif isinstance(out, ClipboardRead):
+                        await self.session.report(ClipboardText(out.request, self.clipboard))
+                self._changed.notify_all()
+
+    async def settle(self, seq: int) -> None:
+        """Wait until every input up to ``seq`` has been fully handled."""
+        async with self._changed:
+            await self._changed.wait_for(
+                lambda: self.frame is not None and self.frame.last_input_seq >= seq
+            )
+
+    async def send(self, input: ClientInput) -> int:
+        seq = await self.session.send(input)
+        await self.settle(seq)
+        return seq
+
+    async def press(self, spec: str) -> int:
+        """Send each chord of ``spec`` (Emacs notation), waiting until handled."""
+        seq = 0
+        for chord in parse_keys(spec):
+            seq = await self.send(Key(chord, chord.key if chord.printable else None))
+        return seq
+
+    async def type(self, text: str) -> int:
+        """Send one printable Key per character."""
+        seq = 0
+        for ch in text:
+            seq = await self.press("SPC" if ch == " " else ch)
+        return seq
+
+    def view_frame(self, view: ViewId) -> ViewFrame | None:
+        assert self.frame is not None
+        for vf in (*self.frame.views, *self.frame.floats, self.frame.echo):
+            if vf.view == view:
+                return vf
+        return None
+
+    def lines(self, view: ViewId) -> list[str]:
+        vf = self.view_frame(view)
+        assert vf is not None, f"{view} isn't in the Frame"
+        return ["".join(r.text for r in line.runs) for line in vf.lines]
+
+    def echo(self) -> str:
+        assert self.frame is not None
+        return "\n".join("".join(r.text for r in line.runs) for line in self.frame.echo.lines)
+
+    async def close(self) -> None:
+        await self.session.close()
+        self._reader.cancel()
+
+
+@asynccontextmanager
+async def core(
+    setup: Setup | None = None,
+    *,
+    attach: bool = True,
+    hello: Hello = HELLO,
+) -> AsyncIterator[tuple[UserApi, Driver | None]]:
+    """A core whose ``user`` Plugin is ``setup``, with one Client attached
+    unless ``attach`` is False. The core is closed on exit.
+    """
+    holder: dict[str, UserApi] = {}
+
+    async def init(api: UserApi) -> None:
+        holder["api"] = api
+        if setup is not None:
+            result = setup(api)
+            if inspect.isawaitable(result):
+                await result
+
+    c = await start_core(config_dir=None, init=init)
+    try:
+        async with _clients_core(c) as clients:
+            api = holder["api"]
+            _client_cores[id(api)] = clients
+            driver = Driver(await clients.attach(hello)) if attach else None
+            try:
+                yield api, driver
+            finally:
+                _client_cores.pop(id(api), None)
+                if driver is not None:
+                    await driver.close()
+    finally:
+        await c.close()
+
+
+@asynccontextmanager
+async def _clients_core(c: Core) -> AsyncIterator[Core]:
+    """The Core that Clients attach through: ``c`` itself, or a connection
+    to it over a socket in wire mode.
+    """
+    if not WIRE:
+        yield c
+        return
+    directory = tempfile.mkdtemp(prefix="pye-", dir="/tmp")  # short, for sun_path
+    try:
+        server = await serve(c, Path(directory) / "core.sock")
+        try:
+            remote = await connect(server.socket)
+            try:
+                yield remote
+            finally:
+                await remote.close()
+        finally:
+            await server.close()
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+def clients_core(api: UserApi) -> Core:
+    """The Core a test attaches further Clients through (see ``WIRE``)."""
+    return _client_cores[id(api)]
+
+
+def register(api: PluginApi, fn: Callable[..., Any], name: str | None = None) -> str:
+    """Mark ``fn`` with ``@command`` (unless already marked), register it,
+    and return its name.
+    """
+    if mark_of(fn) is None:
+        fn = command(name)(fn)
+    api.register_command(fn)
+    mark = mark_of(fn)
+    assert mark is not None
+    return mark.name
+
+
+def editing(api: PluginApi) -> None:
+    """A test stand-in for the bundled editing Plugins, at USER Scope:
+    printable keys insert at every cursor; in the prompt View RET accepts,
+    C-n / C-p move and C-g cancels (C-g is also handled by the core).
+    """
+
+    @command("t-insert")
+    def t_insert(ctx: CommandContext, text: str | None = None) -> None:
+        if text is None:
+            text = ctx.text
+        if not text:
+            return
+        sels = ctx.view.selections.selections
+        ctx.view.buffer.apply([TextEdit(Range(s.head, s.head), text) for s in sels])
+
+    @command("t-accept")
+    def t_accept() -> None:
+        client = api.active_client()
+        assert client is not None
+        client.prompt.accept()
+
+    @command("t-next")
+    def t_next() -> None:
+        client = api.active_client()
+        assert client is not None
+        client.prompt.move(1)
+
+    @command("t-prev")
+    def t_prev() -> None:
+        client = api.active_client()
+        assert client is not None
+        client.prompt.move(-1)
+
+    for fn in (t_insert, t_accept, t_next, t_prev):
+        api.register_command(fn)
+    api.keymap.set_default("t-insert")
+    api.keymap.bind(KeyBind("RET", "t-accept"))
+    api.keymap.bind(KeyBind("C-n", "t-next"))
+    api.keymap.bind(KeyBind("C-p", "t-prev"))
+
+
+def logged[E: Event](api: PluginApi, type: type[E]) -> list[EventRecord[E]]:
+    """Recent Events of ``type`` (including subclasses), oldest first."""
+    return [r for r in api.events.recent(limit=10**6) if isinstance(r.event, type)]  # type: ignore[misc]
+
+
+def view(api: PluginApi) -> View:
+    """The active View of the most recently active Client."""
+    client = api.active_client()
+    assert client is not None, "no Client attached"
+    return client.view
+
+
+def edit(buffer: Buffer, at: Position, text: str) -> None:
+    buffer.apply([TextEdit(Range(at, at), text)])
+
+
+def file(tmp_path: Path, name: str, text: str | bytes = "") -> Location:
+    """Write a file under ``tmp_path`` and return its local Location."""
+    path = tmp_path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(text, bytes):
+        path.write_bytes(text)
+    else:
+        path.write_text(text, encoding="utf-8", newline="")
+    return Location.parse(path.as_uri())
+
+
+def workspace(tmp_path: Path, settings_toml: str = "", *, marker: str = ".git") -> Path:
+    """A Workspace root under ``tmp_path`` with ``marker`` and, if given,
+    ``.pye/settings.toml``. Returns the root directory.
+    """
+    root = tmp_path / "ws"
+    (root / marker).mkdir(parents=True, exist_ok=True)
+    if settings_toml:
+        (root / ".pye").mkdir(exist_ok=True)
+        (root / ".pye" / "settings.toml").write_text(settings_toml, encoding="utf-8")
+    return root

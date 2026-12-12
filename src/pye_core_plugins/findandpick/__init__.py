@@ -1,0 +1,69 @@
+"""The ``findandpick`` Plugin: find files, text, Buffers, commands, keys and
+more, and pick from them with a preview (Telescope-style).
+
+``findandpick picker=<name>`` opens a picker: a centred results pane and a
+preview pane, with the query in the Echo Area. Pickers are Extensions
+(``pye.interfaces.plugins.findandpick.Picker``), so any Plugin can add one
+by registering it. ``TAB`` marks, ``C-q`` exports the results to a Buffer
+(then ``]q`` / ``[q`` step through them), ``C-SPC`` freezes the results and
+filters them again, ``C-v`` / ``C-s`` open in a split, ``C-u`` / ``C-d``
+scroll the preview, and ``findandpick picker=resume`` reopens the last
+picker as it was. An agent running it unattended gets the ranked entries.
+
+Searching runs ``rg`` on the Buffer's Host (never through a shell), else
+``git ls-files`` in a trusted Workspace, else a walk in Python; see
+``implementations/search.py``.
+"""
+
+from __future__ import annotations
+
+from typing import ClassVar
+
+from pye.interfaces.runtime.plugin import Plugin, PluginApi
+from pye_core_plugins.completion import CompletionPlugin
+from pye_core_plugins.findandpick.implementations.export import ExportKeys
+from pye_core_plugins.findandpick.implementations.pickers import (
+    PICKERS,
+    BuffersPicker,
+    CommandsPicker,
+    FilesPicker,
+    GrepWordPicker,
+    KeymapsPicker,
+    LinesPicker,
+    LiveGrepPicker,
+    MarksPicker,
+    RegistersPicker,
+    SettingsPicker,
+)
+
+
+class FindAndPickPlugin(Plugin):
+    name: ClassVar[str] = "findandpick"
+    requires: ClassVar[tuple[type[Plugin], ...]] = (CompletionPlugin,)
+
+    def activate(self, api: PluginApi) -> None:
+        from pye_core_plugins.findandpick.implementations.session import FindAndPick
+        from pye_core_plugins.findandpick.implementations.settings import FACES, SETTINGS
+
+        for setting in (*SETTINGS, *FACES):
+            api.declare_setting(setting)
+        for picker in PICKERS:
+            api.register_extension(picker)
+        api.register_extension(ExportKeys)
+        FindAndPick(api).register(PICKERS)
+
+
+__all__ = [
+    "BuffersPicker",
+    "CommandsPicker",
+    "ExportKeys",
+    "FilesPicker",
+    "FindAndPickPlugin",
+    "GrepWordPicker",
+    "KeymapsPicker",
+    "LinesPicker",
+    "LiveGrepPicker",
+    "MarksPicker",
+    "RegistersPicker",
+    "SettingsPicker",
+]

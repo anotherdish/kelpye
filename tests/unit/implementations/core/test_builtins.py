@@ -1,0 +1,129 @@
+"""The core's own Commands: closing a window, exiting with or without
+saving (implementations/core/builtins.py, ADR 0014).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import pytest
+
+from pye.implementations.core.core import Core, start_core
+from pye.interfaces.runtime.command import Unattended
+from pye.interfaces.runtime.plugin import UserApi
+from pye.interfaces.text.text import Position
+from pye.interfaces.ui.client import CloseRequested, Exit
+from pye.interfaces.ui.keymap import Key, parse_keys
+from tests.unit.interfaces.harness import HELLO, Driver, async_test, edit, editing, file
+
+Setup = Callable[[UserApi], None]
+RET = Key(parse_keys("RET")[0])
+
+
+@asynccontextmanager
+async def served(exit_with_last_client: bool = True, setup: Setup = editing) -> AsyncIterator[tuple[Core, UserApi]]:
+    holder: dict[str, UserApi] = {}
+
+    def init(api: UserApi) -> None:
+        holder["api"] = api
+        setup(api)
+
+    core = await start_core(config_dir=None, init=init, exit_with_last_client=exit_with_last_client)
+    try:
+        yield core, holder["api"]
+    finally:
+        await core.close()
+
+
+async def exits(d: Driver) -> list[Exit]:
+    async with d._changed:
+        await d._changed.wait_for(lambda: any(isinstance(o, Exit) for o in d.outputs))
+    return [o for o in d.outputs if isinstance(o, Exit)]
+
+
+@async_test
+async def test_closing_the_last_window_exits_the_core() -> None:
+    async with served() as (core, _):
+        d = Driver(await core.attach(HELLO))
+        await d.session.send(CloseRequested())
+        assert await exits(d) == [Exit("pye exited")]
+        assert core.exit_requested.is_set()
+
+
+@async_test
+async def test_closing_one_of_two_windows_detaches_only_it() -> None:
+    async with served() as (core, _):
+        first = Driver(await core.attach(HELLO))
+        second = Driver(await core.attach(HELLO))
+        await first.session.send(CloseRequested())
+        assert await exits(first) == [Exit("window closed")]
+        while len(core.clients.all()) != 1:
+            await asyncio.sleep(0.01)
+        assert not core.exit_requested.is_set()
+        await second.close()
+
+
+@async_test
+async def test_a_daemon_core_stays_up_when_its_last_window_closes() -> None:
+    async with served(exit_with_last_client=False) as (core, _):
+        d = Driver(await core.attach(HELLO))
+        await d.session.send(CloseRequested())
+        assert await exits(d) == [Exit("window closed")]
+        assert not core.exit_requested.is_set()
+
+
+async def modified(api: UserApi, tmp_path: Path) -> Path:
+    buffer = await api.buffers.open(file(tmp_path, "notes.txt", "old"))
+    edit(buffer, Position(0, 0), "new ")
+    return tmp_path / "notes.txt"
+
+
+@pytest.mark.parametrize(
+    ("moves", "saved", "exited"),
+    [("", "new old", True), ("C-n", "old", True), ("C-n C-n", "old", False)],
+    ids=["save-all", "discard", "cancel"],
+)
+@async_test
+async def test_exiting_with_modified_buffers_asks_first(tmp_path: Path, moves: str, saved: str, exited: bool) -> None:
+    async with served() as (core, api):
+        path = await modified(api, tmp_path)
+        d = Driver(await core.attach(HELLO))
+        await d.send(CloseRequested())
+        assert "1 modified buffer" in d.echo()
+        if moves:
+            await d.press(moves)
+        if exited:
+            await d.session.send(RET)
+            await exits(d)
+        else:
+            await d.send(RET)
+            assert d.echo() == "exit cancelled"
+            await d.close()
+        assert core.exit_requested.is_set() is exited
+        assert path.read_text() == saved
+
+
+@pytest.mark.security
+@async_test
+async def test_an_unattended_exit_with_modified_buffers_never_exits(tmp_path: Path) -> None:
+    async with served() as (core, api):
+        await modified(api, tmp_path)
+        d = Driver(await core.attach(HELLO))
+        with pytest.raises(Unattended):
+            await api.commands.run("exit-pye", unattended=True)
+        assert not core.exit_requested.is_set()
+        await d.close()
+
+
+@async_test
+async def test_exit_pye_with_nothing_modified_exits_every_client() -> None:
+    async with served(exit_with_last_client=False) as (core, api):
+        first = Driver(await core.attach(HELLO))
+        second = Driver(await core.attach(HELLO))
+        await api.commands.run("exit-pye")
+        assert await exits(first) == [Exit("pye exited")]
+        assert await exits(second) == [Exit("pye exited")]
+        assert core.exit_requested.is_set()

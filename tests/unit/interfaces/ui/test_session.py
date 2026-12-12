@@ -1,0 +1,316 @@
+"""Session limits (ui/client.py ``Session``, ``MAX_PENDING_INPUTS``,
+``MAX_PENDING_OUTPUTS``): C-g still cancels a busy command however many
+inputs are waiting, and a Client that falls too far behind is detached.
+Both hold in process and over the wire (``PYE_WIRE=socket``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from pye.interfaces import core_settings as cs
+from pye.interfaces.runtime.command import CommandContext
+from pye.interfaces.runtime.events import AppearanceChanged, CommandFailed, CommandInvoked, KeyInput
+from pye.interfaces.runtime.plugin import UserApi
+from pye.interfaces.text.text import Position as P
+from pye.interfaces.ui.client import (
+    MAX_PENDING_INPUTS,
+    MAX_PENDING_OUTPUTS,
+    Exit,
+    Mouse,
+    MouseKind,
+    Resize,
+    Size,
+    TextInput,
+    WindowFocus,
+)
+from pye.interfaces.ui.keymap import Key, KeyBind, KeyChord, Mod
+from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, editing, file, logged, register, view
+from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
+
+C_G = Key(KeyChord("g", Mod.CTRL))
+
+
+def busy_command(events: list[str]) -> Callable[[UserApi], None]:
+    """A setup binding ``b`` to a command that waits until cancelled."""
+
+    def setup(api: UserApi) -> None:
+        editing(api)
+        register(api, wait_forever, "t-busy")
+        api.keymap.bind(KeyBind("b", "t-busy"))
+
+    async def wait_forever() -> None:
+        events.append("started")
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            events.append("cancelled")
+            raise
+
+    return setup
+
+
+@async_test
+async def test_c_g_cancels_a_busy_command() -> None:
+    events: list[str] = []
+    async with core(busy_command(events)) as (_, d):
+        assert d is not None
+        await d.session.send(Key(KeyChord("b"), "b"))
+        while "started" not in events:
+            await asyncio.sleep(0.01)
+        await d.send(C_G)
+        assert "cancelled" in events
+
+
+@async_test
+async def test_c_g_cancels_a_busy_command_with_every_input_slot_full() -> None:
+    events: list[str] = []
+    async with core(busy_command(events)) as (_, d):
+        assert d is not None
+        await d.session.send(Key(KeyChord("b"), "b"))
+        while "started" not in events:
+            await asyncio.sleep(0.01)
+        for _ in range(MAX_PENDING_INPUTS):
+            await d.session.send(WindowFocus(True))
+        await d.send(C_G)  # handled, so everything before it was too
+        assert "cancelled" in events
+
+
+@async_test
+async def test_a_client_too_far_behind_gets_exit_and_is_detached() -> None:
+    async with core() as (api, d):
+        assert d is not None
+        await d.send(WindowFocus(True))
+        c = client(api)
+        for _ in range(MAX_PENDING_OUTPUTS + 1):  # all at once: nothing is written in between
+            c.set_clipboard("x")
+        async with d._changed:
+            await d._changed.wait_for(lambda: any(isinstance(o, Exit) for o in d.outputs))
+        assert [o for o in d.outputs if isinstance(o, Exit)] == [Exit("the Client fell too far behind", error=True)]
+        while api.active_client() is not None:
+            await asyncio.sleep(0.01)
+
+
+@async_test
+async def test_send_waits_while_every_input_slot_is_full() -> None:
+    # An in-process Session, where ``send`` is the queue itself; over the
+    # wire, a Client that far ahead is detached (test_server.py).
+    events: list[str] = []
+    async with core(busy_command(events), attach=False) as (api, _):
+        d = Driver(await api.core.attach(HELLO))
+        await d.session.send(Key(KeyChord("b"), "b"))
+        while "started" not in events:
+            await asyncio.sleep(0.01)
+        for _ in range(MAX_PENDING_INPUTS):
+            await d.session.send(WindowFocus(True))
+        blocked = asyncio.create_task(d.session.send(WindowFocus(True)))
+        await asyncio.sleep(0.05)
+        assert not blocked.done()
+        quit = asyncio.create_task(d.session.send(C_G))  # cancels first, then waits its turn
+        seqs = await asyncio.gather(blocked, quit)
+        assert sorted(seqs) == [MAX_PENDING_INPUTS + 2, MAX_PENDING_INPUTS + 3]
+        await d.settle(max(seqs))
+        assert "cancelled" in events
+        await d.close()
+
+
+@async_test
+async def test_c_g_gets_through_behind_more_inputs_than_the_session_holds() -> None:
+    # Over the wire the extra inputs sit ahead of the C-g in the byte stream;
+    # the C-g must still cancel the busy command as soon as it is sent.
+    events: list[str] = []
+    async with core(busy_command(events)) as (_, d):
+        assert d is not None
+        await d.session.send(Key(KeyChord("b"), "b"))
+        while "started" not in events:
+            await asyncio.sleep(0.01)
+        n = MAX_PENDING_INPUTS + 100
+        sends = [asyncio.create_task(d.session.send(WindowFocus(True))) for _ in range(n)]
+        quit = asyncio.create_task(d.session.send(C_G))
+        async with asyncio.timeout(2):
+            while "cancelled" not in events:
+                await asyncio.sleep(0.01)
+        seqs = await asyncio.gather(*sends, quit)
+        assert sorted(seqs) == list(range(2, n + 3))
+        await d.settle(max(seqs))
+
+
+@async_test
+async def test_a_click_maps_cells_to_positions_through_wide_characters_and_tabs() -> None:
+    clicks: list[object] = []
+
+    def setup(api: UserApi) -> None:
+        editing(api)
+
+        def t_click(ctx: CommandContext) -> None:
+            assert ctx.mouse is not None
+            clicks.append(ctx.mouse.pos)
+
+        register(api, t_click, "t-click")
+        api.keymap.bind(KeyBind("<mouse-1>", "t-click"))
+
+    async with core(setup) as (api, d):
+        assert d is not None
+        v = view(api)
+        v.show(api.buffers.create("t", text="中文\tx\néy"))
+        await d.send(WindowFocus(True))
+        vf = d.view_frame(v.id)
+        assert vf is not None
+        top, left = vf.area.top, vf.area.left + vf.gutter_width
+        # 中 is cells 0-1, 文 2-3, the tab 4-7, x 8; é is cell 0 and y cell 1
+        for row, col, want in [(0, 1, P(0, 0)), (0, 3, P(0, 1)), (0, 6, P(0, 2)), (0, 8, P(0, 3)),
+                               (0, 20, P(0, 4)), (1, 1, P(1, 2))]:
+            await d.send(Mouse(MouseKind.PRESS, top + row, left + col, button=1))
+            assert clicks[-1] == want, (row, col)
+
+
+@async_test
+async def test_a_resize_with_a_new_appearance_updates_dark_and_publishes_once() -> None:
+    async with core() as (api, d):
+        assert d is not None and HELLO.dark is None
+        c = client(api)
+        size = (HELLO.width, HELLO.height, HELLO.cell_width, HELLO.cell_height)
+        await d.send(Resize(*size, dark=True))
+        assert c.dark is True
+        await d.send(Resize(*size, dark=True))
+        await d.send(Resize(*size, dark=False))
+        changes = [r.event.dark for r in logged(api, AppearanceChanged)]
+        assert changes == [True, False] and c.dark is False
+
+
+@async_test
+async def test_frames_carry_the_initial_size_setting() -> None:
+    async with core(lambda api: api.values.set(cs.INITIAL_SIZE, [120, 40])) as (_, d):
+        assert d is not None
+        await d.send(WindowFocus(True))
+        assert d.frame is not None and d.frame.initial_size == Size(120, 40)
+
+
+@pytest.mark.parametrize("bad", [(10, 40), (120, 2), (120,), "120x40", (True, 40)])
+def test_the_initial_size_setting_refuses_bad_sizes(bad: object) -> None:
+    assert cs.INITIAL_SIZE.validate is not None
+    with pytest.raises(ValueError):
+        cs.INITIAL_SIZE.validate(bad)
+
+
+@async_test
+async def test_files_named_in_hello_open_before_any_input(tmp_path: Path) -> None:
+    file(tmp_path, "a.txt", "alpha")
+    file(tmp_path, "sub/b.txt", "beta")
+    (tmp_path / "dir").mkdir()
+    hello = dataclasses.replace(HELLO, cwd=str(tmp_path), visit=("a.txt", str(tmp_path / "sub/b.txt"), "new.txt", "dir"))
+    async with core(editing, hello=hello) as (api, d):
+        assert d is not None
+        await until(lambda: d.frame is not None and "dir: " in d.echo())  # the error is shown
+        await d.type("x")  # handled after the visits
+        names = [b.name for b in api.buffers.all()]
+        assert {"a.txt", "b.txt", "new.txt"} <= set(names)
+        assert view(api).buffer.name == "a.txt"
+        assert view(api).buffer.text.line(0) == "xalpha"
+        invoked = [r for r in logged(api, CommandInvoked) if r.event.command == "visit-files"]
+        assert len(invoked) == 1 and invoked[0].source == "user"
+        new = next(b for b in api.buffers.all() if b.name == "new.txt")
+        assert new.text.line(0) == ""
+
+
+@async_test
+async def test_each_input_span_carries_the_inputs_sequence_number() -> None:
+    # A Client's own spans join the core's on pye.client and pye.input.seq (ADR 0012).
+    async with core() as (api, d):
+        assert d is not None
+        api.profile.start()
+        await d.send(WindowFocus(True))
+        await d.send(WindowFocus(False))
+        inputs = [dict(r.attrs) for r in api.profile.turns() if r.name == "input"]
+        assert sorted(a["pye.input.seq"] for a in inputs) == [1, 2]
+        assert {a["pye.client"] for a in inputs} == {str(d.session.id)}
+
+
+# --- the task model (ADR 0015) ----------------------------------------------------
+
+
+@async_test
+async def test_a_resumed_command_finishes_before_the_next_input() -> None:
+    order: list[str] = []
+
+    def setup(api: UserApi) -> None:
+        editing(api)
+
+        async def ask(ctx: CommandContext) -> None:
+            await ctx.prompt.read_text("Name: ")
+            await asyncio.sleep(0.05)
+            order.append("asked")
+
+        register(api, ask, "t-ask")
+        register(api, lambda: order.append("x"), "t-x")
+        api.keymap.bind(KeyBind("C-c a", "t-ask"))
+        api.keymap.bind(KeyBind("C-c x", "t-x"))
+
+    async with core(setup) as (api, d):
+        assert d is not None
+        await d.press("C-c a")
+        assert client(api).prompt.active is not None
+        await d.type("bo")  # typing into the prompt runs other commands meanwhile
+        await d.session.send(Key(KeyChord("return")))
+        await d.session.send(Key(KeyChord("c", Mod.CTRL)))
+        seq = await d.session.send(Key(KeyChord("x"), "x"))
+        await d.settle(seq)
+        assert order == ["asked", "x"]
+
+
+@async_test
+async def test_c_g_reaches_a_command_parked_behind_later_commands() -> None:
+    def setup(api: UserApi) -> None:
+        editing(api)
+
+        async def ask(ctx: CommandContext) -> None:
+            await ctx.prompt.read_text("Name: ")
+
+        register(api, ask, "t-ask")
+        api.keymap.bind(KeyBind("C-c a", "t-ask"))
+
+    async with core(setup) as (api, d):
+        assert d is not None
+        await d.press("C-c a")
+        await d.type("abc")
+        await d.send(C_G)
+        failed = [r.event for r in logged(api, CommandFailed) if r.event.command == "t-ask"]
+        assert len(failed) == 1 and failed[0].cancelled
+        assert client(api).prompt.active is None
+
+
+@async_test
+async def test_the_queued_c_g_after_the_fast_path_does_nothing_more() -> None:
+    events: list[str] = []
+    async with core(busy_command(events)) as (api, d):
+        assert d is not None
+        task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Name: "))
+        await d.session.send(Key(KeyChord("b"), "b"))
+        while "started" not in events:
+            await asyncio.sleep(0.01)
+        await d.send(C_G)
+        assert "cancelled" in events
+        assert client(api).prompt.active is not None  # the second thing wasn't cancelled
+        client(api).prompt.cancel()
+        await task
+
+
+@async_test
+async def test_one_code_point_of_text_is_handled_exactly_like_its_key() -> None:
+    def setup(api: UserApi) -> None:
+        editing(api)
+        register(api, lambda: None, "t-e-acute")
+        api.keymap.bind(KeyBind("é", "t-e-acute"))
+
+    async with core(setup) as (api, d):
+        assert d is not None
+        await d.send(TextInput("é"))
+        await d.send(TextInput("日本"))
+        assert [r.event.chord for r in logged(api, KeyInput)] == [KeyChord("é")]
+        assert [r.event.command for r in logged(api, CommandInvoked)] == ["t-e-acute", "t-insert"]
+        assert view(api).buffer.text.line(0) == "日本"

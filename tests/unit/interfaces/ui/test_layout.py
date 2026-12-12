@@ -1,0 +1,601 @@
+"""Layout (ui/view.py): the Container tree, Floating Views and focus."""
+
+from __future__ import annotations
+
+import pytest
+
+from pye.interfaces.runtime.events import ViewClosed, ViewCreated, ViewFocused
+from pye.interfaces.text.selection import Selection, SelectionSet
+from pye.interfaces.text.text import Position
+from pye.interfaces.ui.view import (
+    AtCenter,
+    AtCorner,
+    AtPosition,
+    Cells,
+    Container,
+    Corner,
+    Direction,
+    Leaf,
+    Mode,
+    Share,
+    ViewId,
+)
+from pye.interfaces.ui.client import Rect
+from tests.unit.interfaces.harness import async_test, core, edit, logged, view
+from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt
+
+TOP_RIGHT = AtCorner(Corner.TOP_RIGHT)
+
+
+def ids(views) -> list[ViewId]:
+    return [v.id for v in views]
+
+
+def shape(node):
+    """The tree as nested (mode, children) tuples of ViewIds."""
+    if isinstance(node, Leaf):
+        return node.view
+    return (node.mode, tuple(shape(c) for c in node.children))
+
+
+# --- open -------------------------------------------------------------------------
+
+
+@async_test
+async def test_tree_starts_as_one_leaf():
+    async with core() as (api, _):
+        layout = client(api).layout
+        assert layout.root == Leaf(view(api).id)
+
+
+@async_test
+async def test_open_beside_a_lone_view_wraps_both_in_a_split():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        new = layout.open(api.buffers.create("b"), beside=v, side=Direction.RIGHT)
+        assert shape(layout.root) == (Mode.SPLIT_H, (v.id, new.id))
+
+
+@async_test
+async def test_open_left_goes_before():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        new = layout.open(api.buffers.create("b"), beside=v, side=Direction.LEFT)
+        assert shape(layout.root) == (Mode.SPLIT_H, (new.id, v.id))
+
+
+@async_test
+async def test_open_along_the_containers_axis_adds_a_sibling():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.open(api.buffers.create("b"), beside=v, side=Direction.RIGHT)
+        c = layout.open(api.buffers.create("c"), beside=b, side=Direction.RIGHT)
+        assert shape(layout.root) == (Mode.SPLIT_H, (v.id, b.id, c.id))
+
+
+@async_test
+async def test_open_across_the_containers_axis_wraps_the_view():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.open(api.buffers.create("b"), beside=v, side=Direction.RIGHT)
+        c = layout.open(api.buffers.create("c"), beside=b, side=Direction.DOWN)
+        assert shape(layout.root) == (Mode.SPLIT_H, (v.id, (Mode.SPLIT_V, (b.id, c.id))))
+
+
+@async_test
+async def test_open_beside_a_view_in_a_tabbed_container_adds_a_tab():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.open(api.buffers.create("b"), beside=v, side=Direction.RIGHT)
+        layout.set_mode(b, Mode.TABBED)
+        c = layout.open(api.buffers.create("c"), beside=b, side=Direction.RIGHT)
+        assert shape(layout.root) == (Mode.TABBED, (v.id, b.id, c.id))
+
+
+@async_test
+async def test_open_with_no_beside_docks_at_the_edge_of_the_tree():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.open(api.buffers.create("b"), beside=v, side=Direction.DOWN)
+        panel = layout.open(api.buffers.create("panel"), side=Direction.LEFT, size=Cells(20))
+        root = layout.root
+        assert isinstance(root, Container)
+        assert shape(root) == (Mode.SPLIT_H, (panel.id, (Mode.SPLIT_V, (v.id, b.id))))
+        assert root.sizes[0] == Cells(20)
+
+
+@async_test
+async def test_open_size_defaults_to_an_equal_share():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.open(api.buffers.create("b"), beside=v)
+        root = layout.root
+        assert isinstance(root, Container)
+        assert root.sizes[0] == root.sizes[1]
+        assert isinstance(root.sizes[1], Share)
+
+
+@async_test
+async def test_open_focuses_the_new_view_by_default():
+    async with core() as (api, _):
+        layout = client(api).layout
+        new = layout.open(api.buffers.create("b"), beside=view(api))
+        assert layout.active.id == new.id
+
+
+@async_test
+async def test_open_without_focus_keeps_the_active_view():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.open(api.buffers.create("b"), beside=v, focus=False)
+        assert layout.active.id == v.id
+
+
+@async_test
+async def test_open_beside_a_float_raises():
+    async with core() as (api, _):
+        layout = client(api).layout
+        f = layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=10, max_height=5)
+        with pytest.raises(ValueError):
+            layout.open(api.buffers.create("b"), beside=f)
+
+
+@async_test
+async def test_open_publishes_view_created():
+    async with core() as (api, _):
+        new = client(api).layout.open(api.buffers.create("b"), beside=view(api))
+        assert new.id in [r.event.view for r in logged(api, ViewCreated)]
+
+
+# --- split ------------------------------------------------------------------------
+
+
+@async_test
+async def test_split_shows_the_same_buffer_with_a_copy_of_its_selections():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        edit(v.buffer, Position(0, 0), "hello")
+        sel = SelectionSet((Selection(Position(0, 1), Position(0, 3)),))
+        v.select(sel)
+        new = layout.split(v)
+        assert new.buffer.id == v.buffer.id
+        assert new.selections == sel
+        assert shape(layout.root) == (Mode.SPLIT_H, (v.id, new.id))
+
+
+@async_test
+async def test_split_selections_are_independent():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        edit(v.buffer, Position(0, 0), "hello")
+        new = layout.split(v)
+        new.select(SelectionSet.cursor(Position(0, 4)))
+        assert v.selections.main.head != Position(0, 4)
+
+
+@async_test
+async def test_split_without_focus_keeps_the_active_view():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.split(v, Direction.DOWN, focus=False)
+        assert layout.active.id == v.id
+
+
+# --- set_mode / resize ----------------------------------------------------------
+
+
+@async_test
+async def test_set_mode_on_the_whole_tree_wraps_it_in_a_container():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.set_mode(v, Mode.TABBED)
+        assert shape(layout.root) == (Mode.TABBED, (v.id,))
+
+
+@async_test
+async def test_set_mode_changes_the_parent_container():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        layout.set_mode(b, Mode.STACKED)
+        assert shape(layout.root) == (Mode.STACKED, (v.id, b.id))
+
+
+@async_test
+async def test_resize_sets_the_size_within_the_parent():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        layout.resize(b, Cells(30))
+        root = layout.root
+        assert isinstance(root, Container)
+        assert root.sizes[1] == Cells(30)
+
+
+@async_test
+async def test_resize_of_a_float_raises():
+    async with core() as (api, _):
+        layout = client(api).layout
+        f = layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=10, max_height=5)
+        with pytest.raises(ValueError):
+            layout.resize(f, Cells(3))
+
+
+@pytest.mark.parametrize("mode", [Mode.TABBED, Mode.STACKED])
+@async_test
+async def test_resize_in_a_tabbed_or_stacked_container_raises(mode):
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        layout.set_mode(b, mode)
+        with pytest.raises(ValueError):
+            layout.resize(b, Cells(3))
+
+
+# --- neighbor / move ----------------------------------------------------------------
+
+
+@async_test
+async def test_neighbor_in_a_split():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        assert layout.neighbor(v, Direction.RIGHT).id == b.id
+        assert layout.neighbor(b, Direction.LEFT).id == v.id
+
+
+@async_test
+async def test_neighbor_at_the_edge_is_none():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.split(v)
+        assert layout.neighbor(v, Direction.LEFT) is None
+        assert layout.neighbor(v, Direction.UP) is None
+
+
+@async_test
+async def test_neighbor_steps_through_tabs():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        layout.set_mode(v, Mode.TABBED)
+        assert layout.neighbor(v, Direction.RIGHT).id == b.id
+
+
+@async_test
+async def test_move_past_a_sibling():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        c = layout.split(b)
+        layout.move(v, Direction.RIGHT)
+        assert shape(layout.root) == (Mode.SPLIT_H, (b.id, v.id, c.id))
+
+
+@async_test
+async def test_move_out_of_a_container_collapses_it():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, Direction.RIGHT)
+        c = layout.split(b, Direction.DOWN)
+        layout.move(c, Direction.LEFT)
+        # c leaves the SPLIT_V, which is left with one child and collapses.
+        tree = shape(layout.root)
+        assert tree[0] == Mode.SPLIT_H
+        assert set(tree[1]) == {v.id, b.id, c.id}
+
+
+@async_test
+async def test_move_at_the_edge_of_the_tree_does_nothing():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        before = layout.root
+        layout.move(v, Direction.LEFT)
+        assert layout.root == before
+        assert b.id in ids(layout.views())
+
+
+# --- views / focus / close ----------------------------------------------------------
+
+
+@async_test
+async def test_views_are_depth_first_including_hidden_tabs_excluding_floats():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        c = layout.split(b, Direction.DOWN)
+        layout.set_mode(b, Mode.TABBED)
+        layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=10, max_height=5)
+        assert ids(layout.views()) == [v.id, b.id, c.id]
+
+
+@async_test
+async def test_focus_makes_active_and_publishes_view_focused():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, focus=False)
+        layout.focus(b)
+        assert layout.active.id == b.id
+        assert logged(api, ViewFocused)[-1].event.view == b.id
+
+
+@async_test
+async def test_close_collapses_a_container_left_with_one_child():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        layout.close(b)
+        assert layout.root == Leaf(v.id)
+
+
+@async_test
+async def test_close_publishes_view_closed():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        layout.close(b)
+        assert b.id in [r.event.view for r in logged(api, ViewClosed)]
+        assert api.view(b.id) is None
+
+
+@async_test
+async def test_closing_the_active_view_activates_the_most_recently_active():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        c = layout.split(b)
+        layout.focus(v)
+        layout.focus(c)
+        layout.close(c)
+        assert layout.active.id == v.id
+
+
+@async_test
+async def test_closing_the_only_tree_view_raises():
+    async with core() as (api, _):
+        with pytest.raises(ValueError):
+            client(api).layout.close(view(api))
+
+
+@async_test
+async def test_closing_the_prompt_view_raises():
+    async with core() as (api, _):
+        task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Q: "))
+        prompt = client(api).prompt
+        with pytest.raises(ValueError):
+            client(api).layout.close(prompt.active.view)
+        prompt.cancel()
+        assert await task is None
+
+
+@async_test
+async def test_closing_a_view_keeps_its_buffer_open():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        buf = api.buffers.create("b")
+        b = layout.open(buf, beside=v)
+        layout.close(b)
+        assert api.buffers.get(buf.id) is not None
+
+
+@async_test
+async def test_tree_views_close_with_their_owner():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        owner = api.child("panel")
+        with owner.acting():
+            p = layout.open(api.buffers.create("p"), beside=v, focus=False)
+        owner.close()
+        assert ids(layout.views()) == [v.id]
+        assert api.view(p.id) is None
+
+
+# --- floats -------------------------------------------------------------------------
+
+
+@async_test
+async def test_float_does_not_take_focus_by_default():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        f = layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=10, max_height=5)
+        assert layout.active.id == v.id
+        assert ids(layout.floats()) == [f.id]
+        assert f.id not in ids(layout.views())
+
+
+@async_test
+async def test_float_with_focus_becomes_active():
+    async with core() as (api, _):
+        layout = client(api).layout
+        f = layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=10, max_height=5, focus=True)
+        assert layout.active.id == f.id
+
+
+@pytest.mark.parametrize(("w", "h"), [(0, 5), (5, 0)])
+@async_test
+async def test_float_maximum_below_one_raises(w, h):
+    async with core() as (api, _):
+        with pytest.raises(ValueError):
+            client(api).layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=w, max_height=h)
+
+
+@pytest.mark.parametrize(
+    "anchor",
+    [AtCorner(Corner.TOP_LEFT, ViewId("nope")), AtPosition(ViewId("nope"), Position(0, 0))],
+)
+@async_test
+async def test_float_anchor_outside_this_layout_raises(anchor):
+    async with core() as (api, _):
+        with pytest.raises(ValueError):
+            client(api).layout.float(api.buffers.create("f"), anchor, max_width=5, max_height=5)
+
+
+@async_test
+async def test_floats_are_listed_bottom_most_first():
+    async with core() as (api, _):
+        layout = client(api).layout
+        f1 = layout.float(api.buffers.create("f1"), TOP_RIGHT, max_width=5, max_height=5)
+        f2 = layout.float(api.buffers.create("f2"), TOP_RIGHT, max_width=5, max_height=5)
+        assert ids(layout.floats()) == [f1.id, f2.id]
+
+
+@async_test
+async def test_place_a_float():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        f = layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=5, max_height=5)
+        layout.place(f, AtPosition(v.id, Position(0, 0)), max_width=8)
+        assert ids(layout.floats()) == [f.id]
+
+
+@async_test
+async def test_place_a_tree_view_raises():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        with pytest.raises(ValueError):
+            layout.place(v, TOP_RIGHT)
+
+
+@async_test
+async def test_float_closes_when_its_anchor_view_closes():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        layout.float(api.buffers.create("f"), AtCorner(Corner.TOP_LEFT, b.id), max_width=5, max_height=5)
+        layout.close(b)
+        assert list(layout.floats()) == []
+
+
+@async_test
+async def test_float_closes_with_its_owner():
+    async with core() as (api, _):
+        layout = client(api).layout
+        owner = api.child("popup")
+        with owner.acting():
+            layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=5, max_height=5)
+        owner.close()
+        assert list(layout.floats()) == []
+
+
+@async_test
+async def test_float_is_drawn_in_the_frame():
+    async with core() as (api, d):
+        buf = api.buffers.create("f", text="popup")
+        f = client(api).layout.float(buf, TOP_RIGHT, max_width=10, max_height=5)
+        await d.press("C-c z")  # any input, to wait for a Frame
+        assert d.frame is not None and f.id in [vf.view for vf in d.frame.floats]
+        assert d.lines(f.id)[0] == "popup"
+
+
+# --- float sizes and AtCenter --------------------------------------------------------
+
+SCREEN = Rect(0, 0, 80, 23)  # HELLO's 80x24, less the Echo Area
+
+
+async def float_area(api, d, f) -> Rect:
+    await d.press("C-c z")  # any input, to wait for a Frame
+    assert d.frame is not None
+    return next(vf.area for vf in d.frame.floats if vf.view == f.id)
+
+
+@async_test
+async def test_float_at_center_of_the_screen_with_fixed_cells():
+    async with core() as (api, d):
+        f = client(api).layout.float(api.buffers.create("f", text="x"), AtCenter(), width=20, height=5)
+        assert await float_area(api, d, f) == Rect(9, 30, 20, 5)
+
+
+@async_test
+async def test_float_fractions_of_the_screen():
+    async with core() as (api, d):
+        f = client(api).layout.float(api.buffers.create("f", text="x"), AtCenter(), width=0.5, height=1.0)
+        assert await float_area(api, d, f) == Rect(0, 20, 40, 23)
+
+
+@async_test
+async def test_float_fractions_of_an_anchored_float():
+    async with core() as (api, d):
+        layout = client(api).layout
+        results = layout.float(api.buffers.create("r", text="x"), AtCenter(), width=40, height=10)
+        preview = layout.float(api.buffers.create("p", text="x"), AtCorner(Corner.TOP_RIGHT, results.id),
+                               width=0.5, height=1.0)
+        r = await float_area(api, d, results)
+        assert await float_area(api, d, preview) == Rect(r.top, r.left + 20, 20, 10)
+
+
+@async_test
+async def test_a_fixed_axis_ignores_content_while_the_other_fits_it():
+    async with core() as (api, d):
+        f = client(api).layout.float(api.buffers.create("f", text="abc\ndef"), AtCorner(Corner.TOP_LEFT),
+                                     width=30)
+        assert await float_area(api, d, f) == Rect(0, 0, 30, 2)
+
+
+@async_test
+async def test_fixed_size_is_clamped_to_the_screen():
+    async with core() as (api, d):
+        f = client(api).layout.float(api.buffers.create("f", text="x"), AtCenter(), width=500, height=500)
+        assert await float_area(api, d, f) == SCREEN
+
+
+@async_test
+async def test_float_without_maximum_fits_content_up_to_the_screen():
+    async with core() as (api, d):
+        f = client(api).layout.float(api.buffers.create("f", text="hello"), AtCorner(Corner.BOTTOM_RIGHT))
+        assert await float_area(api, d, f) == Rect(22, 75, 5, 1)
+
+
+@async_test
+async def test_place_switches_an_axis_between_fixed_and_fitting():
+    async with core() as (api, d):
+        layout = client(api).layout
+        f = layout.float(api.buffers.create("f", text="hello"), AtCorner(Corner.TOP_LEFT), width=30, height=4)
+        layout.place(f, AtCorner(Corner.TOP_LEFT), max_width=80)
+        assert await float_area(api, d, f) == Rect(0, 0, 5, 4)
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [{"width": 0}, {"height": -1}, {"width": 0.0}, {"width": 1.5}, {"width": True},
+     {"width": 5, "max_width": 5}, {"height": 0.5, "max_height": 3}],
+)
+@async_test
+async def test_float_rejects_bad_sizes(kw):
+    async with core() as (api, _):
+        with pytest.raises(ValueError):
+            client(api).layout.float(api.buffers.create("f"), AtCenter(), **kw)
+
+
+@async_test
+async def test_at_center_of_a_view_outside_this_layout_raises():
+    async with core() as (api, _):
+        with pytest.raises(ValueError):
+            client(api).layout.float(api.buffers.create("f"), AtCenter(ViewId("nope")), width=5, height=5)
+
+
+# --- Owner Labels -----------------------------------------------------------------
+
+
+@async_test
+async def test_labelled_actor_opens_views_without_focus():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        with agent(api).acting():
+            layout.open(api.buffers.create("b"), focus=False)
+            layout.split(v, focus=False)
+            layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=5, max_height=5)
+        assert layout.active.id == v.id
+
+
+@async_test
+async def test_labelled_actors_views_close_with_it():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        a = agent(api)
+        with a.acting():
+            layout.open(api.buffers.create("b"), focus=False)
+            layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=5, max_height=5)
+        a.close()
+        assert ids(layout.views()) == [v.id]
+        assert list(layout.floats()) == []

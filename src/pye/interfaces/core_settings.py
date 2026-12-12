@@ -11,6 +11,7 @@ from typing import Any
 
 from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.ui.style import Style, StyledRun
+from pye.interfaces.ui.keymap import check_key_state
 from pye.interfaces.ui.prompt import Candidate
 from pye.interfaces.config.settings import Setting
 from pye.interfaces.ui.view import View
@@ -20,9 +21,15 @@ type ViewTitle = Callable[[View], tuple[StyledRun, ...]]
 type IndentFunction = Callable[[Buffer, int], int | None]
 """Gives the desired indentation column for a line, or None for "no opinion"."""
 type CursorShapeName = str
-"""``"block"``, ``"bar"`` or ``"underline"``."""
-type Ranker = Callable[[str, Sequence[Candidate[Any]]], Sequence[Candidate[Any]]]
-"""Filters and orders candidates for the current input."""
+"""``"block"``, ``"bar"``, ``"underline"`` or ``"block-within"``: a block
+drawn on the character just inside a non-empty Selection at its head, so it
+sits on the last selected character (a vim-style visual selection). For a
+cursor it is a block. Clients only ever receive the first three."""
+type Ranker = Callable[[str, Sequence[Candidate[Any]], int], Sequence[Candidate[Any]]]
+"""``rank(input, candidates, limit)``: at most ``limit`` of ``candidates``
+that match ``input``, best first. Each returned candidate is one of
+``candidates`` or a copy of it (``dataclasses.replace``) with ``positions``
+set, so positions are only computed for what is kept."""
 
 
 
@@ -38,6 +45,30 @@ def _one_of(value: Any, allowed: tuple[str, ...]) -> Any:
     if value not in allowed:
         raise ValueError(f"must be one of {allowed}")
     return value
+
+
+def _shapes_by_state(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict) or len(value) > 64:
+        raise ValueError("expected a table of at most 64 Key States")
+    for state, shape in value.items():
+        if not isinstance(state, str) or not 0 < len(state) <= 32:
+            raise ValueError(f"invalid Key State: {state!r}")
+        _one_of(shape, ("block", "bar", "underline", "block-within"))
+    return dict(value)
+
+
+def _int_in(value: Any, low: int, high: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise ValueError(f"must be an integer from {low} to {high}")
+    return value
+
+
+def _window_size(value: Any) -> tuple[int, int]:
+    from pye.interfaces.ui.client import MAX_COLS, MAX_ROWS
+
+    if not isinstance(value, (tuple, list)) or len(value) != 2:
+        raise ValueError("must be [columns, rows]")
+    return _int_in(value[0], 20, MAX_COLS), _int_in(value[1], 5, MAX_ROWS)
 
 
 def _style_from_config(value: Any) -> Style:
@@ -74,7 +105,7 @@ FACE_OWNER_LABEL: Setting[Style] = Setting(
     "face.owner-label",
     Style,
     Style(reverse=True, bold=True),
-    "The label the core draws on Views and Embeds of a labelled owner, such as an Agent Session. "
+    "The Owner Label the core draws on the Views, Embeds, messages and prompts of a sub-owner such as an Agent Session. "
     "The core ignores this face anywhere a Plugin or config asks for it.",
     workspace="never",
     validate=_style_from_config,
@@ -83,7 +114,18 @@ FACE_UNSAFE = face("unsafe", Style(reverse=True), "Characters shown in caret or 
 
 CURSOR_SHAPE: Setting[CursorShapeName] = Setting(
     "ui.cursor_shape", str, "block", "The primary cursor's shape.", workspace="always",
-    validate=lambda v: _one_of(v, ("block", "bar", "underline")),
+    validate=lambda v: _one_of(v, ("block", "bar", "underline", "block-within")),
+)
+
+CURSOR_SHAPE_BY_STATE: Setting[dict[str, CursorShapeName]] = Setting(
+    "ui.cursor_shape_by_state", dict, {},
+    "The primary cursor's shape for each View Key State, e.g. {insert = 'bar'}; other states use ui.cursor_shape.",
+    workspace="always", validate=_shapes_by_state,
+)
+
+TAB_WIDTH: Setting[int] = Setting(
+    "ui.tab_width", int, 8, "Columns between tab stops where tabs are drawn, 1 to 16.", workspace="always",
+    validate=lambda v: _int_in(v, 1, 16),
 )
 
 VIEW_TITLE: Setting[ViewTitle | None] = Setting(
@@ -101,6 +143,11 @@ INDENT_FUNCTION: Setting[IndentFunction | None] = Setting(
 PROMPT_RANK: Setting[Ranker | None] = Setting(
     "prompt.rank", object, None, "Filters and orders prompt candidates. None: exact prefix match.", code_only=True
 )
+PROMPT_KEY_STATE: Setting[str | None] = Setting(
+    "prompt.key_state", object, None,
+    "The Key State the prompt View takes when a prompt opens (e.g. 'insert'); None: no Key State.",
+    code_only=True, validate=lambda v: v if v is None else check_key_state(v),
+)
 PROMPT_MAX_CANDIDATES: Setting[int] = Setting(
     "prompt.max_candidates", int, 200, "The most candidates a prompt keeps after ranking.", workspace="never"
 )
@@ -110,11 +157,13 @@ FONT_FAMILY: Setting[str] = Setting(
 FONT_SIZE: Setting[float] = Setting(
     "ui.font_size", float, 11.0, "The base font's size in points.", workspace="never"
 )
-TEXT_INPUT_COMMAND: Setting[str] = Setting(
-    "input.text_command", str, "insert-text", "Command run with text=... for a Client TextInput.", workspace="never"
+INITIAL_SIZE: Setting[tuple[int, int]] = Setting(
+    "ui.initial_size", tuple, (100, 36),
+    "Columns and rows of a new Client window, before the user resizes it. Resolved at USER Scope.",
+    workspace="never", validate=_window_size,
 )
 CLOSE_COMMAND: Setting[str] = Setting(
-    "input.close_command", str, "detach-client", "Command run when the user closes a Client's window.", workspace="never"
+    "input.close_command", str, "close-window", "Command run when the user closes a Client's window.", workspace="never"
 )
 PASS_THROUGH_ESCAPE: Setting[tuple[str, ...]] = Setting(
     "input.pass_through_escape",
@@ -148,6 +197,9 @@ EVENTS_MAX_DEPTH: Setting[int] = Setting(
 )
 EVENTS_MAX_FAILURES: Setting[int] = Setting(
     "events.max_failures", int, 5, "Consecutive callback failures before an owner is unsubscribed.", workspace="never"
+)
+PROFILE_MAX_SPANS: Setting[int] = Setting(
+    "profile.max_spans", int, 100_000, "The most span records kept while profiling; older ones are dropped.", workspace="never"
 )
 HOSTS: Setting[dict[str, dict[str, Any]]] = Setting(
     "hosts",

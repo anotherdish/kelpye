@@ -1,0 +1,307 @@
+"""The Tracer, recording through the OpenTelemetry SDK (ADR 0012).
+
+OpenTelemetry is imported the first time recording starts or a processor is
+added. Each pye span is one SDK span on a private ``TracerProvider``: the SDK
+carries the parent context (through ``contextvars``, so into tasks) and feeds
+any processors ``init.py`` attached, and each finished span becomes a
+``SpanRecord`` in a ring buffer. Span ids are sequential, so the
+``pye.span_id`` of an exported span is its SDK span id.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections import defaultdict, deque
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from functools import lru_cache
+from itertools import count
+from typing import TYPE_CHECKING, Any, Self
+
+from pye.interfaces.runtime.events import EventId
+from pye.interfaces.runtime.trace import (
+    CORE_TEXT_ATTRS,
+    Cost,
+    SpanId,
+    SpanRecord,
+    SpanValue,
+)
+
+if TYPE_CHECKING:
+    from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+
+_NAME = re.compile(r"[a-z0-9.-]{1,64}")
+_KEY = re.compile(r"[a-z0-9_.]+")
+_OWNER, _SPAN_ID, _EVENT = "pye.owner", "pye.span_id", "pye.event"
+_RESERVED = frozenset({_OWNER, _SPAN_ID, _EVENT})
+_NULL = nullcontext()
+
+
+@lru_cache(maxsize=4096)
+def _check_name(name: str) -> None:
+    if not _NAME.fullmatch(name):
+        raise ValueError(f"bad span name {name!r}: expected [a-z0-9.-], at most 64 characters")
+
+
+@lru_cache(maxsize=4096)
+def _check_key(key: str) -> None:
+    if not _KEY.fullmatch(key):
+        raise ValueError(f"bad span attribute key {key!r}: expected [a-z0-9_.]")
+
+
+def _check_value(key: str, value: object) -> None:
+    if not isinstance(value, int | float):  # bool is an int
+        raise TypeError(f"span attribute {key!r} must be an int, float or bool, not {type(value).__name__}")
+
+
+def check_attr(key: str, value: object) -> None:
+    """The rule for an attribute a Plugin sets (``Span.set``, ``Registrar.span``)."""
+    _check_key(key)
+    if key.startswith("pye."):
+        raise ValueError(f"span attribute keys starting with 'pye.' are the core's: {key!r}")
+    _check_value(key, value)
+
+
+def _check_core_attr(key: str, value: object) -> None:
+    _check_key(key)
+    if key in _RESERVED:
+        raise ValueError(f"span attribute {key!r} is set by the tracer")
+    if isinstance(value, str):
+        if key not in CORE_TEXT_ATTRS:
+            raise ValueError(f"span attribute {key!r} can't hold text")
+    else:
+        _check_value(key, value)
+
+
+class _NoopSpan:
+    """The one span handed out while not recording."""
+
+    recording = False
+
+    def set(self, key: str, value: SpanValue) -> None:
+        check_attr(key, value)
+
+    def set_core(self, key: str, value: SpanValue | str) -> None:
+        _check_core_attr(key, value)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+_NOOP = _NoopSpan()
+
+
+class _LiveSpan:
+    __slots__ = ("_span",)
+    recording = True
+
+    def __init__(self, span: Any) -> None:
+        self._span = span
+
+    def set(self, key: str, value: SpanValue) -> None:
+        check_attr(key, value)
+        self._span.set_attribute(key, value)
+
+    def set_core(self, key: str, value: SpanValue | str) -> None:
+        """An attribute only the core sets (``CORE_TEXT_ATTRS`` may hold text)."""
+        _check_core_attr(key, value)
+        self._span.set_attribute(key, value)
+
+
+class OtelTracer:
+    """``max_spans`` is read at each ``start``. ``running_owner`` gives the
+    default span owner (else ``"core"``); while ``suppressed`` returns True
+    (a secret Prompt is active) nothing is recorded.
+    """
+
+    def __init__(
+        self,
+        *,
+        max_spans: int | Callable[[], int] = 100_000,
+        running_owner: Callable[[], str] | None = None,
+        suppressed: Callable[[], bool] | None = None,
+    ) -> None:
+        self._max_spans = max_spans if callable(max_spans) else lambda: max_spans
+        self._running_owner = running_owner
+        self._suppressed = suppressed
+        self._recording = False
+        self._generation = 0  # spans opened before the latest start aren't kept
+        self._records: deque[SpanRecord] = deque(maxlen=0)
+        self._provider: TracerProvider | None = None
+        self._otel: Any = None
+        self._now: Callable[[], int] = time.monotonic_ns
+
+    # --- Tracer ------------------------------------------------------------
+
+    @property
+    def recording(self) -> bool:
+        return self._recording
+
+    def span(
+        self,
+        name: str,
+        *,
+        owner: str | None = None,
+        event: EventId | None = None,
+        **attrs: SpanValue | str,
+    ) -> AbstractContextManager[Any]:
+        _check_name(name)
+        for key, value in attrs.items():
+            _check_core_attr(key, value)
+        if not self._recording or (self._suppressed is not None and self._suppressed()):
+            return _NOOP
+        if owner is None:
+            owner = self._running_owner() if self._running_owner is not None else "core"
+        return self._open(name, owner, event, attrs)
+
+    def context(self) -> object | None:
+        if not self._recording:
+            return None
+        from opentelemetry import context
+
+        return context.get_current()
+
+    def resume(self, ctx: object | None) -> AbstractContextManager[None]:
+        return _NULL if ctx is None else self._attached(ctx)
+
+    def add_processor(self, processor: Any) -> None:
+        self._get_provider().add_span_processor(processor)
+
+    # --- Profile -----------------------------------------------------------
+
+    def start(self) -> None:
+        if self._recording:
+            return
+        self._get_provider()
+        self._records = deque(maxlen=self._max_spans())
+        self._generation += 1
+        self._recording = True
+
+    def stop(self) -> None:
+        self._recording = False
+
+    def costs(self) -> Sequence[Cost]:
+        totals: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0])
+        for r in self._records:
+            t = totals[r.name, r.owner]
+            t[0] += 1
+            t[1] += r.duration_ns
+            t[2] = max(t[2], r.duration_ns)
+        costs = [Cost(name, owner, n, total, most) for (name, owner), (n, total, most) in totals.items()]
+        return sorted(costs, key=lambda c: c.total_ns, reverse=True)
+
+    def turns(self, limit: int = 50) -> Sequence[SpanRecord]:
+        roots = [r for r in self._records if r.parent is None]
+        return sorted(roots, key=lambda r: r.duration_ns, reverse=True)[:limit]
+
+    def tree(self, root: SpanId) -> Sequence[SpanRecord]:
+        children: dict[SpanId | None, list[SpanRecord]] = defaultdict(list)
+        top = None
+        for r in self._records:
+            children[r.parent].append(r)
+            if r.id == root:
+                top = r
+        if top is None:
+            return []
+        out, todo = [], [top]
+        while todo:
+            r = todo.pop()
+            out.append(r)
+            todo.extend(children[r.id])
+        return sorted(out, key=lambda r: r.start_ns)
+
+    def for_event(self, id: EventId) -> Sequence[SpanRecord]:
+        return sorted((r for r in self._records if r.event == id), key=lambda r: r.start_ns)
+
+    # --- internals ---------------------------------------------------------
+
+    @contextmanager
+    def _open(
+        self, name: str, owner: str, event: EventId | None, attrs: dict[str, SpanValue | str]
+    ) -> Iterator[_LiveSpan]:
+        from opentelemetry import context, trace
+        from opentelemetry.trace import Status, StatusCode
+
+        generation = self._generation
+        attributes: dict[str, Any] = {_OWNER: owner, **attrs}
+        if event is not None:
+            attributes[_EVENT] = event
+        span = self._otel.start_span(name, attributes=attributes, start_time=self._now())
+        span.set_attribute(_SPAN_ID, span.get_span_context().span_id)
+        token = context.attach(trace.set_span_in_context(span))
+        try:
+            yield _LiveSpan(span)
+        except BaseException:
+            # No description: an exception message is content.
+            span.set_status(Status(StatusCode.ERROR))
+            raise
+        finally:
+            context.detach(token)
+            span.end(end_time=self._now())
+            if self._recording and generation == self._generation:
+                self._records.append(_record(span))
+
+    @contextmanager
+    def _attached(self, ctx: Any) -> Iterator[None]:
+        from opentelemetry import context
+
+        token = context.attach(ctx)
+        try:
+            yield
+        finally:
+            context.detach(token)
+
+    def _get_provider(self) -> TracerProvider:
+        if self._provider is None:
+            self._provider = _make_provider()
+            self._otel = self._provider.get_tracer("pye")
+            # Monotonic times for the records, anchored to the wall clock for exporters.
+            offset = time.time_ns() - time.monotonic_ns()
+            self._now = lambda: offset + time.monotonic_ns()
+        return self._provider
+
+
+def _make_provider() -> TracerProvider:
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
+    from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+
+    class SequentialIds(RandomIdGenerator):
+        """Small span ids that read well in a Profile; trace ids stay random."""
+
+        def __init__(self) -> None:
+            self._next = count(1).__next__
+
+        def generate_span_id(self) -> int:
+            return self._next()
+
+    return TracerProvider(
+        sampler=ALWAYS_ON,
+        resource=Resource.create({"service.name": "pye"}),
+        id_generator=SequentialIds(),
+        shutdown_on_exit=False,
+    )
+
+
+def _record(span: ReadableSpan) -> SpanRecord:
+    from opentelemetry.trace import StatusCode
+
+    attributes = span.attributes or {}
+    event = attributes.get(_EVENT)
+    assert span.start_time is not None and span.end_time is not None
+    return SpanRecord(
+        id=SpanId(span.context.span_id),
+        parent=SpanId(span.parent.span_id) if span.parent is not None else None,
+        name=span.name,
+        owner=str(attributes[_OWNER]),
+        start_ns=span.start_time,
+        duration_ns=span.end_time - span.start_time,
+        event=EventId(event) if isinstance(event, int) else None,
+        attrs=tuple((k, v) for k, v in attributes.items() if k not in _RESERVED),  # type: ignore[misc]
+        failed=span.status.status_code is StatusCode.ERROR,
+    )

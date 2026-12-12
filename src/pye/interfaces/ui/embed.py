@@ -122,12 +122,19 @@ class Browser:
     address, whether the connection is secure, and the profile name. A
     Plugin can't change or hide that row.
 
-    Downloads and permission requests are answered by the user through the
-    core's Prompt; Plugins don't see them.
+    Downloads and permission requests (``client.BrowserAsk``) are answered
+    by the user through the core's Prompt; Plugins don't see them. A page
+    can't open a Prompt while the user is elsewhere: an ask is shown only
+    while its View is active and no other prompt is, one at a time, with
+    "deny" selected first, and accepting does nothing until one second
+    after the prompt appears or its input or selection last changed. Until
+    then the address row says how many requests are waiting. The question
+    names the origin in punycode and only the file name's last component,
+    never page text. An answer lasts for the Client process's life, per
+    origin; asks a user refused aren't asked again for a minute.
 
     ``url`` is where a new instance starts. Raises ValueError unless its
-    scheme is ``http`` or ``https``. A labelled owner can't create a
-    Browser (``Registrar.embed`` raises PermissionError).
+    scheme is ``http`` or ``https``.
     """
 
     url: str
@@ -227,7 +234,10 @@ class EmbedHandler:
     def on_gone(self, instance: EmbedInstance, reason: str) -> None | Awaitable[None]:
         """The instance no longer exists: its View closed, the Embed was
         removed from it or closed, the Client detached, or its web view
-        crashed or broke a limit. Called once per instance.
+        crashed or broke a limit (``client.EmbedGone``). Called once for
+        every instance, whether or not it was ever ready, so an instance
+        that fails while loading is reported too and ``instance`` may be
+        one ``on_ready`` never named. Nothing is called for it afterwards.
         """
 
 

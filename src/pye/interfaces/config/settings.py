@@ -9,6 +9,13 @@ from typing import Any, Literal, Protocol
 from pye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
 
 
+class ConfigurationRefused(Exception):
+    """A configuration write (ADR 0009: Setting values, Keymaps, Workspace
+    Trust, enabled Plugins) was refused because its actor is an Agent
+    Session or acts for one (``Registrar.child(..., agent_session=True)``).
+    """
+
+
 type WorkspacePolicy = Literal["never", "trusted", "always"]
 """Whether a Workspace's or Host's config file may set a Setting:
 
@@ -46,8 +53,9 @@ class Resolved[T]:
     """A value plus where it came from.
 
     - ``shadowed``: lower-priority values that also exist, most specific first.
-    - ``ignored``: values that were held back because they came from an
-      Workspace that the Setting's ``WorkspacePolicy`` doesn't allow.
+    - ``ignored``: config values that were held back: from a Workspace or
+      Host config that the Setting's ``WorkspacePolicy`` doesn't allow, or
+      from any config file for a ``code_only`` Setting.
     """
 
     value: T
@@ -66,7 +74,8 @@ class Settings(Protocol):
 
         When several owners set it at the same Scope, the user wins
         (``init.py``, then user config files), then the Plugin or Extension
-        that set it most recently. The losers are in ``shadowed``.
+        that set it most recently. Only the ``user`` Plugin itself counts as
+        the user, not its children. The losers are in ``shadowed``.
 
         If none does, return the declared default (DEFAULT Scope, with
         ``source`` set to the declaring owner). Raises KeyError if
@@ -86,11 +95,22 @@ class SettingValues(Protocol):
     """
 
     def set[T](self, setting: Setting[T], value: T, *, at: ScopeRef | None = None) -> None:
-        """Validate and store the value. ``at`` defaults to the owner's Scope.
+        """Validate and store the value. ``at`` defaults to the owner's
+        Scope. A value set at a VIEW or BUFFER Scope is removed when that
+        target closes.
+
+        Validation is the same as for config files: ``validate`` if given,
+        else ``isinstance(value, setting.type)``.
 
         Publishes ``SettingChanged`` if the effective value changes anywhere.
-        Raises ValueError if validation fails.
+        Raises KeyError if ``setting`` isn't declared; ValueError if
+        validation fails, if ``at`` names a target that isn't open, or if
+        the caller is an Extension instance setting its own Config Settings
+        (see ``Extension``). Raises ConfigurationRefused when the actor is
+        an Agent Session (ADR 0009): Setting values are configuration.
         """
         ...
 
-    def unset(self, setting: Setting[Any], *, at: ScopeRef | None = None) -> None: ...
+    def unset(self, setting: Setting[Any], *, at: ScopeRef | None = None) -> None:
+        """Remove this owner's value. Raises like ``set``."""
+        ...

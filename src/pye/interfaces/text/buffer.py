@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
-from typing import NewType, Protocol
+from typing import TYPE_CHECKING, NewType, Protocol
 
 from pye.interfaces.text.codec import CodecInfo
 from pye.interfaces.hosts.host import FileStat
@@ -13,21 +13,51 @@ from pye.interfaces.config.scope import ScopePath
 from pye.interfaces.hosts.workspace import Workspace
 from pye.interfaces.text.text import Text, TextEdit
 
+if TYPE_CHECKING:
+    from pye.interfaces.ui.view import View
+
 BufferId = NewType("BufferId", str)
 
 
 class ReadOnlyError(Exception):
     """An edit to a read-only Buffer was refused. A Command that lets it
     escape fails with the message ``"{buffer} is read-only"``, followed by
-    ``" (written by {writer})"`` when there is a writer, so the user can
-    see where the Buffer's content comes from.
+    ``" (written by {owner})"`` when the Buffer has an owner, so the user
+    can see where the Buffer's content comes from.
     """
 
-    def __init__(self, buffer: str, writer: str | None) -> None:
-        by = f" (written by {writer})" if writer else ""
+    def __init__(self, buffer: str, owner: str | None) -> None:
+        by = f" (written by {owner})" if owner else ""
         super().__init__(f"{buffer} is read-only{by}")
         self.buffer = buffer
-        self.writer = writer
+        self.owner = owner
+
+
+class UndoHold(Protocol):
+    """Edit Groups joined into one undo step across command runs (see
+    ``Buffer.hold``). Nothing is held open: each group is committed and
+    publishes ``BufferChanged`` as usual, tagged with the step it joins.
+    """
+
+    @property
+    def active(self) -> bool: ...
+
+    def split(self) -> None:
+        """Groups committed from now on form a new undo step (vim's ``C-g u``)."""
+        ...
+
+    def retract(self) -> bool:
+        """Take back this hold's newest Edit Group when it is the newest
+        state of the Buffer's history: revert it and drop it from the
+        history, so no redo branch is left. Returns False and changes
+        nothing otherwise. Used to take back the first key of an escape
+        sequence such as ``jk``.
+        """
+        ...
+
+    def close(self) -> None:
+        """Idempotent."""
+        ...
 
 
 class Buffer(Protocol):
@@ -47,7 +77,13 @@ class Buffer(Protocol):
     @property
     def owner(self) -> str | None:
         """The owner whose code created it with ``Buffers.create``. None
-        for a Buffer loaded by ``Buffers.open``.
+        for a Buffer loaded by ``Buffers.open``, and for the ``*scratch*``
+        Buffer the core makes.
+
+        The owner can always change its Buffer, even while ``read_only``.
+        Its changes publish ``BufferChanged`` and increase ``version`` as
+        usual, but they aren't undo steps: each one drops the Buffer's undo
+        history, because the owner regenerates the content.
         """
         ...
 
@@ -92,32 +128,23 @@ class Buffer(Protocol):
     @property
     def read_only(self) -> bool:
         """While True, ``apply``, ``undo`` and ``redo`` raise ReadOnlyError
-        unless the running owner is ``writer``.
-        """
-        ...
-
-    @property
-    def writer(self) -> str | None:
-        """The owner that may still change a read-only Buffer: the creator
-        of a Buffer made with ``read_only=True``, otherwise None. It never
-        changes.
-
-        The writer's changes while the Buffer is read-only publish
-        ``BufferChanged`` and increase ``version`` as usual, but aren't
-        undo steps, and the first one drops the Buffer's undo history.
+        unless the running owner is ``owner``.
         """
         ...
 
     def set_read_only(self, value: bool) -> None:
         """How the user locks a file Buffer, or unlocks a generated one to
-        edit a copy of its content; the writer's next change may overwrite
-        what they typed. Raises PermissionError when a labelled owner calls
-        it on a Buffer it didn't create.
+        edit a copy of its content; the owner's next change may overwrite
+        what they typed.
         """
         ...
 
     @property
-    def codec(self) -> CodecInfo | None: ...
+    def codec(self) -> CodecInfo | None:
+        """None for a Buffer with no Location and for a file that couldn't
+        be decoded (see ``Buffers.open``).
+        """
+        ...
 
     @property
     def disk_stat(self) -> FileStat | None:
@@ -141,8 +168,9 @@ class Buffer(Protocol):
 
         Groups nested in the same task merge into the outermost one. When
         the outermost group exits, it's committed as one undo step and one
-        ``BufferChanged`` is published, if anything changed. Applying from
-        another task first commits the open group.
+        ``BufferChanged`` is published, if anything changed. That holds when
+        it exits by an exception too: edits made before a failure are kept.
+        Applying from another task first commits the open group.
 
         ``Commands.run`` opens a group around each command automatically.
         """
@@ -162,6 +190,30 @@ class Buffer(Protocol):
         """Like ``undo``, but in the other direction."""
         ...
 
+    def travel(self, steps: int) -> bool:
+        """Move ``steps`` undo states through the whole Undo Tree in the
+        order they were made, negative for older (vim's ``g-``/``g+``),
+        crossing branches. Clamped at the oldest and newest state. Returns
+        False if nothing changed. Restores Selections as ``undo`` does when
+        moving back.
+        """
+        ...
+
+    def hold(self, view: View) -> UndoHold:
+        """Join the Edit Groups that runs by the current actor targeting
+        ``view`` commit on this Buffer into one undo step, until the hold
+        ends; ``undo`` and ``redo`` then move over the whole step. An insert
+        session in a modal editor is one such step.
+
+        A group from another actor or View stands as its own step, and the
+        held step's later groups form a new step after it. The hold ends on
+        ``close()``, ``undo``, ``redo``, ``travel``, ``Buffers.revert``, an
+        owner change, the View or Buffer closing, or its owner going away.
+        A new hold on the Buffer closes the old one. On a Buffer with no
+        undo history (a secret prompt's input) the hold is inactive.
+        """
+        ...
+
 
 class Buffers(Protocol):
     """The registry of open Buffers."""
@@ -173,10 +225,10 @@ class Buffers(Protocol):
         like ``<2>`` is added.
 
         An unlisted Buffer is left out of ``all()``; use it for popup and
-        panel content. With ``read_only`` the calling owner becomes the
-        Buffer's ``writer``; use it for generated content such as a tree,
-        process output or a transcript. The Buffer is owned by whoever's code created it and
-        closes when that owner goes away (see ``Registrar``).
+        panel content. Use ``read_only`` for generated content such as a
+        tree, process output or a transcript: only its owner changes it.
+        The Buffer is owned by the running owner and closes when that owner
+        goes away (see ``Registrar``).
         """
         ...
 
@@ -188,7 +240,9 @@ class Buffers(Protocol):
         - Raises IsADirectoryError for a directory.
         - A file larger than ``files.max_size`` raises FileTooLarge unless
           ``force_large`` is set.
-        - Undecodable content opens read-only.
+        - Undecodable content opens read-only with ``codec=None``, its bytes
+          decoded with U+FFFD for each invalid sequence. Such a Buffer can't
+          be saved in place (see ``save``), so the file is never mangled.
         - Workspace discovery and Activation Rules run before ``open`` returns.
         """
         ...
@@ -196,8 +250,13 @@ class Buffers(Protocol):
     async def save(self, buffer: Buffer, *, to: Location | None = None, force: bool = False) -> None:
         """Save the Buffer:
 
-        1. Run the save transforms in ``order``. Each one sees the edits of
-           the earlier ones, and their edits form one undo step.
+        1. Run the save transforms in ``order``, ties in registration
+           order. Each one sees the edits of the earlier ones, and their
+           edits form one undo step, or join the caller's open Edit Group
+           (e.g. the running command's). If the Buffer changes while a
+           transform is awaiting, that transform's edits are dropped and
+           the save goes on. A transform that raises stops the save with
+           nothing written, and the exception propagates.
         2. Encode with ``buffer.codec`` (UTF-8 + LF for a new file).
         3. Write with ``expect=buffer.disk_stat`` (``"absent"`` if None), or
            with no check if ``force`` is set.
@@ -205,8 +264,10 @@ class Buffers(Protocol):
         ``to`` saves under a new Location ("write file"). The Buffer moves
         there and Activation Rules run again.
 
-        Raises WriteConflict, or ValueError if there is no Location. If
-        writing fails, the transform edits stay as their own undo step.
+        Raises WriteConflict; ValueError if there is no Location, if
+        ``codec`` is None and ``to`` isn't given (undecodable content), or
+        if another open Buffer has ``to``. If writing fails, the transform
+        edits stay.
         """
         ...
 
@@ -228,7 +289,8 @@ class Buffers(Protocol):
         """Close the Buffer, even if it has unsaved changes; asking first is
         the calling command's job.
 
-        Every View showing it switches to the most recently shown other
-        Buffer, or to a new ``*scratch*`` Buffer if there is none.
+        Every View in the tree showing it switches to the most recently
+        shown other Buffer, or to a new ``*scratch*`` Buffer if there is
+        none. Floating Views showing it close.
         """
         ...

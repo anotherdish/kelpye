@@ -1,0 +1,39 @@
+[project]
+name = "pye-desktop"
+version = "0.1.0"
+description = "The desktop Client for pye (ADR 0014)"
+requires-python = ">=3.13"
+dependencies = [
+    # Exact: the Client and the core share cell widths (pye.interfaces.ui.cells).
+    "pye==0.1.0",
+    # QtCore, QtGui and QtWidgets only; web-engine Embeds will need the full PySide6.
+    "PySide6-Essentials>=6.9,<7",
+]
+
+[project.scripts]
+pye = "pye.desktop.implementations.cli:main"
+
+[tool.uv.sources]
+pye = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# A namespace portion: the wheel holds pye/desktop and no pye/__init__.py.
+module-name = "pye.desktop"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.173.0",
+    "pytest>=9.2.0",
+    "pytest-qt>=4.5",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--strict-markers --import-mode=importlib"
+markers = ["security: guards a trust or safety boundary"]
+qt_api = "pyside6"

@@ -1,0 +1,596 @@
+"""Picker sessions and findandpick's commands.
+
+A session is one open picker on one Client. It is a child owner of the
+Plugin (``findandpick:pick-N``), so its floats, preview Buffer, tasks and
+subscriptions go away with it. Each ``Prompt.pick`` inside it has its own
+child (``...:pick-N:ask-M``) owning what only applies while the prompt is
+up: the shared keys and the Picker's Attachment on the prompt View,
+``completion.show = False`` there (findandpick draws its own list) and a
+ranker that records ``findandpick.rank`` spans. Those are set up by the
+candidate source on its first run, the first moment the prompt View is
+known; the source runs before the Client's next input is handled.
+
+Actions that keep the picker open (kill a Buffer, delete a mark, refine)
+end the pick and the loop asks again with the same query, so the finder
+runs again. The last state per Client (picker, query, selection, marks,
+refine, Key State) is kept in memory for ``findandpick picker=resume``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import itertools
+import logging
+import weakref
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, replace
+from typing import Annotated, Any
+
+from pye.interfaces import core_settings
+from pye.interfaces.config.scope import DEFAULT, USER
+from pye.interfaces.hosts.location import LOCAL, Location
+from pye.interfaces.plugins.findandpick import (
+    NAVIGATION,
+    OPEN_ACTIONS,
+    Entry,
+    FindContext,
+    Picker,
+    Preview,
+    bind_keys,
+    entry_row,
+    short_name,
+)
+from pye.interfaces.runtime.command import CommandContext, PendingArg, command
+from pye.interfaces.runtime.events import EventRecord, KeyStateChanged, PromptChanged
+from pye.interfaces.runtime.extension import Attachment, ChildRegistrar
+from pye.interfaces.runtime.plugin import PluginApi
+from pye.interfaces.text.text import Position, Range, TextEdit
+from pye.interfaces.ui.keymap import MAX_LABEL
+from pye.interfaces.ui.prompt import ActivePrompt, Candidate, Pick
+from pye.interfaces.ui.view import View
+from pye_core_plugins.findandpick.implementations import settings as S
+from pye_core_plugins.findandpick.implementations.export import RESULTS_COMMAND, Exports
+from pye_core_plugins.findandpick.implementations.search import check_query, resolve_root
+from pye_core_plugins.findandpick.implementations.ui import PickerUI
+
+log = logging.getLogger("pye.findandpick")
+
+GLOBAL = (USER, DEFAULT)
+MESSAGES = "*Messages*"
+MAX_MESSAGES = 1000
+DEFAULT_LIMIT = 50
+_NOTHING: Any = object()
+
+type AnyPicker = Picker[Any]
+type AnyEntry = Entry[Any]
+
+
+def span_name(what: str, cls: type[AnyPicker]) -> str:
+    """E.g. ``findandpick.find.files``. The picker is in the name because span
+    attributes are numbers; a find span records the search backend it used
+    (``rg``, ``git``, ``walk``, ``regex``) as a boolean attribute."""
+    return f"findandpick.{what}.{short_name(cls)}"[:64].rstrip(".-")
+
+
+def candidate(entry: AnyEntry) -> Candidate[AnyEntry]:
+    return Candidate(entry.label, entry, entry.detail, entry.positions)
+
+
+@dataclass(frozen=True, slots=True)
+class Refine:
+    """Frozen results filtered locally, and the query to go back to."""
+
+    entries: tuple[AnyEntry, ...]
+    query: str
+
+
+@dataclass(slots=True)
+class State:
+    """What a session shows; kept per Client for resume."""
+
+    picker: type[AnyPicker]
+    query: str = ""
+    cwd: str | None = None
+    selected: AnyEntry | None = None
+    marked: tuple[AnyEntry, ...] = ()
+    refine: Refine | None = None
+    key_state: str | None = None
+
+
+class Session:
+    """One open picker (see the module docstring)."""
+
+    def __init__(self, fap: FindAndPick, ctx: CommandContext, fctx: FindContext, state: State,
+                 child: ChildRegistrar, *, resumed: bool) -> None:
+        self.fap = fap
+        self.api = fap.api
+        self.ctx = ctx
+        self.fctx = replace(fctx, command=ctx)
+        self.state = state
+        self.cls = state.picker
+        self.child = child
+        self.restore_key_state = state.key_state if resumed else None
+        self.ask: ChildRegistrar | None = None  # the current pick's child
+        self.attached_for: ChildRegistrar | None = None
+        self.attachment: Attachment[AnyPicker] | None = None
+        self.streamed: list[AnyEntry] = []  # what the finder gave in its current run
+        self.export_marked = False
+        self.chosen: list[AnyEntry] = []
+        self.previewing: Any = _NOTHING
+        self.generation = 0
+        self._asks = itertools.count(1)
+        settings, at = self.api.settings, fctx.scope
+        self.ui = PickerUI(self.api, child, ctx.layout, mode=settings.get(S.LAYOUT, at),
+                           width=settings.get(S.WIDTH, at), height=settings.get(S.HEIGHT, at),
+                           max_bytes=settings.get(S.PREVIEW_MAX_BYTES, at),
+                           opens_buffers=settings.get(S.PREVIEW_OPENS_BUFFERS, at))
+        self.prompt_view: View | None = None
+        child.subscribe(PromptChanged, self.on_prompt)
+        child.subscribe(KeyStateChanged, self.on_key_state)
+
+    @property
+    def picker(self) -> AnyPicker:
+        """The attached instance (rebuilt when its Config changes), else one
+        built from the Picker's Settings."""
+        live = self.attachment.extension if self.attachment is not None else None
+        return live if live is not None else self.fap.build(self.cls)
+
+    def label(self) -> str:
+        return f"{short_name(self.cls)}{' (refine)' if self.state.refine is not None else ''}: "
+
+    def actions(self) -> frozenset[str]:
+        tables = (self.api.settings.get(S.KEYS, GLOBAL), self.picker.config.keys)
+        bound = {action for table in tables for keys in table.values() for action in keys.values()}
+        return frozenset((bound | OPEN_ACTIONS | {"export", "refine"}) - NAVIGATION)
+
+    # --- asking ---------------------------------------------------------------------
+
+    async def pick(self) -> Pick[AnyEntry]:
+        self.ask = self.child.child(f"ask-{next(self._asks)}")
+        self.attachment = None
+        st = self.state
+        source: Any
+        if st.refine is not None:
+            source, filter = self.replay(st.refine.entries), True
+        elif self.cls.live:
+            source, filter = self.run_finder, False
+        else:
+            source, filter = self.run_finder(""), True
+        try:
+            return await self.ctx.prompt.pick(
+                self.label(), source, initial=st.query, multi=True, actions=self.actions(), filter=filter,
+                marked=st.marked, selected=st.selected)
+        finally:
+            ask, self.ask = self.ask, None
+            ask.close()
+            self.attachment = None
+
+    def attach(self) -> None:
+        """Bind the keys and attach the Picker on the prompt View, once per pick."""
+        ask = self.ask
+        active = self.ctx.prompt.active
+        if ask is None or self.attached_for is ask or active is None:
+            return
+        self.attached_for = ask
+        view = self.prompt_view = active.view
+        with ask.acting():
+            at = ask.at(view.scope[0])
+            show = self.api.settings.find("completion.show")
+            if show is not None:
+                at.values.set(show, False)
+            at.values.set(core_settings.PROMPT_RANK, self.rank)
+            bind_keys(at, self.api.settings.get(S.KEYS, GLOBAL))
+            try:
+                self.attachment = ask.attach(self.cls, view)
+            except (KeyError, ValueError):
+                log.warning("couldn't attach %s", self.cls.name, exc_info=True)
+            if self.restore_key_state is not None:
+                view.set_key_state(self.restore_key_state)
+                self.restore_key_state = None
+
+    def rank(self, text: str, candidates: Sequence[Candidate[Any]], limit: int) -> Sequence[Candidate[Any]]:
+        """The global ``prompt.rank``, timed as ``findandpick.rank``."""
+        base = self.api.settings.get(core_settings.PROMPT_RANK, GLOBAL)
+        with self.api.span(span_name("rank", self.cls), candidates=len(candidates)):
+            if base is None:
+                return [c for c in candidates if c.label.startswith(text)][:limit]
+            return base(text, candidates, limit)
+
+    async def run_finder(self, query: str) -> AsyncIterator[Candidate[AnyEntry]]:
+        """One run of the Picker's finder, as prompt candidates. A live one
+        waits ``findandpick.debounce`` first; the prompt cancels a run when
+        the query changes, which closes the finder (and kills its process)."""
+        self.attach()
+        self.streamed = streamed = []
+        if self.cls.live:
+            if not query.strip():
+                return
+            await asyncio.sleep(self.fctx.options.debounce)
+        cap = self.fctx.options.max_results
+        n = 0
+        with self.api.span(span_name("find", self.cls), live=self.cls.live) as span:
+            fctx = replace(self.fctx, report=lambda backend: span.set(backend, True))
+            found = self.picker.find(query, fctx)
+            try:
+                async for entry in found:
+                    streamed.append(entry)
+                    yield candidate(entry)
+                    n += 1
+                    if n >= cap:
+                        break
+            except Exception as e:  # noqa: BLE001 - a finder's failure is reported, its results kept
+                self.fap.report(self.ctx, f"{short_name(self.cls)}: {e}")
+            finally:
+                span.set("results", n)
+                close = getattr(found, "aclose", None)
+                if close is not None:
+                    await close()
+
+    async def replay(self, entries: Sequence[AnyEntry]) -> AsyncIterator[Candidate[AnyEntry]]:
+        self.attach()
+        self.streamed = list(entries)
+        for entry in entries:
+            yield candidate(entry)
+
+    def results(self, query: str) -> list[AnyEntry]:
+        """Every Entry the query matches now, up to ``max_results``, best first."""
+        entries = list(self.streamed)
+        if (self.cls.live and self.state.refine is None) or not query.strip():
+            return entries
+        return [c.value for c in self.rank(query, [candidate(e) for e in entries], len(entries))]
+
+    def toggle_refine(self, query: str) -> None:
+        st = self.state
+        if st.refine is None:
+            st.refine, st.query = Refine(tuple(self.results(query)), query), ""
+        else:
+            st.query, st.refine = st.refine.query, None
+        st.selected, st.marked = None, ()
+
+    # --- while asking ---------------------------------------------------------------
+
+    def on_prompt(self, record: EventRecord[PromptChanged]) -> None:
+        active = self.ctx.prompt.active
+        if self.ask is None or active is None or active.view.id != record.event.view:
+            return
+        st = self.state
+        st.query = input_of(active)
+        sel = active.candidates[active.selected].value if active.selected is not None else None
+        st.selected = sel if isinstance(sel, Entry) else None
+        st.marked = tuple(c.value for i, c in enumerate(active.candidates) if i in active.marked)
+        self.ui.show(active)
+        self.request_preview(st.selected)
+
+    def on_key_state(self, record: EventRecord[KeyStateChanged]) -> None:
+        """Remember the prompt's Key State (insert or normal) for the next pick and resume."""
+        e = record.event
+        if self.prompt_view is not None and e.view == self.prompt_view.id and e.state is not None:
+            self.state.key_state = e.state
+
+    def again(self) -> None:
+        """The next pick of this session starts in the Key State the last one ended in."""
+        self.restore_key_state = self.state.key_state
+
+    def navigate(self, action: str) -> None:
+        prompt = self.ctx.prompt
+        if action in ("next", "previous"):
+            prompt.move(1 if action == "next" else -1)
+        elif action == "mark":
+            prompt.toggle_mark()
+            prompt.move(1)
+        elif action in ("preview-up", "preview-down"):
+            self.ui.scroll(-1 if action == "preview-up" else 1)
+
+    def request_preview(self, entry: AnyEntry | None) -> None:
+        if entry == self.previewing:
+            return
+        self.previewing = entry
+        self.generation += 1
+        self.child.spawn_task(self._preview(self.generation, entry), name="findandpick preview")
+
+    async def _preview(self, generation: int, entry: AnyEntry | None) -> None:
+        await asyncio.sleep(self.fctx.options.debounce)
+        if generation != self.generation:
+            return
+        with self.api.span(span_name("preview", self.cls)):
+            try:
+                preview = self.picker.preview(entry, self.fctx) if entry is not None else None
+            except Exception as e:  # noqa: BLE001 - shown in the preview
+                log.warning("%s preview failed", self.cls.name, exc_info=True)
+                preview = Preview(text=f"[preview failed: {e}]")
+            await self.ui.load(preview, current=lambda: generation == self.generation)
+
+    def close(self) -> None:
+        opened = self.ui.preview_opened
+        self.child.close()
+        chosen = {e.location for e in self.chosen if e.location is not None}
+        shown = {v.buffer.id for v in self.ctx.layout.views()}
+        for buffer_id in opened:
+            b = self.api.buffers.get(buffer_id)
+            if b is not None and b.location not in chosen and b.id not in shown and not b.modified:
+                self.api.buffers.close(b)
+
+
+def input_of(active: ActivePrompt) -> str:
+    return "" if active.secret else str(active.view.buffer.text).replace("\n", " ")
+
+
+class FindAndPick:
+    """findandpick's commands and per-Client state."""
+
+    def __init__(self, api: PluginApi) -> None:
+        self.api = api
+        self.exports = Exports(api)
+        self.sessions: weakref.WeakKeyDictionary[Any, list[Session]] = weakref.WeakKeyDictionary()
+        self.resume: weakref.WeakKeyDictionary[Any, State] = weakref.WeakKeyDictionary()
+        self._seq = itertools.count(1)
+        self._messages: Any = None
+
+    # --- pickers ----------------------------------------------------------------------
+
+    def pickers(self) -> list[type[AnyPicker]]:
+        """Every registered Picker, from any Plugin."""
+        return list(self.api.extension_types(Picker))
+
+    async def available(self, ctx: CommandContext, cwd: str | None) -> list[type[AnyPicker]]:
+        """The Pickers that can run from ``ctx.view`` (marks and registers need
+        evil; lines, marks and grep-word need a View)."""
+        fctx = await self.context(ctx, cwd)
+        return [c for c in self.pickers() if self.build(c).available(fctx)]
+
+    def find_picker(self, name: str) -> type[AnyPicker]:
+        for cls in self.pickers():
+            if name in (cls.name, short_name(cls)):
+                return cls
+        known = ", ".join(short_name(c) for c in self.pickers())
+        raise ValueError(f"no picker {name!r}; pickers: {known}")
+
+    def build(self, cls: type[AnyPicker]) -> AnyPicker:
+        """An instance with the Picker's Config at USER Scope, for unattended runs."""
+        values: dict[str, Any] = {}
+        for f in dataclasses.fields(cls.Config):
+            setting = self.api.settings.find(f"{cls.name}.{f.name}")
+            if setting is not None:
+                values[f.name] = self.api.settings.get(setting, GLOBAL)
+        return cls(cls.Config(**values))
+
+    async def context(self, ctx: CommandContext, cwd: str | None) -> FindContext:
+        """Where pickers opened from ``ctx.view`` (or, from a prompt, the first
+        View in the tree) run; see ``FindContext``. A run without a Client
+        (an agent) has no View: it searches ``cwd``, else the only open
+        Workspace, else home, on the local Host, with Settings at User Scope."""
+        if not ctx.has_client:
+            return await self._headless(cwd)
+        view = ctx.view if not ctx.view.prompt else next(iter(ctx.layout.views()), ctx.view)
+        buffer = view.buffer
+        location = buffer.location
+        host_id = location.host if location is not None else LOCAL
+        host = await self.api.host(host_id)
+        root = resolve_root(host.home, location=location, workspace=buffer.workspace, cwd=cwd or None)
+        ws = self.api.workspaces.containing(Location(host_id, root)) if cwd else buffer.workspace
+        trusted = ws is not None and self.api.workspaces.is_trusted(ws)
+        return FindContext(self.api, view, host, root, S.options(self.api.settings, view.scope, trusted=trusted),
+                           scope=view.scope)
+
+    async def _headless(self, cwd: str | None) -> FindContext:
+        host = await self.api.host(LOCAL)
+        local = [w for w in self.api.workspaces.all() if w.root.host == LOCAL]
+        only = local[0] if len(local) == 1 and not cwd else None
+        root = resolve_root(host.home, workspace=only, cwd=cwd or None)
+        ws = self.api.workspaces.containing(Location(LOCAL, root))
+        trusted = ws is not None and self.api.workspaces.is_trusted(ws)
+        return FindContext(self.api, None, host, root, S.options(self.api.settings, GLOBAL, trusted=trusted),
+                           scope=GLOBAL)
+
+    def report(self, ctx: CommandContext | None, text: str) -> None:
+        """Show ``text`` and append it to ``*Messages*``."""
+        log.info("%s", text)
+        if ctx is not None:
+            ctx.message(text)
+        b = self._messages
+        if b is None or self.api.buffers.get(b.id) is not b:
+            b = self._messages = self.api.buffers.create(MESSAGES, read_only=True)
+        t = b.text
+        end = Position(t.line_count - 1, len(t.line(t.line_count - 1)))
+        edits = [TextEdit(Range(end, end), ("" if not str(t) else "\n") + text.replace("\n", " "))]
+        if t.line_count > MAX_MESSAGES:
+            edits.insert(0, TextEdit(Range(Position(0, 0), Position(t.line_count - MAX_MESSAGES, 0)), ""))
+        b.apply(edits)
+
+    # --- running ----------------------------------------------------------------------
+
+    def current(self, ctx: CommandContext) -> Session | None:
+        client = self.api.client_for(ctx.view)
+        stack = self.sessions.get(client) if client is not None else None
+        return stack[-1] if stack else None
+
+    async def interactive(self, ctx: CommandContext, state: State, *, resumed: bool = False) -> None:
+        client = self.api.client_for(ctx.view)
+        if client is None:
+            raise ValueError("no Client for this View")
+        fctx = await self.context(ctx, state.cwd)
+        if not self.build(state.picker).available(fctx):
+            raise ValueError(f"{short_name(state.picker)} isn't available here")
+        child = self.api.child(f"pick-{next(self._seq)}")
+        try:
+            session = Session(self, ctx, fctx, state, child, resumed=resumed)
+        except BaseException:
+            child.close()  # e.g. the floats couldn't be placed
+            raise
+        stack = self.sessions.setdefault(client, [])
+        stack.append(session)
+        try:
+            while True:
+                try:
+                    pick = await session.pick()
+                finally:
+                    self.resume[client] = replace(state)
+                action = pick.action or "default"
+                state.query = pick.query
+                if action == "refine":
+                    session.toggle_refine(pick.query)
+                    session.again()
+                    continue
+                if action == "export":
+                    entries = list(pick.values) if session.export_marked else session.results(pick.query)
+                    self.exports.create(ctx, short_name(state.picker), pick.query, entries, fctx.root)
+                    return
+                if not pick.values:
+                    session.again()
+                    continue
+                try:
+                    keep = await session.picker.act(action, pick.values, session.fctx)
+                except ValueError as e:
+                    self.report(ctx, str(e))
+                    keep = True
+                session.chosen.extend(pick.values)
+                if not keep:
+                    return
+                state.marked = ()
+                session.again()
+                self.resume[client] = replace(state)
+        finally:
+            stack.remove(session)
+            session.close()
+
+    async def unattended(self, ctx: CommandContext, cls: type[AnyPicker], query: str, cwd: str | None,
+                         limit: int) -> list[dict[str, Any]]:
+        """Ranked Entries for an agent, without opening anything."""
+        fctx = await self.context(ctx, cwd)
+        picker = self.build(cls)
+        if not picker.available(fctx):
+            raise ValueError(f"{short_name(cls)} isn't available here")
+        limit = min(max(limit, 1), fctx.options.max_results)
+        entries: list[AnyEntry] = []
+        with self.api.span(span_name("find", cls), live=cls.live, unattended=True) as span:
+            found = picker.find(query if cls.live else "", replace(fctx, report=lambda b: span.set(b, True)))
+            try:
+                async for entry in found:
+                    entries.append(entry)
+                    if len(entries) >= (limit if cls.live else fctx.options.max_results):
+                        break
+            except Exception as e:
+                if not entries:
+                    raise
+                self.report(None, f"{short_name(cls)}: {e}")
+            finally:
+                span.set("results", len(entries))
+                close = getattr(found, "aclose", None)
+                if close is not None:
+                    await close()
+        if cls.live or not query:
+            return [entry_row(e) for e in entries[:limit]]
+        rank = self.api.settings.get(core_settings.PROMPT_RANK, GLOBAL)
+        with self.api.span(span_name("rank", cls), candidates=len(entries)):
+            cands = [candidate(e) for e in entries]
+            ranked = rank(query, cands, limit) if rank is not None else [c for c in cands if c.label.startswith(query)]
+        return [entry_row(c.value, c.positions) for c in list(ranked)[:limit]]
+
+    # --- commands ---------------------------------------------------------------------
+
+    async def run(self, ctx: CommandContext, picker: str, query: str, cwd: str, limit: int) -> Any:
+        """What ``findandpick`` does (see its doc)."""
+        api = self.api
+        check_query(query)
+        if ctx.unattended or not ctx.has_client:
+            if not picker:
+                return [{"name": short_name(c), "description": c.description}
+                        for c in await self.available(ctx, cwd or None)]
+            if picker == "resume":
+                raise ValueError("resume reopens a picker for a person; name the picker")
+            return await self.unattended(ctx, self.find_picker(picker), query, cwd or None, limit)
+        if picker == "resume":
+            client = api.client_for(ctx.view)
+            saved = self.resume.get(client) if client is not None else None
+            if saved is None:
+                raise ValueError("no picker to resume")
+            await self.interactive(ctx, replace(saved), resumed=True)
+            return None
+        if not picker:
+            choices = [Candidate(short_name(c), c, c.description) for c in await self.available(ctx, cwd or None)]
+            cls = await ctx.prompt.choose("Picker: ", choices)
+            if not isinstance(cls, type):
+                return None
+        else:
+            cls = self.find_picker(picker)
+        await self.interactive(ctx, State(cls, query=query, cwd=cwd or None))
+        return None
+
+    def register(self, pickers: Sequence[type[AnyPicker]]) -> None:
+        """Register findandpick's commands, and one command per Picker in
+        ``pickers`` named after it, so each shows by name in which-key and
+        M-x (ADR 0019). Another Plugin's Picker is reached with
+        ``findandpick picker=<name>`` or a command of that Plugin's own."""
+        api = self.api
+
+        @command("findandpick", label="find and pick")
+        async def findandpick(ctx: CommandContext, picker: str = "", query: str = "", cwd: str = "",
+                              limit: int = DEFAULT_LIMIT) -> Any:
+            """Find and pick with ``picker`` (files, live-grep, grep-word, buffers, lines, commands,
+            keymaps, settings, marks, registers, or any Plugin's), starting with ``query``
+            (at most 1024 characters).
+            ``resume`` reopens this Client's last picker as it was; no picker asks which.
+            ``cwd`` searches there instead of the project root.
+
+            Unattended (an agent), or with no Client attached, it opens nothing and returns up
+            to ``limit`` ranked entries, ``[{label, path, line, col, positions}]`` with 1-based
+            line and col; with no picker, ``[{name, description}]``. Without a Client it
+            searches ``cwd``, else the only open Workspace, else home."""
+            return await self.run(ctx, picker, query, cwd, limit)
+
+        def picker_command(cls: type[AnyPicker]) -> Any:
+            @command(cls.name, doc=f"{cls.description}\n\nThe {short_name(cls)} picker: see ``findandpick``.",
+                     label=f"find {short_name(cls)}"[:MAX_LABEL])
+            async def run(ctx: CommandContext, query: str = "", cwd: str = "", limit: int = DEFAULT_LIMIT) -> Any:
+                return await self.run(ctx, cls.name, query, cwd, limit)
+
+            return run
+
+        @command("findandpick-resume", label="resume picker")
+        async def findandpick_resume(ctx: CommandContext) -> None:
+            """Reopen this Client's last picker as it was."""
+            await self.run(ctx, "resume", "", "", DEFAULT_LIMIT)
+
+        @command("findandpick-next-result", label="next result")
+        async def findandpick_next_result(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
+            """Jump to the next exported result."""
+            await findandpick_results(ctx, "next", count)
+
+        @command("findandpick-previous-result", label="previous result")
+        async def findandpick_previous_result(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
+            """Jump to the previous exported result."""
+            await findandpick_results(ctx, "previous", count)
+        @command("findandpick-action", label="picker action")
+        def findandpick_action(ctx: CommandContext, action: str) -> None:
+            """Do ``action`` in the open picker: next, previous, mark, preview-up and
+            preview-down keep it open; export, refine, default, split, vsplit and the
+            picker's own actions (e.g. kill) act on the marked entries, else the selected one."""
+            session = self.current(ctx)
+            active = ctx.prompt.active
+            if session is None or active is None or session.ask is None:
+                raise ValueError("no picker is open")
+            if action in NAVIGATION:
+                session.navigate(action)
+                return
+            if action == "export":
+                session.export_marked = active.marks > 0
+            ctx.prompt.accept(action)
+
+        @command(RESULTS_COMMAND, label="go to result")
+        async def findandpick_results(ctx: CommandContext, action: str = "goto",
+                                      count: Annotated[int, PendingArg()] = 1) -> None:
+            """Jump to an exported result: ``goto`` the one at the cursor in a results
+            Buffer, or the ``next`` or ``previous`` one (``]q`` / ``[q``)."""
+            entry = None
+            for _ in range(max(count, 1) if action != "goto" else 1):
+                entry = self.exports.go(ctx, action)
+            assert entry is not None
+            view = await self.exports.jump(ctx, entry)
+            if action == "goto":
+                ctx.layout.focus(view)
+
+        for fn in (findandpick, findandpick_action, findandpick_results, findandpick_resume,
+                   findandpick_next_result, findandpick_previous_result, *map(picker_command, pickers)):
+            api.register_command(fn)
+

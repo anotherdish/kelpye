@@ -3,20 +3,31 @@
 // meaning, ordering and limits are documented. Comments here cover only
 // what is particular to the encoding.
 //
-// Framing: each message is sent as a varint length prefix followed by the
-// encoded bytes. A message over 4 MiB in either direction is a protocol
-// error and closes the session.
+// Framing: each message is sent as a varint length prefix of at most 4
+// bytes, followed by the encoded bytes. A message over 4 MiB in either
+// direction is a protocol error and closes the session. The stream is a
+// user-only Unix socket (ui/client.py ``serve`` and ``connect``); there is
+// no gRPC, and the Editor service below only names the exchange.
 //
-// Session: the Client sends Hello first, then the core replies with Welcome
-// or Exit. After that, inputs (key, mouse, resize, text_input, window_focus,
-// close_requested) are numbered implicitly (1, 2, 3, ...) in the order
-// they're sent. Every other Client message is a report and isn't numbered.
+// Session: the Client sends Hello first, within 5 seconds, and the core
+// replies with Welcome, or with Exit if it refuses the Hello. A Client may
+// send inputs after Hello without waiting for Welcome; they are dropped if
+// the Hello is refused. After that, inputs (key, mouse, resize,
+// text_input, window_focus, close_requested) are numbered implicitly
+// (1, 2, 3, ...) in the order they're sent. Every other Client message is
+// a report and isn't numbered. A message the receiver can't decode, an
+// unset or unknown oneof, an UNSPECIFIED or unknown enum value, a modifier
+// bit outside Mod, a non-finite or non-positive size, a window larger
+// than MAX_COLS by MAX_ROWS, a Hello whose cwd or visit breaks the limits
+// in client.py, or a second Hello is a protocol error: the core replies
+// with Exit (error set) and closes.
 //
 // Positions and sizes are in Cells unless a field says otherwise.
 syntax = "proto3";
 
 package pye.v1;
 
+// Not served over gRPC: the messages travel with the framing above.
 service Editor {
   rpc Attach(stream ClientMsg) returns (stream ServerMsg);
 }
@@ -47,6 +58,7 @@ message ClientMsg {
     TunnelConnected tunnel_connected = 18;
     TunnelData tunnel_data = 19;
     TunnelClosed tunnel_closed = 20;
+    TunnelAck tunnel_ack = 21;
   }
 }
 
@@ -63,11 +75,13 @@ message Hello {
   string client_name = 2;
   uint32 width = 3;         // Cells
   uint32 height = 4;        // Cells
-  float cell_width = 5;     // logical pixels
-  float cell_height = 6;    // logical pixels
-  float scale = 7;          // device pixels per logical pixel
+  double cell_width = 5;     // logical pixels
+  double cell_height = 6;    // logical pixels
+  double scale = 7;          // device pixels per logical pixel
   optional bool dark = 8;   // unset when the Client can't tell
   repeated EmbedKind embeds = 9;  // the kinds the Client can draw
+  string cwd = 10;                // absolute when visit isn't empty
+  repeated string visit = 11;     // files to open, absolute or relative to cwd
 }
 
 message KeyEvent {
@@ -89,18 +103,20 @@ enum MouseKind {
 
 message MouseEvent {
   MouseKind kind = 1;
-  uint32 row = 2;
-  uint32 col = 3;
+  sint32 row = 2;        // can be outside the window, where the core drops it
+  sint32 col = 3;
   uint32 button = 4;     // 1 left, 2 middle, 3 right; 0 for the wheel
   uint32 modifiers = 5;  // same bits as KeyEvent.modifiers
+  uint32 clicks = 6;     // 2 double, 3 triple click (platform interval); 0 or 1 otherwise
 }
 
 message Resize {
   uint32 width = 1;
   uint32 height = 2;
-  float cell_width = 3;
-  float cell_height = 4;
-  float scale = 5;
+  double cell_width = 3;
+  double cell_height = 4;
+  double scale = 5;
+  optional bool dark = 6;  // unset when the Client can't tell
 }
 
 message TextInput {
@@ -156,12 +172,12 @@ enum PointerKind {
 
 message Pointer {
   PointerKind kind = 1;
-  float x = 2;
-  float y = 3;
+  double x = 2;
+  double y = 3;
   uint32 button = 4;
   uint32 modifiers = 5;
-  float dx = 6;  // wheel steps
-  float dy = 7;
+  double dx = 6;  // wheel steps
+  double dy = 7;
 }
 
 message EmbedInputReport {
@@ -220,9 +236,20 @@ message TunnelData {
   bytes data = 3;
 }
 
+// In either direction: the receiver wrote `bytes` more of the connection's
+// data to its socket, so the sender may send that many more.
+message TunnelAck {
+  uint64 tunnel = 1;
+  uint64 conn = 2;
+  uint64 bytes = 3;
+}
+
+// In either direction: reset = false is a half-close (no more data from the
+// sender); reset = true drops the connection both ways.
 message TunnelClosed {
   uint64 tunnel = 1;
   uint64 conn = 2;
+  bool reset = 3;
 }
 
 // --- core → client -----------------------------------------------------------
@@ -246,6 +273,7 @@ message ServerMsg {
     TunnelData tunnel_data = 15;
     TunnelClosed tunnel_closed = 16;
     TunnelStop tunnel_stop = 17;
+    TunnelAck tunnel_ack = 18;
   }
 }
 
@@ -264,6 +292,7 @@ message ClipboardRead {
 
 message Exit {
   string reason = 1;
+  bool error = 2;  // detached for a failure, not closed on purpose
 }
 
 message AssetRef {
@@ -379,7 +408,7 @@ message Rect {
 }
 
 message Line {
-  uint32 number = 1;  // Buffer line index
+  sint32 number = 1;  // Buffer line index, or -1 for a row the core draws in a float
   repeated Run runs = 2;
   repeated Run gutter = 3;
   uint32 row = 4;
@@ -426,7 +455,7 @@ message Bar {
 
 message Font {
   string family = 1;
-  float size = 2;  // points
+  double size = 2;  // points
 }
 
 message PassThrough {
@@ -447,4 +476,10 @@ message Frame {
   optional Cursor cursor = 9;     // unset when hidden or off screen
   Font font = 10;
   optional PassThrough pass_through = 11;
+  Size initial_size = 12;
+}
+
+message Size {
+  uint32 width = 1;
+  uint32 height = 2;
 }

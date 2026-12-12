@@ -1,0 +1,525 @@
+"""Contract tests for ``Buffers`` (text/buffer.py): creating, opening,
+saving, reverting and closing, through a core started with
+``start_core(init=...)``. Files live under pytest's ``tmp_path``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+from pathlib import Path
+from typing import Any, ClassVar
+
+import pytest
+
+from pye.interfaces.config.scope import ScopeKind
+from pye.interfaces.core_settings import FILES_MAX_SIZE
+from pye.interfaces.hosts.host import FileTooLarge, WriteConflict
+from pye.interfaces.hosts.location import Location
+from pye.interfaces.runtime.events import BufferClosed, BufferCreated, BufferSaved
+from pye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
+from pye.interfaces.runtime.plugin import UserApi
+from pye.interfaces.text.buffer import Buffer, BufferId
+from pye.interfaces.text.codec import Newline
+from pye.interfaces.text.selection import SelectionSet
+from pye.interfaces.text.text import Position, Range, TextEdit
+from pye.interfaces.ui.view import AtCorner, Corner
+from tests.unit.interfaces.harness import async_test, core, edit, file, logged, register, view, workspace
+
+ORIGIN = Position(0, 0)
+
+
+def text(b: Buffer) -> str:
+    return str(b.text)
+
+
+def path_of(loc: Location) -> Path:
+    return Path(loc.path)
+
+
+# --- create ---------------------------------------------------------------------
+
+
+@async_test
+async def test_create_makes_names_unique() -> None:
+    async with core() as (api, _):
+        a = api.buffers.create("notes")
+        b = api.buffers.create("notes")
+        assert a.name == "notes"
+        assert b.name == "notes<2>"
+        assert a.location is None and a.codec is None
+
+
+@async_test
+async def test_unlisted_buffer_is_left_out_of_all() -> None:
+    async with core() as (api, _):
+        listed = api.buffers.create("listed")
+        hidden = api.buffers.create("hidden", listed=False)
+        ids = [b.id for b in api.buffers.all()]
+        assert listed.id in ids and hidden.id not in ids
+        assert api.buffers.get(hidden.id) is not None
+
+
+@async_test
+async def test_create_publishes_buffer_created() -> None:
+    async with core() as (api, _):
+        b = api.buffers.create("b")
+        await api.commands.run(register(api, lambda: None, "t-noop"))
+        assert [r for r in logged(api, BufferCreated) if r.event.buffer == b.id]
+
+
+@async_test
+async def test_created_buffer_is_owned_and_closes_with_its_owner() -> None:
+    async with core() as (api, _):
+        gen = api.child("gen")
+        with gen.acting():
+            b = api.buffers.create("*gen*")
+        assert b.owner == "user:gen"
+        gen.close()
+        assert api.buffers.get(b.id) is None
+        await api.commands.run(register(api, lambda: None, "t-noop"))
+        assert [r for r in logged(api, BufferClosed) if r.event.buffer == b.id]
+
+
+@async_test
+async def test_get_and_find() -> None:
+    async with core() as (api, _):
+        b = api.buffers.create("b")
+        got = api.buffers.get(b.id)
+        assert got is not None and got.id == b.id
+        assert api.buffers.get(BufferId("no-such-buffer")) is None
+
+
+# --- open -----------------------------------------------------------------------
+
+
+@async_test
+async def test_open_loads_a_file(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "one\ntwo\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        assert text(b) == "one\ntwo\n"
+        assert b.location == loc
+        assert b.owner is None
+        assert not b.modified and not b.read_only
+        assert b.disk_stat is not None
+        assert b.codec is not None and b.codec.newline == Newline.LF
+        found = api.buffers.find(loc)
+        assert found is not None and found.id == b.id
+
+
+@async_test
+async def test_open_twice_concurrently_returns_one_buffer(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "x")
+    async with core() as (api, _):
+        a, b = await asyncio.gather(api.buffers.open(loc), api.buffers.open(loc))
+        assert a.id == b.id
+        assert (await api.buffers.open(loc)).id == a.id
+
+
+@async_test
+async def test_open_missing_file_gives_empty_buffer(tmp_path: Path) -> None:
+    loc = Location.parse((tmp_path / "new.txt").as_uri())
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        assert text(b) == ""
+        assert b.disk_stat is None
+        assert not (tmp_path / "new.txt").exists()
+
+
+@async_test
+async def test_open_directory_raises(tmp_path: Path) -> None:
+    (tmp_path / "d").mkdir()
+    async with core() as (api, _):
+        with pytest.raises(IsADirectoryError):
+            await api.buffers.open(Location.parse((tmp_path / "d").as_uri()))
+
+
+@async_test
+async def test_open_large_file_needs_force(tmp_path: Path) -> None:
+    loc = file(tmp_path, "big.txt", "x" * 100)
+    async with core(lambda api: api.values.set(FILES_MAX_SIZE, 10)) as (api, _):
+        with pytest.raises(FileTooLarge):
+            await api.buffers.open(loc)
+        assert api.buffers.find(loc) is None
+        b = await api.buffers.open(loc, force_large=True)
+        assert text(b) == "x" * 100
+
+
+@pytest.mark.security
+@async_test
+async def test_undecodable_file_opens_read_only_and_cannot_be_saved_in_place(tmp_path: Path) -> None:
+    raw = b"ok \xff\xfe bad\n"
+    loc = file(tmp_path, "blob.txt", raw)
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        assert b.read_only
+        assert b.codec is None
+        assert "�" in text(b)
+        b.set_read_only(False)
+        edit(b, ORIGIN, "x")
+        with pytest.raises(ValueError):
+            await api.buffers.save(b)
+        assert path_of(loc).read_bytes() == raw
+
+
+@async_test
+async def test_scope_includes_host_and_workspace(tmp_path: Path) -> None:
+    root = workspace(tmp_path)
+    loc = file(root, "src/a.py", "")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        kinds = [ref.kind for ref in b.scope]
+        assert kinds == [
+            ScopeKind.BUFFER,
+            ScopeKind.WORKSPACE,
+            ScopeKind.HOST,
+            ScopeKind.USER,
+            ScopeKind.DEFAULT,
+        ]
+        assert b.workspace is not None
+        assert path_of(b.workspace.root) == root
+
+
+@async_test
+async def test_created_buffer_scope_has_no_host() -> None:
+    async with core() as (api, _):
+        b = api.buffers.create("b")
+        assert [ref.kind for ref in b.scope] == [ScopeKind.BUFFER, ScopeKind.USER, ScopeKind.DEFAULT]
+
+
+class Marker(Extension):
+    name: ClassVar[str] = "marker"
+
+    @dataclasses.dataclass(frozen=True)
+    class Config:
+        pass
+
+    attached: ClassVar[list[str]] = []
+
+    def attach(self, at: Registrar, target: ScopeTarget) -> None:
+        Marker.attached.append(target.name)  # type: ignore[union-attr]
+
+
+def with_marker(api: UserApi) -> None:
+    Marker.attached = []
+    api.register_extension(Marker)
+    api.add_rule(ActivationRule.files("marker-py", Marker, "*.py"))
+
+
+@async_test
+async def test_activation_rules_run_before_open_returns(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.py", "")
+    async with core(with_marker) as (api, _):
+        b = await api.buffers.open(loc)
+        assert Marker.attached == [b.name]
+
+
+# --- save -----------------------------------------------------------------------
+
+
+@async_test
+async def test_save_writes_and_clears_modified(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "one\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        edit(b, ORIGIN, "zero\n")
+        assert b.modified
+        await api.buffers.save(b)
+        assert path_of(loc).read_text(encoding="utf-8") == "zero\none\n"
+        assert not b.modified
+        assert b.disk_stat is not None
+        await api.commands.run(register(api, lambda: None, "t-noop"))
+        assert [r for r in logged(api, BufferSaved) if r.event.buffer == b.id]
+
+
+@async_test
+async def test_modified_is_false_again_after_undoing_to_saved_text(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "x")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        edit(b, ORIGIN, "y")
+        assert b.modified
+        b.undo()
+        assert not b.modified
+
+
+@async_test
+async def test_buffer_without_location_is_never_modified() -> None:
+    async with core() as (api, _):
+        b = api.buffers.create("b")
+        edit(b, ORIGIN, "y")
+        assert not b.modified
+
+
+@async_test
+async def test_save_new_file_is_utf8_lf(tmp_path: Path) -> None:
+    loc = Location.parse((tmp_path / "new.txt").as_uri())
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        edit(b, ORIGIN, "é\nz\n")
+        await api.buffers.save(b)
+        assert (tmp_path / "new.txt").read_bytes() == "é\nz\n".encode()
+
+
+@async_test
+async def test_save_keeps_crlf(tmp_path: Path) -> None:
+    loc = file(tmp_path, "w.txt", b"a\r\nb\r\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        assert text(b) == "a\nb\n"
+        edit(b, Position(2, 0), "c\n")
+        await api.buffers.save(b)
+        assert path_of(loc).read_bytes() == b"a\r\nb\r\nc\r\n"
+
+
+@async_test
+async def test_save_without_location_raises_valueerror() -> None:
+    async with core() as (api, _):
+        with pytest.raises(ValueError):
+            await api.buffers.save(api.buffers.create("b"))
+
+
+@async_test
+async def test_save_conflict_raises_and_force_overwrites(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "mine")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        path_of(loc).write_text("theirs, and longer", encoding="utf-8")
+        edit(b, ORIGIN, "+")
+        with pytest.raises(WriteConflict):
+            await api.buffers.save(b)
+        assert path_of(loc).read_text(encoding="utf-8") == "theirs, and longer"
+        await api.buffers.save(b, force=True)
+        assert path_of(loc).read_text(encoding="utf-8") == "+mine"
+
+
+@async_test
+async def test_save_new_file_conflicts_if_it_appeared(tmp_path: Path) -> None:
+    loc = Location.parse((tmp_path / "new.txt").as_uri())
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        (tmp_path / "new.txt").write_text("someone else", encoding="utf-8")
+        edit(b, ORIGIN, "me")
+        with pytest.raises(WriteConflict):
+            await api.buffers.save(b)
+
+
+@async_test
+async def test_save_to_moves_the_buffer_and_reruns_rules(tmp_path: Path) -> None:
+    target = Location.parse((tmp_path / "out.py").as_uri())
+    async with core(with_marker) as (api, _):
+        b = api.buffers.create("scratch-like", text="x = 1\n")
+        await api.buffers.save(b, to=target)
+        assert b.location == target
+        assert (tmp_path / "out.py").read_text(encoding="utf-8") == "x = 1\n"
+        assert Marker.attached == [b.name]
+        found = api.buffers.find(target)
+        assert found is not None and found.id == b.id
+
+
+@async_test
+async def test_save_to_a_location_open_in_another_buffer_raises(tmp_path: Path) -> None:
+    taken = file(tmp_path, "taken.txt", "t")
+    async with core() as (api, _):
+        await api.buffers.open(taken)
+        b = api.buffers.create("b", text="b")
+        with pytest.raises(ValueError):
+            await api.buffers.save(b, to=taken)
+        assert path_of(taken).read_text(encoding="utf-8") == "t"
+
+
+# --- save transforms ------------------------------------------------------------
+
+
+def appender(suffix: str, log: list[str]) -> Any:
+    async def transform(b: Buffer) -> list[TextEdit]:
+        log.append(text(b))
+        end = Position(b.text.line_count - 1, len(b.text.line(b.text.line_count - 1)))
+        return [TextEdit(Range(end, end), suffix)]
+
+    return transform
+
+
+@async_test
+async def test_transforms_run_in_order_then_registration_order(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "x")
+    seen: list[str] = []
+
+    def setup(api: UserApi) -> None:
+        api.add_save_transform(appender("C", seen), order=1)
+        api.add_save_transform(appender("A", seen), order=0)
+        api.add_save_transform(appender("B", seen), order=0)
+
+    async with core(setup) as (api, _):
+        b = await api.buffers.open(loc)
+        await api.buffers.save(b)
+        assert seen == ["x", "xA", "xAB"]
+        assert path_of(loc).read_text(encoding="utf-8") == "xABC"
+
+
+@async_test
+async def test_transform_edits_form_one_undo_step(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "x")
+
+    def setup(api: UserApi) -> None:
+        api.add_save_transform(appender("A", []))
+        api.add_save_transform(appender("B", []))
+
+    async with core(setup) as (api, _):
+        b = await api.buffers.open(loc)
+        await api.buffers.save(b)
+        assert text(b) == "xAB"
+        assert b.undo()
+        assert text(b) == "x"
+
+
+@async_test
+async def test_transform_edits_join_the_running_commands_group(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "x")
+
+    def setup(api: UserApi) -> None:
+        api.add_save_transform(appender("!", []))
+
+    async with core(setup) as (api, _):
+        b = await api.buffers.open(loc)
+
+        async def edit_and_save() -> None:
+            edit(b, ORIGIN, ">")
+            await api.buffers.save(b)
+
+        await api.commands.run(register(api, edit_and_save, "t-edit-save"))
+        assert text(b) == ">x!"
+        assert b.undo()
+        assert text(b) == "x"
+
+
+@async_test
+async def test_failing_transform_stops_the_save(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "x")
+
+    async def broken(b: Buffer) -> list[TextEdit]:
+        raise RuntimeError("transform failed")
+
+    async with core(lambda api: api.add_save_transform(broken)) as (api, _):
+        b = await api.buffers.open(loc)
+        edit(b, ORIGIN, "y")
+        with pytest.raises(RuntimeError, match="transform failed"):
+            await api.buffers.save(b)
+        assert path_of(loc).read_text(encoding="utf-8") == "x"
+        assert b.modified
+
+
+@async_test
+async def test_transform_edits_dropped_if_buffer_changed_while_awaiting(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "x")
+    gate = asyncio.Event()
+    started = asyncio.Event()
+
+    async def slow(b: Buffer) -> list[TextEdit]:
+        started.set()
+        await gate.wait()
+        return [TextEdit(Range(ORIGIN, ORIGIN), "STALE")]
+
+    async with core(lambda api: api.add_save_transform(slow)) as (api, _):
+        b = await api.buffers.open(loc)
+        saving = asyncio.create_task(api.buffers.save(b))
+        await started.wait()
+        edit(b, ORIGIN, "y")
+        gate.set()
+        await saving
+        assert text(b) == "yx"
+        assert path_of(loc).read_text(encoding="utf-8") == "yx"
+
+
+# --- revert ---------------------------------------------------------------------
+
+
+@async_test
+async def test_revert_reloads_as_one_undoable_step(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "a\nb\nc\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        path_of(loc).write_text("a\nB\nc\n", encoding="utf-8")
+        await api.buffers.revert(b)
+        assert text(b) == "a\nB\nc\n"
+        assert not b.modified
+        assert b.undo()
+        assert text(b) == "a\nb\nc\n"
+
+
+@async_test
+async def test_revert_keeps_selections_outside_changed_lines(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "a\nb\nc\n")
+    async with core() as (api, _):
+        v = view(api)
+        b = await api.buffers.open(loc)
+        v.show(b)
+        v.select(SelectionSet.cursor(Position(2, 1)))
+        path_of(loc).write_text("a\nBBB\nc\n", encoding="utf-8")
+        await api.buffers.revert(b)
+        assert v.selections.main.head == Position(2, 1)
+
+
+# --- listing and closing ----------------------------------------------------------
+
+
+@async_test
+async def test_all_lists_most_recently_shown_first() -> None:
+    async with core() as (api, _):
+        v = view(api)
+        a = api.buffers.create("a")
+        b = api.buffers.create("b")
+        v.show(a)
+        v.show(b)
+        v.show(a)
+        order = [x.id for x in api.buffers.all()]
+        assert order.index(a.id) < order.index(b.id)
+
+
+@async_test
+async def test_close_switches_tree_views_and_closes_floats() -> None:
+    async with core() as (api, _):
+        client = api.active_client()
+        assert client is not None
+        v = client.view
+        other = api.buffers.create("other")
+        doomed = api.buffers.create("doomed")
+        v.show(other)
+        v.show(doomed)
+        popup = client.layout.float(doomed, AtCorner(Corner.TOP_LEFT), max_width=10, max_height=3)
+        api.buffers.close(doomed)
+        assert api.buffers.get(doomed.id) is None
+        assert v.buffer.id == other.id
+        assert popup.id not in [f.id for f in client.layout.floats()]
+
+
+@async_test
+async def test_closing_the_last_buffer_shows_a_new_scratch() -> None:
+    async with core() as (api, _):
+        v = view(api)
+        for b in list(api.buffers.all()):
+            api.buffers.close(b)
+        assert v.buffer.name == "*scratch*"
+        assert v.buffer.owner is None
+
+
+@async_test
+async def test_close_discards_unsaved_changes(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "x")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        edit(b, ORIGIN, "y")
+        api.buffers.close(b)
+        assert api.buffers.find(loc) is None
+        assert path_of(loc).read_text(encoding="utf-8") == "x"
+
+
+@async_test
+async def test_labelled_actor_may_close_its_own_buffer() -> None:
+    async with core() as (api, _):
+        agent = api.child("agent", label="Agent")
+        with agent.acting():
+            b = api.buffers.create("*agent*")
+            api.buffers.close(b)
+        assert api.buffers.get(b.id) is None

@@ -24,8 +24,13 @@ class EditGroup:
     ``selections_before`` holds the Selections, from before the group, of
     the View that made the edits (if any). Undo restores them in the View
     that performs the undo; other Views map their Selections through the edits.
+
+    ``step`` joins consecutive groups into one undo step (``Buffer.hold``):
+    undo and redo move over a run of groups with the same tag at once.
+    None for a group that is a step of its own.
     """
 
     batches: tuple[Batch, ...]
     inverse: tuple[Batch, ...]
     selections_before: SelectionSet | None = None
+    step: int | None = None

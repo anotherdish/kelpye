@@ -10,21 +10,41 @@ Delivery (the core's EventBus implements this):
   The queue is drained in publish order before the next Frame is built.
 - ``cause`` is set automatically: it's the Event being handled, or the
   running command's ``CommandInvoked``, at the moment of the emit.
-- ``source`` is the owner whose code caused the Event, including a
-  sub-owner from ``Registrar.child``, so an agent session's Events,
-  edits and Command runs can all be traced back to it.
-- A causal chain deeper than the ``events.max_depth`` Setting is dropped
-  and reported.
-- Sync callbacks run in subscription order. An async callback is started as
-  a task owned by its subscriber, and draining doesn't wait for it.
-- An exception in a callback is logged against its owner and doesn't affect
-  other subscribers. An owner that fails ``events.max_failures`` times in a
-  row has its Subscriptions cancelled, and the user is told.
+- ``source`` is the actor whose code caused the Event (see
+  ``runtime/extension.py``), including a sub-owner from
+  ``Registrar.child``, so an agent session's Events, edits and Command runs
+  can all be traced back to it. Only the core publishes the concrete Event
+  classes in this module (see ``Registrar.emit``).
+- An Event's depth is 1 with no cause, otherwise its cause's depth + 1.
+  The depth travels with the cause, into callbacks and the tasks they
+  start, so it holds after the cause has left the log. An Event deeper
+  than the ``events.max_depth`` Setting is dropped: not queued, logged or
+  delivered, and a warning naming its source goes to the ``pye.events``
+  logger. What a dropped Event causes is dropped too.
+- An Event goes to the Subscriptions that existed when it was published and
+  haven't been cancelled by the time it's delivered; ``cancel`` takes effect
+  at once. Sync callbacks run in the order their Subscriptions were made,
+  across all types. An async callback is started, in the same order, as a
+  task owned by its subscriber that inherits the Event as its cause, and
+  draining doesn't wait for it.
+- An ``Exception`` in a callback is logged against its owner and doesn't
+  affect other subscribers; other exceptions propagate. Failures are counted
+  per owner across all its callbacks, and a callback (or async callback's
+  task) that finishes without raising resets the count. An owner that
+  reaches ``events.max_failures`` has all its current Subscriptions
+  cancelled, and the user is told; later Subscriptions work normally.
+- Records are added to the log when published.
 - Within one command run, the order is: ``CommandInvoked``, then the run's
   Events in publish order (``BufferChanged`` when each Edit Group commits),
   then ``CommandCompleted`` or ``CommandFailed``.
 - The queue is fully drained after each Client input is handled, before the
   next input is dispatched.
+- ``Commands.run`` returns only after the Events its run published have
+  been delivered to sync callbacks, unless it was called during a drain.
+- While a secret prompt is active on a Client (``Prompt.read_text(secret=True)``),
+  that Client's input publishes no Events except ``PromptChanged``.
+- Moving Selections because the text was edited doesn't publish
+  ``SelectionChanged``; only ``View.select`` does.
 """
 
 from __future__ import annotations
@@ -35,7 +55,7 @@ from typing import Any, NewType, Protocol
 
 from pye.interfaces.text.buffer import BufferId
 from pye.interfaces.hosts.host import FsChange
-from pye.interfaces.ui.keymap import KeyChord
+from pye.interfaces.ui.keymap import ArgValue, Bound, KeyChord
 from pye.interfaces.hosts.location import HostId, Location
 from pye.interfaces.config.scope import ScopePath, ScopeRef
 from pye.interfaces.text.selection import SelectionSet
@@ -98,23 +118,30 @@ class EventLog(Protocol):
 
 @dataclass(frozen=True, kw_only=True)
 class KeyInput(Event):
-    """Every key a Client sends, mouse keys included, except keys typed
-    while a secret prompt is active and mouse drags. Kept for describe-key
-    and a log of recent keys.
+    """Every key a Client's keyboard handles, mouse keys and keys fed with
+    ``Keyboard.feed`` included, except keys typed while a secret prompt is
+    active and mouse drags. ``source`` is the key's actor: ``"user"`` for a
+    key the user typed. ``scope`` is the active View's, or for a mouse key
+    the View's under the pointer. ``fed`` is True for a key sent with
+    ``Keyboard.feed`` (a macro replaying keys), False for one the Client sent.
     """
 
     chord: KeyChord
+    fed: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
 class KeyPending(Event):
-    """A Client's unfinished key sequence changed. ``keys`` is the prefix
-    typed so far, and is empty once the sequence completes or is abandoned.
-    ``view`` is that Client's active View. Used by which-key displays.
+    """A Client's Pending input changed (``keymap.Pending``). ``keys`` is
+    the prefix typed so far and ``args`` the Pending Arguments; both are
+    empty once a command takes them or they are cleared. ``view`` is the
+    View they belong to, which is the View that was active when they
+    started even if focus has since moved. Used by which-key displays.
     """
 
     view: ViewId
     keys: tuple[KeyChord, ...]
+    args: tuple[tuple[str, ArgValue], ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -135,9 +162,16 @@ class CommandEvent(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class CommandInvoked(CommandEvent):
-    """``args`` lists explicit arguments, minus any marked secret."""
+    """``args`` lists explicit arguments (a binding's included) and the
+    Pending Arguments the run took for ``PendingArg`` parameters, minus any
+    marked secret. For a run started from input, ``keys`` is the sequence
+    that ran it and ``binding`` the binding that matched (owner, Scope, Key
+    State, layer); ``source`` is the input's actor.
+    """
 
     args: tuple[tuple[str, Any], ...] = ()
+    keys: tuple[KeyChord, ...] = ()
+    binding: Bound | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -218,12 +252,30 @@ class SelectionChanged(ViewEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class KeyStateChanged(ViewEvent):
+    """A View's Key State changed (``View.set_key_state``)."""
+
+    state: str | None
+    previous: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class WindowFocusChanged(ViewEvent):
     """A Client's window gained or lost the desktop's keyboard focus.
     ``view`` is that Client's active View.
     """
 
     focused: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class AppearanceChanged(ViewEvent):
+    """A Client's desktop switched between light and dark (``Resize.dark``).
+    ``view`` is that Client's active View; ``dark`` is None when the Client
+    can't tell. See ``ClientContext.dark``.
+    """
+
+    dark: bool | None
 
 
 @dataclass(frozen=True, kw_only=True)

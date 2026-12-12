@@ -1,0 +1,415 @@
+"""Interface contract for Registrar and PluginApi services: Events, Scopes,
+Services, tasks and ownership (runtime/extension.py, runtime/service.py).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+from collections.abc import Callable
+from dataclasses import dataclass
+from abc import ABC, abstractmethod
+from typing import Any, ClassVar
+
+import pytest
+
+from pye.interfaces.config.scope import DEFAULT, USER, Provenance
+from pye.interfaces.config.settings import Setting
+from pathlib import PurePosixPath
+
+from pye.interfaces.hosts.location import LOCAL, Location
+from pye.interfaces.runtime.events import (
+    BufferEvent,
+    BufferSaved,
+    CommandCompleted,
+    CommandInvoked,
+    Event,
+    EventId,
+    EventRecord,
+    SettingChanged,
+    ViewFocused,
+)
+from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from pye.interfaces.runtime.service import ServiceUnavailable
+from pye.interfaces.text.buffer import Buffer, BufferId
+from pye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
+from pye.interfaces.ui.view import ViewId
+from tests.unit.interfaces.harness import async_test, core, logged, register
+
+GLOBAL = (USER, DEFAULT)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Ping(Event):
+    n: int = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class Poke(BufferEvent):
+    pass
+
+
+class Greeter(ABC):
+    @abstractmethod
+    def greet(self) -> str: ...
+
+
+@dataclass
+class Hello(Greeter):
+    word: str
+
+    def greet(self) -> str:
+        return self.word
+
+
+KEY = Greeter
+
+_step = itertools.count()
+
+
+async def drained(api: PluginApi, fn: Callable[[], Any]) -> Any:
+    """Run ``fn`` as a command, so the Events it publishes have been
+    delivered to sync callbacks when this returns (``Commands.run``).
+    """
+    return await api.commands.run(register(api, lambda: fn(), f"t-step-{next(_step)}"))
+
+
+def plugin(plugin_name: str, activate: Callable[[PluginApi], None]) -> type[Plugin]:
+    class P(Plugin):
+        name: ClassVar[str] = plugin_name
+
+        def activate(self, api: PluginApi) -> None:
+            activate(api)
+
+    return P
+
+
+# --- identity --------------------------------------------------------------------
+
+
+@async_test
+async def test_user_api_is_the_user_owner_at_user_scope() -> None:
+    async with core(attach=False) as (api, _):
+        assert api.owner == "user"
+        assert api.scope == USER
+
+
+@async_test
+async def test_at_is_same_owner_at_another_scope() -> None:
+    async with core(attach=False) as (api, _):
+        b = api.buffers.create("b")
+        r = api.at(b.scope[0])
+        assert r.owner == "user"
+        assert r.scope == b.scope[0]
+
+
+@async_test
+async def test_at_target_that_isnt_open_raises() -> None:
+    async with core(attach=False) as (api, _):
+        b = api.buffers.create("b")
+        ref = b.scope[0]
+        api.buffers.close(b)
+        with pytest.raises(ValueError):
+            api.at(ref)
+
+
+@async_test
+async def test_at_registrations_go_away_when_target_closes() -> None:
+    async with core(attach=False) as (api, _):
+        b = api.buffers.create("b")
+        path = b.scope
+        api.at(path[0]).keymap.bind(KeyBind("C-c a", "t-a"))
+        api.buffers.close(b)
+        assert isinstance(api.keys.resolve(parse_keys("C-c a"), path), Unbound)
+
+
+# --- events --------------------------------------------------------------------------
+
+
+@async_test
+async def test_subscribe_receives_events_in_scope_only() -> None:
+    async with core(attach=False) as (api, _):
+        b1, b2 = api.buffers.create("b1"), api.buffers.create("b2")
+        heard: list[BufferId] = []
+        api.at(b1.scope[0]).subscribe(Poke, lambda r: heard.append(r.event.buffer))
+
+        def emit_both() -> None:
+            api.emit(Poke(scope=b2.scope, buffer=b2.id))
+            api.emit(Poke(scope=b1.scope, buffer=b1.id))
+
+        await drained(api, emit_both)
+        assert heard == [b1.id]
+
+
+@async_test
+async def test_user_scope_subscription_hears_every_event() -> None:
+    async with core(attach=False) as (api, _):
+        b = api.buffers.create("b")
+        heard: list[Event] = []
+        api.subscribe(Event, lambda r: heard.append(r.event))
+        await drained(api, lambda: api.emit(Poke(scope=b.scope, buffer=b.id)))
+        assert any(isinstance(e, Poke) for e in heard)
+
+
+@async_test
+async def test_cancelled_subscription_hears_nothing() -> None:
+    async with core(attach=False) as (api, _):
+        heard: list[Ping] = []
+        sub = api.subscribe(Ping, lambda r: heard.append(r.event))
+        sub.cancel()
+        sub.cancel()
+        await drained(api, lambda: api.emit(Ping(scope=GLOBAL)))
+        assert heard == []
+
+
+@async_test
+async def test_emit_never_runs_callbacks_inline() -> None:
+    async with core(attach=False) as (api, _):
+        heard: list[Ping] = []
+        api.subscribe(Ping, lambda r: heard.append(r.event))
+
+        def emit_and_look() -> int:
+            api.emit(Ping(scope=GLOBAL))
+            return len(heard)
+
+        assert await drained(api, emit_and_look) == 0
+        assert len(heard) == 1
+
+
+@async_test
+async def test_emit_source_is_owner_and_cause_is_running_command() -> None:
+    async with core(attach=False) as (api, _):
+        await drained(api, lambda: api.emit(Ping(scope=GLOBAL, n=7)))
+        [ping] = [r for r in logged(api, Ping) if r.event.n == 7]
+        assert ping.source == "user"
+        invoked = api.events.get(ping.cause)  # type: ignore[arg-type]
+        assert invoked is not None and isinstance(invoked.event, CommandInvoked)
+
+
+X = Location(LOCAL, PurePosixPath("/x"))
+
+
+class FakeSaved(BufferSaved):
+    pass
+
+
+CORE_FACTS: list[Event] = [
+    BufferSaved(scope=GLOBAL, buffer=BufferId("b"), location=X),
+    FakeSaved(scope=GLOBAL, buffer=BufferId("b"), location=X),
+    CommandCompleted(scope=GLOBAL, command="save", invocation=EventId(1)),
+    ViewFocused(scope=GLOBAL, view=ViewId("v")),
+    SettingChanged(scope=GLOBAL, setting=Setting("t.x", int, 0, ""), at=USER),
+]
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("event", CORE_FACTS, ids=lambda e: type(e).__name__)
+@async_test
+async def test_emit_of_core_fact_raises(event: Event) -> None:
+    async with core(attach=False) as (api, _):
+        with pytest.raises(TypeError):
+            api.emit(event)
+        assert not any(r.event is event for r in api.events.recent(limit=10**6))
+
+
+# --- services ----------------------------------------------------------------------
+
+
+@async_test
+async def test_service_closest_provider_wins() -> None:
+    async with core(attach=False) as (api, _):
+        b = api.buffers.create("b")
+        everywhere, here = Hello("everywhere"), Hello("here")
+        api.provide(KEY, everywhere)
+        api.at(b.scope[0]).provide(KEY, here)
+        assert api.service(KEY) is everywhere
+        assert api.service(KEY, b.scope) is here
+
+
+@async_test
+async def test_newest_provider_wins_and_previous_returns() -> None:
+    async with core(attach=False) as (api, _):
+        first, second = Hello("1"), Hello("2")
+        api.provide(KEY, first)
+        c = api.child("c")
+        c.provide(KEY, second)
+        assert api.service(KEY) is second
+        c.close()
+        assert api.service(KEY) is first
+
+
+@async_test
+async def test_service_unavailable() -> None:
+    async with core(attach=False) as (api, _):
+        with pytest.raises(ServiceUnavailable):
+            api.service(KEY)
+        assert api.provider(KEY) is None
+
+
+@async_test
+async def test_provider_reports_provenance() -> None:
+    async with core(attach=False) as (api, _):
+        b = api.buffers.create("b")
+        api.provide(KEY, Hello("x"))
+        assert api.provider(KEY) == Provenance("user", USER)
+        assert api.provider(KEY, b.scope) == Provenance("user", USER)
+
+
+class Concrete:
+    def greet(self) -> str:
+        return "x"
+
+
+class NoAbstractMethods(ABC):
+    pass
+
+
+@pytest.mark.parametrize("interface", ["user.greeter", Hello, Concrete, NoAbstractMethods])
+@async_test
+async def test_provide_needs_an_abstract_class(interface: Any) -> None:
+    async with core(attach=False) as (api, _):
+        with pytest.raises(TypeError):
+            api.provide(interface, Hello("x"))
+
+
+@async_test
+async def test_provide_needs_an_instance_of_the_interface() -> None:
+    async with core(attach=False) as (api, _):
+        with pytest.raises(TypeError):
+            api.provide(Greeter, Concrete())  # type: ignore[arg-type]
+
+
+@async_test
+async def test_lookup_matches_the_exact_class() -> None:
+    class Loud(Greeter, ABC):
+        @abstractmethod
+        def shout(self) -> str: ...
+
+    class Both(Loud):
+        def greet(self) -> str:
+            return "hi"
+
+        def shout(self) -> str:
+            return "HI"
+
+    async with core(attach=False) as (api, _):
+        api.provide(Loud, Both())
+        with pytest.raises(ServiceUnavailable):
+            api.service(Greeter)
+
+
+@async_test
+async def test_lookup_needs_a_class() -> None:
+    async with core(attach=False) as (api, _):
+        with pytest.raises(TypeError):
+            api.service("user.greeter")  # type: ignore[arg-type]
+
+
+@async_test
+async def test_service_unavailable_names_the_interface() -> None:
+    async with core(attach=False) as (api, _):
+        with pytest.raises(ServiceUnavailable, match=r"tests\..*Greeter") as e:
+            api.service(Greeter)
+        assert e.value.interface is Greeter
+
+
+@async_test
+async def test_any_plugin_may_provide_a_shared_interface() -> None:
+    p = plugin("p", lambda papi: papi.provide(Greeter, Hello("p")))
+    async with core(lambda api: api.enable(p), attach=False) as (api, _):
+        api.provide(Greeter, Hello("user"))
+        assert api.service(Greeter).greet() == "user"
+        assert api.provider(Greeter) == Provenance("user", USER)
+
+
+@pytest.mark.security
+@async_test
+async def test_service_call_runs_as_caller() -> None:
+    made: dict[str, Buffer] = {}
+
+    class Impl(Greeter):
+        def __init__(self, papi: PluginApi) -> None:
+            self.papi = papi
+
+        def greet(self) -> str:
+            made["b"] = self.papi.buffers.create("made")
+            self.papi.emit(Ping(scope=GLOBAL, n=42))
+            return "hi"
+
+    p = plugin("p", lambda papi: papi.provide(Greeter, Impl(papi)))
+    async with core(lambda api: api.enable(p), attach=False) as (api, _):
+        await drained(api, lambda: api.service(Greeter).greet())
+        assert made["b"].owner == "user"
+        [ping] = [r for r in logged(api, Ping) if r.event.n == 42]
+        assert ping.source == "user"
+
+
+@async_test
+async def test_service_gone_when_provider_unloads() -> None:
+    p = plugin("p", lambda papi: papi.provide(Greeter, Hello("x")))
+    async with core(lambda api: api.enable(p), attach=False) as (api, _):
+        api.disable(p)
+        with pytest.raises(ServiceUnavailable):
+            api.service(Greeter)
+
+
+# --- ownership of what code creates --------------------------------------------------------
+
+
+@async_test
+async def test_buffers_created_in_a_callback_are_owned_by_the_subscriber() -> None:
+    made: list[Buffer] = []
+    p = plugin("p", lambda papi: papi.subscribe(Ping, lambda r: made.append(papi.buffers.create("x"))))
+    async with core(lambda api: api.enable(p), attach=False) as (api, _):
+        await drained(api, lambda: api.emit(Ping(scope=GLOBAL)))
+        assert [b.owner for b in made] == ["p"]
+        api.disable(p)
+        assert api.buffers.get(made[0].id) is None
+
+
+@async_test
+async def test_spawned_task_cancelled_when_owner_goes_away() -> None:
+    async with core(attach=False) as (api, _):
+        started, cancelled = asyncio.Event(), asyncio.Event()
+
+        async def forever() -> None:
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        c = api.child("c")
+        c.spawn_task(forever(), name="forever")
+        await started.wait()
+        c.close()
+        await asyncio.wait_for(cancelled.wait(), 1)
+
+
+@async_test
+async def test_spawned_task_failure_does_not_propagate() -> None:
+    async with core(attach=False) as (api, _):
+        done = asyncio.Event()
+
+        async def boom() -> None:
+            raise RuntimeError("boom")
+
+        async def fine() -> None:
+            done.set()
+
+        api.spawn_task(boom(), name="boom")
+        api.spawn_task(fine(), name="fine")
+        await asyncio.wait_for(done.wait(), 1)
+        await asyncio.sleep(0)
+
+
+@async_test
+async def test_callback_record_is_an_event_record() -> None:
+    async with core(attach=False) as (api, _):
+        got: list[EventRecord[Ping]] = []
+        api.subscribe(Ping, got.append)
+        await drained(api, lambda: api.emit(Ping(scope=GLOBAL, n=1)))
+        [rec] = got
+        assert rec.event == Ping(scope=GLOBAL, n=1)
+        assert api.events.get(rec.id) == rec

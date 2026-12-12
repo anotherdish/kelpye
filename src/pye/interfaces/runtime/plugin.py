@@ -12,7 +12,7 @@ when the user enables them (ADR 0005). The ``user`` Plugin, the user's own
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol
 
@@ -20,6 +20,7 @@ from pye.interfaces.text.buffer import Buffers
 from pye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
 from pye.interfaces.runtime.events import EventLog
 from pye.interfaces.runtime.extension import ActivationRule, Extension, Registrar
+from pye.interfaces.runtime.trace import Profile
 from pye.interfaces.hosts.host import Host, HostFactory
 from pye.interfaces.ui.keymap import KeyResolver
 from pye.interfaces.hosts.location import HostId
@@ -37,7 +38,9 @@ class PluginApi(Registrar, Protocol):
     # registration (owned, removed when the Plugin unloads)
     def register_command(self, fn: Callable[..., Any]) -> None:
         """Register a function marked with ``@command``. Raises ValueError if
-        it isn't marked or has a parameter named ``unattended``.
+        it isn't marked, has a parameter named ``unattended``, or has an
+        ``Ask`` it can't serve (see ``command.Ask``). The function runs as
+        this Plugin (see ``Commands.run``).
 
         Registering a name that exists replaces that command: the newest
         registration wins, and ``CommandSpec.shadows`` holds the one it
@@ -80,6 +83,13 @@ class PluginApi(Registrar, Protocol):
     @property
     def keys(self) -> KeyResolver: ...
 
+    @property
+    def profile(self) -> Profile:
+        """Profiling control and results (see ``runtime/trace.py``), read by
+        describe commands and by agents for "what was slow".
+        """
+        ...
+
     def active_client(self) -> ClientContext | None:
         """The most recently active Client, or None if none is attached."""
         ...
@@ -100,8 +110,16 @@ class PluginApi(Registrar, Protocol):
 
     def extensions(self, at: ScopePath) -> Sequence[tuple[str, ScopeRef, Provenance]]:
         """Extensions attached along ``at``: (Extension.name, the Scope it's
-        attached at, the rule that attached it). Used by describe and
-        provenance views.
+        attached at, the rule that attached it, or ``"attached by {owner}"``).
+        Used by describe and provenance views.
+        """
+        ...
+
+    def extension_types[E: Extension](self, base: type[E]) -> Sequence[type[E]]:
+        """Registered Extension classes that are ``base`` or subclass it, in
+        registration order, whichever Plugin registered them. This is how a
+        Plugin finds the Extensions written for it (e.g. every Picker).
+        Raises TypeError if ``base`` isn't a class.
         """
         ...
 
@@ -128,14 +146,57 @@ class UserApi(PluginApi, Protocol):
     ``activate(api: UserApi)``, sync or async; it is the ``user`` Plugin.
 
     If ``activate`` raises, everything it registered is removed, the core
-    starts with the bundled default Plugins, and the traceback is shown.
+    runs ``system-init.py`` instead, and the traceback is shown in
+    ``*init errors*``.
+
+    Values set while ``system-init.py`` or ``init.py`` runs record that file
+    (``Provenance.file``, ``Bound.file``), so describe commands say which
+    file set them; the later write wins.
     """
 
-    def enable(self, name: str, **config: Any) -> None:
-        """Load and activate the Plugin ``name`` (and first, its
-        ``requires``). ``config`` sets USER-Scope values for its Settings.
-        Raises KeyError if no such Plugin is installed. Nothing else enables
-        a Plugin.
+    def system_init(self) -> None:
+        """Run pye's shipped ``system-init.py`` with this api: it enables the
+        bundled Plugins and binds whole-plugin defaults such as the ``SPC``
+        leader. The starter ``init.py`` calls it first; without the call the
+        core stays bare. Runs once; later calls do nothing.
+        """
+        ...
+
+    def enable(self, plugin: type[Plugin], **config: Any) -> None:
+        """Activate ``plugin`` (and first, its ``requires``), e.g.
+        ``api.enable(EvilPlugin, escape_keys="jj")`` with the class imported
+        from ``pye.plugins`` or a pip package. ``config`` sets USER-Scope
+        values for its Settings: ``key`` is the Setting ``f"{plugin.name}.{key}"``,
+        and an unknown one raises KeyError. Enabling it again only applies
+        ``config``. Nothing else enables a Plugin.
+
+        An enabled Plugin is identified by its ``name``. Raises TypeError if
+        ``plugin`` isn't a Plugin class, and ValueError if its name is
+        invalid or reserved (``"user"``) or a different class with that name
+        is enabled. A copy of the same class re-created by running
+        ``init.py`` again (same module and qualified name) counts as the same.
+        """
+        ...
+
+    def configure(self, extension: type[Extension], **fields: Any) -> None:
+        """Set USER-Scope values for ``extension``'s Config Settings by
+        field name (``enabled`` included), e.g.
+        ``api.configure(BuffersPicker, keys={...})`` sets
+        ``"{extension.name}.keys"``. Like ``enable``'s ``config``, the values
+        record the config file that set them.
+
+        Raises ValueError if ``extension`` isn't registered (enable the
+        Plugin that registers it first) or a value is invalid, and KeyError
+        for an unknown field, before setting anything.
+        """
+        ...
+
+    def disable(self, plugin: type[Plugin]) -> None:
+        """Unload ``plugin`` and, first, every enabled Plugin that requires
+        it, newest first. Everything they registered or own is removed, and
+        commands they shadowed are back. Does nothing if it isn't enabled.
+        Raises like ``enable`` for an invalid argument, so the ``user``
+        Plugin can't be disabled.
         """
         ...
 
@@ -144,7 +205,9 @@ class UserApi(PluginApi, Protocol):
         """The core object itself. Its services are plain attributes that
         the core looks up each time it uses them, so replacing or wrapping
         one takes effect immediately. Nothing behind this has a stability
-        promise.
+        promise, except that ``core.tracer`` is the core's ``Tracer``
+        (``pye.implementations.core.interfaces.trace``), where exporters are
+        attached.
         """
         ...
 
@@ -159,21 +222,29 @@ class UserApi(PluginApi, Protocol):
 
 
 class Plugin(ABC):
-    """A unit of trusted code, found through the ``pye.plugins`` entry point
-    or the user's plugin directory. It loads only if the user's ``init.py``
-    enables it with ``UserApi.enable``.
+    """A unit of trusted code. It runs only if the user's ``init.py`` passes
+    the class to ``UserApi.enable``. Installed Plugins declare a
+    ``pye.plugins`` entry point under their ``name``, which describe-plugins
+    lists without importing them.
 
-    ``requires`` lists Plugins that must be activated first. ``capabilities``
-    is declared metadata (ADR 0005) and isn't enforced yet.
+    ``name`` identifies the Plugin once enabled and prefixes its Settings.
+    ``requires`` lists Plugin classes that must be activated first. Version
+    constraints between Plugins belong in their packages' dependencies,
+    which pip or uv resolve; describe-plugins shows the installed version.
+    ``capabilities`` is declared metadata (ADR 0005) and isn't enforced yet.
     """
 
     name: ClassVar[str]
-    version: ClassVar[str]
-    requires: ClassVar[tuple[str, ...]] = ()
+    requires: ClassVar[tuple[type[Plugin], ...]] = ()
     capabilities: ClassVar[frozenset[str]] = frozenset()
 
     @abstractmethod
-    def activate(self, api: PluginApi) -> None | Awaitable[None]:
+    def activate(self, api: PluginApi) -> None:
         """Register contributions. If this raises, everything registered so
         far is removed and the Plugin is reported as failed.
+
+        Activation is synchronous so ``UserApi.enable`` can report the result
+        at once. Work that needs to await (loading an index, starting a
+        process) goes in ``api.spawn_task``; the task belongs to the Plugin
+        and is cancelled when it is disabled.
         """

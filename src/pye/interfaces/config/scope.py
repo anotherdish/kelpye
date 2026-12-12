@@ -31,10 +31,16 @@ class ScopeRef:
     - WORKSPACE: the Workspace root's ``Location.uri()``.
     - HOST: the HostId.
     - USER and DEFAULT: ``""``.
+
+    ``key`` is ``""`` exactly for USER and DEFAULT (ValueError otherwise).
     """
 
     kind: ScopeKind
     key: str = ""
+
+    def __post_init__(self) -> None:
+        if (self.key == "") != (self.kind in (ScopeKind.USER, ScopeKind.DEFAULT)):
+            raise ValueError(f"invalid key {self.key!r} for a {self.kind.name} scope")
 
 
 USER = ScopeRef(ScopeKind.USER)
@@ -55,9 +61,12 @@ class Provenance:
     every provenance view shows one of these.
 
     ``source`` names the Plugin, Extension or config file that supplied it.
-    ``rule`` names the Activation Rule involved, if there was one.
+    ``rule`` names the Activation Rule involved, if there was one. ``file``
+    is the user config file whose code set it, ``"system-init.py"`` or
+    ``"init.py"``, when ``source`` is the ``user`` Plugin.
     """
 
     source: str
     scope: ScopeRef
     rule: str | None = None
+    file: str | None = None

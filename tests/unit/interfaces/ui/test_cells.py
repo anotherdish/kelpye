@@ -1,0 +1,46 @@
+"""Cell widths by grapheme cluster (ui/cells.py), shared by the core and Clients."""
+
+from __future__ import annotations
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from pye.implementations.textsafe import sanitize
+from pye.interfaces.ui.cells import cell_width, graphemes
+
+
+@pytest.mark.parametrize(
+    ("text", "clusters"),
+    [
+        ("ab", [("a", 1), ("b", 1)]),
+        ("中文", [("中", 2), ("文", 2)]),
+        ("éx", [("é", 1), ("x", 1)]),  # a combining accent joins its base
+        ("́", [("́", 1)]),  # a combining mark alone still takes a Cell
+        ("❤️", [("❤️", 2)]),  # VS16 makes the heart an emoji
+        ("\U0001f1ff\U0001f1fc", [("\U0001f1ff\U0001f1fc", 2)]),  # a flag
+        ("\U0001f44d\U0001f3fd", [("\U0001f44d\U0001f3fd", 2)]),  # a skin tone
+        ("각", [("각", 2)]),  # Hangul jamo
+        ("\U0001f468‍\U0001f469", [("\U0001f468‍\U0001f469", 2)]),  # joined emoji
+    ],
+)
+def test_each_cluster_takes_one_or_two_cells(text: str, clusters: list[tuple[str, int]]) -> None:
+    assert list(graphemes(text)) == clusters
+
+
+def test_a_devanagari_conjunct_is_one_cluster() -> None:
+    [(cluster, width)] = graphemes("क्ष")
+    assert cluster == "क्ष" and width in (1, 2)
+
+
+def test_a_rendered_joiner_takes_its_eight_cells() -> None:
+    assert cell_width(sanitize("‍")) == len("<U+200D>")
+
+
+@given(st.text())
+def test_cell_width_is_the_sum_of_cluster_widths(s: str) -> None:
+    safe = sanitize(s)
+    parts = list(graphemes(safe))
+    assert "".join(c for c, _ in parts) == safe
+    assert all(w in (1, 2) for _, w in parts)
+    assert cell_width(safe) == sum(w for _, w in parts)

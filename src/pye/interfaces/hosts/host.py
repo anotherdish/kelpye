@@ -106,6 +106,12 @@ class ByteStream(Protocol):
 
     async def write(self, data: bytes) -> None: ...
 
+    async def close_write(self) -> None:
+        """Send end of stream (TCP's FIN); ``read`` still works. Calling it
+        twice does nothing.
+        """
+        ...
+
     async def close(self) -> None:
         """Calling it twice does nothing."""
         ...
@@ -132,7 +138,15 @@ class Host(Protocol):
     async def read(
         self, path: PurePosixPath, *, max_bytes: int | None = None
     ) -> tuple[bytes, FileStat]:
-        """Raises FileTooLarge, without reading the data, if the file is bigger than ``max_bytes``."""
+        """Read a regular file (symlinks followed).
+
+        - Raises FileTooLarge, without reading the data, if the file is
+          bigger than ``max_bytes``; never reads more than ``max_bytes + 1``
+          bytes, even if the file grows.
+        - Raises HostError, without blocking, for anything that isn't a
+          regular file or directory (a FIFO, socket or device such as
+          ``/dev/zero``), and IsADirectoryError for a directory.
+        """
         ...
 
     async def write(self, path: PurePosixPath, data: bytes, *, expect: Expect) -> FileStat:
@@ -177,7 +191,8 @@ class Host(Protocol):
 
     async def connect_tcp(self, port: int) -> ByteStream:
         """Connect to ``port`` on this Host's loopback interface, as seen
-        from the Host itself. Used for Tunnels.
+        from the Host itself: ``127.0.0.1``, then ``::1``, since some
+        development servers listen only on ``::1``. Used for Tunnels.
 
         Only loopback: a Host can't be used to reach other machines on its
         network. Raises ConnectionRefusedError if nothing is listening, and
@@ -186,8 +201,8 @@ class Host(Protocol):
         ...
 
     async def close(self) -> None:
-        """Close the Host, ending its watches, connections and killing its processes.
-        Calling it twice does nothing.
+        """Close the Host: end its watches, close every stream from
+        ``connect_tcp`` and kill its processes. Calling it twice does nothing.
         """
         ...
 

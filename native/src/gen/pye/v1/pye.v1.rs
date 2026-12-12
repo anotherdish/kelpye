@@ -4,7 +4,7 @@
 
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClientMsg {
-    #[prost(oneof = "client_msg::Msg", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20")]
+    #[prost(oneof = "client_msg::Msg", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21")]
     pub msg: ::core::option::Option<client_msg::Msg>,
 }
 /// Nested message and enum types in `ClientMsg`.
@@ -53,6 +53,8 @@ pub mod client_msg {
         TunnelData(super::TunnelData),
         #[prost(message, tag = "20")]
         TunnelClosed(super::TunnelClosed),
+        #[prost(message, tag = "21")]
+        TunnelAck(super::TunnelAck),
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -68,20 +70,26 @@ pub struct Hello {
     #[prost(uint32, tag = "4")]
     pub height: u32,
     /// logical pixels
-    #[prost(float, tag = "5")]
-    pub cell_width: f32,
+    #[prost(double, tag = "5")]
+    pub cell_width: f64,
     /// logical pixels
-    #[prost(float, tag = "6")]
-    pub cell_height: f32,
+    #[prost(double, tag = "6")]
+    pub cell_height: f64,
     /// device pixels per logical pixel
-    #[prost(float, tag = "7")]
-    pub scale: f32,
+    #[prost(double, tag = "7")]
+    pub scale: f64,
     /// unset when the Client can't tell
     #[prost(bool, optional, tag = "8")]
     pub dark: ::core::option::Option<bool>,
     /// the kinds the Client can draw
     #[prost(enumeration = "EmbedKind", repeated, tag = "9")]
     pub embeds: ::prost::alloc::vec::Vec<i32>,
+    /// absolute when visit isn't empty
+    #[prost(string, tag = "10")]
+    pub cwd: ::prost::alloc::string::String,
+    /// files to open, absolute or relative to cwd
+    #[prost(string, repeated, tag = "11")]
+    pub visit: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct KeyEvent {
@@ -98,16 +106,20 @@ pub struct KeyEvent {
 pub struct MouseEvent {
     #[prost(enumeration = "MouseKind", tag = "1")]
     pub kind: i32,
-    #[prost(uint32, tag = "2")]
-    pub row: u32,
-    #[prost(uint32, tag = "3")]
-    pub col: u32,
+    /// can be outside the window, where the core drops it
+    #[prost(sint32, tag = "2")]
+    pub row: i32,
+    #[prost(sint32, tag = "3")]
+    pub col: i32,
     /// 1 left, 2 middle, 3 right; 0 for the wheel
     #[prost(uint32, tag = "4")]
     pub button: u32,
     /// same bits as KeyEvent.modifiers
     #[prost(uint32, tag = "5")]
     pub modifiers: u32,
+    /// 2 double, 3 triple click (platform interval); 0 or 1 otherwise
+    #[prost(uint32, tag = "6")]
+    pub clicks: u32,
 }
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Resize {
@@ -115,12 +127,15 @@ pub struct Resize {
     pub width: u32,
     #[prost(uint32, tag = "2")]
     pub height: u32,
-    #[prost(float, tag = "3")]
-    pub cell_width: f32,
-    #[prost(float, tag = "4")]
-    pub cell_height: f32,
-    #[prost(float, tag = "5")]
-    pub scale: f32,
+    #[prost(double, tag = "3")]
+    pub cell_width: f64,
+    #[prost(double, tag = "4")]
+    pub cell_height: f64,
+    #[prost(double, tag = "5")]
+    pub scale: f64,
+    /// unset when the Client can't tell
+    #[prost(bool, optional, tag = "6")]
+    pub dark: ::core::option::Option<bool>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TextInput {
@@ -189,19 +204,19 @@ pub struct EmbedLink {
 pub struct Pointer {
     #[prost(enumeration = "PointerKind", tag = "1")]
     pub kind: i32,
-    #[prost(float, tag = "2")]
-    pub x: f32,
-    #[prost(float, tag = "3")]
-    pub y: f32,
+    #[prost(double, tag = "2")]
+    pub x: f64,
+    #[prost(double, tag = "3")]
+    pub y: f64,
     #[prost(uint32, tag = "4")]
     pub button: u32,
     #[prost(uint32, tag = "5")]
     pub modifiers: u32,
     /// wheel steps
-    #[prost(float, tag = "6")]
-    pub dx: f32,
-    #[prost(float, tag = "7")]
-    pub dy: f32,
+    #[prost(double, tag = "6")]
+    pub dx: f64,
+    #[prost(double, tag = "7")]
+    pub dy: f64,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EmbedInputReport {
@@ -288,18 +303,33 @@ pub struct TunnelData {
     #[prost(bytes = "vec", tag = "3")]
     pub data: ::prost::alloc::vec::Vec<u8>,
 }
+/// In either direction: the receiver wrote `bytes` more of the connection's
+/// data to its socket, so the sender may send that many more.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TunnelAck {
+    #[prost(uint64, tag = "1")]
+    pub tunnel: u64,
+    #[prost(uint64, tag = "2")]
+    pub conn: u64,
+    #[prost(uint64, tag = "3")]
+    pub bytes: u64,
+}
+/// In either direction: reset = false is a half-close (no more data from the
+/// sender); reset = true drops the connection both ways.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TunnelClosed {
     #[prost(uint64, tag = "1")]
     pub tunnel: u64,
     #[prost(uint64, tag = "2")]
     pub conn: u64,
+    #[prost(bool, tag = "3")]
+    pub reset: bool,
 }
 // --- core → client -----------------------------------------------------------
 
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ServerMsg {
-    #[prost(oneof = "server_msg::Msg", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17")]
+    #[prost(oneof = "server_msg::Msg", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18")]
     pub msg: ::core::option::Option<server_msg::Msg>,
 }
 /// Nested message and enum types in `ServerMsg`.
@@ -340,6 +370,8 @@ pub mod server_msg {
         TunnelClosed(super::TunnelClosed),
         #[prost(message, tag = "17")]
         TunnelStop(super::TunnelStop),
+        #[prost(message, tag = "18")]
+        TunnelAck(super::TunnelAck),
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -363,6 +395,9 @@ pub struct ClipboardRead {
 pub struct Exit {
     #[prost(string, tag = "1")]
     pub reason: ::prost::alloc::string::String,
+    /// detached for a failure, not closed on purpose
+    #[prost(bool, tag = "2")]
+    pub error: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AssetRef {
@@ -527,9 +562,9 @@ pub struct Rect {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Line {
-    /// Buffer line index
-    #[prost(uint32, tag = "1")]
-    pub number: u32,
+    /// Buffer line index, or -1 for a row the core draws in a float
+    #[prost(sint32, tag = "1")]
+    pub number: i32,
     #[prost(message, repeated, tag = "2")]
     pub runs: ::prost::alloc::vec::Vec<Run>,
     #[prost(message, repeated, tag = "3")]
@@ -591,8 +626,8 @@ pub struct Font {
     #[prost(string, tag = "1")]
     pub family: ::prost::alloc::string::String,
     /// points
-    #[prost(float, tag = "2")]
-    pub size: f32,
+    #[prost(double, tag = "2")]
+    pub size: f64,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PassThrough {
@@ -632,6 +667,15 @@ pub struct Frame {
     pub font: ::core::option::Option<Font>,
     #[prost(message, optional, tag = "11")]
     pub pass_through: ::core::option::Option<PassThrough>,
+    #[prost(message, optional, tag = "12")]
+    pub initial_size: ::core::option::Option<Size>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Size {
+    #[prost(uint32, tag = "1")]
+    pub width: u32,
+    #[prost(uint32, tag = "2")]
+    pub height: u32,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]

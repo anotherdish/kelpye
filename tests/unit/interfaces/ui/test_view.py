@@ -1,0 +1,291 @@
+"""View (ui/view.py): Selections, scrolling, showing Buffers and Embeds,
+and the first View of a Client (ui/client.py ``Core.attach``).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from pye.interfaces.config.scope import ScopeKind, ScopeRef
+from pye.interfaces.runtime.events import KeyStateChanged, SelectionChanged, ViewCreated, ViewFocused
+from pye.interfaces.text.selection import Selection, SelectionSet
+from pye.interfaces.text.text import Position
+from pye.interfaces.ui.embed import Asset, Page
+from tests.unit.interfaces.harness import async_test, core, edit, logged, view
+from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt
+
+
+def P(line: int, col: int) -> Position:
+    return Position(line, col)
+
+
+def cursor(line: int, col: int) -> SelectionSet:
+    return SelectionSet((Selection(P(line, col), P(line, col)),))
+
+
+def page() -> Page:
+    return Page(files={"index.html": Asset(b"<p>hi</p>", "text/html")}, alt="page")
+
+
+# --- the first View ---------------------------------------------------------------
+
+
+@async_test
+async def test_first_view_shows_a_new_scratch_buffer():
+    async with core() as (api, _):
+        v = view(api)
+        assert v.buffer.name == "*scratch*"
+        assert v.buffer.owner is None
+        assert [x.id for x in client(api).layout.views()] == [v.id]
+
+
+@async_test
+async def test_first_view_publishes_created_and_focused():
+    async with core() as (api, _):
+        v = view(api)
+        assert [r.event.view for r in logged(api, ViewCreated)] == [v.id]
+        assert [r.event.view for r in logged(api, ViewFocused)] == [v.id]
+
+
+@async_test
+async def test_tree_view_is_not_a_prompt_view():
+    async with core() as (api, _):
+        assert view(api).prompt is False
+
+
+@async_test
+async def test_scope_is_the_view_then_its_buffers_scope():
+    async with core() as (api, _):
+        v = view(api)
+        assert v.scope == (ScopeRef(ScopeKind.VIEW, v.id), *v.buffer.scope)
+
+
+@async_test
+async def test_frame_shows_the_buffer_text():
+    async with core() as (api, d):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "hello\nworld")
+        await d.press("C-c z")  # any input, to wait for a Frame after the edit
+        assert d.lines(v.id)[:2] == ["hello", "world"]
+
+
+# --- Selections -------------------------------------------------------------------
+
+
+@async_test
+async def test_select_stores_selections():
+    async with core() as (api, _):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "abc")
+        v.select(cursor(0, 2))
+        assert v.selections == cursor(0, 2)
+
+
+@async_test
+async def test_select_clamps_into_the_text():
+    async with core() as (api, _):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "abc")
+        v.select(cursor(0, 99))
+        assert v.selections.main.head == P(0, 3)
+
+
+@async_test
+async def test_select_publishes_selection_changed_only_when_changed():
+    async with core() as (api, _):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "abc")
+        v.select(cursor(0, 1))
+        v.select(cursor(0, 1))
+        changes = [r.event for r in logged(api, SelectionChanged) if r.event.view == v.id]
+        assert [c.selections for c in changes] == [cursor(0, 1)]
+
+
+@async_test
+async def test_edits_move_selections_without_selection_changed():
+    async with core() as (api, _):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "abc")
+        v.select(cursor(0, 1))
+        before = len(logged(api, SelectionChanged))
+        edit(v.buffer, P(0, 0), "xx")
+        assert v.selections == cursor(0, 3)
+        assert len(logged(api, SelectionChanged)) == before
+
+
+# --- scrolling --------------------------------------------------------------------
+
+
+@async_test
+async def test_scroll_to_sets_top_line_and_left_col():
+    async with core() as (api, _):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "\n".join("x" * 200 for _ in range(100)))
+        v.scroll_to(10, 5)
+        assert (v.top_line, v.left_col, v.top_row) == (10, 5, 0)
+
+
+@async_test
+async def test_scroll_to_clamps_line_into_the_buffer():
+    async with core() as (api, _):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "a\nb\nc")
+        v.scroll_to(100)
+        assert v.top_line == 2
+
+
+@async_test
+async def test_scroll_to_without_left_col_keeps_it():
+    async with core() as (api, _):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "\n".join("x" * 200 for _ in range(100)))
+        v.scroll_to(0, 7)
+        v.scroll_to(20)
+        assert v.left_col == 7
+
+
+@async_test
+async def test_reveal_makes_a_position_visible():
+    async with core() as (api, _):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "\n".join("x" * 300 for _ in range(200)))
+        v.reveal(P(150, 250))
+        assert v.top_line <= 150 < v.top_line + v.height
+        assert v.left_col <= 250 < v.left_col + v.width
+
+
+@async_test
+async def test_reveal_of_a_visible_position_does_not_scroll():
+    async with core() as (api, _):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "\n".join("x" for _ in range(200)))
+        v.scroll_to(50)
+        v.reveal(P(51, 0))
+        assert (v.top_line, v.left_col) == (50, 0)
+
+
+# --- show -----------------------------------------------------------------------
+
+
+@async_test
+async def test_show_switches_buffer_with_cursor_at_start():
+    async with core() as (api, _):
+        v = view(api)
+        other = api.buffers.create("other", text="hello")
+        v.show(other)
+        assert v.buffer.id == other.id
+        assert v.selections == cursor(0, 0)
+
+
+@async_test
+async def test_show_restores_where_this_view_left_a_buffer():
+    async with core() as (api, _):
+        v = view(api)
+        first = v.buffer
+        edit(first, P(0, 0), "abcdef")
+        v.select(cursor(0, 4))
+        v.show(api.buffers.create("other"))
+        v.show(first)
+        assert v.selections == cursor(0, 4)
+
+
+@async_test
+async def test_show_removes_the_embed():
+    async with core() as (api, _):
+        v = view(api)
+        v.set_embed(api.embed(page()))
+        v.show(api.buffers.create("other"))
+        assert v.embed is None
+
+
+@async_test
+async def test_show_of_a_closed_buffer_raises():
+    async with core() as (api, _):
+        b = api.buffers.create("gone")
+        api.buffers.close(b)
+        with pytest.raises(ValueError):
+            view(api).show(b)
+
+
+# --- Embeds ---------------------------------------------------------------------
+
+
+@async_test
+async def test_set_embed_and_remove_it():
+    async with core() as (api, _):
+        v = view(api)
+        e = api.embed(page())
+        v.set_embed(e)
+        assert v.embed is not None and v.embed.id == e.id
+        v.set_embed(None)
+        assert v.embed is None
+
+
+@async_test
+async def test_embed_is_removed_when_its_owner_goes_away():
+    async with core() as (api, _):
+        v = view(api)
+        owner = api.child("viewer")
+        v.set_embed(owner.embed(page()))
+        owner.close()
+        assert v.embed is None
+
+
+@async_test
+async def test_set_embed_on_the_prompt_view_raises():
+    async with core() as (api, _):
+        task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Q: "))
+        prompt_view = client(api).prompt.active.view
+        with pytest.raises(ValueError):
+            prompt_view.set_embed(api.embed(page()))
+        client(api).prompt.cancel()
+        assert await task is None
+
+
+@async_test
+async def test_labelled_actor_may_cover_a_view_it_opened():
+    async with core() as (api, _):
+        a = agent(api)
+        with a.acting():
+            own = client(api).layout.open(api.buffers.create("*agent*"), focus=False)
+            e = a.embed(page())
+            own.set_embed(e)
+        assert own.embed is not None and own.embed.id == e.id
+
+
+# --- Key State ---------------------------------------------------------------------
+
+
+@async_test
+async def test_set_key_state_publishes_once_per_change():
+    async with core() as (api, _):
+        v = view(api)
+        assert v.key_state is None
+        v.set_key_state("normal")
+        v.set_key_state("normal")
+        v.set_key_state("operator-pending")
+        v.set_key_state(None)
+        assert v.key_state is None
+        changes = [(r.event.previous, r.event.state) for r in logged(api, KeyStateChanged)]
+        assert changes == [(None, "normal"), ("normal", "operator-pending"), ("operator-pending", None)]
+        assert all(r.event.view == v.id for r in logged(api, KeyStateChanged))
+
+
+@async_test
+async def test_invalid_key_states_are_refused():
+    async with core() as (api, _):
+        v = view(api)
+        for bad in ("", "Normal", "a_b", "-a", "x" * 33, 3):
+            with pytest.raises(ValueError):
+                v.set_key_state(bad)  # type: ignore[arg-type]
+        assert v.key_state is None
+
+
+@async_test
+async def test_an_agent_may_set_a_key_state():
+    async with core() as (api, _):
+        session = api.child("session-1", label="Agent", agent_session=True)
+        with session.acting():
+            view(api).set_key_state("insert")
+        [rec] = logged(api, KeyStateChanged)
+        assert rec.source == "user:session-1"

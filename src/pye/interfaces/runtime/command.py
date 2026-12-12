@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -11,7 +14,7 @@ from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.runtime.events import EventId
 from pye.interfaces.hosts.location import HostId
 from pye.interfaces.ui.embed import EmbedInstance
-from pye.interfaces.ui.keymap import Key, Keyboard
+from pye.interfaces.ui.keymap import MAX_LABEL, ArgValue, Key, Keyboard, KeySequence, check_text
 from pye.interfaces.ui.prompt import Prompt
 from pye.interfaces.ui.style import StyledRun
 from pye.interfaces.config.scope import Provenance
@@ -25,8 +28,9 @@ class NoClient(Exception):
 
 class Unattended(Exception):
     """A command tried to ask the user for something during a run that
-    isn't allowed to: ``Commands.run(..., unattended=True)``, or code acting
-    as a labelled owner (``Registrar.child``).
+    whose caller chose to have nobody to ask: ``Commands.run(...,
+    unattended=True)`` and the runs started inside it, except runs from
+    user input.
     """
 
 
@@ -59,14 +63,30 @@ class MouseTarget:
 
 class Tunnel(Protocol):
     """A loopback port on a Client's machine that leads to a TCP port on a
-    Host (CONTEXT.md). Any local program can connect to it.
+    Host (CONTEXT.md). Any local program on the Client's machine can
+    connect to it, as with ``ssh -L``.
     """
 
     @property
-    def local_port(self) -> int: ...
+    def local_port(self) -> int:
+        """The port the Client listens on, at ``127.0.0.1``."""
+        ...
+
+    @property
+    def host(self) -> HostId: ...
+
+    @property
+    def port(self) -> int:
+        """The port on ``host`` that connections lead to."""
+        ...
+
+    @property
+    def owner(self) -> str:
+        """The name of the owner that opened it."""
+        ...
 
     async def close(self) -> None:
-        """Stop listening and close its connections. Calling it twice does nothing."""
+        """Stop listening and reset its connections. Calling it twice does nothing."""
         ...
 
 
@@ -74,7 +94,9 @@ class ClientContext(Protocol):
     """One attached Client and its active View."""
 
     @property
-    def view(self) -> View: ...
+    def view(self) -> View:
+        """The Client's active View, read live (``layout.active``)."""
+        ...
 
     @property
     def layout(self) -> Layout: ...
@@ -86,12 +108,18 @@ class ClientContext(Protocol):
     def keyboard(self) -> Keyboard: ...
 
     def message(self, text: str | Sequence[StyledRun]) -> None:
-        """Show ``text`` in the Echo Area. It's cleared by the Client's next input."""
+        """Show ``text`` in the Echo Area. It's cleared by the Client's next
+        input. For a labelled actor the text is prefixed with its Owner
+        Label (see ``Registrar.child``).
+        """
         ...
 
     @property
     def dark(self) -> bool | None:
-        """Whether the Client's desktop prefers a dark appearance, or None if unknown."""
+        """Whether the Client's desktop prefers a dark appearance, or None
+        if unknown. It follows the desktop as it changes, each change
+        publishing ``AppearanceChanged``.
+        """
         ...
 
     def set_clipboard(self, text: str) -> None:
@@ -100,20 +128,26 @@ class ClientContext(Protocol):
 
     async def read_clipboard(self) -> str | None:
         """The system clipboard's text, or None if it holds no text or more
-        than ``MAX_CLIPBOARD_BYTES``. Raises PermissionError when called by
-        a labelled owner.
+        than ``MAX_CLIPBOARD_BYTES``.
         """
         ...
 
     async def open_tunnel(self, host: HostId, port: int) -> Tunnel:
         """Open a Tunnel from this Client's machine to ``port`` on the
         loopback interface of ``host``, so a Browser can reach a server
-        running there. Each connection to it is carried through the core
-        and ``Host.connect_tcp``.
+        running there, typically at ``http://127.0.0.1:{local_port}``. Each
+        connection to it is carried through the core and
+        ``Host.connect_tcp`` (see ``ui/client.py``).
+
+        Any program on the Client's machine, and a web page there through
+        DNS rebinding, can reach the forwarded port while the Tunnel is
+        open, so open one only for a server meant to be reached that way.
 
         The Tunnel is owned by the caller and closes when that owner goes
-        away or the Client detaches. Raises HostUnavailable, or OSError if
-        the Client can't listen.
+        away, the Client detaches or the Host closes. Raises ValueError for
+        a port outside 1-65535, HostUnavailable, or OSError if the Client
+        can't listen, doesn't answer within ``TUNNEL_LISTEN_SECONDS``, or
+        already has ``MAX_TUNNELS``.
         """
         ...
 
@@ -127,11 +161,38 @@ class CommandContext(ClientContext, Protocol):
 
     It is injected into a parameter annotated ``CommandContext``. ``View``
     and ``Buffer`` parameters receive ``ctx.view`` and ``ctx.view.buffer``.
+    Here ``view`` is fixed for the run: the View the run targets, even if
+    focus moves while it runs. In a run without a Client (``has_client``
+    False) the ``ClientContext`` members raise NoClient.
     """
 
     @property
+    def has_client(self) -> bool:
+        """Whether the run has a Client, and so a ``view``."""
+        ...
+
+    @property
     def key(self) -> Key | None:
-        """The key that triggered this run, or None if called from code."""
+        """The key that triggered this run, or None if called from code or
+        from committed text."""
+        ...
+
+    @property
+    def keys(self) -> KeySequence:
+        """The whole key sequence that ran this, ``()`` from code."""
+        ...
+
+    @property
+    def text(self) -> str | None:
+        """What the input typed: ``key.text``, or committed text. This is
+        what a Keymap default (self-insert) inserts."""
+        ...
+
+    @property
+    def pending(self) -> Mapping[str, ArgValue]:
+        """Every Pending Argument this run took as it started from input
+        (see ``Keyboard.pend``), whether or not a ``PendingArg`` parameter
+        used it. Empty for a run from code."""
         ...
 
     @property
@@ -139,11 +200,6 @@ class CommandContext(ClientContext, Protocol):
         """What was clicked, when ``key`` is a mouse key. ``ctx.view`` is
         still the active View; the clicked one is ``mouse.view``.
         """
-        ...
-
-    @property
-    def prefix(self) -> int | None:
-        """The numeric prefix argument (C-u), if one was given."""
         ...
 
     @property
@@ -160,6 +216,16 @@ class CommandContext(ClientContext, Protocol):
         """
         ...
 
+    @property
+    def unattended(self) -> bool:
+        """Nobody can be asked in this run (``Commands.run(unattended=True)``,
+        or a run started from one): ``Prompt`` methods raise ``Unattended``.
+        A command that would ask can return a result for its caller instead,
+        e.g. a list of choices for an agent. ``Invocation.unattended`` is the
+        same value.
+        """
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class Ask:
@@ -171,12 +237,18 @@ class Ask:
 
     - ``using`` given: ``await using(ctx, label)``.
     - Otherwise, by the parameter's type: ``str`` → ``Prompt.read_text``,
-      ``bool`` → ``Prompt.confirm``, ``int`` → the prefix argument, or else
-      ``read_text`` parsed as an int.
+      ``bool`` → ``Prompt.confirm``, ``int`` → ``read_text`` parsed as an
+      int. Combine it with ``PendingArg`` to take a count when one is
+      pending and ask otherwise.
 
     ``secret=True`` reads with ``read_text(secret=True)``. The value never
     passes through middleware, events or traces. An explicit secret argument
     is set aside before middleware runs and restored by name afterwards.
+
+    ``register_command`` raises ValueError for an ``Ask`` on a parameter
+    whose type it can't ask for without ``using``, or whose annotations
+    ``typing.get_type_hints`` can't resolve. An answer to an ``int`` Ask
+    that doesn't parse raises ValueError from the run.
     """
 
     label: str
@@ -185,34 +257,107 @@ class Ask:
 
 
 @dataclass(frozen=True, slots=True)
+class PendingArg:
+    """A marker that fills a parameter from the Pending Argument ``name``
+    (default: the parameter's name) when the run starts from input, as in
+    ``count: Annotated[int, PendingArg()] = 1``. A pending value of the
+    wrong type is ignored (``bool`` doesn't count as ``int``).
+
+    ``register_command`` raises ValueError unless the parameter's type is
+    ``str``, ``int`` or ``bool``, optionally ``| None``.
+    """
+
+    name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class CommandSpec:
     """Built from a function marked with ``@command``.
 
     Arguments are filled in this order:
     1. Injected: ``CommandContext``, ``View`` and ``Buffer`` parameters.
-    2. Explicit ``args``.
-    3. ``Ask`` markers.
-    4. Parameter defaults.
+    2. Explicit ``args``: those passed by the caller, then a binding's.
+    3. ``PendingArg`` markers, for a run from input.
+    4. ``Ask`` markers.
+    5. Parameter defaults.
 
-    A required parameter that is still missing raises TypeError.
+    An explicit argument for an injected parameter, or a required parameter
+    that is still missing, raises TypeError.
     """
 
     name: str
     doc: str
     fn: Callable[..., Any]
     provenance: Provenance
+    label: str | None = None  # a short name for which-key and describe-key
     shadows: CommandSpec | None = None  # the command of the same name this one replaced
 
 
+@dataclass(frozen=True, slots=True)
+class CommandMark:
+    """What ``@command`` recorded on a function."""
+
+    name: str
+    doc: str
+    label: str | None = None
+
+
 def command[F: Callable[..., Any]](
-    name: str | None = None, *, doc: str | None = None
+    name: str | None = None, *, doc: str | None = None, label: str | None = None
 ) -> Callable[[F], F]:
-    """Mark ``fn`` as a command. The name defaults to ``fn.__name__`` with
-    underscores turned into dashes, and the doc defaults to ``fn.__doc__``.
+    """Mark ``fn`` as a command, used as ``@command()`` or ``@command("name")``.
+    Returns ``fn`` itself, or, for a callable that can't carry the mark (a
+    bound method), a ``functools.wraps`` wrapper of it, so marking never
+    changes the function behind the method.
+
+    The name defaults to ``fn.__name__`` with underscores turned into
+    dashes, and must match ``[a-z0-9][a-z0-9.-]*`` (ValueError otherwise).
+    The doc defaults to ``inspect.getdoc(fn) or ""``. ``label`` is a short
+    name shown for the command's keys in which-key and describe-key (at
+    most ``MAX_LABEL`` characters, no control characters, else
+    ValueError); without one they show the doc's first line. Bindings have
+    no label of their own (ADR 0019). A non-str ``name``, as from a bare
+    ``@command``, raises TypeError.
 
     Marking doesn't register anything; ``PluginApi.register_command`` does.
     """
-    raise NotImplementedError
+    if name is not None:
+        _check_command_name(name)
+    if label is not None:
+        check_text(label, MAX_LABEL)
+
+    def mark(fn: F) -> F:
+        cmd_name = name if name is not None else _check_command_name(fn.__name__.replace("_", "-"))
+        mark = CommandMark(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "", label)
+        target = fn
+        if inspect.ismethod(fn):
+
+            @functools.wraps(fn)
+            def target(*args: Any, **kwargs: Any) -> Any:
+                return fn(*args, **kwargs)
+
+        setattr(target, _MARK_ATTR, mark)
+        return target  # type: ignore[return-value]
+
+    return mark
+
+
+def mark_of(fn: Callable[..., Any]) -> CommandMark | None:
+    """The mark ``@command`` put on ``fn``, or None if it isn't marked."""
+    mark = getattr(fn, _MARK_ATTR, None)
+    return mark if isinstance(mark, CommandMark) else None
+
+
+_MARK_ATTR = "__pye_command__"
+_COMMAND_NAME = re.compile(r"[a-z0-9][a-z0-9.-]*")
+
+
+def _check_command_name(name: str) -> str:
+    if not isinstance(name, str):
+        raise TypeError(f"command name must be a str, not {type(name).__name__}; use @command()")
+    if not _COMMAND_NAME.fullmatch(name):
+        raise ValueError(f"invalid command name: {name!r}")
+    return name
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,15 +367,18 @@ class Invocation:
     middleware guard can refuse before the user is asked for anything.
 
     ``source`` lets a guard apply rules by who is asking, e.g. an allowlist
-    for agent sessions. A middleware can't change ``source`` or
-    ``unattended``; replacements keep the original values.
+    for agent sessions. A middleware may replace the Invocation to change
+    ``args`` only: ``next`` raises ValueError if ``spec``, ``ctx``,
+    ``source`` or ``unattended`` differ from the original, so middleware
+    can't redirect a run, or its restored secret arguments, to another
+    function.
     """
 
     spec: CommandSpec
     args: Mapping[str, Any]
     ctx: CommandContext
-    source: str  # the owner whose code started the run; "user" for a key press
-    unattended: bool = False
+    source: str  # the actor that started the run; for input, the input's actor ("user" when typed)
+    unattended: bool = False  # as the caller chose (Commands.run)
 
 
 type Next = Callable[[Invocation], Awaitable[Any]]
@@ -246,25 +394,52 @@ class Commands(Protocol):
     def all(self) -> Sequence[CommandSpec]: ...
 
     async def run(
-        self, name: str, ctx: CommandContext | None = None, /, *, unattended: bool = False, **args: Any
+        self, name: str, /, *, view: View | None = None, unattended: bool = False, **args: Any
     ) -> Any:
         """Run the command through the middleware chain.
 
-        - With ``unattended`` set, or when the caller is a labelled owner,
-          the run never asks the user for anything: an ``Ask`` parameter
-          with no explicit argument, and any ``Prompt`` or ``Keyboard``
-          call the command makes, raises ``Unattended``. No command may
-          have a parameter named ``unattended``.
+        Who runs it:
 
-        - Each Buffer the run edits gets one Edit Group (see ``Buffer.group``).
-        - ``ctx`` defaults to a new run context on the most recently active
-          Client. Raises NoClient if none is attached and the command has a
-          ``CommandContext``, ``View`` or ``Buffer`` parameter; a command
-          with none of these runs without a Client.
-        - Publishes ``CommandFailed(cancelled=True)`` and returns None when a
-          PromptCancelled ends the run.
-        - The command's own exceptions are raised again after ``CommandFailed``
-          is published.
+        - The function runs as the Plugin that registered it: what it
+          creates is owned by that Plugin, it may change that Plugin's
+          read-only Buffers, and its Span is that Plugin's cost.
+        - The run's ``source`` is the actor that asked (see
+          ``runtime/extension.py``), the input's actor for a key press
+          (``"user"`` when typed, see ``Keyboard.feed``), and is the
+          ``source`` of the run's Events. A labelled source's Owner Label
+          prefixes the messages and prompts the run shows (see
+          ``Registrar.child``).
+        - With ``unattended`` set, the run, and any run started inside it
+          except from user input, never asks the user for anything: an
+          ``Ask`` parameter with no explicit argument, and any ``Prompt`` or
+          ``Keyboard`` asking call the command makes, raises ``Unattended``.
+          This is the caller's choice, e.g. an MCP tool call that has to
+          fail fast instead of waiting. No command may have a parameter
+          named ``unattended``.
+
+        Where it runs: ``view`` is the View the run targets, on the Client
+        whose Layout holds it; by default the most recently active Client's
+        active View. Raises NoClient if no Client is attached and the
+        command has a ``View`` or ``Buffer`` parameter; a command with
+        neither runs without a Client. A ``CommandContext`` parameter is
+        always given: with no Client, reading its ``view``, ``layout``,
+        ``prompt`` or ``keyboard`` (or ``message`` ...) raises NoClient, so a
+        command can check ``ctx.has_client`` and answer an agent without
+        one. Raises ValueError for a closed ``view``.
+
+        Order and results:
+
+        - ``CommandInvoked`` is published before middleware runs. A nested
+          run's ``CommandInvoked`` has the outer run's as its cause.
+        - The run edits each Buffer in at most one Edit Group (see
+          ``Buffer.group``); nested runs in the same task join it. Edits made
+          before a failure or cancel are kept as that group.
+        - A PromptCancelled, or C-g cancelling the run's task, publishes
+          ``CommandFailed(cancelled=True)`` and returns None.
+        - Any other exception, including a middleware refusal, is raised
+          again after ``CommandFailed`` is published.
+        - Returns after the run's Events have been delivered to sync
+          callbacks, unless called during a drain (see runtime/events.py).
         - Raises KeyError for an unknown name.
         """
         ...

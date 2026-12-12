@@ -1,20 +1,33 @@
 """Extensions, Activation Rules and the Registrar shared by Plugins and
 Extensions (ADR 0002).
 
-Everything registered through a Registrar is owned by it and removed when
-its owner is unloaded or detached. Owners never write cleanup code.
+Everything registered through a Registrar (Subscriptions, Keymaps, Setting
+values, Decoration Layers and decorators, Services, tasks, children) is
+owned by that Registrar's owner and removed when the owner is unloaded or
+detached. Owners never write cleanup code.
 
 Ownership also covers things made through other interfaces. The core tracks
-whose code is running (command functions, Event callbacks, Embed handlers,
-spawned tasks, ``Extension.attach``, ``Plugin.activate``), and records that
-owner on every Buffer created, Floating View opened, key capture started
-and Tunnel opened. They are closed with the rest when the owner goes away.
-A function called directly, including a Service method, runs as its
-caller's owner.
+the *running owner*, whose code is running (command functions, Event
+callbacks, Embed handlers, spawned tasks, ``Extension.attach``,
+``Plugin.activate``), and records it on every Buffer created, View opened
+in the tree or floating, Embed, Transient Keymap and Tunnel. They are closed
+with the rest when the owner goes away; a View that is the last one in the
+tree switches to another Buffer instead. A function called directly,
+including a Service method, runs as its caller's owner. A command function
+runs as the Plugin that registered it (see ``Commands.run``).
+
+Owner and actor. The *actor* of a call is the innermost
+``ChildRegistrar.acting`` child, or, inside a command function, the run's
+source; otherwise it is the running owner. The actor is the ``source`` of
+Events and Command runs and owns Spans.
+
+The same tracking times that code: while profiling is on, each of those
+calls is a span attributed to its owner (see ``runtime/trace.py``).
 """
 
 from __future__ import annotations
 
+import fnmatch
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractContextManager
@@ -38,7 +51,7 @@ from pye.interfaces.ui.embed import (
     ScreencastHandler,
 )
 from pye.interfaces.runtime.events import Callback, Event, Subscription
-from pye.interfaces.runtime.service import ServiceKey
+from pye.interfaces.runtime.trace import Span, SpanValue
 from pye.interfaces.ui.keymap import Keymap
 from pye.interfaces.hosts.location import HostId
 from pye.interfaces.config.scope import Provenance, ScopeKind, ScopePath, ScopeRef
@@ -58,7 +71,13 @@ class Registrar(Protocol):
 
     @property
     def keymap(self) -> Keymap:
-        """This owner's Keymap at ``scope``."""
+        """This owner's stateless Keymap at ``scope``."""
+        ...
+
+    def state_keymap(self, state: str) -> Keymap:
+        """This owner's Keymap at ``scope`` for the Key State ``state``
+        (see ``View.key_state``). Raises ValueError for an invalid state name.
+        """
         ...
 
     @property
@@ -76,8 +95,14 @@ class Registrar(Protocol):
         ...
 
     def emit(self, event: Event) -> None:
-        """Queue an Event with ``source=self.owner``. ``cause`` comes from
-        what is being handled (see runtime/events.py).
+        """Queue an Event whose ``source`` is the actor (see the module
+        docstring). ``cause`` comes from what is being handled (see
+        runtime/events.py).
+
+        Raises TypeError for an instance of a concrete core Event class in
+        ``runtime/events.py`` or a subclass of one, so a Plugin can't forge
+        core facts such as ``BufferSaved``. Plugins subclass ``Event`` or a
+        family base (``BufferEvent``, ``ViewEvent``, ``HostEvent``).
         """
         ...
 
@@ -112,90 +137,132 @@ class Registrar(Protocol):
 
         Raises ValueError for the reasons the content's type gives, or if
         this owner's Embeds together would exceed
-        ``embed.MAX_OWNER_EMBED_BYTES``, and PermissionError when a labelled
-        owner asks for a Browser.
+        ``embed.MAX_OWNER_EMBED_BYTES``.
         """
         ...
 
-    def provide[T](self, key: ServiceKey[T], impl: T) -> None:
-        """Offer ``impl`` as the Service ``key`` at ``self.scope``. An
+    def provide[T](self, interface: type[T], impl: T) -> None:
+        """Offer ``impl`` as the Service ``interface`` at ``self.scope``. An
         Extension attached to a Buffer serves that Buffer; a Plugin at USER
         Scope serves everything without a closer provider.
+
+        ``interface`` is an abstract class (an ABC with abstract methods),
+        the contract consumers look up; any owner may provide it. Lookup
+        matches that exact class, never a subclass, so a provider filling
+        two contracts calls ``provide`` once for each. Define interfaces
+        in importable modules, not ``init.py``: reloading ``init.py``
+        makes a new class that no longer matches the old one.
 
         At one Scope the newest provider wins, and when it goes away the
         one it replaced is back (the same rule as commands).
 
-        Raises ValueError for a malformed key name, and PermissionError for
-        a labelled owner.
+        Raises TypeError if ``interface`` isn't an abstract class or
+        ``impl`` isn't an instance of it.
         """
         ...
 
-    def service[T](self, key: ServiceKey[T], at: ScopePath | None = None) -> T:
-        """The provider of ``key`` closest along ``at`` (default: the path
-        of ``self.scope``). Raises ServiceUnavailable if there is none.
+    def service[T](self, interface: type[T], at: ScopePath | None = None) -> T:
+        """The provider of ``interface`` closest along ``at`` (default: the
+        path of ``self.scope``). Raises ServiceUnavailable if there is none,
+        and TypeError if ``interface`` isn't a class.
 
         Look it up each time it is used, not once in ``activate``: the
         provider may not be loaded yet, and an object kept after its
         provider unloads is stale. A Plugin that can't work without a
         provider names that Plugin in ``Plugin.requires``.
 
+        Type checking: pyright accepts an abstract class here; mypy reports
+        ``type-abstract`` unless that error code is disabled.
+
         A call on the result is a plain call, so it runs as the caller's
-        owner: ownership, ``source``, Cause and the limits on a labelled
-        owner all stay the caller's. It doesn't pass through Command
+        owner: ownership, ``source`` and Cause stay the caller's. It doesn't pass through Command
         Middleware (see ADR 0011 for what that means for agents).
         """
         ...
 
-    def provider(self, key: ServiceKey[Any], at: ScopePath | None = None) -> Provenance | None:
+    def provider(self, interface: type[Any], at: ScopePath | None = None) -> Provenance | None:
         """Who ``service`` would return right now, for describe commands
         and provenance views.
         """
         ...
 
     def at(self, scope: ScopeRef) -> Registrar:
-        """A child Registrar for the same owner at another Scope, e.g. to
-        give a popup View its own Keymap. It goes away with the owner, or
-        when the Scope's target closes.
+        """A Registrar for the same owner at another Scope, e.g. to give a
+        popup View its own Keymap. What it registers goes away with the
+        owner, or when the Scope's target closes. It keeps the owner's
+        Owner Label. Raises ValueError if the target isn't open.
+        """
+        ...
+
+    def span(self, name: str, **attrs: SpanValue) -> AbstractContextManager[Span]:
+        """Time the enclosed work as a span owned by the actor (see the
+        module docstring), under the current span.
+        It may span ``await``s. Use it around work that may be expensive and
+        that the core doesn't already time, such as one request to a server.
+
+        ``name`` is ``[a-z0-9.-]+``, at most 64 characters, and starts with
+        the Plugin's name by convention. Raises ValueError for a bad name or
+        attribute key and TypeError for a value that isn't a ``SpanValue``
+        (see ``Span.set``), whether or not profiling is on.
         """
         ...
 
     def spawn_task(self, coro: Awaitable[Any], *, name: str) -> None:
         """Start a task that is cancelled when the owner goes away. Its
-        failures are logged against the owner.
+        failures are logged against the owner. The actor at the time of
+        the call (``ChildRegistrar.acting``, or a command run's source)
+        stays the task's actor, so its Events keep that source.
         """
         ...
 
-    def child(self, name: str, *, label: str | None = None) -> ChildRegistrar:
+    def attach[E: Extension](self, cls: type[E], target: ScopeTarget) -> Attachment[E]:
+        """Attach the registered Extension class ``cls`` to ``target`` now,
+        without an Activation Rule, e.g. a picker's keys on a prompt View
+        for as long as the picker is open.
+
+        The instance is built and owned as one attached by a rule
+        (``"{plugin}/{name}"``, Config resolved at ``target``), and
+        provenance names this owner (``"attached by {owner}"``). It is
+        detached by ``Attachment.close``, when this owner goes away, when
+        the target closes, when the Plugin that registered ``cls`` unloads,
+        or when ``{name}.enabled`` becomes False at the target. A Config
+        change rebuilds it in place, so the Attachment stays valid. If
+        ``Extension.attach`` raises, the failure is logged as usual and the
+        Attachment is returned closed.
+
+        Raises KeyError if ``cls`` isn't registered, and ValueError if the
+        target isn't open, ``cls`` is already attached to it, or it is
+        disabled there.
+        """
+        ...
+
+    def child(self, name: str, *, label: str | None = None, agent_session: bool = False) -> ChildRegistrar:
         """A sub-owner named ``"{owner}:{name}"`` with its own lifetime, for
         work done on behalf of someone else, such as one Agent Session
-        (ADR 0009).
-        Raises ValueError if the name is in use or isn't ``[a-z0-9-]+``.
+        (ADR 0009). Raises ValueError if the name is in use or isn't
+        ``[a-z0-9-]+``; a name is free again once its child is closed.
 
-        With ``label`` set, the child is a *labelled* owner: what it puts on
-        screen can't pass for the editor's own UI. While it is acting:
+        ``label`` is the child's Owner Label: ``label=None`` inherits the
+        parent's, so a child of a labelled owner is always labelled. Only
+        the ``user`` Plugin's own Setting values get the user's priority, so
+        a child of it doesn't.
 
-        - Every View it opens, and every View showing one of its Buffers
-          or Embeds, shows ``label`` in the ``owner-label`` face, which the
-          core draws itself and outside the Embed: a title row on a
-          Floating View, a label row on an ``EmbedBlock`` (see
-          ``decoration.EmbedBlock``), or the start of the mode line on a
-          split View. The label is on screen whenever any part of what it
-          labels is.
-        - It can't take focus: ``Layout.float(focus=True)``,
-          ``Layout.focus`` and ``Keyboard.pass_through`` raise
-          PermissionError. The user can still focus its Views and enter
-          Pass-through into its Embeds.
-        - ``ClientContext.message`` text is prefixed with ``label``.
-        - ``Prompt`` and ``Keyboard`` calls raise ``Unattended``, so it
-          never uses the Echo Area and never reads secret input. It asks
-          the user things in its own labelled Views.
-        - It can't create a Browser, read the clipboard
-          (``ClientContext.read_clipboard``) or cover a View it didn't
-          open (``View.set_embed`` raises PermissionError). It can add an
-          ``EmbedBlock`` to any Buffer, where the core labels it.
-        - It can't provide a Service (``provide`` raises PermissionError),
-          or change ``read_only`` on a Buffer it didn't create
-          (``Buffer.set_read_only`` raises PermissionError).
+        A label is provenance, not a limit: a labelled owner has the same
+        powers as any other owner. ``agent_session=True`` marks the child,
+        and everything under it, as an Agent Session (ADR 0009): any
+        configuration write whose actor it is, such as ``Keymap.bind``,
+        raises ``ConfigurationRefused``. The MCP Plugin marks each session
+        this way.
+
+        What a labelled owner puts on screen can't pass for the editor's own
+        UI. Every View it opens, and every View showing one of its Buffers
+        or Embeds, shows ``label`` in the ``owner-label`` face, which the
+        core draws itself and outside the Embed: a title row on a Floating
+        View, a label row on an ``EmbedBlock`` (see ``decoration.EmbedBlock``),
+        or the start of the mode line on a tree View. The label is on screen
+        whenever any part of what it labels is. When the actor is labelled,
+        ``ClientContext.message`` text and the prompt it asks with
+        (``Prompt``) are prefixed with ``[label]`` in the same face.
         """
         ...
 
@@ -213,7 +280,9 @@ class ChildRegistrar(Registrar, Protocol):
         ...
 
     def close(self) -> None:
-        """Remove everything this owner registered or created. Calling it twice does nothing."""
+        """Remove everything this owner registered or created, including
+        its own children. Calling it twice does nothing.
+        """
         ...
 
 
@@ -221,21 +290,56 @@ type ScopeTarget = View | Buffer | Workspace | HostId
 """What an Activation Rule matches against at each Scope kind."""
 
 
+class Attachment[E: Extension](Protocol):
+    """An Extension attached explicitly (``Registrar.attach``)."""
+
+    @property
+    def extension(self) -> E | None:
+        """The live instance, or None once detached. A Config change
+        replaces the instance, so read this each time instead of keeping it.
+        """
+        ...
+
+    def close(self) -> None:
+        """Detach the instance, removing its contributions. Calling it
+        twice does nothing.
+        """
+        ...
+
+
 class Extension(ABC):
     """A configurable bundle of behaviour, attached to one Scope.
 
     ``Config`` is a frozen dataclass. Registering the class declares each
-    field as a Setting named ``"{name}.{field}"``.
+    field as a Setting named ``"{name}.{field}"``. A field's ``metadata``
+    may give:
 
-    Each field follows the default ``WorkspacePolicy``, ``"trusted"``; a
-    field opts out with ``metadata={"workspace": "always"}`` or
-    ``"never"``. Registering also declares ``"{name}.enabled"`` (default
-    True), which an untrusted Workspace can only set to False.
+    - ``"workspace"``: its ``WorkspacePolicy``, ``"trusted"`` by default.
+    - ``"doc"``: the Setting's doc, shown by describe commands.
+    - ``"validate"``: the Setting's ``validate``. Without it a field typed
+      as a container is checked against its type hint, element by element:
+      ``tuple[X, ...]`` accepts a list or tuple and gives a tuple,
+      ``Mapping[K, V]`` gives a read-only mapping, so Config stays
+      immutable, and a ``float`` accepts an int. Other fields are checked
+      with ``isinstance``.
+
+    The default (``default_factory`` for a container) is validated too, so
+    a bad default raises ValueError at registration. Registering also
+    declares ``"{name}.enabled"`` (default True), which an untrusted
+    Workspace can only set to False.
+
+    ``name`` matches ``[a-z0-9][a-z0-9-]*``; ``register_extension`` raises
+    ValueError otherwise or if it is taken. An instance's owner is
+    ``"{plugin}/{name}"``.
 
     The core builds at most one instance per (class, Scope target), passing
-    the Config resolved at the target's Scope path. When any of those
-    resolved values changes, the instance is detached and rebuilt, with the
-    ``SettingChanged`` as the cause.
+    the Config resolved at the target's Scope path, even when several rules
+    match; provenance names the earliest-added matching rule, or the owner
+    that attached it explicitly (``Registrar.attach``). When any of
+    those resolved values changes, the instance is detached and rebuilt,
+    with the ``SettingChanged`` as the cause. An instance can't set its own
+    Config Settings (``SettingValues.set`` raises ValueError), since that
+    would rebuild it.
     """
 
     name: ClassVar[str]
@@ -248,6 +352,9 @@ class Extension(ABC):
     def attach(self, at: Registrar, target: ScopeTarget) -> None:
         """Make the contributions. Must not block; start async work with
         ``at.spawn_task``. Cleanup on detach is automatic.
+
+        If it raises, its contributions are removed, the failure is logged
+        against the Plugin, and no ``ExtensionAttached`` is published.
         """
 
 
@@ -256,7 +363,9 @@ class ActivationRule:
     """Attach ``extension`` to every target of kind ``scope`` that satisfies ``when``.
 
     Rules are re-checked when targets appear or change, for example when a
-    Buffer is opened or saved under a new Location.
+    Buffer is opened or saved under a new Location, or a View shows another
+    Buffer. A ``when`` that raises counts as False and is logged against
+    the rule's Plugin.
 
     ``scope`` must be VIEW, BUFFER, WORKSPACE or HOST; anything else raises
     ValueError when constructed.
@@ -267,7 +376,30 @@ class ActivationRule:
     scope: ScopeKind
     when: Callable[[ScopeTarget], bool]
 
+    def __post_init__(self) -> None:
+        if self.scope not in _RULE_SCOPES:
+            raise ValueError(f"an ActivationRule can't target {self.scope!r}")
+
     @classmethod
     def files(cls, name: str, extension: type[Extension], *globs: str) -> ActivationRule:
-        """Match BUFFER targets whose Location's file name matches any of ``globs``, e.g. ``"*.py"``."""
-        raise NotImplementedError
+        """Match BUFFER targets whose Location's file name matches any of
+        ``globs``, e.g. ``"*.py"``.
+
+        Each glob is matched against ``location.path.name`` with
+        ``fnmatch.fnmatchcase``, so matching is case-sensitive and never
+        looks at directories. A Buffer without a Location never matches.
+        Raises ValueError if no globs are given or a glob contains ``/``.
+        """
+        if not globs or any("/" in glob for glob in globs):
+            raise ValueError(f"need file-name globs without '/': {globs!r}")
+
+        def when(target: ScopeTarget) -> bool:
+            location = getattr(target, "location", None)
+            return location is not None and any(
+                fnmatch.fnmatchcase(location.path.name, glob) for glob in globs
+            )
+
+        return cls(name, extension, ScopeKind.BUFFER, when)
+
+
+_RULE_SCOPES = frozenset({ScopeKind.VIEW, ScopeKind.BUFFER, ScopeKind.WORKSPACE, ScopeKind.HOST})
