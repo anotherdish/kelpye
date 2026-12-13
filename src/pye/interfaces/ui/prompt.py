@@ -25,6 +25,13 @@ from typing import Any, Protocol
 from pye.interfaces.ui.view import View
 
 
+ANYONE = "anyone"
+USER = "user"
+type Answerer = str
+"""Who may answer a prompt: ``ANYONE``, ``USER``, or an Agent Session's
+owner (see ``Prompt``)."""
+
+
 class PromptCancelled(Exception):
     """The user cancelled with C-g. A command that is cancelled ends quietly, not as a failure."""
 
@@ -101,6 +108,7 @@ class ActivePrompt:
     selected: int | None
     require_match: bool
     owner_label: str | None = None
+    answerer: Answerer = "anyone"
     multi: bool = False
     marked: frozenset[int] = frozenset()
     marks: int = 0
@@ -121,6 +129,20 @@ class Prompt(Protocol):
     When the asking actor has an Owner Label, the core draws it as
     ``[label]`` before the prompt's label (``ActivePrompt.owner_label``).
 
+    ``answerer`` says who may answer (``Answerer``):
+
+    - ``ANYONE``: whoever drives the Client, the user or an Agent Session.
+    - ``USER``: only the user's own typing at the Client. Input an Agent
+      Session sends (``Keyboard.feed``, ``ClientContext.submit``) is
+      dropped while it is active, and calls an Agent Session makes on it
+      (``move``, ``select``, ``toggle_mark``, ``accept``, editing the
+      input) do nothing. For anything that grants an agent power.
+    - an Agent Session's owner (``AgentSessionInfo.owner``): only that
+      session, acting as itself or a sub-owner of it. The user's typing
+      can't answer it, but the user can always cancel it with C-g; the
+      core draws ``for <its Owner Label>`` beside the label. Raises
+      ValueError when no such session is attached.
+
     The input is one line: a newline that gets into it (a paste, say)
     reads as a space.
 
@@ -129,7 +151,9 @@ class Prompt(Protocol):
     default); it goes back to None when the prompt ends.
     """
 
-    async def read_text(self, label: str, *, initial: str = "", secret: bool = False) -> str:
+    async def read_text(
+        self, label: str, *, initial: str = "", secret: bool = False, answerer: Answerer = "anyone"
+    ) -> str:
         """With ``secret`` set, while the prompt is active:
 
         - The mask shows each code point of the input as ``*``. Frames show
@@ -145,8 +169,10 @@ class Prompt(Protocol):
         """
         ...
 
-    async def confirm(self, label: str) -> bool:
-        """``choose(label, [Candidate("yes", True), Candidate("no", False)])``."""
+    async def confirm(self, label: str, *, answerer: Answerer = "anyone") -> bool:
+        """``choose(label, [Candidate("yes", True), Candidate("no", False)],
+        answerer=answerer)``.
+        """
         ...
 
     async def pick[T](
@@ -161,6 +187,7 @@ class Prompt(Protocol):
         filter: bool = True,
         marked: Sequence[T] = (),
         selected: T | None = None,
+        answerer: Answerer = "anyone",
     ) -> Pick[T]:
         """Offer candidates; return what was picked and how.
 
@@ -186,7 +213,13 @@ class Prompt(Protocol):
         ...
 
     async def choose[T](
-        self, label: str, candidates: Candidates[T], *, initial: str = "", require_match: bool = True
+        self,
+        label: str,
+        candidates: Candidates[T],
+        *,
+        initial: str = "",
+        require_match: bool = True,
+        answerer: Answerer = "anyone",
     ) -> T | str:
         """``pick`` for one value: the chosen candidate's value, or, when
         ``require_match`` is False and none was chosen, the raw input.

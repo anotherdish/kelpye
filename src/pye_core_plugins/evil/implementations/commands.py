@@ -779,7 +779,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         with api.span("evil.repeat", runs=len(rec.runs)):
             ev.replaying = True
             try:
-                await api.commands.run(rec.command, view=view, **args)
+                await api.commands.run(rec.command, view=view, chosen=True, **args)  # a dispatcher
                 if view.key_state == "insert":
                     session = ev.sessions.get(view.id)
                     await ev.replay_runs(view, rec.runs)

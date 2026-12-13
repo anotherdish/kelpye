@@ -30,7 +30,9 @@ from pye.interfaces.config.scope import DEFAULT, USER, Provenance, ScopeKind, Sc
 from pye.interfaces.config.settings import Setting
 from pye.interfaces.runtime import agent as runtime_agent
 from pye.interfaces.runtime.events import EventId, ExtensionAttached, ExtensionDetached
+from pye.interfaces.runtime.agent_scopes import ATTACH, MAX_CONSEQUENCE
 from pye.interfaces.runtime.extension import ActivationRule, Extension, ScopeTarget
+from pye.interfaces.ui.keymap import check_text
 
 if TYPE_CHECKING:
     from pye.implementations.core.core import Core
@@ -132,6 +134,10 @@ class ExtensionManager:
         tool = isinstance(cls, type) and issubclass(cls, runtime_agent.AgentTool)
         if tool:
             runtime_agent.tool_spec(cls)  # raises ValueError for a tool the core can't advertise
+            if cls.consequence:
+                check_text(cls.consequence, MAX_CONSEQUENCE)
+            if name == ATTACH.name or self.core.commands.get(name) is not None:
+                raise ValueError(f"{name!r} is a Command's or the attach Scope's name")
         config = getattr(cls, "Config", None)
         if config is None or not dataclasses.is_dataclass(config):
             raise ValueError(f"{name}.Config must be a dataclass")
@@ -199,11 +205,22 @@ class ExtensionManager:
             raise TypeError(f"extension_types needs a class, not {base!r}")
         return [c.cls for c in self._classes.values() if issubclass(c.cls, base)]
 
-    def agent_tools(self) -> list[tuple[type[runtime_agent.AgentTool], Owner]]:
-        """The enabled Agent Tools, in registration order, with their Plugins."""
+    def agent_tools(self) -> list[tuple[type[runtime_agent.AgentTool], Owner, object]]:
+        """The enabled Agent Tools, in registration order, with their Plugins
+        and registrations (``tool_provider``)."""
         path = (USER, DEFAULT)
-        return [(c.cls, c.owner) for c in self._classes.values()
+        return [(c.cls, c.owner, c) for c in self._classes.values()
                 if issubclass(c.cls, runtime_agent.AgentTool) and self.core.settings.get(c.enabled, path)]
+
+    def tool_scopes(self) -> list[tuple[type[runtime_agent.AgentTool], Provenance]]:
+        """Every registered Agent Tool, enabled or not, with who provides it."""
+        return [(c.cls, Provenance(c.owner.name, USER)) for c in self._classes.values()
+                if issubclass(c.cls, runtime_agent.AgentTool)]
+
+    def tool_provider(self, name: str) -> object | None:
+        """The registration of the Agent Tool ``name``, which Agent Scope grants hold."""
+        c = self._classes.get(name)
+        return c if c is not None and issubclass(c.cls, runtime_agent.AgentTool) else None
 
     def tool_config(self, cls: type[Extension]) -> Any:
         """A new Config for ``cls`` resolved at USER Scope."""

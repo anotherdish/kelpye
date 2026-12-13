@@ -291,7 +291,7 @@ class EvilState:
 
     async def replay_runs(self, view: View, runs: list[tuple[str, dict[str, Any]]]) -> None:
         for name, args in runs:
-            await self.api.commands.run(name, view=view, **args)
+            await self.api.commands.run(name, view=view, chosen=True, **args)  # recorded, not hard-coded
 
     def record(self, view: View, name: str, args: dict[str, Any]) -> Record | None:
         """Remember a change in ``view`` for ``.``; returned so an insert

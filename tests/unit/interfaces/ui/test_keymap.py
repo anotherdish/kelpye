@@ -25,7 +25,7 @@ from pye.interfaces.ui.keymap import (
     Unbound,
     parse_keys,
 )
-from tests.unit.interfaces.harness import async_test, core, logged, view
+from tests.unit.interfaces.harness import allow_agents, async_test, core, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, at_view, client, recorder
 
 
@@ -349,7 +349,7 @@ async def test_an_agent_session_can_not_change_keymaps():
 @pytest.mark.security
 @async_test
 async def test_a_command_run_by_an_agent_session_can_not_bind_keys():
-    async with core() as (api, _):
+    async with core(allow_agents) as (api, _):
         errors: list[str] = []
 
         def binder() -> None:

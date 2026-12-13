@@ -14,7 +14,7 @@ from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.runtime.events import ViewFocused
 from pye.interfaces.ui.agent import JsonObject, TextContent, ToolResult
 from pye.interfaces.ui.view import View
-from tests.unit.interfaces.harness import agent, async_test, core, logged, register, tooled, view
+from tests.unit.interfaces.harness import agent, allow_agents, async_test, core, logged, register, tooled, view
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 
@@ -43,6 +43,7 @@ class JumpTool(AgentTool):
 def setup(focus: str) -> Any:
     def init(api: UserApi) -> None:
         tooled(api)
+        allow_agents(api)
         api.register_extension(WhereTool)
         api.register_extension(JumpTool)
         api.values.set(AGENT_FOCUS, focus)
@@ -78,7 +79,7 @@ async def test_keep_targets_a_named_view_without_focusing_it() -> None:
         assert d is not None
         channel = await agent(api, d)
         first, second = two_views(api)
-        got = payload(await channel.call("t_where", {"view": second.id}))
+        got = payload(await channel.call("agent-t-where", {"view": second.id}))
         assert got == {"target": second.id, "focus": first.id}
         assert view(api) is first
 
@@ -89,7 +90,7 @@ async def test_follow_focuses_a_named_view_first() -> None:
         assert d is not None
         channel = await agent(api, d)
         first, second = two_views(api)
-        got = payload(await channel.call("t_where", {"view": second.id}))
+        got = payload(await channel.call("agent-t-where", {"view": second.id}))
         assert got == {"target": second.id, "focus": second.id}
         assert view(api) is second
 
@@ -100,7 +101,7 @@ async def test_keep_gives_focus_back_once_the_submitted_run_settles() -> None:
         assert d is not None
         channel = await agent(api, d)
         first, second = two_views(api)
-        payload(await channel.call("t_jump", {"view": first.id}))
+        payload(await channel.call("agent-t-jump", {"view": first.id}))
         assert any(r.event.view == second.id for r in logged(api, ViewFocused))
         await until(lambda: view(api) is first)
 
@@ -111,5 +112,5 @@ async def test_follow_leaves_focus_where_the_submitted_run_put_it() -> None:
         assert d is not None
         channel = await agent(api, d)
         first, second = two_views(api)
-        payload(await channel.call("t_jump", {"view": first.id}))
+        payload(await channel.call("agent-t-jump", {"view": first.id}))
         assert view(api) is second

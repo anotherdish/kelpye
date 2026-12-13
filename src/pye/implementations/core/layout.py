@@ -17,7 +17,6 @@ from pye.interfaces.ui.view import (
     Anchor,
     AtCenter,
     AtCorner,
-    AtPosition,
     Container,
     Extent,
     Direction,
@@ -206,16 +205,20 @@ class LayoutImpl:
         _check_axis("height", height, max_height)
         self._check_anchor(anchor)
         b = self._check_buffer(buffer)
-        view = self._new_view(b, is_float=True, anchor=anchor, fixed_width=width, fixed_height=height,
-                              max_width=max_width, max_height=max_height, face=face)
-        self._floats.append(view)
+        view = next((f for f in reversed(self._floats) if f.buffer is b), None)
+        if view is None:
+            view = self._new_view(b, anchor=anchor, face=face)
+            self._floats.append(view)
+        view.anchor, view.face = anchor, face
+        view.fixed_width, view.fixed_height = width, height
+        view.max_width, view.max_height = max_width, max_height
         if focus:
             self.focus(view)
         self.core.invalidate()
         return view
 
     def _check_anchor(self, anchor: Anchor) -> None:
-        if not isinstance(anchor, (AtPosition, AtCorner, AtCenter)):
+        if not isinstance(anchor, (AtCorner, AtCenter)):
             raise TypeError(f"not an Anchor: {anchor!r}")
         target = anchor.view
         if target is None:
@@ -223,28 +226,6 @@ class LayoutImpl:
         view = self.core.clients.view(target)
         if view is None or not self.contains(view):
             raise ValueError(f"anchor View {target} isn't in this Layout")
-
-    def place(
-        self,
-        view: Any,
-        anchor: Anchor,
-        *,
-        width: Extent | None = None,
-        height: Extent | None = None,
-        max_width: int | None = None,
-        max_height: int | None = None,
-    ) -> None:
-        if view not in self._floats:
-            raise ValueError("not a float of this Layout")
-        _check_axis("width", width, max_width)
-        _check_axis("height", height, max_height)
-        self._check_anchor(anchor)
-        view.anchor = anchor
-        if width is not None or max_width is not None:
-            view.fixed_width, view.max_width = width, max_width
-        if height is not None or max_height is not None:
-            view.fixed_height, view.max_height = height, max_height
-        self.core.invalidate()
 
     # --- focus -----------------------------------------------------------------------
 
@@ -327,6 +308,8 @@ class LayoutImpl:
         return leaf
 
     def neighbor(self, view: Any, direction: Direction) -> ViewImpl | None:
+        if view in self._floats:
+            return self._history_view()
         step = 1 if direction in (Direction.RIGHT, Direction.DOWN) else -1
         node = self._tree_leaf(view)
         while node.parent is not None:

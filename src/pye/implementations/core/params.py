@@ -1,6 +1,6 @@
-"""Implements ``runtime.command.command_params``: the one place a Command
-function's parameters are classified, for runs (``commands.py``) and for
-the schema agents see (``plugins.agent.command_schema``).
+"""The one place a Command function's parameters are classified: at
+registration (``commands.py``), into ``CommandSpec.params``, which runs and
+the schema agents see (``plugins.agent.command_schema``) both read.
 """
 
 from __future__ import annotations
@@ -20,6 +20,11 @@ _BY_NAME = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_O
 
 
 def command_params(fn: Callable[..., Any]) -> tuple[CommandParam, ...]:
+    """``fn``'s parameters in order. Annotations resolve including names
+    local to the functions defining ``fn``, so call it while they run.
+    Raises ValueError if ``fn`` has no signature, or if an annotation that
+    names ``Ask`` can't be resolved, since its marker would be lost.
+    """
     try:
         sig = inspect.signature(fn)
     except (TypeError, ValueError) as e:

@@ -23,7 +23,6 @@ from pye.interfaces.runtime.agent import (
     AgentTool,
     AgentToolCalled,
     ToolContext,
-    tool_name,
     tool_spec,
 )
 from pye.interfaces.runtime.events import CommandInvoked, Event, EventId
@@ -37,6 +36,7 @@ from tests.unit.interfaces.harness import (
     Driver,
     EchoTool,
     agent,
+    allow_agents,
     async_test,
     core,
     logged,
@@ -79,27 +79,23 @@ async def attached(api: UserApi, d: Driver | None) -> AgentChannel:
     return await agent(api, d)
 
 
-# --- tool_name and tool_spec --------------------------------------------------------
+# --- tool_spec --------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [("agent-get-state", "get_state"), ("agent-git-blame", "git_blame"), ("agent-x", "x")],
-)
-def test_tool_name_drops_the_prefix_and_turns_dashes_into_underscores(name: str, expected: str) -> None:
-    assert tool_name(tool(name)) == expected
+def test_a_tool_is_advertised_by_its_own_name() -> None:
+    assert tool_spec(tool("agent-git-blame")).name == "agent-git-blame"
 
 
 @pytest.mark.parametrize("name", ["get-state", "agents-x", "x-agent-y"])
-def test_tool_name_refuses_a_name_without_the_prefix(name: str) -> None:
+def test_tool_spec_refuses_a_name_without_the_prefix(name: str) -> None:
     with pytest.raises(ValueError):
-        tool_name(tool(name))
+        tool_spec(tool(name))
 
 
 def test_tool_spec_carries_name_description_schema_and_read_only() -> None:
     props = {"q": {"type": "string"}}
     spec = tool_spec(tool("agent-t-find", schema=schema(props), read_only=True))
-    assert (spec.name, spec.description, spec.read_only) == ("t_find", "A test tool.", True)
+    assert (spec.name, spec.description, spec.read_only) == ("agent-t-find", "A test tool.", True)
     assert spec.input_schema == schema(props)
 
 
@@ -239,6 +235,7 @@ MARKS: list[str] = []
 
 def setup(api: UserApi) -> None:
     tooled(api)
+    allow_agents(api)
     for cls in (ActTool, ConfigTool, CloseTool):
         api.register_extension(cls)
     register(api, lambda: MARKS.append("mark"), "t-mark")
@@ -256,12 +253,12 @@ async def test_the_call_is_published_as_agent_tool_called_by_the_session() -> No
         channel = await attached(api, d)
         owner = await session_owner(api, channel)
         ActTool.causes = []
-        await channel.call("t_act", {})
+        await channel.call("agent-t-act", {})
         [cause] = ActTool.causes
         record = api.events.get(cause)
         assert record is not None and record.source == owner
         event = called(api, cause)
-        assert (event.tool, event.session) == ("t_act", owner)
+        assert (event.tool, event.session) == ("agent-t-act", owner)
         assert event.client == client(api).client_id and event.view == view(api).id
 
 
@@ -271,7 +268,7 @@ async def test_events_from_a_call_have_the_session_as_source_and_the_call_as_cau
         channel = await attached(api, d)
         owner = await session_owner(api, channel)
         ActTool.causes = []
-        await channel.call("t_act", {})
+        await channel.call("agent-t-act", {})
         [cause] = ActTool.causes
         [ping] = [r for r in logged(api, Ping) if r.event.n == 42]
         assert (ping.source, ping.cause) == (owner, cause)
@@ -283,7 +280,7 @@ async def test_command_runs_from_a_call_have_the_session_as_source_and_the_call_
         channel = await attached(api, d)
         owner = await session_owner(api, channel)
         ActTool.causes = []
-        await channel.call("t_act", {})
+        await channel.call("agent-t-act", {})
         [cause] = ActTool.causes
         [run] = [r for r in logged(api, CommandInvoked) if r.event.command == "t-mark"]
         assert (run.source, run.cause) == (owner, cause)
@@ -295,7 +292,7 @@ async def test_configuration_writes_from_a_tool_raise_configuration_refused() ->
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         ConfigTool.raised = []
-        await channel.call("t_config", {})
+        await channel.call("agent-t-config", {})
         assert ConfigTool.raised == [ConfigurationRefused, ConfigurationRefused]
         assert api.settings.get(TAB_WIDTH, GLOBAL) == TAB_WIDTH.default
 
@@ -310,8 +307,8 @@ async def test_a_call_is_profiled_as_agent_tool_name_owned_by_the_session_withou
         channel = await attached(api, d)
         owner = await session_owner(api, channel)
         api.profile.start()
-        await channel.call("t_echo", {"text": "arg-value-123"})
-        [span] = named(api, "agent.t_echo")
+        await channel.call("agent-t-echo", {"text": "arg-value-123"})
+        [span] = named(api, "agent.agent-t-echo")
         assert span.owner == owner
         assert "arg-value-123" not in repr(span.attrs)
         assert not any(key.endswith("text") for key, _ in span.attrs)
@@ -347,11 +344,11 @@ async def test_the_agent_log_is_a_read_only_core_buffer_of_the_calls() -> None:
     async with core(setup) as (api, d):
         assert d is not None
         channel = await attached(api, d)
-        await channel.call("t_echo", {"text": "logged-arg"})
+        await channel.call("agent-t-echo", {"text": "logged-arg"})
         buffer = await show_log(api, d, channel.label)
         assert buffer.read_only and buffer.owner == "core"
         text = str(buffer.text)
-        assert "t_echo" in text and "logged-arg" in text
+        assert "agent-t-echo" in text and "logged-arg" in text
 
 
 @pytest.mark.security
@@ -360,9 +357,9 @@ async def test_an_agent_session_cannot_close_its_agent_log() -> None:
     async with core(setup) as (api, d):
         assert d is not None
         channel = await attached(api, d)
-        await channel.call("t_echo", {})
+        await channel.call("agent-t-echo", {})
         buffer = await show_log(api, d, channel.label)
-        await channel.call("t_close", {"buffer": buffer.id})
+        await channel.call("agent-t-close", {"buffer": buffer.id})
         assert api.buffers.get(buffer.id) is not None
 
 
@@ -371,7 +368,7 @@ async def test_an_agent_log_entry_is_cut_to_log_entry_bytes() -> None:
     async with core(setup) as (api, d):
         assert d is not None
         channel = await attached(api, d)
-        await channel.call("t_echo", {"text": "x" * (3 * LOG_ENTRY_BYTES)})
+        await channel.call("agent-t-echo", {"text": "x" * (3 * LOG_ENTRY_BYTES)})
         text = str((await show_log(api, d, channel.label)).text)
         assert 0 < max(len(run) for run in re.findall("x+", text)) <= LOG_ENTRY_BYTES
 
@@ -381,7 +378,7 @@ async def test_the_agent_log_outlives_its_session() -> None:
     async with core(setup) as (api, d):
         assert d is not None
         channel = await attached(api, d)
-        await channel.call("t_echo", {})
+        await channel.call("agent-t-echo", {})
         buffer = await show_log(api, d, channel.label)
         await channel.close()
         await asyncio.sleep(0.05)
@@ -440,7 +437,7 @@ async def test_the_indicator_goes_away_with_the_session() -> None:
 
 
 AGENT_FACTS: list[Event] = [
-    AgentToolCalled(scope=GLOBAL, session="core:agent-1", tool="get_state"),
+    AgentToolCalled(scope=GLOBAL, session="core:agent-1", tool="agent-get-state"),
     AgentAttached(scope=GLOBAL, session="core:agent-1", label="agent:x#1"),
     AgentDetached(scope=GLOBAL, session="core:agent-1", reason="stopped"),
 ]

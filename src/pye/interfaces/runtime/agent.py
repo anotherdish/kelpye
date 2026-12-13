@@ -5,11 +5,13 @@ the Settings are ``core_settings.AGENT_FOCUS`` and ``AGENT_FEED_SIZE``.
 
 Attach (``Core.attach_agent``):
 
+- The Scope ``agent-attach`` (``runtime/agent_scopes.py``) decides: ``allow``
+  attaches without asking and without the facts below, ``deny`` refuses,
+  ``prompt`` asks as follows.
 - The core asks on the active Client with a prompt only the user's own
-  typing can answer, with the candidates "yes" and "no": "no" selected first; keys from ``Keyboard.feed`` and
-  ``ClientContext.submit`` dropped; any Agent Session's change to it
-  answering no; accepting doing nothing until one second after it appears
-  or last changed. If that Client already has an active prompt, the attach
+  typing can answer (``answerer=USER``, ``ui/prompt.py``), with the
+  candidates "yes" and "no": "no" selected first; accepting doing nothing
+  until one second after it appears or last changed. If that Client already has an active prompt, the attach
   is refused.
 - Beside the prompt, a core-owned Floating View shows ``AgentHello.name``
   and ``version`` followed by "(self-reported)", and every ``Peer`` fact
@@ -22,11 +24,12 @@ Sessions:
 
 - An approved session is the core's sub-owner ``core:agent-<n>`` (``n``
   counts up for the core's life) with the Owner Label
-  ``agent:<name>#<n>``. It can do anything in the Runtime. It can't change
-  the running Configuration (``ConfigurationRefused``): it can edit config
-  files, but they take effect only through a Reload, and its
-  ``reload-config`` waits for the user's approval, whose prompt lists the
-  config files changed since the last load.
+  ``agent:<name>#<n>``. What it may do is decided by Agent Scopes
+  (``runtime/agent_scopes.py``). It can't change the running Configuration
+  (``ConfigurationRefused``), even through ``agent-python-eval``: it can
+  edit config files, which take effect only through ``reload-config``,
+  whose ask lists the config files changed since the last load; its
+  refusal is a ``ScopeDenied`` that is also a ``ConfigurationRefused``.
 - The core owns the session, so it survives a Reload. Calls start only
   while no Reload is running. A call in progress when its tool's Plugin
   unloads finishes on the old code and its result is still returned. The
@@ -38,6 +41,7 @@ Sessions:
   its indicator: a core-owned Floating View at the top-right corner
   labelled with the session's Owner Label. Closing it while the session
   is attached reopens it.
+- The indicator also lists the Scopes the session holds for the session.
 - ``agent-stop`` (``STOP_COMMAND``) ends a session, chosen from those
   attached; an Agent Session may stop only itself.
 - ``show-agent-log`` (``LOG_COMMAND``) opens a session's Agent Log
@@ -45,31 +49,37 @@ Sessions:
   when there is more than one: a listed Buffer, read-only, owned by the core, and kept after the
   session ends until the user closes it. An Agent Session can't close it.
   Each entry is one call's tool, arguments and result, each cut to
-  ``LOG_ENTRY_BYTES``, with images written as ``[image <type> <bytes>]``.
+  ``LOG_ENTRY_BYTES``, with images written as ``[image <type> <bytes>]``
+  and the call's allowed Scope checks listed; or one Agent Scope prompt or
+  deny (``runtime/agent_scopes.py``).
 
 Tools. Every tool is an ``AgentTool`` Extension class, which any Plugin can
 register. The core advertises every registered one whose
 ``<extension name>.enabled`` is true, so a tool needs no further wiring and
-goes away when its Plugin unloads. While no tool is enabled, attaches are
-refused. Tools are listed in registration order. The tool name comes
-from the Extension name (``tool_name``):
-``agent-get-state`` is ``get_state``, ``agent-git-blame`` is ``git_blame``.
+goes away when its Plugin unloads, except tools whose Scope is ``deny``.
+While no tool is advertised, attaches are refused. Tools are listed in
+registration order. The tool name is the Extension name, verbatim:
+``agent-get-state``, which is also its Scope.
 
 Each call:
 
 1. Its arguments are checked (``ui.agent.check_args``).
 2. If the tool ``targets``, ``client`` and ``view`` are resolved.
-3. Acting as the session, the core publishes ``AgentToolCalled`` and runs
+3. Its Scope is checked (``runtime/agent_scopes.py``); a ``prompt`` waits for
+   the user's answer, and a refusal is the call's error result.
+4. Acting as the session, the core publishes ``AgentToolCalled`` and runs
    the tool with that Event as the Cause in effect. So every Event, edit
    and Command run it leads to has the session as ``source`` and the call
    as its Cause.
-4. While profiling, the call is the Span ``agent.<tool name>`` (e.g.
-   ``agent.get_state``), owned by the session, with no arguments recorded.
-5. It is written to the Agent Log.
+5. While profiling, the call is the Span ``agent.<tool name>`` (e.g.
+   ``agent.agent-get-state``), owned by the session, with no arguments recorded.
+6. It is written to the Agent Log.
 
 Targets. When ``targets`` is set, the core adds two optional arguments:
 ``client`` (a ClientId; default: the Client holding ``view``, else the
 active Client) and ``view`` (a ViewId; default: that Client's active View).
+
+Agent Scopes (``runtime/agent_scopes.py``) decide what a session may do.
 
 Redaction:
 
@@ -118,7 +128,8 @@ NO_ARGS: JsonObject = {"type": "object", "properties": {}, "additionalProperties
 @dataclass(frozen=True, slots=True)
 class AgentSessionInfo:
     """One attached session. ``owner`` is the ``source`` of everything it
-    does. ``name`` and ``version`` are self-reported.
+    does. ``name`` and ``version`` are self-reported. ``grants`` are the
+    Scopes it holds for the session (``runtime/agent_scopes.py``).
     """
 
     owner: str  # "core:agent-3"
@@ -127,6 +138,7 @@ class AgentSessionInfo:
     version: str
     peer: Peer | None
     attached_at: float  # time.time()
+    grants: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +191,17 @@ class AgentDetached(AgentEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class AgentScopeChanged(AgentEvent):
+    """The user's answer to a Scope ask, or a revoke (``runtime/agent_scopes.py``).
+    A session's grants ending with it publish nothing beyond
+    ``AgentDetached``.
+    """
+
+    agent_scope: str  # the Agent Scope's name; ``scope`` is the Event's
+    change: Literal["no", "once", "session", "revoked"]
+
+
+@dataclass(frozen=True, kw_only=True)
 class AgentToolCalled(AgentEvent):
     """One tool call, the Cause of everything the call does. It carries no
     arguments, which can hold Buffer text; those are in the Agent Log.
@@ -220,15 +243,19 @@ class AgentToolConfig:
 class AgentTool(Extension):
     """An operation Agent Sessions can call (see the module docstring).
 
-    - ``name`` is the Extension name: ``agent-<plugin>-<what>`` by
-      convention (the bundled ones are ``agent-<what>``).
+    - ``name`` is the Extension name, the tool name and the Scope:
+      ``agent-<plugin>-<what>`` by convention (the bundled ones are
+      ``agent-<what>``). A Command of the same name refuses registration.
+    - ``consequence`` is its Scope's one line for the ask
+      (``agent_scopes.HasScope``); the default is the first line of
+      ``description``. ``register_extension`` raises ValueError for one
+      past ``MAX_CONSEQUENCE`` or with a control character.
     - ``input_schema`` follows ``ui.agent.check_schema`` and doesn't
       declare ``client`` or ``view`` while ``targets`` is set.
     - ``read_only`` is advertised to the agent host and isn't enforced.
 
     ``register_extension`` builds ``tool_spec(cls)`` and raises its
-    ValueError: a name not starting ``agent-`` or not giving a valid tool
-    name, a missing or too long ``description``, a schema failing
+    ValueError: a name not starting ``agent-``, a missing or too long ``description``, a schema failing
     ``check_schema``, or a declared ``client``/``view``.
     ``PluginApi.add_rule`` with an ``ActivationRule`` for an AgentTool, and
     ``Registrar.attach`` of one, raise TypeError.
@@ -244,6 +271,7 @@ class AgentTool(Extension):
     input_schema: ClassVar[JsonObject] = NO_ARGS
     read_only: ClassVar[bool] = False
     targets: ClassVar[bool] = True
+    consequence: ClassVar[str] = ""  # "": the first line of ``description``
     Config: ClassVar[type] = AgentToolConfig
 
     @abstractmethod
@@ -258,16 +286,6 @@ class AgentTool(Extension):
         """Never called: Agent Tools aren't attached to Scopes."""
 
 
-def tool_name(cls: type[AgentTool]) -> str:
-    """``get_state`` for ``agent-get-state``. One-to-one, since Extension
-    names have no ``_``. Raises ValueError if the name doesn't start with
-    ``agent-``.
-    """
-    if not cls.name.startswith(TOOL_PREFIX):
-        raise ValueError(f"an AgentTool's name starts with {TOOL_PREFIX!r}: {cls.name!r}")
-    return cls.name.removeprefix(TOOL_PREFIX).replace("-", "_")
-
-
 def tool_spec(cls: type[AgentTool]) -> ToolSpec:
     """The advertised form of ``cls``, with ``client`` and ``view`` added to
     its schema when ``targets`` is set. Raises ValueError as described for
@@ -280,6 +298,6 @@ def tool_spec(cls: type[AgentTool]) -> ToolSpec:
 
 __all__ = [
     "LOG_COMMAND", "LOG_ENTRY_BYTES", "MAX_WAIT_SECONDS", "NO_ARGS", "STOP_COMMAND", "TOOL_PREFIX",
-    "AgentAttached", "AgentDetached", "AgentEvent", "AgentSessionInfo", "AgentTool", "AgentToolCalled",
-    "AgentToolConfig", "EventFeed", "FeedPage", "ToolContext", "tool_name", "tool_spec",
+    "AgentAttached", "AgentDetached", "AgentEvent", "AgentScopeChanged", "AgentSessionInfo", "AgentTool",
+    "AgentToolCalled", "AgentToolConfig", "EventFeed", "FeedPage", "ToolContext", "tool_spec",
 ]

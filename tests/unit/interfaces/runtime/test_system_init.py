@@ -22,7 +22,7 @@ from pye_core_plugins import EditingPlugin, WhichKeyPlugin
 from tests.unit.interfaces.harness import async_test, core
 
 GLOBAL = (USER, DEFAULT)
-BUNDLED = {"editing", "evil", "which-key", "completion", "findandpick"}
+BUNDLED = {"editing", "evil", "which-key", "completion", "findandpick", "image"}
 
 
 @async_test

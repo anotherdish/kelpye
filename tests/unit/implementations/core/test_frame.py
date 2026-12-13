@@ -17,7 +17,7 @@ from pye.interfaces.ui.client import CursorShape, ResolvedStyle
 from pye.interfaces.ui.decoration import EmbedBlock, GutterMark, Placement, Span, VirtualText
 from pye.interfaces.ui.embed import Asset, EmbedInstance, Page
 from pye.interfaces.ui.style import Style, StyledRun
-from pye.interfaces.ui.view import AtCorner, AtPosition, Corner, Direction, Mode
+from pye.interfaces.ui.view import AtCorner, Corner, Direction, Mode
 from tests.unit.implementations.core.presentation_helpers import (
     bar_texts,
     client,
@@ -439,22 +439,17 @@ async def test_floats_are_sized_from_content_and_anchored() -> None:
         pop = api.buffers.create("pop", text="hello\nworld!!", listed=False)
         layout = d_layout(api)
         corner = layout.float(pop, AtCorner(Corner.TOP_RIGHT), max_width=40, max_height=10)
-        at = layout.float(pop, AtPosition(v.id, P(2, 3)), max_width=40, max_height=10)
-        hidden = layout.float(pop, AtPosition(v.id, P(29, 0)), max_width=40, max_height=10)
         frame = await d.refresh()
         floats = {vf.view: vf for vf in frame.floats}
         c = floats[corner.id].area
         assert (c.top, c.left, c.width, c.height) == (0, 73, 7, 2)
-        a = floats[at.id].area
-        assert (a.top, a.left) == (3, 3)
-        assert hidden.id not in floats  # its position is off screen
         assert [text(line) for line in floats[corner.id].lines] == ["hello", "world!!"]
 
 
 @async_test
 async def test_floats_use_the_gutters_of_the_frame_that_draws_them() -> None:
     # Gutters come from Decorations collected while the Frame is built; a
-    # float's width and a position anchor must use that Frame's gutters.
+    # float's width must use that Frame's gutters.
     async with client() as (api, d):
         v, b = await showing(api, d, "\n".join("x" * 10 for _ in range(30)))
         pop = api.buffers.create("pop", text="hello\nworld!!", listed=False)
@@ -463,7 +458,6 @@ async def test_floats_use_the_gutters_of_the_frame_that_draws_them() -> None:
         api.decoration_layer(b, "marks").replace([GutterMark(0, StyledRun("ab"))], version=b.version)
         api.decoration_layer(pop, "marks").replace([GutterMark(1, StyledRun("cd"))], version=pop.version)
         corner = layout.float(pop, AtCorner(Corner.TOP_RIGHT), max_width=40, max_height=10)
-        at = layout.float(pop, AtPosition(v.id, P(2, 3)), max_width=40, max_height=10)
         frame = await d.refresh()
         floats = {vf.view: vf for vf in frame.floats}
         c = floats[corner.id]
@@ -471,7 +465,6 @@ async def test_floats_use_the_gutters_of_the_frame_that_draws_them() -> None:
         assert [text(line) for line in c.lines] == ["hello", "world!!"]
         assert [gutter(line) for line in c.lines] == ["  ", "cd"]
         assert view_frame(frame, v.id).gutter_width == 2
-        assert (floats[at.id].area.top, floats[at.id].area.left) == (3, 5)
 
 
 @async_test

@@ -57,12 +57,12 @@ def test_agent_hello_refuses_a_long_or_unprintable_version(version: str) -> None
 # --- ToolSpec ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["a", "get_state", "x9", "a" * 64])
-def test_tool_spec_accepts_a_snake_case_name(name: str) -> None:
+@pytest.mark.parametrize("name", ["a", "agent-get-state", "x9", "a" * 64])
+def test_tool_spec_accepts_an_agent_tool_name(name: str) -> None:
     assert ToolSpec(name, "d", SCHEMA).name == name
 
 
-@pytest.mark.parametrize("name", ["", "Get", "9a", "_a", "get-state", "a" * 65, "a.b", "a b"])
+@pytest.mark.parametrize("name", ["", "Get", "9a", "-a", "a" * 65, "a.b", "a b", "get_state"])
 def test_tool_spec_refuses_a_bad_name(name: str) -> None:
     with pytest.raises(ValueError):
         ToolSpec(name, "d", SCHEMA)

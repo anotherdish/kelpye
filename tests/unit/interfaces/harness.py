@@ -21,13 +21,15 @@ import inspect
 import os
 import shutil
 import tempfile
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, ClassVar
 
+from pye.interfaces.core_settings import AGENT_SCOPES
 from pye.interfaces.hosts.location import Location
 from pye.interfaces.runtime.agent import AgentAttached, AgentTool, ToolContext
+from pye.interfaces.runtime.agent_scopes import Policy
 from pye.interfaces.runtime.command import CommandContext, command, mark_of
 from pye.interfaces.runtime.events import Event, EventRecord
 from pye.interfaces.runtime.plugin import PluginApi, UserApi
@@ -343,6 +345,17 @@ class EchoTool(AgentTool):
         return ToolResult.json(dict(args))
 
 
+TEST_SCOPES: Mapping[str, Policy] = {"agent-*": "allow", "t-*": "allow", "agent-attach": "prompt"}
+"""``agent.scopes`` entries for tests whose subject isn't Agent Scopes:
+Agent Tools and ``t-`` Commands run; attaching still asks."""
+
+
+def allow_agents(api: UserApi, *exact: str) -> None:
+    """Merge ``TEST_SCOPES``, and allow for each of ``exact`` (beating an
+    exact key ``system_init`` sets), into ``agent.scopes``, from a ``setup``."""
+    api.values.update(AGENT_SCOPES, {**TEST_SCOPES, **dict.fromkeys(exact, "allow")})
+
+
 def tooled(api: UserApi) -> None:
     """``editing`` plus ``EchoTool``, so an Agent Session may attach."""
     editing(api)
@@ -367,8 +380,10 @@ async def asked(api: PluginApi, attach: asyncio.Task[Any]) -> None:
 
 
 async def approve(driver: Driver) -> None:
-    """Answer the attach prompt yes, by the user's own typing."""
-    await driver.type("y")
+    """Answer the attach prompt yes, or an Agent Scope prompt once, by the
+    user's own typing: "e" leaves "yes" of no/yes, and "once" first of
+    no/once/for this session."""
+    await driver.type("e")
     await asyncio.sleep(APPROVAL_DELAY)
     await driver.press("RET")
 
@@ -399,3 +414,60 @@ async def session_owner(api: PluginApi, channel: AgentChannel) -> str:
             await asyncio.sleep(0.001)
 
     return await asyncio.wait_for(poll(), 5)
+
+
+async def deny(driver: Driver) -> None:
+    """Answer an attach or Agent Scope prompt no, by the user's own
+    typing: "no" is selected first, and accepting waits out the delay.
+    """
+    await asyncio.sleep(APPROVAL_DELAY)
+    await driver.press("RET")
+
+
+async def prompted(api: PluginApi) -> None:
+    """Wait until the active Client shows a prompt."""
+
+    async def poll() -> None:
+        while True:
+            client = api.active_client()
+            if client is not None and client.prompt.active is not None:
+                return
+            await asyncio.sleep(0.001)
+
+    await asyncio.wait_for(poll(), 5)
+
+
+def screen(driver: Driver) -> str:
+    """Every line the newest Frame draws: Views, Floating Views, their mode
+    lines and the Echo Area, joined with newlines.
+    """
+    assert driver.frame is not None
+    lines: list[str] = []
+    for vf in (*driver.frame.views, *driver.frame.floats, driver.frame.echo):
+        lines.extend("".join(r.text for r in line.runs) for line in vf.lines)
+        if vf.mode_line is not None:
+            lines.append("".join(r.text for r in vf.mode_line))
+    return "\n".join(lines)
+
+
+def isolate_state(monkeypatch: Any, tmp_path: Path) -> Path:
+    """Point ``XDG_STATE_HOME`` at a fresh directory under ``tmp_path``, so
+    nothing the core keeps across restarts (e.g. Python Shell history)
+    touches the user's own. Returns it.
+    """
+    state = tmp_path / "state"
+    state.mkdir(exist_ok=True)
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    return state
+
+
+def no_installed_plugins(monkeypatch: Any) -> None:
+    """List no installed Plugins, so a Reload imports no package again."""
+    import importlib.metadata
+
+    real = importlib.metadata.entry_points
+
+    def entry_points(**kw: Any) -> Any:
+        return importlib.metadata.EntryPoints([]) if kw.get("group") == "pye.plugins" else real(**kw)
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", entry_points)

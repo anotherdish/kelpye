@@ -810,3 +810,74 @@ async def test_labelled_source_run_is_attended() -> None:
         with agent.acting():
             await api.commands.run("t-noop")
         assert seen == [("user:agent", False)]
+
+
+# --- Agent Scopes: consequence and chosen ------------------------------------------------
+
+
+@async_test
+async def test_spec_consequence_is_the_marks() -> None:
+    async with core(attach=False) as (api, _):
+
+        @command("t-delete", consequence="delete the file at the path given")
+        def f() -> None:
+            """Delete a file."""
+
+        api.register_command(f)
+        spec = api.commands.get("t-delete")
+        assert spec is not None and spec.consequence == "delete the file at the path given"
+
+
+@async_test
+async def test_spec_consequence_defaults_to_the_docs_first_line() -> None:
+    async with core(attach=False) as (api, _):
+
+        @command("t-delete")
+        def f() -> None:
+            """Delete a file.
+
+            More about it.
+            """
+
+        api.register_command(f)
+        spec = api.commands.get("t-delete")
+        assert spec is not None and spec.consequence == "Delete a file."
+
+
+@async_test
+async def test_register_command_rejects_a_parameter_named_chosen() -> None:
+    @command("t-bad")
+    def bad(chosen: bool = False) -> None:
+        pass
+
+    async with core(attach=False) as (api, _):
+        with pytest.raises(ValueError):
+            api.register_command(bad)
+        assert api.commands.get("t-bad") is None
+
+
+@async_test
+async def test_chosen_is_not_an_argument_of_the_command() -> None:
+    async with core(attach=False) as (api, _):
+
+        def f(ctx: CommandContext) -> str:
+            return "ran"
+
+        register(api, f, "t-plain")
+        assert await api.commands.run("t-plain", chosen=True) == "ran"
+        [invoked] = [r.event for r in logged(api, CommandInvoked) if r.event.command == "t-plain"]
+        assert "chosen" not in dict(invoked.args)
+
+
+@async_test
+async def test_a_chosen_nested_run_by_the_user_runs_unchecked() -> None:
+    async with core(attach=False) as (api, _):
+        ran: list[str] = []
+        register(api, lambda: ran.append("inner"), "t-inner")
+
+        async def outer() -> None:
+            await api.commands.run("t-inner", chosen=True)
+
+        register(api, outer, "t-outer")
+        await api.commands.run("t-outer")
+        assert ran == ["inner"]

@@ -81,12 +81,7 @@ class ViewImpl:
         *,
         opener: Owner | None,
         prompt: bool = False,
-        is_float: bool = False,
         anchor: Anchor | None = None,
-        fixed_width: Extent | None = None,
-        fixed_height: Extent | None = None,
-        max_width: int | None = None,
-        max_height: int | None = None,
         face: str = "float",
     ) -> None:
         self.core = core
@@ -94,14 +89,13 @@ class ViewImpl:
         self._id = ViewId(f"v{next(_ids)}")
         self.opener = opener
         self.is_prompt = prompt
-        self.is_float = is_float
         self.anchor = anchor
         # A float's size on each axis: fixed (``width``/``height``), or fitting
         # its content up to ``max_*`` (None: the screen). See ``Layout.float``.
-        self.fixed_width = fixed_width
-        self.fixed_height = fixed_height
-        self.max_width = max_width
-        self.max_height = max_height
+        self.fixed_width: Extent | None = None
+        self.fixed_height: Extent | None = None
+        self.max_width: int | None = None
+        self.max_height: int | None = None
         self.face = face
         self.closed = False
         self.untrack_opener: Callable[[], None] = lambda: None

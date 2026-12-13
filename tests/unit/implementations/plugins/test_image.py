@@ -1,0 +1,51 @@
+"""The bundled ``image`` Plugin, driven by an Agent Session the way an agent
+uses it: describe ``show-image`` and run it with ``path``; its View gets ``q``.
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from pye.interfaces.runtime.plugin import UserApi
+from pye.interfaces.ui.agent import TextContent, ToolResult
+from pye.interfaces.ui.keymap import Bound, parse_keys
+from tests.unit.interfaces.harness import agent, allow_agents, async_test, core
+from tests.unit.interfaces.ui.test_read_embed import PNG
+
+
+def setup(api: UserApi) -> None:
+    api.system_init()
+    allow_agents(api, "show-image")
+
+
+def payload(result: ToolResult) -> Any:
+    assert not result.is_error, result
+    first = result.content[0]
+    assert isinstance(first, TextContent)
+    return json.loads(first.text)
+
+
+@async_test
+async def test_an_agent_sees_and_passes_show_image_arguments() -> None:
+    async with core(setup) as (api, d):
+        assert d is not None
+        channel = await agent(api, d)
+        schema = payload(await channel.call("agent-describe-command", {"command": "show-image"}))["input_schema"]
+        assert schema["properties"] == {
+            "path": {"type": "string"}, "where": {"type": "string"}, "side": {"type": "string"}}
+        assert "required" not in schema  # path left out is asked on the Client
+
+        with tempfile.TemporaryDirectory() as tmp:
+            png = Path(tmp) / "t.png"
+            png.write_bytes(PNG)
+            got = payload(await channel.call("agent-run-command", {"command": "show-image", "args": {"path": str(png)}}))
+            assert got["outcome"] == "completed", got
+
+        state = payload(await channel.call("agent-get-state", {}))
+        assert "Agent Session" not in (state["clients"][0].get("echo") or "")
+        image = next(v for v in api.clients()[0].layout.floats() if v.buffer.name == "*image: t.png*")
+        q = api.keys.resolve(parse_keys("q"), image.scope, "normal")
+        assert isinstance(q, Bound) and (q.command, q.owner) == ("close-view", "image:keys")

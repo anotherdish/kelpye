@@ -197,7 +197,8 @@ class PluginManager:
             self.notice = f"init.py failed; see {INIT_REPORT}"
         self._hashes = self._config_hashes(rule)
         libraries.track(rule, sys.modules)
-        report = InitReport("startup", outcome, plugins=tuple(self._enabled), error=error)
+        report = InitReport("startup", outcome, plugins=tuple(self._enabled), error=error,
+                            unknown_scopes=tuple(self.core.agent_scopes.unknown_keys()))
         self._publish(report, client=None, show=not report.ok)
         return report
 
@@ -216,6 +217,7 @@ class PluginManager:
             raise RuntimeError("reload-config is already running")
         self._reloading = True
         self.idle.clear()
+        self.core.agents.withdraw_asks()  # an answer would be for a provider the Reload replaces
         return self.core.spawn_detached(self._run_reload(asked_by, approved_by, client), name="reload-config")
 
     async def _run_reload(self, asked_by: str, approved_by: str | None, client: ClientState | None) -> InitReport:
@@ -226,6 +228,7 @@ class PluginManager:
                     span.set_core("pye.reload.approved_by", approved_by)
                 report = await self._reload(asked_by, approved_by)
             self._publish(report, client=client, show=True)
+            self.core.python.reloaded()
             await self.core.bus.drain()
             return report
         finally:
@@ -241,7 +244,8 @@ class PluginManager:
         def report(outcome: Outcome, **fields: Any) -> InitReport:
             return InitReport("reload", outcome, plugins=tuple(self._enabled), asked_by=asked_by,
                               approved_by=approved_by, restart=restart,
-                              sessions=tuple(s.label for s in self.core.agents.sessions), **fields)
+                              sessions=tuple(s.label for s in self.core.agents.sessions),
+                              unknown_scopes=tuple(self.core.agent_scopes.unknown_keys()), **fields)
 
         # Load: the new code is imported while the old still runs.
         with tracer.span("reload.load", owner="core"):

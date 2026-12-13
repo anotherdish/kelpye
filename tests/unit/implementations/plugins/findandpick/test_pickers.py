@@ -3,6 +3,7 @@ directly against a core with the shipped system-init.py."""
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -17,7 +18,9 @@ from pye.interfaces.plugins.findandpick import Entry, FindContext, FindOptions, 
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.text.selection import SelectionSet
 from pye.interfaces.text.text import Position
+from pye.interfaces.ui.prompt import USER
 from pye_core_plugins import (
+    AgentScopesPicker,
     BuffersPicker,
     CommandsPicker,
     CompletionPlugin,
@@ -31,7 +34,8 @@ from pye_core_plugins import (
     RegistersPicker,
     SettingsPicker,
 )
-from tests.unit.interfaces.harness import Driver, async_test, core, edit, view
+from tests.unit.interfaces.harness import Driver, agent, async_test, core, edit, session_owner, view
+from tests.unit.interfaces.ui.ui_helpers import until
 
 needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
 
@@ -122,6 +126,7 @@ async def test_commands_keymaps_and_settings_show_provenance(tmp_path: Path) -> 
         assert commands["find-file"].detail.endswith("[SPC f F]")
         doc = make(CommandsPicker).preview(commands["find-file"], ctx)
         assert doc is not None and doc.text is not None and "Provided by editing" in doc.text
+        assert "Defined at " in doc.text and "editing/implementations/commands.py:434" in doc.text
         keys = {e.value[0]: e for e in await found(make(KeymapsPicker), ctx)}
         assert keys["SPC f F"].value[1] == "find-file"
         assert "user" in keys["SPC f F"].detail and "system-init.py" in keys["SPC f F"].detail
@@ -176,3 +181,46 @@ async def test_evil_pickers_are_unavailable_without_evil(tmp_path: Path) -> None
         with pytest.raises(ValueError, match="isn't available"):
             await api.commands.run("findandpick", picker="marks", unattended=True)
 
+
+
+@async_test
+async def test_agent_scopes_lists_policy_and_holders_and_revokes_but_not_for_an_agent(tmp_path: Path) -> None:
+    async with ready(tmp_path) as (api, d, ctx):
+        channel = await agent(api, d)
+        owner = await session_owner(api, channel)
+        picker = make(AgentScopesPicker)
+        entries = {e.value: e for e in await found(picker, ctx)}
+        assert {"agent-attach", "agent-python-eval", "save-buffer", "insert-text"} <= set(entries)
+        assert entries["insert-text"].detail.startswith("allow by 'insert-text'")
+        assert entries["save-buffer"].detail.startswith("prompt by '*'")
+        api.grant(owner, "agent-python-eval")
+        entries = {e.value: e for e in await found(picker, ctx)}
+        assert f"held by {channel.label}" in entries["agent-python-eval"].detail
+        sub = api.child("t-agent", agent_session=True)
+        with sub.acting(), pytest.raises(PermissionError):
+            await picker.act("default", [entries["agent-python-eval"]], ctx)
+        assert all(s.grants == {"agent-python-eval"} for s in api.agent_sessions())
+        assert await picker.act("default", [entries["agent-python-eval"]], ctx) is True
+        assert all(not s.grants for s in api.agent_sessions())
+
+
+@pytest.mark.security
+@async_test
+async def test_agent_scopes_picked_by_the_user_revokes_and_by_an_agents_keys_doesnt(tmp_path: Path) -> None:
+    async with ready(tmp_path) as (api, d, ctx):
+        channel = await agent(api, d)
+        api.grant(await session_owner(api, channel), "agent-python-eval")
+        client = api.active_client()
+        assert client is not None
+        task = asyncio.create_task(api.commands.run("findandpick", view=ctx.view, picker="agent-scopes"))
+        await until(lambda: client.prompt.active is not None and bool(client.prompt.active.candidates))
+        assert client.prompt.active is not None and client.prompt.active.answerer == USER
+        await d.type("agent-python-eval")
+        await channel.call("agent-send-keys", {"keys": "RET"})  # dropped: only the user's typing answers
+        await channel.call("agent-run-command", {"command": "prompt-accept"})  # dropped too
+        await asyncio.sleep(0.05)
+        assert not task.done() and client.prompt.active is not None
+        assert all(s.grants for s in api.agent_sessions())
+        await d.press("RET")
+        await until(lambda: all(not s.grants for s in api.agent_sessions()))
+        task.cancel()

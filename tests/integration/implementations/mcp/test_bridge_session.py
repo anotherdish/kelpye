@@ -32,7 +32,16 @@ from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.ui.agent import JsonObject, ToolResult
 from pye.interfaces.ui.client import Core, connect, start_core
 from pye.interfaces.ui.client import serve as serve_core
-from tests.unit.interfaces.harness import APPROVAL_DELAY, HELLO, Driver, approve, async_test, logged, tooled
+from tests.unit.interfaces.harness import (
+    APPROVAL_DELAY,
+    HELLO,
+    Driver,
+    allow_agents,
+    approve,
+    async_test,
+    logged,
+    tooled,
+)
 
 SLOW: list[str] = []
 
@@ -68,6 +77,7 @@ async def pye() -> AsyncIterator[Pye]:
     async def init(api: UserApi) -> None:
         apis.append(api)
         tooled(api)
+        allow_agents(api)
         api.register_extension(SlowTool)
 
     core = await start_core(config_dir=None, init=init)
@@ -134,7 +144,7 @@ def text(result: types.CallToolResult) -> str:
 async def test_tools_appear_on_approval_and_calls_reach_the_core() -> None:
     async with pye() as p, bridged(p.socket) as b:
         assert (await b.session.list_tools()).tools == []
-        waiting = await b.session.call_tool("t_echo", {"text": "x"})
+        waiting = await b.session.call_tool("agent-t-echo", {"text": "x"})
         assert waiting.is_error and text(waiting) == WAITING
 
         await until_asked(p.api)
@@ -142,14 +152,14 @@ async def test_tools_appear_on_approval_and_calls_reach_the_core() -> None:
         await asyncio.wait_for(b.changed.wait(), 5)
 
         tools = {t.name: t for t in (await b.session.list_tools()).tools}
-        assert set(tools) == {"t_echo", "t_slow"}
-        echo = tools["t_echo"]
+        assert set(tools) == {"agent-t-echo", "agent-t-slow"}
+        echo = tools["agent-t-echo"]
         assert echo.annotations is not None and echo.annotations.read_only_hint is True
         assert echo.input_schema["properties"]["text"] == {"type": "string"}
 
-        result = await b.session.call_tool("t_echo", {"text": "héllo"})
+        result = await b.session.call_tool("agent-t-echo", {"text": "héllo"})
         assert not result.is_error and json.loads(text(result)) == {"text": "héllo"}
-        bad = await b.session.call_tool("t_echo", {"nope": 1})
+        bad = await b.session.call_tool("agent-t-echo", {"nope": 1})
         assert bad.is_error
 
         [attached] = logged(p.api, AgentAttached)
@@ -169,13 +179,13 @@ async def test_cancelling_an_mcp_request_cancels_the_tool_call() -> None:
         await approve(p.driver)
         await asyncio.wait_for(b.changed.wait(), 5)
         with anyio.move_on_after(0.5):
-            await b.session.call_tool("t_slow", {})
+            await b.session.call_tool("agent-t-slow", {})
         for _ in range(500):
             if SLOW == ["started", "cancelled"]:
                 break
             await asyncio.sleep(0.01)
         assert SLOW == ["started", "cancelled"]
-        result = await b.session.call_tool("t_echo", {})
+        result = await b.session.call_tool("agent-t-echo", {})
         assert not result.is_error
 
 

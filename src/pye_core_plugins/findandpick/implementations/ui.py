@@ -129,7 +129,7 @@ class PickerUI:
         with self.owner.acting():
             if placed != self.placed and self.alive(self.preview):
                 anchor, w, h = self._preview_place(placed)
-                self.layout.place(self.preview, anchor, width=w, height=h)
+                self.layout.float(self.preview.buffer, anchor, width=w, height=h, face="findandpick")
                 self.placed = placed
             height = self.results.height or 20
             width = self.results.width or 80

@@ -21,6 +21,7 @@ from pye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
 from pye.interfaces.config.settings import Setting, Settings, SettingValues
 from pye.interfaces.runtime import agent as _agent
 from pye.interfaces.runtime import events as _events
+from pye.interfaces.runtime import python as _python
 from pye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
 from pye.interfaces.runtime.events import Callback, Event, EventId, EventRecord, Subscription
 from pye.interfaces.runtime.extension import ActivationRule, Extension
@@ -34,16 +35,18 @@ from pye.interfaces.ui.keymap import Keymap, KeyResolver, check_key_state
 from pye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
+    from pye.implementations.core.agent_scopes import AgentScopesImpl
     from pye.implementations.core.core import Core
     from pye.interfaces.hosts.host import Host, HostFactory
     from pye.interfaces.hosts.location import HostId
     from pye.interfaces.hosts.workspace import Workspaces
     from pye.interfaces.runtime.agent import AgentSessionInfo
+    from pye.interfaces.runtime.python import PythonShell
 
 _FAMILY_BASES = (Event, _events.BufferEvent, _events.ViewEvent, _events.HostEvent)
 CORE_FACTS: tuple[type[Event], ...] = tuple(
     cls
-    for module in (_events, _agent)
+    for module in (_events, _agent, _python)
     for cls in vars(module).values()
     if isinstance(cls, type)
     and issubclass(cls, Event)
@@ -53,7 +56,7 @@ CORE_FACTS: tuple[type[Event], ...] = tuple(
 """Event classes only the core publishes (``Registrar.emit``)."""
 
 _PLUGIN_SPAN = re.compile(r"[a-z0-9.-]{1,64}")
-"""``Registrar.span``'s names; the core's own may also hold ``_`` (``agent.get_state``)."""
+"""``Registrar.span``'s names; the core's own may also hold ``_``."""
 
 
 def check_emittable(event: Event) -> None:
@@ -276,6 +279,20 @@ class PluginApiImpl(RegistrarImpl):
 
     def agent_sessions(self) -> Sequence[AgentSessionInfo]:
         return [s.info for s in self._core.agents.sessions]
+
+    @property
+    def agent_scopes(self) -> AgentScopesImpl:
+        return self._core.agent_scopes
+
+    def grant(self, session: str, scope: str) -> None:
+        self._core.agent_scopes.grant(session, scope)
+
+    def revoke(self, session: str, scope: str) -> None:
+        self._core.agent_scopes.revoke(session, scope)
+
+    @property
+    def python(self) -> PythonShell:
+        return self._core.python
 
     async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:
         return await self._core.embeds.snapshot(instance)

@@ -90,9 +90,11 @@ class Page:
     and keeps nothing between loads. It has no network access and can't
     navigate, open windows, download, ask for permissions or show dialogs.
 
-    - ``scripts``: run the Page's scripts. Each instance then has a message
-      channel to the owner: ``pye.post(message)`` and ``pye.onmessage`` in
-      the Page, ``PageEmbed.post`` and ``PageHandler.on_message`` here.
+    - ``scripts``: run the Page's scripts. If the owner gave a
+      ``PageHandler``, each instance then has a message channel to it:
+      ``pye.post(message)`` and ``pye.onmessage`` in the Page,
+      ``PageEmbed.post`` and ``PageHandler.on_message`` here. Without one,
+      what the scripts send is dropped and ``post`` raises TypeError.
     - ``keys``: let the user enter Pass-through into this Page
       (``Keyboard.pass_through``).
 

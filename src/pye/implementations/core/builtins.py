@@ -13,10 +13,9 @@
 - ``describe-plugins``: lists installed Plugins, whether each is enabled,
   and where it comes from (ADR 0017). Installed isn't enabled.
 - ``reload-config``: loads the configuration again (Reload, see
-  ``plugins.PluginManager``) and shows the Init Report. An Agent Session's
-  run asks the user first, with a prompt only keys typed at the Client can
-  answer, naming the config files changed since the last load; an
-  unattended one is refused. Returns the report's text.
+  ``plugins.PluginManager``) and shows the Init Report. For an Agent
+  Session it is an ordinary Agent Scope; the core's ask for it lists the
+  config files changed since the last load. Returns the report's text.
 - ``close-init-report``: closes the Init Report's Floating View (``q`` and
   C-g in that View).
 - ``agent-stop`` and ``show-agent-log``: end an Agent Session and show its
@@ -31,14 +30,14 @@ import posixpath
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from pye.implementations.core.owners import Owner, actor, is_unattended, run_as
-from pye.interfaces.config.settings import ConfigurationRefused
+from pye.implementations.core.agent_scopes import approval
+from pye.implementations.core.owners import actor
 from pye.interfaces.hosts.host import HostError
 from pye.interfaces.hosts.location import LOCAL, Location
 from pye.interfaces.runtime.agent import LOG_COMMAND, STOP_COMMAND
 from pye.interfaces.runtime.command import CommandContext, command
 from pye.interfaces.text.buffer import Buffer
-from pye.interfaces.ui.prompt import Candidate, PromptCancelled
+from pye.interfaces.ui.prompt import Candidate
 
 if TYPE_CHECKING:
     from pye.implementations.core.core import Core
@@ -50,9 +49,6 @@ DESCRIBE_PLUGINS = "describe-plugins"
 PLUGINS_BUFFER = "*plugins*"
 RELOAD_CONFIG = "reload-config"
 CLOSE_INIT_REPORT = "close-init-report"
-
-MAX_SHOWN_FILES = 5
-"""Changed config files a Reload approval names; the rest are counted."""
 
 _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
 
@@ -125,7 +121,7 @@ def register(core: Core) -> None:
             raise RuntimeError("reload-config is already running")
         who = actor()  # the run's source, else the core itself for a run from code with no actor
         asked_by = who.name if who is not None and who is not core.owner else "user"
-        approved_by = await _approve(core, ctx, who) if who is not None and who.agent_session else None
+        approved_by = approval.get() if who is not None and who.agent_session else None
         client = core.clients.client_of(ctx.view.id) if ctx.has_client else None
         task = core.plugins.start_reload(asked_by=asked_by, approved_by=approved_by, client=client)
         report = await asyncio.shield(task)  # C-g stops the wait, not the Reload
@@ -179,29 +175,6 @@ async def _choose(ctx: CommandContext, label: str, labels: list[str], given: str
     if len(labels) == 1:
         return labels[0]
     return await ctx.prompt.choose(label, [Candidate(n, n) for n in labels])
-
-
-async def _approve(core: Core, ctx: CommandContext, agent: Owner) -> str:
-    """Ask the user whether an Agent Session may Reload; the approver's name.
-    Raises ConfigurationRefused if the run can't ask or the user says no."""
-    label = agent.label or agent.name
-    if ctx.unattended or is_unattended():
-        raise ConfigurationRefused(f"{label} can't reload the configuration without asking the user")
-    client = core.clients.client_of(ctx.view.id) if ctx.has_client else None
-    if client is None:
-        raise ConfigurationRefused(f"{label} can't reload the configuration: no Client to ask the user")
-    changed = core.plugins.changed_since_load()
-    shown = ", ".join(changed[:MAX_SHOWN_FILES]) + (f" and {len(changed) - MAX_SHOWN_FILES} more"
-                                                   if len(changed) > MAX_SHOWN_FILES else "")
-    files = f" (changed: {shown})" if changed else " (no config file changed)"
-    try:
-        with run_as(core.owner):  # the core's own question, not the agent's
-            allowed = await client.prompt.confirm_typed(f"{label} wants to reload pye's config{files}. Allow? ")
-    except PromptCancelled:
-        allowed = False
-    if not allowed:
-        raise ConfigurationRefused(f"the user didn't allow {label} to reload the configuration")
-    return core.user.name
 
 
 async def _exit(core: Core, ctx: CommandContext) -> None:

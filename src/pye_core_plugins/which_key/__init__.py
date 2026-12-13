@@ -74,16 +74,13 @@ class WhichKeyPlugin(Plugin):
         api.declare_setting(MAX_HEIGHT)
         api.declare_setting(core_settings.face("which-key", Style(fg="#d4d4d4", bg="#2d2d30"),
                                                "The which-key list."))
-        state: dict[str, Any] = {"generation": 0, "float": None, "buffer": None}
+        state: dict[str, Any] = {"generation": 0, "buffer": None}
 
         def close() -> None:
             state["generation"] += 1
-            f = state["float"]
-            state["float"] = None
-            if f is not None:
-                client = api.client_for(f)
-                if client is not None and any(v is f for v in client.layout.floats()):
-                    client.layout.close(f)
+            b, state["buffer"] = state["buffer"], None
+            if b is not None:
+                api.buffers.close(b)  # closes its float too
 
         async def show_later(view_id: Any, generation: int) -> None:
             await asyncio.sleep(api.settings.get(DELAY, GLOBAL))
@@ -108,9 +105,7 @@ class WhichKeyPlugin(Plugin):
                 t = b.text
                 last = t.line_count - 1
                 b.apply([TextEdit(Range(Position(0, 0), Position(last, len(t.line(last)))), body)])
-            if state["float"] is None:
-                state["float"] = client.layout.float(b, AtCorner(Corner.BOTTOM_LEFT), max_width=100,
-                                                     max_height=rows, face="which-key")
+            client.layout.float(b, AtCorner(Corner.BOTTOM_LEFT), max_width=100, max_height=rows, face="which-key")
 
         def on_pending(r: Any) -> None:
             e = r.event

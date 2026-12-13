@@ -18,7 +18,7 @@ from pye.interfaces.ui.client import Mouse, MouseKind, TextInput
 from pye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Image, Page
 from pye.interfaces.ui.keymap import MAX_FEED, MAX_TRANSIENT_DEPTH, Key, KeyBind, KeyChord, Pending, parse_keys
 from pye.interfaces.ui.view import ViewId
-from tests.unit.interfaces.harness import HELLO, async_test, core, editing, logged, register, view
+from tests.unit.interfaces.harness import HELLO, allow_agents, async_test, core, editing, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, recorder, start_prompt, until
 
 
@@ -492,7 +492,7 @@ async def test_fed_keys_are_attributed_to_the_feeding_actor():
 @pytest.mark.security
 @async_test
 async def test_keys_fed_by_an_agent_session_can_not_reach_the_configuration():
-    async with core() as (api, d):
+    async with core(allow_agents) as (api, d):
         errors: list[str] = []
 
         def binder() -> None:

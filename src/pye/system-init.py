@@ -11,9 +11,12 @@ one, set it again in init.py, e.g. ``api.enable(EvilPlugin, escape_keys="jj")``.
 
 from __future__ import annotations
 
+from pye.interfaces.core_settings import AGENT_SCOPES
+from pye.interfaces.plugins.repl import BINDINGS as REPL_BINDINGS
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.ui.keymap import KeyBind, KeyPrefix
 from pye_core_plugins import (
+    AgentScopesPicker,
     AgentPlugin,
     BuffersPicker,
     CommandsPicker,
@@ -21,14 +24,17 @@ from pye_core_plugins import (
     EditingPlugin,
     EvilPlugin,
     ExportKeys,
+    FileSyncPlugin,
     FilesPicker,
     FindAndPickPlugin,
     GrepWordPicker,
+    ImagePlugin,
     KeymapsPicker,
     LinesPicker,
     LiveGrepPicker,
     MarksPicker,
     RegistersPicker,
+    ReplPlugin,
     SettingsPicker,
     WhichKeyPlugin,
 )
@@ -106,8 +112,176 @@ def activate(api: UserApi) -> None:
     api.configure(SettingsPicker, keys={})
     api.configure(MarksPicker, keys={"normal": {"d d": "delete"}})
     api.configure(RegistersPicker, keys={"normal": {"d d": "clear"}})
+    api.configure(AgentScopesPicker, keys={})
     # Keys of a Buffer of exported results (C-q).
     api.configure(ExportKeys, keys={"*": {"RET": "goto"}, "normal": {"g f": "goto"}})
+    # The Python Console (*python*) and eval commands; its own keys (RET, TAB, M-p, M-n, C-c C-c)
+    # are bound in the Console only.
+    api.enable(
+        ReplPlugin,
+        max_output=20_000,               # characters of printed text an agent-python-eval result keeps
+    )
+    # show-image opens an image in its own View; q or close-view closes it.
+    api.enable(
+        ImagePlugin,
+        where="float",                   # float (centred over the screen) or split (beside the current View)
+        side="right",                    # a split's side: left, right, up or down
+    )
+    # Files changed outside pye: reload, merge, or review the changes (keys in the review: a r A R n p RET q).
+    api.enable(
+        FileSyncPlugin,
+        prompt="on-conflict",            # on-conflict (only changes overlapping unsaved edits), always, or never
+        max_diff_bytes=2 * 1024 * 1024,  # larger files aren't diffed
+    )
+
+    # What Agent Sessions may do (runtime/agent_scopes.py, findandpick picker=agent-scopes).
+    # Every Command and Agent Tool is a Scope named by its own name. A key is a Scope name, a
+    # prefix ending in *, or *; an exact name beats any prefix and the longest prefix wins.
+    #   allow:  runs. Listed here: what only changes pye's own Buffers, Views, Selections and
+    #           prompts, reads pye's state, or finds in the project (the pickers). Dispatchers (execute-command, evil-ex, the
+    #           commands and keymaps pickers, evil-repeat) are allowed because each Command
+    #           they run is checked as its own Scope: an agent's :w is checked as save-buffer.
+    #   prompt: asks you each time: no, once, or for this session. Everything not listed,
+    #           including what reaches outside pye: files, the clipboard, Python, other
+    #           processes, the configuration, exiting.
+    #   deny:   refused, and denied Agent Tools aren't offered to agents at all.
+    # Change single entries in init.py, e.g. api.values.update(AGENT_SCOPES, {"save-buffer": "allow"}).
+    api.values.update(AGENT_SCOPES, {
+        "*": "prompt",
+        "agent-attach": "prompt",                # an agent attaching asks you yes or no
+        # agent: the bundled Agent Tools. Reading pye's state, and the two transports, whose
+        # Commands are checked as their own Scopes. agent-read-clipboard reads your system
+        # clipboard: prompt.
+        "agent-get-state": "allow",
+        "agent-get-screen": "allow",
+        "agent-read-buffer": "allow",
+        "agent-read-embed": "allow",
+        "agent-list-commands": "allow",
+        "agent-describe-command": "allow",
+        "agent-read-events": "allow",
+        "agent-wait-events": "allow",
+        "agent-run-command": "allow",
+        "agent-send-keys": "allow",
+        "agent-read-clipboard": "prompt",
+        # repl: agent-python-eval and agent-python-complete run Python in pye's process, which
+        # reaches everything: prompt (by "*"). The Console's eval Commands refuse agents anyway.
+        "open-python-console": "allow",
+        "console-history": "allow",
+        "console-cancel": "allow",
+        # core: agent-stop stops only the agent itself. Prompt: reload-config (its ask lists the
+        # changed config files), exit-pye, close-window (detaches or exits), visit-files (opens files).
+        "agent-stop": "allow",
+        "show-agent-log": "allow",
+        "describe-plugins": "allow",
+        "close-init-report": "allow",
+        # editing: text, Selections, Views, Buffers by name, prompts and help. Prompt: find-file,
+        # revert-buffer (read files), save-buffer, save-all, write-file (write them), kill-buffer
+        # (can drop unsaved changes).
+        "prompt-*": "allow",                     # answering prompts the agent may answer
+        "apply-edits": "allow",
+        "change-case": "allow",
+        "close-other-views": "allow",
+        "close-view": "allow",
+        "collapse-selections": "allow",
+        "delete": "allow",
+        "delete-range": "allow",
+        "describe-command": "allow",
+        "describe-key": "allow",
+        "describe-setting": "allow",
+        "digit-argument": "allow",
+        "execute-command": "allow",              # M-x: the Command picked is checked itself
+        "focus-view": "allow",
+        "goto-line": "allow",
+        "ignore": "allow",
+        "insert-newline": "allow",
+        "insert-tab": "allow",
+        "insert-text": "allow",
+        "join-lines": "allow",
+        "move": "allow",
+        "move-view": "allow",
+        "negative-argument": "allow",
+        "next-buffer": "allow",
+        "open-line": "allow",
+        "previous-buffer": "allow",
+        "recenter": "allow",
+        "redo": "allow",
+        "replace-range": "allow",
+        "scroll": "allow",
+        "scroll-page": "allow",
+        "select-all": "allow",
+        "select-object": "allow",
+        "select-ranges": "allow",
+        "shift-lines": "allow",
+        "split-view": "allow",
+        "switch-buffer": "allow",
+        "transpose-chars": "allow",
+        "undo": "allow",
+        "undo-travel": "allow",
+        "universal-argument": "allow",
+        # evil: motions, operators, states, search, marks, macros. With clipboard="unnamedplus"
+        # yanks and deletes also write your clipboard. Prompt: evil-paste, evil-insert-register
+        # (can read your clipboard).
+        "evil-delete-to-indent": "allow",
+        "evil-digit-argument": "allow",
+        "evil-escape-key": "allow",
+        "evil-ex": "allow",                      # each Command a line runs is checked itself
+        "evil-execute-macro": "allow",           # replayed keys are checked as the agent's own
+        "evil-insert": "allow",
+        "evil-insert-one-command": "allow",
+        "evil-join": "allow",
+        "evil-jump": "allow",
+        "evil-kill-line": "allow",
+        "evil-kill-region": "allow",
+        "evil-macro-toggle": "allow",
+        "evil-marks": "allow",
+        "evil-mouse": "allow",
+        "evil-move": "allow",
+        "evil-normal-escape": "allow",
+        "evil-normal-state": "allow",
+        "evil-open-line": "allow",
+        "evil-operator": "allow",
+        "evil-operator-start": "allow",
+        "evil-repeat": "allow",                  # the repeated Command is checked itself
+        "evil-replace-char": "allow",
+        "evil-search": "allow",
+        "evil-search-clear": "allow",
+        "evil-search-selection": "allow",
+        "evil-set-anchor": "allow",
+        "evil-set-mark": "allow",
+        "evil-set-state": "allow",
+        "evil-toggle-case-char": "allow",
+        "evil-undo-boundary": "allow",
+        "evil-use-register": "allow",
+        "evil-visual": "allow",
+        "evil-visual-exchange": "allow",
+        "evil-visual-insert": "allow",
+        "evil-visual-object": "allow",
+        "evil-visual-restore": "allow",
+        # findandpick: the pickers. files, live-grep and grep-word read files under the project
+        # root, so they are left to "*" (prompt); findandpick picker=<name> runs the picker's
+        # own command, so the same policy applies. registers can show your clipboard.
+        "findandpick": "allow",
+        "findandpick-action": "allow",
+        "findandpick-agent-scopes": "allow",     # only your typing picks in it
+        "findandpick-buffers": "allow",
+        "findandpick-commands": "allow",         # the Command picked is checked itself
+        "findandpick-keymaps": "allow",          # the Command picked is checked itself
+        "findandpick-lines": "allow",
+        "findandpick-marks": "allow",
+        "findandpick-next-result": "allow",
+        "findandpick-previous-result": "allow",
+        "findandpick-registers": "allow",
+        "findandpick-results": "allow",
+        "findandpick-resume": "allow",
+        "findandpick-settings": "allow",
+        # file-sync: moving through a review. Prompt: file-sync-review, and accepting or
+        # rejecting hunks (they reconcile a Buffer with its file on disk).
+        "file-sync-defer": "allow",
+        "file-sync-goto": "allow",
+        "file-sync-next-hunk": "allow",
+        "file-sync-previous-hunk": "allow",
+        # image: show-image reads a file: prompt.
+    })
 
     # Which-key shows each command's label or the first line of its doc,
     # and these names for the prefixes.
@@ -118,6 +292,8 @@ def activate(api: UserApi) -> None:
         KeyPrefix("SPC h", "help"),
         KeyPrefix("SPC s", "search"),
         KeyPrefix("SPC q", "quit"),
+        KeyPrefix("SPC e", "eval"),
+        KeyPrefix("SPC o", "open"),
         KeyBind("SPC SPC", "execute-command"),
         KeyBind("SPC :", "execute-command"),
         KeyBind("SPC f f", "findandpick-files"),
@@ -127,6 +303,7 @@ def activate(api: UserApi) -> None:
         KeyBind("SPC f w", "write-file"),
         KeyBind("SPC f S", "save-all"),
         KeyBind("SPC f R", "revert-buffer"),
+        KeyBind("SPC f d", "file-sync-review"),
         KeyBind("SPC b b", "findandpick-buffers"),
         KeyBind("SPC b B", "switch-buffer"),
         KeyBind("SPC b d", "kill-buffer"),
@@ -159,6 +336,7 @@ def activate(api: UserApi) -> None:
         KeyBind("SPC q q", "exit-pye"),
         KeyBind("] q", "findandpick-next-result"),
         KeyBind("[ q", "findandpick-previous-result"),
+        *(KeyBind(keys, command) for keys, command in REPL_BINDINGS.items()),  # SPC e e/r/b/l, SPC o p
     )
     for state in ("normal", "visual"):
         api.state_keymap(state).bind(*leader)

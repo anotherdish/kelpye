@@ -6,7 +6,8 @@ such as the mode line or indentation.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from pye.interfaces.text.buffer import Buffer
@@ -14,6 +15,7 @@ from pye.interfaces.ui.style import Style, StyledRun
 from pye.interfaces.ui.keymap import check_key_state
 from pye.interfaces.ui.prompt import Candidate
 from pye.interfaces.config.settings import Setting
+from pye.interfaces.runtime.agent_scopes import Policy
 from pye.interfaces.ui.view import View
 
 type ModeLine = Callable[[View], tuple[StyledRun, ...]]
@@ -170,6 +172,23 @@ AGENT_FEED_SIZE: Setting[int] = Setting(
     "agent_session.feed_size", int, 1000, "Records each Agent Session's Event Feed holds, 100 to 100000.",
     workspace="never", validate=_feed_size,
 )
+def _scope_rules(value: Any) -> Mapping[str, Policy]:
+    """``agent.scopes``: a mapping of keys (a Scope name, or a prefix ending
+    in ``*``; see ``runtime/agent_scopes.py``) to "allow", "prompt" or "deny".
+    Returns a read-only copy; raises ValueError."""
+    from pye.implementations.core.agent_scopes import check_rules
+
+    return check_rules(value)
+
+
+AGENT_SCOPES: Setting[Mapping[str, Policy]] = Setting(
+    "agent.scopes", Mapping, MappingProxyType({"*": "prompt"}),
+    "What Agent Sessions may do (runtime/agent_scopes.py): Scope names, or prefixes ending in *, mapped to "
+    '"allow", "prompt" or "deny"; an exact name beats any prefix, the longest prefix wins, and an unmatched '
+    "Scope is prompt. Set it with api.values.update in init.py to change single entries.",
+    workspace="never", user_only=True, validate=_scope_rules,
+)
+
 FONT_FAMILY: Setting[str] = Setting(
     "ui.font_family", str, "monospace", "The base font. Resolved at USER Scope: one font per Client.", workspace="never"
 )

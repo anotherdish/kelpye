@@ -4,8 +4,8 @@ text). ``UserApi.patch`` docs cite ``Buffers.save`` by this path.
 Status: create/create_unowned/get/find/all/close/touch, ``open`` (read,
 decode, Workspace discovery, Activation Rules) and a basic ``save`` are
 implemented, the file of every open Buffer is watched for
-``FileChangedOnDisk``, and ``revert`` applies the file as a line diff
-(``difflib``). Full save-transform semantics (dropping a transform's edits
+``FileChangedOnDisk``, and ``sync`` (and ``revert``, built on it) applies the
+file as a line diff (``difflib``). Full save-transform semantics (dropping a transform's edits
 when the Buffer changed while it awaited) are WP3's.
 """
 
@@ -19,14 +19,14 @@ from itertools import count
 from typing import TYPE_CHECKING
 
 from pye.implementations.core.buffer import BufferImpl
-from pye.implementations.core.owners import Owner, actor, run_as, running
+from pye.implementations.core.owners import Owner, acting, actor, run_as, running
 from pye.interfaces import core_settings
 from pye.interfaces.config.scope import ScopeKind, ScopeRef
-from pye.interfaces.hosts.host import ChangeKind, FileKind, FileStat, Host
+from pye.interfaces.hosts.host import ChangeKind, FileKind, FileStat, FsChange, Host
 from pye.interfaces.hosts.location import Location
 from pye.interfaces.runtime.command import SaveTransform
 from pye.interfaces.runtime.events import BufferClosed, BufferCreated, BufferSaved, FileChangedOnDisk
-from pye.interfaces.text.buffer import Buffer, BufferId
+from pye.interfaces.text.buffer import Buffer, BufferId, DiskFile
 from pye.interfaces.text.codec import CodecInfo, Newline
 from pye.interfaces.text.text import Position, Range, Text, TextEdit
 
@@ -142,6 +142,8 @@ class Buffers:
             codec = None if decoded.read_only else decoded.info
         b = BufferImpl(self.core, self._new_id(), self._unique(location.path.name or "/"), owner=None, text=text,
                        location=location, read_only=read_only, codec=codec, disk_stat=stat)
+        if data is not None:
+            b.disk_text_ = b.text
         with run_as(None):
             self._add(b)
         self.watch(b)
@@ -186,48 +188,92 @@ class Buffers:
             b.codec_ = b.codec_ or NEW_FILE_CODEC
             self.core.scopes.open(b.ref, lambda: b.scope)
             self.watch(b)
+        b.disk_text_ = b.text
+        b.disk_changed_ = None
         b.mark_saved()
         self.core.publish(BufferSaved(scope=b.scope, buffer=b.id, location=target))
         if to is not None:
             self.core.extensions.reconcile(b)
 
     async def revert(self, buffer: Buffer) -> None:
+        disk = await self.read_disk(buffer)
+        if disk.stat is None:
+            raise FileNotFoundError(str(buffer.location.path) if buffer.location else buffer.name)
+        self.sync(buffer, disk, disk.text)
+
+    async def read_disk(self, buffer: Buffer, *, max_bytes: int | None = None) -> DiskFile:
+        b = self._impl(buffer)
+        location = b.location
+        if location is None:
+            raise ValueError(f"{b.name} has no Location")
+        host = await self.core.hosts.get(location.host)
+        try:
+            data, stat = await host.read(location.path, max_bytes=max_bytes)
+        except FileNotFoundError:
+            return DiskFile("", None, b.codec)
+        decoded = self.core.codec.decode(data)
+        return DiskFile(decoded.text, stat, None if decoded.read_only else decoded.info)
+
+    def sync(self, buffer: Buffer, disk: DiskFile, text: str) -> None:
         b = self._impl(buffer)
         if b.location is None:
             raise ValueError(f"{b.name} has no Location")
-        host = await self.core.hosts.get(b.location.host)
-        data, stat = await host.read(b.location.path)
-        decoded = self.core.codec.decode(data)
-        edits = _line_diff(b.text, decoded.text)
-        b._end_hold()
-        if edits:
-            with b.group():
-                b.apply(edits)
-        b.codec_ = None if decoded.read_only else decoded.info
-        b.disk_stat_ = stat
-        b.mark_saved()
+        with self.core.tracer.span("buffers.sync"):
+            edits = _line_diff(b.text, text)
+            if edits:
+                with acting(self.core.disk):
+                    b.apply_as_own_group(edits)
+            else:
+                b.commit_pending()
+            if disk.stat is not None:
+                if (b.codec_ is None) != (disk.codec is None):
+                    b.set_read_only(disk.codec is None)
+                b.codec_ = disk.codec
+                b.disk_text_ = b.text if text == disk.text else self.core.new_storage(text=disk.text).snapshot()
+            b.disk_stat_ = disk.stat
+            b.disk_changed_ = None
+            if disk.stat is not None and text == disk.text:
+                b.mark_saved()
+            else:
+                b.mark_unsaved()
+            self.core.invalidate()
 
     # --- watching -------------------------------------------------------------------
 
     def watch(self, b: BufferImpl) -> None:
         """Watch ``b``'s file, publishing ``FileChangedOnDisk`` for changes
-        that aren't pye's own save (their stat matches ``disk_stat``).
+        that aren't pye's own save. Only the file's current stat decides,
+        compared with ``disk_stat``: a save replaces the file by rename, so the
+        watcher may report it as a deletion and creation.
         """
         b.stop_watching()
         location = b.location
         if location is None:
             return
 
+        async def check() -> None:
+            if b.saving:
+                return
+            kind = self._external(b, await self._stat(host, location))
+            if kind is None:
+                return
+            b.disk_changed_ = kind
+            self.core.invalidate()
+            self.core.publish(FileChangedOnDisk(scope=b.scope, buffer=b.id, change=FsChange(location.path, kind)),
+                              source="core")
+
         async def run() -> None:
+            nonlocal host
             host = await self.core.hosts.get(location.host)
             changes = host.watch(location.path)
             try:
-                async for change in changes:
-                    if b.saving or self._is_own(b, change.kind, await self._stat(host, location)):
-                        continue
-                    self.core.publish(FileChangedOnDisk(scope=b.scope, buffer=b.id, change=change), source="core")
+                await check()  # a change since the file was read, before the watch began
+                async for _ in changes:
+                    await check()
             finally:
                 await changes.aclose()  # type: ignore[attr-defined]
+
+        host: Host
 
         task = self.core.spawn_detached(run(), name=f"watch {b.name}")
         b.stop_watching = task.cancel
@@ -240,11 +286,15 @@ class Buffers:
             return None
 
     @staticmethod
-    def _is_own(b: BufferImpl, kind: ChangeKind, now: FileStat | None) -> bool:
+    def _external(b: BufferImpl, now: FileStat | None) -> ChangeKind | None:
+        """How the file differs from what ``b`` last took in, or None."""
         known = b.disk_stat
-        if kind is ChangeKind.DELETED or now is None or known is None:
-            return False
-        return (now.size, now.mtime_ns) == (known.size, known.mtime_ns)
+        if now is None:
+            return None if known is None else ChangeKind.DELETED
+        if known is None:
+            return ChangeKind.CREATED
+        same = (now.size, now.mtime_ns) == (known.size, known.mtime_ns)
+        return None if same else ChangeKind.MODIFIED
 
     # --- lookup ---------------------------------------------------------------------
 
@@ -269,7 +319,9 @@ class Buffers:
     # --- closing -------------------------------------------------------------------
 
     def close(self, buffer: Buffer) -> None:
-        b = self._impl(buffer)
+        b = self._buffers.get(buffer.id)
+        if b is None or b is not buffer:
+            return
         who = actor()
         if b.user_closes and who is not None and who.agent_session:
             raise PermissionError(f"an Agent Session can't close {b.name}")

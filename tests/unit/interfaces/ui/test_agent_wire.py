@@ -27,9 +27,10 @@ from pye.interfaces.ui.client import MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Core, 
 from pye.v1 import editor_pb2 as pb
 from tests.unit.interfaces.harness import (
     AGENT_HELLO,
-    HELLO,
     Driver,
     EchoTool,
+    HELLO,
+    allow_agents,
     approve,
     asked,
     async_test,
@@ -50,6 +51,7 @@ async def served(*, attach: bool = True) -> AsyncIterator[tuple[UserApi, Server,
     def init(api: UserApi) -> None:
         holder["api"] = api
         tooled(api)
+        allow_agents(api)
 
     directory = Path(tempfile.mkdtemp(prefix="pye-", dir="/tmp"))
     c = await start_core(config_dir=None, init=init)
@@ -98,7 +100,7 @@ async def test_the_tool_list_crosses_the_socket_unchanged() -> None:
 async def test_a_call_and_its_result_cross_the_socket() -> None:
     async with served() as (api, _, remote, d):
         channel = await attached(api, remote, d)
-        assert await channel.call("t_echo", {"text": "héllo"}) == ToolResult.json({"text": "héllo"})
+        assert await channel.call("agent-t-echo", {"text": "héllo"}) == ToolResult.json({"text": "héllo"})
 
 
 @async_test
@@ -195,7 +197,7 @@ async def test_a_call_before_welcome_is_a_protocol_error() -> None:
         writer.write(agent_hello())
         await writer.drain()
         await until(lambda: client(api).prompt.active is not None)
-        writer.write(frame(pb.AgentMsg(call=pb.ToolCall(request=1, tool="t_echo", args_json="{}"))))
+        writer.write(frame(pb.AgentMsg(call=pb.ToolCall(request=1, tool="agent-t-echo", args_json="{}"))))
         await writer.drain()
         exit = await asyncio.wait_for(exit_of(reader), 5)
         writer.close()

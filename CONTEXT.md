@@ -150,7 +150,7 @@ _Avoid_: package, module, mode
 _Avoid_: default plugins, built-in config
 
 **Reload**:
-The `reload-config` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views and layout survive; what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to pye itself or to third-party libraries need a restart. An Agent Session's Reload waits for the user's approval.
+The `reload-config` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views and layout survive; what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to pye itself or to third-party libraries need a restart. An Agent Session's Reload is checked as the `reload-config` Agent Scope.
 _Avoid_: hot reload, restart, refresh
 
 **Init Report**:
@@ -228,7 +228,7 @@ _Avoid_: quickfix list, results buffer, location list
 ### Layers
 
 **Configuration**:
-What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions can't change the running Configuration; config files they edit take effect only through a Reload the user approves.
+What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions never change the running Configuration, not even from the Python Shell; config files they edit take effect only through a Reload, checked as the `reload-config` Agent Scope.
 _Avoid_: settings layer, preferences
 
 **Runtime**:
@@ -238,7 +238,7 @@ _Avoid_: session state, live layer
 ### Agents
 
 **Agent Session**:
-One connected LLM agent, from when the user approves its attach through the MCP Bridge until it is stopped or disconnects. The core owns it, so it survives a Reload. Its sub-owner carries an Owner Label, so everything it does or shows is attributed to it. It acts on the user's own Clients through Agent Tools and has none of its own. It can do anything in the Runtime that the user can, and can't change the running Configuration.
+One connected LLM agent, from when the user approves its attach through the MCP Bridge until it is stopped or disconnects. The core owns it, so it survives a Reload. Its sub-owner carries an Owner Label, so everything it does or shows is attributed to it. It acts on the user's own Clients through Agent Tools and has none of its own. Each Command and Agent Tool it uses is checked against its Agent Scopes, and it never changes the running Configuration.
 _Avoid_: agent, bot, conversation
 
 **MCP Bridge**:
@@ -249,12 +249,16 @@ _Avoid_: MCP server, agent client
 A named operation an Agent Session calls with JSON arguments, advertised by the core with a JSON Schema. Any Plugin can add one as an Extension class; each can be turned off with its `enabled` Setting.
 _Avoid_: MCP tool, function
 
+**Agent Scope**:
+What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching). The user's `agent.scopes` Setting maps names and prefixes to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `execute-command` or `:w`) is checked as itself. Not a configuration Scope.
+_Avoid_: permission, capability, privilege
+
 **Event Feed**:
 An Agent Session's bounded record of the Events and Command runs since it attached, read from a cursor. When it is full the oldest go, and a reader is told how many it missed. Raw keys are never in it.
 _Avoid_: inbox, notifications, event stream
 
 **Agent Log**:
-The read-only `*<label>*` Buffer (e.g. `*agent:claude-code#3*`) of one Agent Session's tool calls, arguments and results.
+The read-only `*<label>*` Buffer (e.g. `*agent:claude-code#3*`) of one Agent Session's tool calls, arguments and results, and the Agent Scope asks and denials.
 _Avoid_: transcript, audit log
 
 **Agent Browser**:
@@ -264,6 +268,20 @@ _Avoid_: headless browser, bot browser
 **Takeover**:
 The period in which the user controls the Agent Browser and the agent is paused.
 _Avoid_: intervention, manual mode
+
+### Python
+
+**Python Shell**:
+The core's one in-process IPython, shared by the user, Plugins and Agent Sessions (through the `agent-python-*` Agent Scopes). It keeps one namespace, survives a Reload, and runs one Evaluation at a time on the core's event loop.
+_Avoid_: REPL, kernel, interpreter
+
+**Evaluation**:
+One piece of code the Python Shell runs, numbered as `In [n]`, attributed to its actor, and the Cause of everything it does.
+_Avoid_: cell (a Cell is geometry), execution
+
+**Console**:
+The `*python*` Buffer: a transcript of every Evaluation, labelled by who ran it, above an editable input region.
+_Avoid_: REPL buffer, notebook, shell buffer
 
 ### Events
 

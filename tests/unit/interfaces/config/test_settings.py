@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from types import MappingProxyType
 from typing import Any, ClassVar
 
 import pytest
@@ -13,7 +15,7 @@ from pye.interfaces.config.settings import Setting
 from pye.interfaces.core_settings import FONT_SIZE
 from pye.interfaces.runtime.events import SettingChanged
 from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from tests.unit.interfaces.harness import async_test, core, logged, register, view
+from tests.unit.interfaces.harness import async_test, core, file, logged, register, view, workspace
 
 SIZE = Setting("t.size", int, 1, "A test Setting.")
 MODE = Setting(
@@ -282,3 +284,179 @@ async def test_a_plain_child_owner_can_still_set_values():
         c = api.child("helper")
         c.values.set(SIZE, 4)
         assert api.settings.get(SIZE, GLOBAL) == 4
+
+
+# --- user_only, update and Resolved.keys ------------------------------------------------
+
+
+TABLE: Setting[Mapping[str, int]] = Setting("t.table", Mapping, MappingProxyType({"a": 1, "b": 2}), "A Mapping.")
+SMALL: Setting[Mapping[str, int]] = Setting(
+    "t.small", Mapping, MappingProxyType({"a": 1}), "At most two keys.", validate=lambda v: _at_most_two(v)
+)
+MINE = Setting("t.mine", int, 1, "Only the user's config code sets it.", workspace="always", user_only=True)
+MINE_TABLE: Setting[Mapping[str, int]] = Setting(
+    "t.mine-table", Mapping, MappingProxyType({}), "A user_only Mapping.", user_only=True
+)
+
+
+def _at_most_two(v: Any) -> Mapping[str, int]:
+    if not isinstance(v, Mapping) or len(v) > 2:
+        raise ValueError("at most two keys")
+    return MappingProxyType(dict(v))
+
+
+def declare_tables(api: UserApi) -> None:
+    for s in (TABLE, SMALL, MINE, MINE_TABLE):
+        api.declare_setting(s)
+
+
+def with_init(*steps: Callable[[UserApi], Any]) -> Callable[[UserApi], None]:
+    """``declare_tables``, then ``steps``, all from ``init.py``."""
+
+    def init(api: UserApi) -> None:
+        declare_tables(api)
+        for step in steps:
+            step(api)
+
+    return init
+
+
+@async_test
+async def test_update_adds_and_replaces_keys_of_the_default() -> None:
+    async with core(with_init(lambda api: api.values.update(TABLE, {"b": 3, "c": 4})), attach=False) as (api, _):
+        assert dict(api.settings.get(TABLE, GLOBAL)) == {"a": 1, "b": 3, "c": 4}
+
+
+@async_test
+async def test_update_merges_with_this_owners_current_value() -> None:
+    steps = (lambda api: api.values.set(TABLE, {"x": 1}), lambda api: api.values.update(TABLE, {"y": 2}))
+    async with core(with_init(*steps), attach=False) as (api, _):
+        assert dict(api.settings.get(TABLE, GLOBAL)) == {"x": 1, "y": 2}
+
+
+@async_test
+async def test_update_validates_the_merged_mapping_as_a_whole() -> None:
+    raised: list[BaseException] = []
+
+    def step(api: UserApi) -> None:
+        api.values.update(SMALL, {"b": 2})
+        try:
+            api.values.update(SMALL, {"c": 3})
+        except Exception as e:
+            raised.append(e)
+
+    async with core(with_init(step), attach=False) as (api, _):
+        assert [type(e) for e in raised] == [ValueError]
+        assert dict(api.settings.get(SMALL, GLOBAL)) == {"a": 1, "b": 2}
+
+
+@async_test
+async def test_update_raises_type_error_for_a_setting_whose_default_isnt_a_mapping() -> None:
+    async with core(declare, attach=False) as (api, _):
+        size: Any = SIZE
+        with pytest.raises(TypeError):
+            api.values.update(size, {"a": 1})
+
+
+@async_test
+async def test_update_raises_like_set_for_an_undeclared_setting() -> None:
+    async with core(declare, attach=False) as (api, _):
+        with pytest.raises(KeyError):
+            api.values.update(TABLE, {"a": 1})
+
+
+@pytest.mark.security
+@async_test
+async def test_an_agent_session_cannot_update_a_setting_value() -> None:
+    from pye.interfaces.config.settings import ConfigurationRefused
+
+    async with core(declare_tables, attach=False) as (api, _):
+        session = api.child("session-1", label="Agent", agent_session=True)
+        with session.acting():
+            with pytest.raises(ConfigurationRefused):
+                session.values.update(TABLE, {"a": 5})
+        assert dict(api.settings.get(TABLE, GLOBAL)) == {"a": 1, "b": 2}
+
+
+@async_test
+async def test_resolved_keys_records_where_each_key_was_set() -> None:
+    async with core(with_init(lambda api: api.values.update(TABLE, {"c": 3})), attach=False) as (api, _):
+        keys = api.settings.resolve(TABLE, GLOBAL).keys
+        assert keys is not None and set(keys) == {"a", "b", "c"}
+        assert (keys["c"].source, keys["c"].file) == ("user", "init.py")
+        assert keys["a"].scope == DEFAULT and keys["a"].file is None
+
+
+@async_test
+async def test_resolved_keys_of_a_mapping_set_whole_all_name_that_set() -> None:
+    async with core(with_init(lambda api: api.values.set(TABLE, {"x": 1, "y": 2})), attach=False) as (api, _):
+        r = api.settings.resolve(TABLE, GLOBAL)
+        assert r.keys is not None and dict(r.keys) == {"x": r.provenance, "y": r.provenance}
+
+
+@async_test
+async def test_resolved_keys_is_none_for_a_value_that_isnt_a_mapping() -> None:
+    async with core(declare, attach=False) as (api, _):
+        api.values.set(SIZE, 2)
+        assert api.settings.resolve(SIZE, GLOBAL).keys is None
+
+
+@async_test
+async def test_the_users_config_code_sets_a_user_only_setting() -> None:
+    steps = (lambda api: api.values.set(MINE, 2), lambda api: api.values.update(MINE_TABLE, {"k": 1}))
+    async with core(with_init(*steps), attach=False) as (api, _):
+        r = api.settings.resolve(MINE, GLOBAL)
+        assert (r.value, r.provenance.file) == (2, "init.py")
+        assert dict(api.settings.get(MINE_TABLE, GLOBAL)) == {"k": 1}
+
+
+class MineSetter(Plugin):
+    """Tries to set ``t.mine`` and update ``t.mine-table``; keeps what it raised."""
+
+    name: ClassVar[str] = "t-mine-setter"
+    raised: ClassVar[list[type[BaseException]]] = []
+
+    def activate(self, api: PluginApi) -> None:
+        for write in (lambda: api.values.set(MINE, 5), lambda: api.values.update(MINE_TABLE, {"k": 5})):
+            try:
+                write()
+            except Exception as e:
+                MineSetter.raised.append(type(e))
+
+
+@pytest.mark.security
+@async_test
+async def test_a_plugin_cannot_set_or_update_a_user_only_setting() -> None:
+    MineSetter.raised = []
+    async with core(with_init(lambda api: api.enable(MineSetter)), attach=False) as (api, _):
+        assert MineSetter.raised == [PermissionError, PermissionError]
+        assert api.settings.get(MINE, GLOBAL) == 1 and dict(api.settings.get(MINE_TABLE, GLOBAL)) == {}
+
+
+@pytest.mark.security
+@async_test
+async def test_a_child_of_the_user_cannot_set_a_user_only_setting() -> None:
+    raised: list[type[BaseException]] = []
+
+    def step(api: UserApi) -> None:
+        try:
+            api.child("helper").values.set(MINE, 5)
+        except Exception as e:
+            raised.append(type(e))
+
+    async with core(with_init(step), attach=False) as (api, _):
+        assert raised == [PermissionError]
+        assert api.settings.get(MINE, GLOBAL) == 1
+
+
+@pytest.mark.security
+@async_test
+async def test_a_workspace_config_value_for_a_user_only_setting_is_ignored(tmp_path: Path) -> None:
+    async with core(declare_tables, attach=False) as (api, _):
+        workspace(tmp_path, '"t.mine" = 2\n')
+        b = await api.buffers.open(file(tmp_path, "ws/a.txt"))
+        assert b.workspace is not None
+        api.workspaces.trust(b.workspace, True)
+        r = api.settings.resolve(MINE, b.scope)
+        assert r.value == 1
+        assert [i.value for i in r.ignored] == [2]

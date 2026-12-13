@@ -14,9 +14,9 @@ import pytest
 
 from pye.interfaces.config.scope import ScopeKind
 from pye.interfaces.core_settings import FILES_MAX_SIZE
-from pye.interfaces.hosts.host import FileTooLarge, WriteConflict
+from pye.interfaces.hosts.host import ChangeKind, FileTooLarge, WriteConflict
 from pye.interfaces.hosts.location import Location
-from pye.interfaces.runtime.events import BufferClosed, BufferCreated, BufferSaved
+from pye.interfaces.runtime.events import BufferChanged, BufferClosed, BufferCreated, BufferSaved, FileChangedOnDisk
 from pye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.text.buffer import Buffer, BufferId
@@ -25,6 +25,7 @@ from pye.interfaces.text.selection import SelectionSet
 from pye.interfaces.text.text import Position, Range, TextEdit
 from pye.interfaces.ui.view import AtCorner, Corner
 from tests.unit.interfaces.harness import async_test, core, edit, file, logged, register, view, workspace
+from tests.unit.interfaces.ui.ui_helpers import until
 
 ORIGIN = Position(0, 0)
 
@@ -459,6 +460,161 @@ async def test_revert_keeps_selections_outside_changed_lines(tmp_path: Path) -> 
         path_of(loc).write_text("a\nBBB\nc\n", encoding="utf-8")
         await api.buffers.revert(b)
         assert v.selections.main.head == Position(2, 1)
+
+
+@async_test
+async def test_revert_in_a_command_leaves_the_buffer_unmodified(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "a\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        path_of(loc).write_text("b\n", encoding="utf-8")
+
+        async def go() -> None:
+            edit(b, ORIGIN, "x")  # an open Edit Group in the run
+            await api.buffers.revert(b)
+
+        await api.commands.run(register(api, go))
+        assert text(b) == "b\n"
+        assert not b.modified
+
+
+# --- read_disk and sync -------------------------------------------------------------
+
+
+@async_test
+async def test_disk_text_is_the_text_last_loaded_or_saved(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "a\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        assert str(b.disk_text) == "a\n"
+        edit(b, ORIGIN, "x")
+        assert str(b.disk_text) == "a\n"
+        await api.buffers.save(b)
+        assert str(b.disk_text) == "xa\n"
+        missing = await api.buffers.open(Location(loc.host, loc.path.parent / "new.txt"))
+        assert missing.disk_text is None
+
+
+@async_test
+async def test_read_disk_changes_nothing_and_reports_a_missing_file(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "a\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        path_of(loc).write_text("b\n", encoding="utf-8")
+        disk = await api.buffers.read_disk(b)
+        assert (disk.text, disk.codec) == ("b\n", b.codec)
+        assert disk.stat is not None and disk.stat.size == 2
+        assert text(b) == "a\n"
+        path_of(loc).unlink()
+        assert (await api.buffers.read_disk(b)).stat is None
+        with pytest.raises(FileTooLarge):
+            path_of(loc).write_text("abc", encoding="utf-8")
+            await api.buffers.read_disk(b, max_bytes=1)
+
+
+@async_test
+async def test_sync_to_the_file_text_is_one_undo_step_by_core_disk(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "a\nb\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        path_of(loc).write_text("a\nB\n", encoding="utf-8")
+        disk = await api.buffers.read_disk(b)
+        api.buffers.sync(b, disk, disk.text)
+        assert text(b) == "a\nB\n" and str(b.disk_text) == "a\nB\n"
+        assert b.disk_stat == disk.stat
+        assert not b.modified
+        changed = [r for r in logged(api, BufferChanged) if r.event.buffer == b.id]
+        assert [r.source for r in changed] == ["core:disk"]
+        assert b.undo()
+        assert text(b) == "a\nb\n"
+        assert b.modified
+
+
+@async_test
+async def test_sync_keeping_other_text_leaves_it_modified_and_the_next_save_overwrites(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "a\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        edit(b, ORIGIN, "mine ")
+        path_of(loc).write_text("theirs\n", encoding="utf-8")
+        disk = await api.buffers.read_disk(b)
+        api.buffers.sync(b, disk, str(b.text))
+        assert text(b) == "mine a\n" and str(b.disk_text) == "theirs\n"
+        assert b.modified
+        assert b.undo()
+        assert b.modified  # the file has moved on
+        assert b.redo()
+        await api.buffers.save(b)
+        assert path_of(loc).read_text(encoding="utf-8") == "mine a\n"
+
+
+@async_test
+async def test_sync_to_a_deleted_file_keeps_the_base_and_save_recreates_it(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "a\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        path_of(loc).unlink()
+        disk = await api.buffers.read_disk(b)
+        api.buffers.sync(b, disk, str(b.text))
+        assert b.disk_stat is None and str(b.disk_text) == "a\n"
+        assert b.modified
+        await api.buffers.save(b)
+        assert path_of(loc).read_text(encoding="utf-8") == "a\n"
+
+
+@async_test
+async def test_sync_writes_a_read_only_undecodable_buffer(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.bin", b"\xff\xfe")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        assert b.read_only and b.codec is None
+        path_of(loc).write_bytes(b"\xff\x00")
+        disk = await api.buffers.read_disk(b)
+        api.buffers.sync(b, disk, disk.text)
+        assert text(b) == disk.text
+        path_of(loc).write_text("ok\n", encoding="utf-8")
+        disk = await api.buffers.read_disk(b)
+        api.buffers.sync(b, disk, disk.text)
+        assert text(b) == "ok\n" and not b.read_only and b.codec is not None
+
+
+# --- watching ----------------------------------------------------------------------
+
+
+@pytest.fixture
+def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pye.implementations.core import hosts
+
+    monkeypatch.setattr(hosts, "POLL_INTERVAL", 0.01)
+
+
+@async_test
+async def test_an_outside_change_sets_disk_changed_and_sync_clears_it(tmp_path: Path, fast_polling: None) -> None:
+    loc = file(tmp_path, "a.txt", "a\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        await asyncio.sleep(0.05)
+        path_of(loc).write_text("bb\n", encoding="utf-8")
+        await until(lambda: b.disk_changed is ChangeKind.MODIFIED)
+        await until(lambda: bool(logged(api, FileChangedOnDisk)))
+        assert logged(api, FileChangedOnDisk)[-1].event.change.kind is ChangeKind.MODIFIED
+        disk = await api.buffers.read_disk(b)
+        api.buffers.sync(b, disk, disk.text)
+        assert b.disk_changed is None
+        path_of(loc).unlink()
+        await until(lambda: b.disk_changed is ChangeKind.DELETED)
+
+
+@async_test
+async def test_pyes_own_save_is_not_an_outside_change(tmp_path: Path, fast_polling: None) -> None:
+    loc = file(tmp_path, "a.txt", "a\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        for i in range(5):
+            edit(b, ORIGIN, str(i))
+            await api.buffers.save(b)
+            await asyncio.sleep(0.03)
+        assert logged(api, FileChangedOnDisk) == [] and b.disk_changed is None
 
 
 # --- listing and closing ----------------------------------------------------------

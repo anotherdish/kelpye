@@ -296,7 +296,7 @@ async def test_detaching_ends_instances() -> None:
 @async_test
 async def test_post_reaches_only_ready_instances() -> None:
     async with client() as (api, d):
-        e = api.embed(page())
+        e = api.embed(page(), Calls())
         v = view(api)
         v.set_embed(e)
         await d.refresh()

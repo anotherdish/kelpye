@@ -2,63 +2,65 @@
 Agent Tool). Sessions themselves are the core's (``runtime/agent.py``).
 
 Lines and columns are 1-based. Every result carries ``cursor``, the newest
-Event Feed id. Display text (``get_state``, ``get_screen``) has the Wire's
+Event Feed id. Display text (``agent-get-state``, ``agent-get-screen``) has the Wire's
 text-safety rules applied (``ui/client.py``), so hidden bidi and zero-width
-characters show; ``read_buffer`` returns text as it is, so edits made from
+characters show; ``agent-read-buffer`` returns text as it is, so edits made from
 it are exact.
 
-=================  ===========================================  ====================================
-tool               arguments                                    result
-=================  ===========================================  ====================================
-get_state          (targets)                                    clients (id, name, size, focus,
-                                                                layout tree, floats, Views with
-                                                                Buffer, Key State, Selections,
-                                                                scroll, Embed), active prompt (label,
-                                                                owner label, input unless secret,
-                                                                candidates, selected, marks), Echo
-                                                                Area text, Pass-through, Buffers (id,
-                                                                name, location, modified, read-only,
-                                                                lines), agent sessions (without
-                                                                another session's Peer)
-get_screen         format="text", embeds=false (targets)        the Client's newest Frame as text:
-                                                                each View as a box with its id,
-                                                                Buffer and geometry, cursor and
-                                                                Selection marks, mode line; floats in
-                                                                draw order; Echo Area. With embeds,
-                                                                each placed Embed's text alternative
-                                                                and, for Images and Screencasts, the
-                                                                image, leaving out images (with a
-                                                                note) that would pass
+======================  ======================================  ========================================
+tool                    arguments                               result
+======================  ======================================  ========================================
+agent-get-state         (targets)                               clients (id, name, size, focus, layout
+                                                                tree, floats, Views with Buffer, Key
+                                                                State, Selections, scroll, Embed),
+                                                                active prompt (label, owner label,
+                                                                answerer, input unless secret,
+                                                                candidates, selected, marks), Echo Area
+                                                                text, Pass-through, Buffers (id, name,
+                                                                location, modified, read-only, lines),
+                                                                agent sessions (without another
+                                                                session's Peer)
+agent-get-screen        format="text", embeds=false (targets)   the Client's newest Frame as text: each
+                                                                View as a box with its id, Buffer and
+                                                                geometry, cursor and Selection marks,
+                                                                mode line; floats in draw order; Echo
+                                                                Area. With embeds, each placed Embed's
+                                                                text alternative and, for Images and
+                                                                Screencasts, the image, leaving out
+                                                                images (with a note) that would pass
                                                                 MAX_RESULT_BYTES. "text" is the only
                                                                 format for now; json and image are
                                                                 planned.
-read_buffer        buffer (id or name), start_line?, end_line?  text, start, end, total lines,
-                                                                truncated (at most 2000 lines)
-read_embed         embed, view?                                 ``PluginApi.read_embed``: an Image;
-                                                                a Page's entry HTML and file list; a
-                                                                Screencast's newest frame; a
-                                                                Browser's url, title, page text and
-                                                                screenshot
-list_commands      query?                                       name, label, first doc line, keys
-describe_command   command                                      doc, input_schema
-                                                                (``command_schema``), keys,
-                                                                provenance
-run_command        command, args?, (targets)                    outcome (completed, failed,
-                                                                cancelled or waiting), result as
-                                                                text, error, prompt (as in
-                                                                get_state); returns once the run
-                                                                finishes or waits for the user
-                                                                (``ClientContext.submit``)
-send_keys          keys (``parse_keys`` notation), (targets)    prompt; returns once handled
-                                                                (``Keyboard.feed``)
-read_events        since?                                       events (id, type, source, cause,
+agent-read-buffer       buffer (id or name), start_line?,       text, start, end, total lines, truncated
+                        end_line?                               (at most 2000 lines)
+agent-read-embed        embed, view?                            ``PluginApi.read_embed``: an Image; a
+                                                                Page's entry HTML and file list; a
+                                                                Screencast's newest frame; a Browser's
+                                                                url, title, page text and screenshot
+agent-list-commands     query?                                  name, label, first doc line, keys,
+                                                                policy (its Agent Scope's, for the
+                                                                calling session)
+agent-describe-command  command                                 doc, input_schema (``command_schema``),
+                                                                keys, provenance, scope (policy, the
+                                                                deciding agent.scopes key and its file)
+agent-run-command       command, args?, (targets)               outcome (completed, failed, cancelled
+                                                                or waiting), result as text, error,
+                                                                prompt (as in agent-get-state); returns
+                                                                once the run finishes or waits for the
+                                                                user (``ClientContext.submit``)
+agent-send-keys         keys (``parse_keys`` notation),         prompt; returns once handled
+                        (targets)                               (``Keyboard.feed``)
+agent-read-events       since?                                  events (id, type, source, cause,
                                                                 summary), dropped, cursor
-wait_events        since?, timeout (s, MAX_WAIT_SECONDS)            as read_events; returns at the first
-                                                                new record or at the timeout
-read_clipboard     (targets)                                    text or null
-=================  ===========================================  ====================================
+agent-wait-events       since?, timeout (s, MAX_WAIT_SECONDS)   as agent-read-events; returns at the
+                                                                first new record or at the timeout
+agent-read-clipboard    (targets)                               text or null
+======================  ======================================  ========================================
 
-Command schema, what ``describe_command`` advertises and ``run_command``
+Every tool is also its own Agent Scope (``runtime/agent_scopes.py``): a
+call the session's Scopes don't allow is refused, or waits for the user.
+
+Command schema, what ``agent-describe-command`` advertises and ``agent-run-command``
 accepts:
 
 - Injected parameters (``CommandContext``, ``View``, ``Buffer``) are left
@@ -84,9 +86,11 @@ if TYPE_CHECKING:
 
 PLUGIN = "agent"
 BUILTIN_TOOLS = frozenset({
-    "get_state", "get_screen", "read_buffer", "read_embed", "list_commands", "describe_command",
-    "run_command", "send_keys", "read_events", "wait_events", "read_clipboard",
+    "agent-get-state", "agent-get-screen", "agent-read-buffer", "agent-read-embed", "agent-list-commands",
+    "agent-describe-command", "agent-run-command", "agent-send-keys", "agent-read-events", "agent-wait-events",
+    "agent-read-clipboard",
 })
+"""The bundled tools' names, which are also their Agent Scopes (runtime/agent_scopes.py)."""
 MAX_READ_LINES = 2000
 
 

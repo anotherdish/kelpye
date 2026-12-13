@@ -270,14 +270,21 @@ async def test_a_submitted_command_cannot_answer_the_approval_and_is_cancelled()
 
 @pytest.mark.security
 @async_test
-async def test_an_agent_session_touching_the_approval_answers_no() -> None:
+async def test_an_agent_sessions_calls_on_the_approval_do_nothing() -> None:
     async with core(tooled) as (api, d):
         assert d is not None
         attach = start(api)
         await asked(api, attach)
+        await asyncio.sleep(APPROVAL_DELAY)
         session = api.child("session-1", label="Agent", agent_session=True)
+        prompt = client(api).prompt
         with session.acting():
-            client(api).prompt.move(1)
+            prompt.move(1)
+            prompt.accept()
+        active = prompt.active
+        assert active is not None and active.answerer == "user" and not attach.done()
+        assert active.selected is not None and active.candidates[active.selected].label == "no"
+        await d.press("C-g")
         await refused(attach)
 
 

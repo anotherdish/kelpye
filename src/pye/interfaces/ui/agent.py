@@ -58,7 +58,7 @@ type JsonObject = Mapping[str, Json]
 MAX_SESSIONS = 8
 """Agent Sessions attached at once. Further attaches are refused."""
 MAX_CALLS = 8
-"""Tool calls one session runs at once, long ones such as ``wait_events``
+"""Tool calls one session runs at once, long ones such as ``agent-wait-events``
 included. Later calls wait their turn."""
 MAX_PENDING_CALLS = 64
 """Unfinished calls one session may have, running or waiting. More is a
@@ -73,7 +73,7 @@ MAX_DESCRIPTION = 4096
 MAX_PEER_COMMAND_BYTES = 4096
 MAX_JSON_DEPTH = 32
 
-_TOOL_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_TOOL_NAME = re.compile(r"[a-z][a-z0-9-]{0,63}")
 _AGENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}")
 
 
@@ -116,7 +116,7 @@ class Peer:
 
 @dataclass(frozen=True, slots=True)
 class ToolSpec:
-    """One Agent Tool as advertised. ``name`` matches ``[a-z][a-z0-9_]{0,63}``;
+    """One Agent Tool as advertised. ``name`` matches ``[a-z][a-z0-9-]{0,63}`` (the AgentTool's name);
     ``input_schema`` passes ``check_schema``. ``read_only`` means the tool
     changes nothing in the Runtime (MCP ``readOnlyHint``). Raises
     ValueError otherwise.
@@ -150,7 +150,7 @@ def check_schema(schema: JsonObject) -> JsonObject:
       array. An array without it holds strings, numbers and booleans.
     - ``"type": "object"`` only with ``"additionalProperties": true``, and
       only at the top of a property: named values the tool checks itself,
-      such as ``run_command``'s ``args``.
+      such as ``agent-run-command``'s ``args``.
 
     ``required`` names only declared properties, and "null" is never a
     type on its own.
@@ -220,8 +220,9 @@ class ToolResult:
 @dataclass(frozen=True, slots=True)
 class ToolsChanged:
     """The whole tool list, after it changed: a Plugin registering or
-    unregistering an AgentTool (including through a Reload), or a
-    ``<tool>.enabled`` change.
+    unregistering an AgentTool (including through a Reload), a
+    ``<tool>.enabled`` change, or an ``agent.scopes`` change hiding or
+    showing a denied tool.
     """
 
     tools: tuple[ToolSpec, ...]

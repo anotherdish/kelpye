@@ -31,6 +31,7 @@ from tests.unit.interfaces.harness import (
     Driver,
     EchoTool,
     agent,
+    allow_agents,
     async_test,
     core,
     logged,
@@ -115,6 +116,7 @@ NAMES: list[str] = []
 
 def setup(api: UserApi) -> None:
     tooled(api)
+    allow_agents(api)
     for cls in (FailTool, HugeTool, GateTool, SubmitTool):
         api.register_extension(cls)
 
@@ -185,7 +187,7 @@ async def test_tools_keep_a_stable_order() -> None:
         channel = await attached(api, d)
         first = names(channel.tools())
         api.enable(OtherPlugin)
-        assert [n for n in names(channel.tools()) if n != "t_other"] == first
+        assert [n for n in names(channel.tools()) if n != "agent-t-other"] == first
 
 
 @async_test
@@ -195,8 +197,8 @@ async def test_a_disabled_tool_is_not_listed() -> None:
         updates = channel.updates()
         api.configure(FailTool, enabled=False)
         await next_update(updates)
-        assert "t_fail" not in names(channel.tools())
-        assert "t_echo" in names(channel.tools())
+        assert "agent-t-fail" not in names(channel.tools())
+        assert "agent-t-echo" in names(channel.tools())
 
 
 @async_test
@@ -206,7 +208,7 @@ async def test_registering_a_tool_sends_tools_changed() -> None:
         updates = channel.updates()
         api.enable(OtherPlugin)
         update = await next_update(updates)
-        assert isinstance(update, ToolsChanged) and "t_other" in names(update.tools)
+        assert isinstance(update, ToolsChanged) and "agent-t-other" in names(update.tools)
         assert list(update.tools) == list(channel.tools())
 
 
@@ -216,10 +218,10 @@ async def test_unloading_a_tools_plugin_sends_tools_changed() -> None:
         channel = await attached(api, d)
         updates = channel.updates()
         api.enable(OtherPlugin)
-        await until_tools_changed(updates, "t_other")
+        await until_tools_changed(updates, "agent-t-other")
         api.disable(OtherPlugin)
         update = await next_update(updates)
-        assert isinstance(update, ToolsChanged) and "t_other" not in names(update.tools)
+        assert isinstance(update, ToolsChanged) and "agent-t-other" not in names(update.tools)
 
 
 @async_test
@@ -229,7 +231,7 @@ async def test_disabling_a_tool_sends_tools_changed() -> None:
         updates = channel.updates()
         api.configure(FailTool, enabled=False)
         update = await next_update(updates)
-        assert isinstance(update, ToolsChanged) and "t_fail" not in names(update.tools)
+        assert isinstance(update, ToolsChanged) and "agent-t-fail" not in names(update.tools)
 
 
 @async_test
@@ -246,7 +248,7 @@ async def test_a_reload_that_adds_a_tool_sends_tools_changed(no_plugins: None) -
         channel = await attached(api, d)
         updates = channel.updates()
         await api.commands.run("reload-config")
-        await until_tools_changed(updates, "t_other")
+        await until_tools_changed(updates, "agent-t-other")
 
 
 # --- error results ----------------------------------------------------------------
@@ -256,7 +258,7 @@ async def test_a_reload_that_adds_a_tool_sends_tools_changed(no_plugins: None) -
 async def test_an_unknown_tool_is_an_error_result() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        one_line_error(await channel.call("t_nope", {}))
+        one_line_error(await channel.call("agent-t-nope", {}))
 
 
 @async_test
@@ -264,7 +266,7 @@ async def test_a_disabled_tool_is_an_error_result() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         api.configure(EchoTool, enabled=False)
-        one_line_error(await channel.call("t_echo", {"text": "x"}))
+        one_line_error(await channel.call("agent-t-echo", {"text": "x"}))
 
 
 @pytest.mark.security
@@ -273,7 +275,7 @@ async def test_a_disabled_tool_is_an_error_result() -> None:
 async def test_args_that_are_not_an_object_are_an_error_result(args: Any) -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        one_line_error(await channel.call("t_echo", args))
+        one_line_error(await channel.call("agent-t-echo", args))
 
 
 @pytest.mark.security
@@ -282,28 +284,28 @@ async def test_args_that_are_not_an_object_are_an_error_result(args: Any) -> Non
 async def test_args_failing_the_schema_are_an_error_result(args: JsonObject) -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        one_line_error(await channel.call("t_echo", args))
+        one_line_error(await channel.call("agent-t-echo", args))
 
 
 @async_test
 async def test_a_tool_exception_is_a_one_line_error_result() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        assert "it broke" in one_line_error(await channel.call("t_fail", {}))
+        assert "it broke" in one_line_error(await channel.call("agent-t-fail", {}))
 
 
 @async_test
 async def test_a_result_over_max_result_bytes_is_an_error_result() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        one_line_error(await channel.call("t_huge", {}))
+        one_line_error(await channel.call("agent-t-huge", {}))
 
 
 @async_test
 async def test_a_valid_call_returns_the_tools_result() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        assert await channel.call("t_echo", {"text": "hi"}) == ToolResult.json({"text": "hi"})
+        assert await channel.call("agent-t-echo", {"text": "hi"}) == ToolResult.json({"text": "hi"})
 
 
 # --- concurrency and cancelling -----------------------------------------------------
@@ -314,7 +316,7 @@ async def test_at_most_max_calls_run_at_once_and_the_rest_wait() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         release = GateTool.reset()
-        calls = [asyncio.create_task(channel.call("t_gate", {})) for _ in range(MAX_CALLS + 2)]
+        calls = [asyncio.create_task(channel.call("agent-t-gate", {})) for _ in range(MAX_CALLS + 2)]
         await until(lambda: len(GateTool.started) >= MAX_CALLS)
         await asyncio.sleep(0.1)
         assert len(GateTool.started) == MAX_CALLS
@@ -328,7 +330,7 @@ async def test_cancelling_a_call_cancels_the_tool() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         GateTool.reset()
-        call = asyncio.create_task(channel.call("t_gate", {}))
+        call = asyncio.create_task(channel.call("agent-t-gate", {}))
         await until(lambda: GateTool.started == [1])
         call.cancel()
         await until(lambda: GateTool.cancelled == [1])
@@ -340,7 +342,7 @@ async def test_cancelling_a_call_leaves_a_run_it_submitted_running() -> None:
         assert d is not None
         channel = await attached(api, d)
         NAMES.clear()
-        call = asyncio.create_task(channel.call("t_submit", {}))
+        call = asyncio.create_task(channel.call("agent-t-submit", {}))
         await until(lambda: client(api).prompt.active is not None)
         call.cancel()
         await asyncio.sleep(0.05)
@@ -371,7 +373,7 @@ async def test_a_call_after_close_raises_runtime_error() -> None:
         channel = await attached(api, d)
         await channel.close()
         with pytest.raises(RuntimeError):
-            await channel.call("t_echo", {})
+            await channel.call("agent-t-echo", {})
 
 
 async def stop_as_user(api: PluginApi, d: Driver) -> None:
@@ -416,7 +418,7 @@ async def test_the_session_survives_reload_config(no_plugins: None) -> None:
         label = channel.label
         await api.commands.run("reload-config")
         assert channel.label == label
-        assert await channel.call("t_echo", {"text": "after"}) == ToolResult.json({"text": "after"})
+        assert await channel.call("agent-t-echo", {"text": "after"}) == ToolResult.json({"text": "after"})
 
 
 @async_test

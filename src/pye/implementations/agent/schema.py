@@ -216,9 +216,12 @@ def _check_value(name: str, prop: Mapping[str, Json] | None, value: Json) -> Non
 
 
 def tool_spec(cls: type[AgentTool]) -> ToolSpec:
-    from pye.interfaces.runtime.agent import tool_name
+    from pye.interfaces.runtime.agent import TOOL_PREFIX
 
-    name = tool_name(cls)
+    name = cls.name
+    rest = name[len(TOOL_PREFIX):] if isinstance(name, str) and name.startswith(TOOL_PREFIX) else ""
+    if not rest[:1].isascii() or not rest[:1].isalpha():
+        raise ValueError(f"an AgentTool's name is {TOOL_PREFIX!r} and a lower-case letter, then more: {name!r:.70}")
     description = getattr(cls, "description", None)
     if not isinstance(description, str) or not description.strip():
         raise ValueError(f"AgentTool {cls.name!r:.70} has no description")

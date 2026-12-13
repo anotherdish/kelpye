@@ -11,7 +11,9 @@ from pye_core_plugins.agent import AgentPlugin
 from pye_core_plugins.completion import CompletionPlugin
 from pye_core_plugins.editing import EditingPlugin
 from pye_core_plugins.evil import EvilPlugin
+from pye_core_plugins.file_sync import FileSyncPlugin
 from pye_core_plugins.findandpick import (
+    AgentScopesPicker,
     BuffersPicker,
     CommandsPicker,
     ExportKeys,
@@ -25,9 +27,12 @@ from pye_core_plugins.findandpick import (
     RegistersPicker,
     SettingsPicker,
 )
+from pye_core_plugins.image import ImagePlugin
+from pye_core_plugins.repl import ReplPlugin
 from pye_core_plugins.which_key import WhichKeyPlugin
 
 __all__ = [
+    "AgentScopesPicker",
     "AgentPlugin",
     "BuffersPicker",
     "CommandsPicker",
@@ -36,10 +41,12 @@ __all__ = [
     "Entry",
     "EvilPlugin",
     "ExportKeys",
+    "FileSyncPlugin",
     "FilesPicker",
     "FindAndPickPlugin",
     "FindContext",
     "GrepWordPicker",
+    "ImagePlugin",
     "KeymapsPicker",
     "LinesPicker",
     "LiveGrepPicker",
@@ -48,6 +55,7 @@ __all__ = [
     "PickerConfig",
     "Preview",
     "RegistersPicker",
+    "ReplPlugin",
     "SettingsPicker",
     "WhichKeyPlugin",
     "keys_field",

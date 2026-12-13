@@ -75,6 +75,7 @@ from pye.implementations.textsafe import TAB, sanitize, units
 from pye.interfaces import core_settings
 from pye.interfaces.config.scope import ScopePath
 from pye.interfaces.config.settings import Setting
+from pye.interfaces.hosts.host import ChangeKind
 from pye.interfaces.text.selection import Selection
 from pye.interfaces.text.text import Position
 from pye.interfaces.ui.cells import cell_width, graphemes
@@ -213,12 +214,12 @@ class _Build:
         """Lay the screen out with this Frame's gutters.
 
         A gutter is as wide as its GutterMarks, which view decorators give
-        only while a Frame is built, and a float's width and an
-        ``AtPosition`` anchor depend on gutters. So each shown View's
-        Decorations are collected first, and the screen is laid out again
-        when a gutter changed. Rows don't depend on gutters, so what was
-        collected stays valid; laying out again can only show or hide
-        anchored floats, which are then collected in turn.
+        only while a Frame is built, and a float's width depends on its
+        gutter. So each shown View's Decorations are collected first, and
+        the screen is laid out again when a gutter changed. Rows don't
+        depend on gutters, so what was collected stays valid; laying out
+        again can move floats anchored to a resized float, which are then
+        collected in turn.
         """
         layout = self.client.layout
         geometry = compute(self.client)
@@ -685,6 +686,9 @@ class _Build:
             return ViewFrame(view.id, area, base, (Line(0, 0, clip.result()),))
         label = sanitize(prompt.label)
         owner = f"[{sanitize(prompt.owner_label)}] " if prompt.owner_label is not None else ""
+        answering = client.prompt.answering_label
+        if answering is not None:
+            owner += f"for {sanitize(answering)}: "
         label_width = min(cell_width(owner) + cell_width(label), area.width)
         clip = _Clip(0, label_width)
         clip.put(owner, self.table.label_style())
@@ -829,9 +833,16 @@ def _leaf(node: _Node) -> ViewImpl:
     return node.view
 
 
+def _disk_flag(buffer: Any) -> str:
+    """What the default mode line says about a file that changed on disk."""
+    if buffer.disk_changed is ChangeKind.DELETED or (buffer.disk_stat is None and buffer.disk_text is not None):
+        return " [deleted on disk]"
+    return " [changed on disk]" if buffer.disk_changed is not None else ""
+
+
 def _default_mode_line(view: ViewImpl) -> tuple[StyledRun, ...]:
     buffer = view.buffer
-    flags = (" *" if buffer.modified else "") + (" [read-only]" if buffer.read_only else "")
+    flags = (" *" if buffer.modified else "") + (" [read-only]" if buffer.read_only else "") + _disk_flag(buffer)
     mode = view.core.settings.get(core_settings.MODE_NAME, view.scope)
     state = f" <{view.key_state}>" if view.key_state else ""
     return (StyledRun(f"{state} {buffer.name}{flags}" + (f"  ({mode})" if mode else "") + " "),)

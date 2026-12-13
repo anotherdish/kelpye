@@ -62,6 +62,11 @@ CORE_TEXT_ATTRS = frozenset(
         "pye.client",  # ClientId
         "pye.input.kind",  # "key", "text", "mouse", "resize", "focus", "close", "visit" or "submit"
         "pye.command",  # a Command name
+        "pye.agent.scope",  # an Agent Scope's name (runtime/agent_scopes.py)
+        "pye.agent.policy",  # "allow", "prompt" or "deny"
+        "pye.agent.key",  # the agent.scopes key that decided it
+        "pye.agent.file",  # the config file that set that key
+        "pye.agent.answer",  # "no", "once", "session", "held" or "none"
         "pye.event.type",  # an Event class's qualified name
         "pye.host",  # a HostId
         "pye.message",  # a wire message's type name, e.g. "Frame"

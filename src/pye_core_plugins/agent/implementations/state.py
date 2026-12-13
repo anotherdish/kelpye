@@ -75,7 +75,8 @@ def prompt(p: ActivePrompt | None) -> Json:
     if p is None:
         return None
     out: dict[str, Json] = {
-        "view": p.view.id, "label": safe_text(p.label), "owner_label": p.owner_label, "secret": p.secret,
+        "view": p.view.id, "label": safe_text(p.label), "owner_label": p.owner_label,
+        "answerer": p.answerer, "secret": p.secret,
         "candidates": [{"label": safe_text(c.label), "detail": safe_text(c.detail)}
                        for c in p.candidates[:MAX_CANDIDATES]],
         "total": p.total, "selected": p.selected, "marked": [m for m in sorted(p.marked)], "multi": p.multi,

@@ -7,8 +7,9 @@ from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any, ClassVar
 
 from pye.interfaces.config.scope import Provenance
-from pye.interfaces.plugins.findandpick import Entry, FindContext, Picker, Preview
+from pye.interfaces.plugins.findandpick import SOURCE, Entry, FindContext, Picker, Preview
 from pye.interfaces.ui.keymap import MAX_SEQUENCE, ArgValue, Bound, KeySequence, format_keys
+from pye.interfaces.ui.prompt import Answerer
 from pye_core_plugins.findandpick.implementations.search import clean
 
 type Binding = tuple[str, str, tuple[tuple[str, ArgValue], ...]]
@@ -52,6 +53,7 @@ class CommandsPicker(Picker[str]):
 
     name: ClassVar[str] = "findandpick-commands"
     description: ClassVar[str] = "Commands, with their documentation and keys; picking one runs it"
+    answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_scopes.py)
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
         for spec in sorted(ctx.api.commands.all(), key=lambda s: s.name):
@@ -66,14 +68,16 @@ class CommandsPicker(Picker[str]):
             return None
         keys = ", ".join(format_keys(k) for k in ctx.api.keys.where_is(spec.name, ctx.scope, _key_state(ctx)))
         shadows = f"\nIt replaces the {spec.name} of {spec.shadows.provenance.source}." if spec.shadows else ""
-        return Preview(text=f"{spec.name}\n\nProvided by {_origin(spec.provenance)}.{shadows}\n"
+        where = spec.defined_at
+        defined = f"\nDefined at {where}" if where else ""
+        return Preview(text=f"{spec.name}\n\nProvided by {_origin(spec.provenance)}.{shadows}{defined}\n"
                             f"Keys here: {keys or 'none'}\n\n{spec.doc or 'Not documented.'}\n")
 
     async def act(self, action: str, entries: Sequence[Entry[str]], ctx: FindContext) -> bool:
         if action != "default":
             raise _cannot(self, action)
         for e in entries:
-            await ctx.api.commands.run(e.value, view=ctx.need_view())
+            await ctx.api.commands.run(e.value, view=ctx.need_view(), chosen=True)
         return False
 
 
@@ -84,6 +88,7 @@ class KeymapsPicker(Picker[Binding]):
 
     name: ClassVar[str] = "findandpick-keymaps"
     description: ClassVar[str] = "Key bindings here, with where each came from; picking one runs it"
+    answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_scopes.py)
 
     def _walk(self, ctx: FindContext, prefix: KeySequence) -> Iterator[tuple[KeySequence, Bound]]:
         for choice in ctx.api.keys.describe(prefix, ctx.scope, _key_state(ctx)):
@@ -112,7 +117,7 @@ class KeymapsPicker(Picker[Binding]):
         for e in entries:
             _, command, args = e.value
             kwargs: dict[str, Any] = dict(args)
-            await ctx.api.commands.run(command, view=ctx.need_view(), **kwargs)
+            await ctx.api.commands.run(command, view=ctx.need_view(), chosen=True, **kwargs)
         return False
 
 

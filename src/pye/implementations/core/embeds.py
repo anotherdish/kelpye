@@ -303,6 +303,8 @@ class PageEmbedImpl(EmbedImpl):
     def post(self, message: Any, *, to: EmbedInstance | None = None) -> None:
         if not self._content.scripts:
             raise TypeError("this Page has no scripts, so no message channel")
+        if self.handler is None:
+            raise TypeError("this Page has no PageHandler, so no message channel")
         encoded = json.dumps(message, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         if len(encoded.encode("utf-8", "surrogatepass")) > MAX_MESSAGE_JSON_BYTES:
             raise ValueError("the message is larger than MAX_MESSAGE_JSON_BYTES")
@@ -642,7 +644,8 @@ class EmbedRegistry:
 
     def _message(self, inst: _Instance, encoded: Any) -> None:
         embed = inst.embed
-        if not isinstance(embed, PageEmbedImpl) or not embed.content.scripts or inst.ready != embed.revision:
+        if (not isinstance(embed, PageEmbedImpl) or not embed.content.scripts or embed.handler is None
+                or inst.ready != embed.revision):
             return
         if not isinstance(encoded, str) or len(encoded.encode("utf-8", "surrogatepass")) > MAX_MESSAGE_JSON_BYTES:
             return

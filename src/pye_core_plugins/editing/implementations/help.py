@@ -60,10 +60,15 @@ def register(api: PluginApi) -> None:
             return
         ctx.layout.open(b, beside=ctx.view, side=Direction.DOWN, focus=False)
 
+    def command_candidates() -> list[Candidate[str]]:
+        return [Candidate(s.name, s.name, _summary(s.doc)) for s in sorted(api.commands.all(), key=lambda s: s.name)]
+
     async def choose_command(ctx: CommandContext, label: str) -> str:
-        specs = sorted(api.commands.all(), key=lambda s: s.name)
-        cands = [Candidate(s.name, s.name, _summary(s.doc)) for s in specs]
-        return await ctx.prompt.choose(label, cands)
+        return await ctx.prompt.choose(label, command_candidates())
+
+    async def pick_command(ctx: CommandContext, label: str) -> str:
+        """``choose_command`` for a dispatcher: answered only by the run's source (runtime/agent_scopes.py)."""
+        return await ctx.prompt.choose(label, command_candidates(), answerer=api.agent_scopes.answerer())
 
     async def read_key_sequence(ctx: CommandContext, label: str) -> str:
         ctx.message(label)
@@ -83,12 +88,12 @@ def register(api: PluginApi) -> None:
         return await ctx.prompt.choose(label, choose_setting_names())
 
     @command("execute-command", label="run command")
-    async def execute_command(ctx: CommandContext, name: Annotated[str, Ask("M-x ", using=choose_command)]) -> None:
+    async def execute_command(ctx: CommandContext, name: Annotated[str, Ask("M-x ", using=pick_command)]) -> None:
         """Run the command ``name``; its own arguments are asked for as it runs."""
         target = ctx.view
         if target.prompt:
             target = next(iter(ctx.layout.views()), target)
-        await api.commands.run(name, view=target)
+        await api.commands.run(name, view=target, chosen=True)
 
     @command("describe-key", label="describe key")
     def describe_key(ctx: CommandContext, keys: Annotated[str, Ask("Describe key: ", using=read_key_sequence)]) -> str:
@@ -110,21 +115,23 @@ def register(api: PluginApi) -> None:
 
     @command("describe-command", label="describe command")
     def describe_command(ctx: CommandContext, name: Annotated[str, Ask("Describe command: ", using=choose_command)]) -> str:
-        """Show a command's documentation, keys and the Plugin that provides it."""
+        """Show a command's documentation, keys, the Plugin that provides it and where it is defined."""
         spec = api.commands.get(name)
         if spec is None:
             raise ValueError(f"no command {name!r}")
         keys = ", ".join(format_keys(k) for k in ctx.keyboard.where_is(name)) or "no keys"
         shadows = f"\nIt replaces the {name} of {spec.shadows.provenance.source}." if spec.shadows else ""
         label = f" ({spec.label})" if spec.label else ""
-        body = (f"{name}{label}\n\nProvided by {spec.provenance.source}.{shadows}\nKeys here: {keys}\n\n"
+        where = spec.defined_at
+        defined = f"\nDefined at {where}" if where else ""
+        body = (f"{name}{label}\n\nProvided by {spec.provenance.source}.{shadows}{defined}\nKeys here: {keys}\n\n"
                 f"{spec.doc or 'Not documented.'}\n")
         show_help(ctx, body)
         return body
 
     @command("describe-setting", label="describe setting")
     def describe_setting(ctx: CommandContext, name: Annotated[str, Ask("Describe setting: ", using=choose_setting)]) -> str:
-        """Show a Setting's value here, which file or Plugin set it, and what it shadows."""
+        """Show a Setting's value here, which file or Plugin set it (and each key), and what it shadows."""
         setting = api.settings.find(name)
         if setting is None:
             raise ValueError(f"no setting {name!r}")
@@ -135,6 +142,9 @@ def register(api: PluginApi) -> None:
             return f"{where} at {p.scope.kind.name.lower()} scope"
 
         lines = [name, "", f"Value: {r.value!r}", f"Set by: {origin(r.provenance)}"]
+        if r.keys:  # a Mapping merged entry by entry (SettingValues.update)
+            lines += ["Keys:", *(f"  {k!r}: {r.value[k]!r} from {origin(p)}"  # type: ignore[index]
+                                 for k, p in r.keys.items())]
         lines += [f"Shadows: {s.value!r} from {origin(s.provenance)}" for s in r.shadowed]
         lines += [f"Ignored: {s.value!r} from {origin(s.provenance)}" for s in r.ignored]
         lines += ["", setting.doc or "Not documented.", ""]

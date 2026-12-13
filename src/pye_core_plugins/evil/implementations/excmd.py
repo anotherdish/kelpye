@@ -1,15 +1,17 @@
 """Running ex command lines (``:``) and keyboard macros (``q``, ``@``).
 
 Ex runs a fixed table of commands; any other name runs the pye command of
-that name, exactly as ``M-x`` would, with the run's actor. Macros are key
+that name, exactly as ``M-x`` would, with the run's actor. Ex is a
+dispatcher (runtime/agent_scopes.py): every Command a line runs is run
+``chosen``, so an agent's ``:w`` is checked as ``save-buffer``. Macros are key
 sequences: recorded from the user's own typed keys and replayed with
 ``Keyboard.feed`` as the actor who runs ``@``.
 """
 
 from __future__ import annotations
 
-import inspect
-from typing import TYPE_CHECKING, Annotated, Any, get_type_hints
+import re
+from typing import TYPE_CHECKING, Annotated, Any
 
 from pye_core_plugins.evil.implementations import ex
 from pye_core_plugins.evil.implementations import motions as m
@@ -29,7 +31,7 @@ from pye.interfaces.runtime.command import CommandContext, PendingArg, command
 from pye.interfaces.runtime.events import KeyInput
 from pye.interfaces.text.text import Position, Range, TextEdit
 from pye.interfaces.ui.keymap import KeyChord, format_keys, parse_keys
-from pye.interfaces.ui.prompt import Candidate
+from pye.interfaces.ui.prompt import USER, Candidate
 from pye.interfaces.ui.view import View
 
 if TYPE_CHECKING:
@@ -74,48 +76,48 @@ def register(api: PluginApi, ev: EvilState) -> None:
                     view.reveal(view.selections.main.head)
                 case "w" | "write":
                     if args:
-                        await api.commands.run("write-file", view=view, path=args, force=bang)
+                        await api.commands.run("write-file", view=view, chosen=True, path=args, force=bang)
                     else:
-                        await api.commands.run("save-buffer", view=view, force=bang)
+                        await api.commands.run("save-buffer", view=view, chosen=True, force=bang)
                 case "wa" | "wall":
-                    await api.commands.run("save-all", view=view)
+                    await api.commands.run("save-all", view=view, chosen=True)
                 case "q" | "quit":
                     await quit_view(ctx, view, bang)
                 case "qa" | "qall":
-                    await api.commands.run("exit-pye", view=view)
+                    await api.commands.run("exit-pye", view=view, chosen=True)
                 case "wq":
-                    await api.commands.run("save-buffer", view=view, force=bang)
+                    await api.commands.run("save-buffer", view=view, chosen=True, force=bang)
                     await quit_view(ctx, view, bang)
                 case "x":
                     if view.buffer.modified:
-                        await api.commands.run("save-buffer", view=view)
+                        await api.commands.run("save-buffer", view=view, chosen=True)
                     await quit_view(ctx, view, bang)
                 case "e" | "edit":
                     if args:
-                        await api.commands.run("find-file", view=view, path=args)
+                        await api.commands.run("find-file", view=view, chosen=True, path=args)
                     elif bang or not view.buffer.modified:
-                        await api.commands.run("revert-buffer", view=view)
+                        await api.commands.run("revert-buffer", view=view, chosen=True)
                     else:
                         raise ValueError("no write since last change (add ! to override)")
                 case "b" | "buffer":
                     named: dict[str, Any] = {"name": args} if args else {}
-                    await api.commands.run("switch-buffer", view=view, **named)
+                    await api.commands.run("switch-buffer", view=view, chosen=True, **named)
                 case "bd" | "bdelete":
-                    await api.commands.run("kill-buffer", view=view, name=args or None, force=bang)
+                    await api.commands.run("kill-buffer", view=view, chosen=True, name=args or None, force=bang)
                 case "bn" | "bnext":
-                    await api.commands.run("next-buffer", view=view)
+                    await api.commands.run("next-buffer", view=view, chosen=True)
                 case "bp" | "bprevious":
-                    await api.commands.run("previous-buffer", view=view)
+                    await api.commands.run("previous-buffer", view=view, chosen=True)
                 case "sp" | "split":
-                    await api.commands.run("split-view", view=view, side="down")
+                    await api.commands.run("split-view", view=view, chosen=True, side="down")
                 case "vs" | "vsplit":
-                    await api.commands.run("split-view", view=view, side="right")
+                    await api.commands.run("split-view", view=view, chosen=True, side="right")
                 case "on" | "only":
-                    await api.commands.run("close-other-views", view=view)
+                    await api.commands.run("close-other-views", view=view, chosen=True)
                 case "u" | "undo":
-                    await api.commands.run("undo", view=view)
+                    await api.commands.run("undo", view=view, chosen=True)
                 case "red" | "redo":
-                    await api.commands.run("redo", view=view)
+                    await api.commands.run("redo", view=view, chosen=True)
                 case "d" | "delete" | "y" | "yank":
                     reg = args[:1] or None
                     rng = m.whole_lines(text, first, last)
@@ -145,7 +147,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                         view.buffer.apply(edits)
                 case "j" | "join":
                     ev.cursors(view, [Position(first, 0)], 0)
-                    await api.commands.run("join-lines", view=view, count=max(last - first + 1, 2))
+                    await api.commands.run("join-lines", view=view, chosen=True, count=max(last - first + 1, 2))
                 case "noh" | "nohlsearch":
                     await _search.highlight(ev, view, None)
                 case "reg" | "registers":
@@ -156,30 +158,26 @@ def register(api: PluginApi, ev: EvilState) -> None:
     async def quit_view(ctx: CommandContext, view: View, bang: bool) -> None:
         views = [v for v in ctx.layout.views() if not v.prompt]
         if len(views) > 1:
-            await api.commands.run("close-view", view=view)
+            await api.commands.run("close-view", view=view, chosen=True)
             return
         if not bang:
             modified = [b.name for b in api.buffers.all() if b.modified and b.location is not None]
             if modified:
                 raise ValueError(f"unsaved changes in {', '.join(modified[:3])} (add ! to override)")
-        await api.commands.run("exit-pye", view=view)
+        await api.commands.run("exit-pye", view=view, chosen=True)
 
     async def run_command(ctx: CommandContext, view: View, name: str, args: str) -> None:
         spec = api.commands.get(name)
         if spec is None:
             raise ValueError(f"not an editor command: {name}")
         if not args:
-            await api.commands.run(name, view=view)
+            await api.commands.run(name, view=view, chosen=True)
             return
-        required = []
-        hints = get_type_hints(spec.fn)
-        for p in inspect.signature(spec.fn).parameters.values():
-            if p.default is inspect.Parameter.empty and hints.get(p.name) is str:
-                required.append(p.name)
+        required = [p.name for p in spec.params if p.keyword and p.inject is None and not p.has_default and p.type is str]
         if len(required) != 1:
             raise ValueError(f"{name} takes arguments; use M-x")
         named: dict[str, Any] = {required[0]: args}
-        await api.commands.run(name, view=view, **named)
+        await api.commands.run(name, view=view, chosen=True, **named)
 
     def show_registers(ctx: CommandContext, names: str) -> None:
         rows = []
@@ -268,7 +266,9 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     async def ex_complete(ctx: CommandContext, label: str, initial: str) -> str:
         names = sorted(set(EX_NAMES) | {s.name for s in api.commands.all()})
-        value = await ctx.prompt.choose(label, [Candidate(n, n) for n in names], initial=initial, require_match=False)
+        # A dispatcher: only the run's source answers (runtime/agent_scopes.py).
+        value = await ctx.prompt.choose(label, [Candidate(n, n) for n in names], initial=initial, require_match=False,
+                                        answerer=api.agent_scopes.answerer())
         return value
 
     @command("evil-ex", label="ex command")
@@ -345,8 +345,12 @@ def register(api: PluginApi, ev: EvilState) -> None:
         except ValueError:
             raise ValueError(f"register {register} doesn't hold keys") from None
         foreign = value.writer != who or value.origin == "clipboard"
-        if foreign and not confirm and ev.setting(CONFIRM_FOREIGN_MACROS, view):
-            shown = value.text[:60]
+        shown = value.text[:60]
+        if _by_agent(api, value.writer):
+            # Replayed keys run as whoever runs @, unchecked for the user: always the user's call.
+            if not await ctx.prompt.confirm(f"Run keys written by {value.writer}? {shown} ", answerer=USER):
+                return
+        elif foreign and not confirm and ev.setting(CONFIRM_FOREIGN_MACROS, view):
             if not await ctx.prompt.confirm(f"Run keys written by {value.writer}? {shown} "):
                 return
         ev.last_macro[who] = register
@@ -359,6 +363,14 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     for fn in (evil_ex, evil_macro_toggle, evil_execute_macro):
         api.register_command(fn)
+
+
+def _by_agent(api: PluginApi, writer: str) -> bool:
+    """Whether ``writer`` is an Agent Session, attached or ended (its owner
+    ``core:agent-<n>``, runtime/agent.py), or acts within one."""
+    if any(writer == s.owner or writer.startswith(s.owner + ":") for s in api.agent_sessions()):
+        return True
+    return re.fullmatch(r"core:agent-[0-9]+(:.*)?", writer) is not None
 
 
 def _disjoint(edits: list[TextEdit]) -> list[TextEdit]:

@@ -16,7 +16,7 @@ from pye.interfaces.runtime.events import CommandInvoked, Event, EventId, KeyInp
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.ui.agent import AgentChannel, JsonObject, ToolResult
 from pye.interfaces.ui.keymap import KeyBind
-from tests.unit.interfaces.harness import Driver, agent, async_test, core, register, session_owner, tooled
+from tests.unit.interfaces.harness import Driver, agent, allow_agents, async_test, core, register, session_owner, tooled
 
 GLOBAL = (USER, DEFAULT)
 
@@ -64,6 +64,7 @@ class FeedTool(AgentTool):
 
 def setup(api: UserApi) -> None:
     tooled(api)
+    allow_agents(api)
     api.register_extension(FeedTool)
     api.values.set(AGENT_FEED_SIZE, 100)
     register(api, lambda: None, "t-mark")
@@ -85,7 +86,7 @@ async def read(channel: AgentChannel, since: EventId | None = None) -> FeedPage:
     args: dict[str, int | str] = {"op": "read"}
     if since is not None:
         args["since"] = since
-    await channel.call("t_feed", args)
+    await channel.call("agent-t-feed", args)
     page = FeedTool.got[-1]
     assert isinstance(page, FeedPage)
     return page
@@ -181,7 +182,7 @@ async def test_raw_keys_are_left_out_and_command_keys_are_emptied() -> None:
 async def test_wait_returns_at_the_first_new_record() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        call = asyncio.create_task(channel.call("t_feed", {"op": "wait", "timeout": 8}))
+        call = asyncio.create_task(channel.call("agent-t-feed", {"op": "wait", "timeout": 8}))
         await asyncio.sleep(0.2)
         assert not call.done()
         started = time.monotonic()
@@ -197,7 +198,7 @@ async def test_wait_returns_at_the_timeout_without_new_records() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         started = time.monotonic()
-        await channel.call("t_feed", {"op": "wait", "timeout": 0.3})
+        await channel.call("agent-t-feed", {"op": "wait", "timeout": 0.3})
         page = FeedTool.got[-1]
         assert isinstance(page, FeedPage) and page.records == ()
         assert time.monotonic() - started >= 0.3
@@ -207,5 +208,5 @@ async def test_wait_returns_at_the_timeout_without_new_records() -> None:
 async def test_wait_with_a_negative_timeout_raises_value_error() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        result = await channel.call("t_feed", {"op": "wait", "timeout": -1})
+        result = await channel.call("agent-t-feed", {"op": "wait", "timeout": -1})
         assert result.is_error and isinstance(FeedTool.got[-1], ValueError)

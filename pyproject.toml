@@ -5,6 +5,8 @@ description = "A small, scriptable, Emacs-style editor core in Python"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    # The Python Shell relies on IPython internals (implementations/core/ipython.py).
+    "ipython>=9.19,<10",
     "opentelemetry-sdk>=1.46.1",
     "pathspec>=1.1.1",
     "protobuf>=7.36.2,<8",
@@ -28,6 +30,9 @@ which-key = "pye_core_plugins.which_key:WhichKeyPlugin"
 completion = "pye_core_plugins.completion:CompletionPlugin"
 findandpick = "pye_core_plugins.findandpick:FindAndPickPlugin"
 agent = "pye_core_plugins.agent:AgentPlugin"
+repl = "pye_core_plugins.repl:ReplPlugin"
+image = "pye_core_plugins.image:ImagePlugin"
+file-sync = "pye_core_plugins.file_sync:FileSyncPlugin"
 
 [build-system]
 requires = ["maturin==1.14.1"]

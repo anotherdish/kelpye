@@ -1,22 +1,18 @@
-"""Implements ``plugins.agent.command_schema`` from the same parameter
-classification command runs use (``runtime.command.command_params``)."""
+"""Implements ``plugins.agent.command_schema`` from the parameters command
+runs fill (``CommandSpec.params``)."""
 
 from __future__ import annotations
 
-from pye.interfaces.runtime.command import CommandSpec, command_params
+from pye.interfaces.runtime.command import CommandSpec
 from pye.interfaces.ui.agent import Json, JsonObject
 
 _TYPES: dict[type, str] = {str: "string", int: "integer", bool: "boolean"}
 
 
 def command_schema(spec: CommandSpec) -> JsonObject:
-    try:
-        params = command_params(spec.fn)
-    except Exception:  # noqa: BLE001 - never raises: an unreadable function takes no arguments
-        params = ()
     properties: dict[str, Json] = {}
     required: list[Json] = []
-    for p in params:
+    for p in spec.params:
         kind = _TYPES.get(p.scalar) if p.scalar is not None else None
         if kind is None or not p.keyword or p.inject is not None or (p.ask is not None and p.ask.secret):
             continue

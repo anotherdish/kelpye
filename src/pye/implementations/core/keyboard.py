@@ -373,9 +373,9 @@ class KeyboardImpl:
                   who: Owner, fed: bool, quit_only: bool) -> tuple[str, str, Bound | None, int]:
         chord = key.chord if key is not None else None
 
-        # A prompt only the user's typing may answer (Prompt.confirm_typed) drops fed keys,
+        # A prompt only the user's typing may answer (answerer=USER) drops fed keys,
         # and an Agent Session's fed keys never reach a secret prompt.
-        if fed and (self.client.prompt.typed_only or (who.agent_session and self.client.secret_active)):
+        if fed and (self.client.prompt.drops_sent_input or (who.agent_session and self.client.secret_active)):
             return "prompt", "dropped", None, 1
 
         # 0. Pass-through: the core never routes keys into an Embed.
@@ -497,7 +497,7 @@ class KeyboardImpl:
     def _submit(self, command: str, args: Mapping[str, ArgValue], view: ViewImpl, who: Owner,
                 outcome: asyncio.Future[Any]) -> str:
         self._started = None
-        if self.client.prompt.typed_only:
+        if self.client.prompt.drops_sent_input:
             outcome.cancel()
             return "dropped"
         if who.agent_session and self.client.secret_active:

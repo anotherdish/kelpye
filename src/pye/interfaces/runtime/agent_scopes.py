@@ -1,0 +1,168 @@
+"""Agent Scopes: what an attached Agent Session may do (CONTEXT.md).
+
+Every Command and every Agent Tool is a Scope named by its own name
+(``delete-file``, ``agent-python-eval``); attaching is ``ATTACH``
+(``agent-attach``). A name is never both a Command and an Agent Tool:
+registering one that the other registry holds raises ValueError.
+
+The Setting ``agent.scopes`` (``core_settings.AGENT_SCOPES``) maps keys to
+a ``Policy`` and is the one place that decides what agents may do:
+
+- A key is a Scope name (``[a-z0-9][a-z0-9.-]*``), or such a prefix
+  ending in ``*`` (``evil-*``, ``agent-read-*``), or ``*``; anything else,
+  and a policy other than "allow", "prompt" or "deny", raises ValueError. An exact key beats every pattern; among
+  patterns the longest prefix wins, so two keys never tie. A Scope no key
+  matches is ``"prompt"``.
+- Only the user's config code sets it (``Setting.user_only``): code
+  running as the ``user`` Plugin while ``system-init.py`` or ``init.py``
+  loads (at startup or in a Reload). Never a Workspace, a config file, a
+  Plugin, the user's children, or the user's later code (the Python Shell,
+  commands ``init.py`` registered). This keeps every policy readable in two files; it is not a
+  boundary against Plugin code. ``SettingValues.update`` merges keys, so
+  ``init.py`` overrides single entries of ``system-init.py``'s;
+  ``Resolved.keys`` records which file set each key. An exact key that
+  names no Scope registered when a load ends is flagged in its Init Report.
+
+Checks, only for actors that are Agent Sessions (or act for one,
+``Registrar.child(agent_session=True)``); input the user types is never
+checked:
+
+- Each Agent Tool call, before it runs.
+- Each Command run that isn't nested in another Command run
+  (``agent-run-command``, keys an agent feeds, a tool calling ``commands.run``), and each nested run
+  started with ``Commands.run(..., chosen=True)``: dispatchers (M-x, ex
+  commands, command pickers, repeat) pass it for a Command they didn't
+  hard-code. A prompt that picks a Command is asked with ``answerer`` set to
+  the run's source (``AgentScopes.answerer``), so an agent can't pick one in
+  a dispatcher the user opened. This is a rule for dispatcher authors; the
+  bundled ones follow it.
+- Each attach, against ``agent-attach``, before the session exists: the
+  candidates "no" then "yes", since there is no session to hold a grant.
+  ``agent-attach`` can't be granted (``PluginApi.grant`` raises KeyError),
+  and no Command or Agent Tool may take its name.
+
+Policies:
+
+- ``allow`` runs; ``deny`` raises ``ScopeDenied``, and denied Agent Tools are
+  left out of the tool list (``ToolsChanged`` follows a policy change).
+  ``deny`` beats a session grant.
+- ``prompt``: unless the session holds the Scope, the call or run waits
+  while the user is asked on the active Client, with the attach prompt's
+  protections (only the user's typing answers, "no" selected first, an
+  accept delay, ``ui_agent.ATTACH_SECONDS``). The ask shows the session,
+  the Scope, its ``consequence``, who provides it, and the arguments. The
+  candidates are "no", "once" (this call, with the arguments shown) and
+  "for this session", in that order. "no" holds for this use only; the
+  next use asks again. It is a denial without asking when no Client is
+  attached, the run is unattended, or the active Client already has an
+  active prompt (including another ask). A Reload withdraws open asks as
+  denials, and a grant answered for a provider a Reload replaced (any
+  re-registration counts) isn't held.
+- A session grant is held until the session ends or ``PluginApi.revoke``;
+  it belongs to the Scope's provider at grant time, so a Command shadowing
+  it isn't held. Revoking stops later uses only; ``agent-stop`` ends a
+  session. Nothing makes a grant outlive its session: that is a config edit.
+- ``agent-python-eval`` is an ordinary Scope that reaches everything:
+  Python can run any Command without a check. It still can't change the
+  running Configuration; it can edit config files, which load through
+  ``reload-config``.
+
+Provenance: every check is a Span ``agent.scope`` with the text attributes
+``pye.agent.scope``, ``pye.agent.policy``, ``pye.agent.key``,
+``pye.agent.file`` and ``pye.agent.answer`` (``runtime/trace.py``). Each prompt or deny is an Agent Log entry; allowed
+checks are summarised in their call's entry. Each answer, ``PluginApi.grant`` ("session") and revoke is an
+``AgentScopeChanged``.
+
+Later: a policy value may become ``{"policy": ..., "when": ...}`` to
+constrain arguments; plain strings stay valid.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal, Protocol
+
+from pye.interfaces.config.scope import DEFAULT, Provenance
+from pye.interfaces.ui.prompt import Answerer
+
+type Policy = Literal["allow", "prompt", "deny"]
+
+
+class ScopeDenied(PermissionError):
+    """A run or call refused by its Scope's policy or by the user.
+    ``str()`` names the Scope, the deciding key and file, and why."""
+
+    def __init__(self, scope: str, message: str) -> None:
+        super().__init__(message)
+        self.scope = scope
+
+
+class HasScope(Protocol):
+    """What a Scope is made from: a ``CommandSpec``, or an ``AgentTool``
+    class. ``consequence`` is one line shown in the ask, at most
+    ``MAX_CONSEQUENCE`` characters: ``@command(consequence=...)`` or
+    ``AgentTool.consequence``, which raise ValueError past the limit or
+    with a control character; else the doc's or description's first line,
+    cut to the limit.
+    """
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def consequence(self) -> str: ...
+
+
+MAX_CONSEQUENCE = 120
+
+
+@dataclass(frozen=True, slots=True)
+class ScopeInfo:
+    """One Scope. ``provenance`` is who provides it."""
+
+    name: str
+    consequence: str
+    kind: Literal["command", "tool"]
+    provenance: Provenance
+
+
+ATTACH = ScopeInfo(
+    "agent-attach", "attach to pye and use the tools its Scopes allow", "command", Provenance("core", DEFAULT)
+)
+"""Attaching an Agent Session, provided by the core. Its ask is yes/no."""
+
+
+@dataclass(frozen=True, slots=True)
+class Decision:
+    """The configured policy for a Scope, without session grants. ``key``
+    is the ``agent.scopes`` key that decided it, None when none matched;
+    ``provenance`` is where that key was set."""
+
+    scope: str
+    policy: Policy
+    key: str | None
+    provenance: Provenance | None
+
+
+class AgentScopes(Protocol):
+    """``PluginApi.agent_scopes``."""
+
+    def all(self) -> Sequence[ScopeInfo]:
+        """Every registered Command and Agent Tool, and ``ATTACH``."""
+        ...
+
+    def decide(self, scope: str) -> Decision:
+        """The configured policy for ``scope``, which needn't be registered."""
+        ...
+
+    def answerer(self) -> Answerer:
+        """The ``answerer`` for a dispatcher's prompt that picks a Command:
+        the running Command's source (``USER`` for the user, the session
+        for an Agent Session or one acting within it, ``USER`` for another
+        agent-marked actor, else ``ANYONE``). Call it from the Command's
+        body or an ``Ask``'s ``using``."""
+        ...
+
+
+__all__ = ["ATTACH", "MAX_CONSEQUENCE", "Decision", "HasScope", "Policy", "ScopeDenied", "ScopeInfo", "AgentScopes"]

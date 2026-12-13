@@ -350,14 +350,30 @@ class CommandSpec:
 
     An explicit argument for an injected parameter, or a required parameter
     that is still missing, raises TypeError.
+
+    ``params`` is ``fn``'s parameters, classified once at registration:
+    what runs fill and the arguments a Command advertises. Read them here,
+    never from ``fn``'s annotations, which may name types that only resolve
+    while the registering code runs.
     """
 
     name: str
     doc: str
     fn: Callable[..., Any]
     provenance: Provenance
+    params: tuple[CommandParam, ...]
     label: str | None = None  # a short name for which-key and describe-key
     shadows: CommandSpec | None = None  # the command of the same name this one replaced
+    consequence: str = ""  # its Scope's line for an agent's ask (agent_scopes.HasScope): the mark's, else doc's first line
+
+    @property
+    def defined_at(self) -> str | None:
+        """``file:line`` of the command's function, or None when it has no source."""
+        fn = inspect.unwrap(self.fn)
+        try:
+            return f"{inspect.getsourcefile(fn)}:{inspect.getsourcelines(fn)[1]}"
+        except (TypeError, OSError):
+            return None
 
 
 type Injected = Literal["ctx", "view", "buffer"]
@@ -400,17 +416,6 @@ class CommandParam:
         return hint if hint in (str, int, bool) else None
 
 
-def command_params(fn: Callable[..., Any]) -> tuple[CommandParam, ...]:
-    """``fn``'s parameters in order. Annotations resolve as at registration,
-    including names local to the functions defining ``fn`` while they run.
-    Raises ValueError if ``fn`` has no signature, or if an annotation that
-    names ``Ask`` can't be resolved, since its marker would be lost.
-    """
-    from pye.implementations.core.params import command_params as _command_params
-
-    return _command_params(fn)
-
-
 @dataclass(frozen=True, slots=True)
 class CommandMark:
     """What ``@command`` recorded on a function."""
@@ -418,10 +423,11 @@ class CommandMark:
     name: str
     doc: str
     label: str | None = None
+    consequence: str | None = None
 
 
 def command[F: Callable[..., Any]](
-    name: str | None = None, *, doc: str | None = None, label: str | None = None
+    name: str | None = None, *, doc: str | None = None, label: str | None = None, consequence: str | None = None
 ) -> Callable[[F], F]:
     """Mark ``fn`` as a command, used as ``@command()`` or ``@command("name")``.
     Returns ``fn`` itself, or, for a callable that can't carry the mark (a
@@ -434,7 +440,11 @@ def command[F: Callable[..., Any]](
     name shown for the command's keys in which-key and describe-key (at
     most ``MAX_LABEL`` characters, no control characters, else
     ValueError); without one they show the doc's first line. Bindings have
-    no label of their own (ADR 0019). A non-str ``name``, as from a bare
+    no label of their own (ADR 0019). ``consequence`` is the one line an
+    agent's ask shows for the command's Scope (``runtime/agent_scopes.py``), at
+    most ``agent_scopes.MAX_CONSEQUENCE`` characters with no control characters,
+    else ValueError; without one the ask shows the doc's first line. A
+    name that is an Agent Tool's refuses ``register_command`` (ValueError). A non-str ``name``, as from a bare
     ``@command``, raises TypeError.
 
     Marking doesn't register anything; ``PluginApi.register_command`` does.
@@ -443,10 +453,14 @@ def command[F: Callable[..., Any]](
         _check_command_name(name)
     if label is not None:
         check_text(label, MAX_LABEL)
+    if consequence is not None:
+        from pye.interfaces.runtime.agent_scopes import MAX_CONSEQUENCE
+
+        check_text(consequence, MAX_CONSEQUENCE)
 
     def mark(fn: F) -> F:
         cmd_name = name if name is not None else _check_command_name(fn.__name__.replace("_", "-"))
-        mark = CommandMark(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "", label)
+        mark = CommandMark(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "", label, consequence)
         target = fn
         if inspect.ismethod(fn):
 
@@ -512,7 +526,8 @@ class Commands(Protocol):
     def all(self) -> Sequence[CommandSpec]: ...
 
     async def run(
-        self, name: str, /, *, view: View | None = None, unattended: bool = False, **args: Any
+        self, name: str, /, *, view: View | None = None, unattended: bool = False, chosen: bool = False,
+        **args: Any
     ) -> Any:
         """Run the command through the middleware chain.
 
@@ -533,7 +548,15 @@ class Commands(Protocol):
           ``Keyboard`` asking call the command makes, raises ``Unattended``.
           This is the caller's choice, e.g. a caller with nobody to ask
           that has to fail fast instead of waiting. No command may have a parameter
-          named ``unattended``.
+          named ``unattended`` or ``chosen``.
+
+        Agent Scopes (``runtime/agent_scopes.py``): when the source is an Agent
+        Session, a run not nested in another run is checked against its
+        Scope before middleware runs, and so is a nested run with ``chosen``
+        set. A dispatcher (M-x, ex commands, command pickers, repeat) sets
+        ``chosen`` for a Command it didn't hard-code, and asks for that
+        Command with ``answerer`` set to its own run's source. A refusal
+        raises ``ScopeDenied`` after ``CommandFailed`` is published.
 
         Where it runs: ``view`` is the View the run targets, on the Client
         whose Layout holds it; by default the most recently active Client's

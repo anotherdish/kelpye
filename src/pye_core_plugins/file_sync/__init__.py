@@ -1,0 +1,53 @@
+"""The ``file-sync`` Plugin (``plugins/file_sync.py``): keeps open Buffers in
+step with files changed outside pye, asking only when the change overlaps
+unsaved edits (by default). Its review keys are ``REVIEW_KEYS``, bound only
+in the review Buffer; ``system-init.py`` binds ``file-sync-review``.
+"""
+
+from __future__ import annotations
+
+from typing import ClassVar
+
+from pye.interfaces.plugins.file_sync import PLUGIN
+from pye.interfaces.runtime.plugin import Plugin, PluginApi
+
+
+class FileSyncPlugin(Plugin):
+    name: ClassVar[str] = PLUGIN
+
+    def activate(self, api: PluginApi) -> None:
+        from pye.interfaces import core_settings
+        from pye.interfaces.plugins.file_sync import MAX_DIFF_BYTES, PROMPT
+        from pye.interfaces.runtime.events import (
+            BufferChanged,
+            BufferClosed,
+            BufferSaved,
+            FileChangedOnDisk,
+            PromptChanged,
+            ViewClosed,
+            ViewFocused,
+        )
+        from pye.interfaces.ui.style import Style
+        from pye_core_plugins.file_sync.implementations import review
+        from pye_core_plugins.file_sync.implementations.controller import FileSync
+
+        api.declare_setting(PROMPT)
+        api.declare_setting(MAX_DIFF_BYTES)
+        for name, style, doc in (
+            (review.ADDED, Style(fg="#89d185"), "A review's lines from the file on disk."),
+            (review.REMOVED, Style(fg="#f48771"), "A review's lines from the Buffer."),
+            (review.HEADER, Style(bold=True), "A review's title and hunk headers."),
+            (review.CONFLICT, Style(fg="#e5c07b", bold=True), "The header of a hunk that overlaps unsaved edits."),
+        ):
+            api.declare_setting(core_settings.face(name, style, doc))
+        sync = FileSync(api)
+        for fn in sync.commands():
+            api.register_command(fn)
+        api.add_middleware(sync.guard_save)
+        api.subscribe(FileChangedOnDisk, sync.on_file_changed)
+        api.subscribe(BufferChanged, sync.on_buffer_changed)
+        api.subscribe(BufferSaved, sync.on_buffer_gone)
+        api.subscribe(BufferClosed, sync.on_buffer_gone)
+        api.subscribe(ViewFocused, sync.on_view_focused)
+        api.subscribe(ViewClosed, sync.on_view_closed)
+        api.subscribe(PromptChanged, sync.on_prompt_changed)

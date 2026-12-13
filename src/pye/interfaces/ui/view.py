@@ -200,18 +200,6 @@ class Corner(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class AtPosition:
-    """Just below ``pos`` in ``view``, or just above when there is no room
-    below. It follows the position as the text is edited and scrolled, and
-    is hidden while the position is off screen. ``view`` must belong to the
-    same Layout.
-    """
-
-    view: ViewId
-    pos: Position
-
-
-@dataclass(frozen=True, slots=True)
 class AtCorner:
     """In a corner of ``view``'s text area, or of the whole screen above
     the Echo Area when ``view`` is None.
@@ -230,7 +218,7 @@ class AtCenter:
     view: ViewId | None = None
 
 
-type Anchor = AtPosition | AtCorner | AtCenter
+type Anchor = AtCorner | AtCenter
 
 type Extent = int | float
 """A fixed float size: a number of cells (an ``int`` >= 1), or a fraction
@@ -319,7 +307,9 @@ class Layout(Protocol):
     def neighbor(self, view: View, direction: Direction) -> View | None:
         """The View that focus would move to from ``view`` in that
         direction, or None at the edge. In TABBED and STACKED Containers
-        this steps through the tabs.
+        this steps through the tabs. From a float, in any direction, it is
+        the most recently active View in the tree: floats are reached by
+        opening them with ``focus``, not by moving.
         """
         ...
 
@@ -342,7 +332,15 @@ class Layout(Protocol):
         face: Face = "float",
         focus: bool = False,
     ) -> View:
-        """Open a Floating View showing ``buffer``, drawn over the Container tree.
+        """Float ``buffer`` over the Container tree, and return its Floating View.
+
+        A float is identified by its Buffer: if a float of this Layout
+        already shows ``buffer`` (the top-most, if ``View.show`` gave two
+        floats the same Buffer), it is moved and resized to these arguments
+        and kept in its place in the drawing order. Otherwise a new float
+        opens. So callers keep the Buffer, not the View, and call ``float``
+        whenever they want it shown. To dismiss it, close the Buffer, or
+        ``close`` the View.
 
         - It is an ordinary View (Selections, Scope, Decoration Layers) with
           no mode line.
@@ -357,30 +355,17 @@ class Layout(Protocol):
         - With ``focus`` it becomes active and receives keys; otherwise the
           active View doesn't change.
 
-        Lifetime: it closes when the View it is anchored to closes, when its
-        owner goes away (see ``Registrar``), or when the Client detaches.
+        Visibility: an open float is drawn whenever the View it is anchored
+        to is. While that View is hidden behind a tab, the float is hidden
+        too, and it comes back with it.
 
-        Raises ValueError for a maximum or a cell count less than 1, a
-        fraction outside (0, 1], both a size and a maximum for one axis, or
-        an anchor naming a View that isn't in this Layout.
-        """
-        ...
+        Lifetime: it closes when its Buffer closes, when the View it is
+        anchored to closes, when the owner that first floated it goes away
+        (see ``Registrar``), or when the Client detaches.
 
-    def place(
-        self,
-        view: View,
-        anchor: Anchor,
-        *,
-        width: Extent | None = None,
-        height: Extent | None = None,
-        max_width: int | None = None,
-        max_height: int | None = None,
-    ) -> None:
-        """Move a Floating View. An axis given a ``width`` / ``height``
-        becomes fixed at it; one given a maximum goes back to fitting its
-        content up to it; an axis given neither keeps how it is sized.
-        Raises ValueError if ``view`` isn't a float of this Layout, and like
-        ``float`` for the sizes.
+        Raises ValueError for a closed Buffer, a maximum or a cell count
+        less than 1, a fraction outside (0, 1], both a size and a maximum
+        for one axis, or an anchor naming a View that isn't in this Layout.
         """
         ...
 

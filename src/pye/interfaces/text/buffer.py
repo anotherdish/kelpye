@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, NewType, Protocol
 
 from pye.interfaces.text.codec import CodecInfo
-from pye.interfaces.hosts.host import FileStat
+from pye.interfaces.hosts.host import ChangeKind, FileStat
 from pye.interfaces.hosts.location import Location
 from pye.interfaces.config.scope import ScopePath
 from pye.interfaces.hosts.workspace import Workspace
@@ -31,6 +32,20 @@ class ReadOnlyError(Exception):
         super().__init__(f"{buffer} is read-only{by}")
         self.buffer = buffer
         self.owner = owner
+
+
+@dataclass(frozen=True, slots=True)
+class DiskFile:
+    """A Buffer's file as read just now (``Buffers.read_disk``).
+
+    ``stat`` is None when the file doesn't exist; ``text`` is then empty.
+    ``codec`` is None when the bytes couldn't be decoded; ``text`` then has
+    U+FFFD for each invalid sequence.
+    """
+
+    text: str
+    stat: FileStat | None
+    codec: CodecInfo | None
 
 
 class UndoHold(Protocol):
@@ -154,6 +169,26 @@ class Buffer(Protocol):
         """
         ...
 
+    @property
+    def disk_text(self) -> Text | None:
+        """The file's decoded text as of the last load, save or ``sync``:
+        the base a three-way merge with a changed file starts from. None if
+        the file has never existed for this Buffer. When the file is deleted
+        it keeps the last text, so a file that is deleted and created again
+        (``git checkout``) still has a base.
+        """
+        ...
+
+    @property
+    def disk_changed(self) -> ChangeKind | None:
+        """The latest change to the file that wasn't pye's own save and that
+        the Buffer hasn't taken in (by ``save``, ``revert`` or ``sync``), or
+        None. Set as ``FileChangedOnDisk`` is published. Changes are seen by
+        size and mtime, so a rewrite with the same size within the
+        filesystem's mtime resolution can go unseen.
+        """
+        ...
+
     def apply(self, edits: Sequence[TextEdit]) -> None:
         """Apply one batch (see TextEdit) to the current Edit Group. If no
         group is open, the call forms its own group.
@@ -272,8 +307,36 @@ class Buffers(Protocol):
         ...
 
     async def revert(self, buffer: Buffer) -> None:
-        """Reload from disk as one undoable step. The change is applied as a
-        line diff so Selections outside changed lines stay put.
+        """``sync`` the Buffer to its file's whole text. Raises ValueError if
+        it has no Location, FileNotFoundError if the file doesn't exist.
+        """
+        ...
+
+    async def read_disk(self, buffer: Buffer, *, max_bytes: int | None = None) -> DiskFile:
+        """Read and decode the Buffer's file, changing nothing. A missing
+        file gives ``stat=None``. Raises ValueError if the Buffer has no
+        Location, FileTooLarge past ``max_bytes``.
+        """
+        ...
+
+    def sync(self, buffer: Buffer, disk: DiskFile, text: str) -> None:
+        """Take in a changed file: ``disk`` becomes the Buffer's file state
+        (``disk_stat``, ``disk_text``, ``codec``) and ``disk_changed`` is
+        cleared; then the text becomes ``text``.
+
+        - The text is changed as a line diff, so Selections outside changed
+          lines stay put, in one Edit Group of its own whose actor is
+          ``core:disk``. Read-only doesn't stop it, and a Buffer whose file
+          became decodable (or stopped being) is unlocked (or locked).
+        - The Buffer is unmodified afterwards only if ``text`` is
+          ``disk.text`` and the file exists. Undoing never makes it
+          unmodified again, because the file has moved on.
+        - A deleted file (``disk.stat`` None) keeps ``disk_text``, so the
+          next save creates the file.
+
+        Synchronous, so a caller that checked ``version`` and ``disk_text``
+        on the event loop knows they haven't changed. Raises ValueError if
+        the Buffer isn't open or has no Location.
         """
         ...
 
@@ -291,6 +354,7 @@ class Buffers(Protocol):
 
         Every View in the tree showing it switches to the most recently
         shown other Buffer, or to a new ``*scratch*`` Buffer if there is
-        none. Floating Views showing it close.
+        none. Floating Views showing it close. Closing a closed Buffer
+        does nothing.
         """
         ...

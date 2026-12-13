@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from pye.implementations.core import builtins
+from pye.implementations.core.agent_scopes import AgentScopesImpl
 from pye.implementations.core.agents import AgentManager, AgentSession
 from pye.implementations.core.browser_asks import BrowserAsks
 from pye.implementations.core.buffers import Buffers
@@ -38,6 +39,7 @@ from pye.implementations.core.implementations.trace.otel import OtelTracer
 from pye.implementations.core.keys import KeyRegistry
 from pye.implementations.core.owners import Owner, actor, actor_name, command_body, run_as, secret_input
 from pye.implementations.core.plugins import PluginManager
+from pye.implementations.core.python_shell import PythonShellImpl
 from pye.implementations.core.scopes import ScopeTargets
 from pye.implementations.core.services import Services
 from pye.implementations.core.settings import SettingsStore
@@ -68,6 +70,8 @@ class Core:
         """Set by ``request_exit``; whoever serves the core closes it then."""
         self.owner = Owner("core")
         """Owns the core's own Commands (``builtins``)."""
+        self.disk = self.owner.child("disk")
+        """The actor of Edit Groups that take in a changed file (``Buffers.sync``)."""
         self._tasks: set[asyncio.Task[Any]] = set()
         self._closed = False
 
@@ -93,6 +97,7 @@ class Core:
             on_dropped=self._dropped,
         )
         self.agents = AgentManager(self)
+        self.agent_scopes = AgentScopesImpl(self)
         self.services = Services(self)
         self.commands = CommandRegistry(self)
         self.keys = KeyRegistry(self)
@@ -107,6 +112,8 @@ class Core:
         self.browser_asks = BrowserAsks(self)
         self.tunnels = TunnelManager(self)
         self.frames = FrameBuilder(self)
+        self.python = PythonShellImpl(self)
+        """The Python Shell; IPython itself is created on first use."""
 
         for setting in _core_settings():
             self.settings.declare(setting, None)
@@ -231,6 +238,7 @@ class Core:
             self._tasks.difference_update(tasks)
         await self.tunnels.close()
         await self.hosts.close()
+        self.python.close()
 
 
 def _core_settings() -> list[Any]:

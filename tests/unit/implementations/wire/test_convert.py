@@ -296,7 +296,7 @@ def test_a_valid_frame_decodes() -> None:
 agent_names = st.from_regex(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}", fullmatch=True)
 specs = st.builds(
     a.ToolSpec,
-    st.from_regex(r"[a-z][a-z0-9_]{0,10}", fullmatch=True),
+    st.from_regex(r"[a-z][a-z0-9-]{0,10}", fullmatch=True),
     text,
     st.just({"type": "object", "properties": {"n": {"type": "integer"}}, "additionalProperties": False}),
     st.booleans(),

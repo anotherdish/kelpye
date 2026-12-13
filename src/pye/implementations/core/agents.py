@@ -1,13 +1,14 @@
-"""Agent Sessions (runtime/agent.py, ui/agent.py): attach approval, each
-session's channel, tool dispatch, Event Feed and Agent Log, and the
-indicator every Client shows while a session is attached.
+"""Agent Sessions (runtime/agent.py, ui/agent.py): attach, each session's
+channel, tool dispatch, Event Feed and Agent Log, the indicator every
+Client shows while a session is attached, and the core's Agent Scope asks.
 
 A session is the core's sub-owner ``core:agent-<n>``, so it survives a
 Reload, and everything it creates closes with it. A tool call runs in its
 own task, in a fresh context, acting as the session: the Plugin that
 registered the tool can unload meanwhile without cancelling it, and the
 call's Events and Command runs carry the session as ``source`` and its
-``AgentToolCalled`` as Cause.
+``AgentToolCalled`` as Cause. Before it runs, its Scope is checked
+(``agent_scopes.AgentScopesImpl.check``); an ask waits inside the call.
 """
 
 from __future__ import annotations
@@ -23,12 +24,15 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import replace
 from itertools import count
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Literal
 
+from pye.implementations.core.agent_scopes import Answer, Use, shown_args, tool_consequence
+from pye.implementations.core.builtins import RELOAD_CONFIG
 from pye.implementations.core.owners import Owner, acting, run_as
 from pye.implementations.core.registrar import PluginApiImpl, RegistrarImpl
 from pye.interfaces import core_settings
-from pye.interfaces.config.scope import DEFAULT, USER
+from pye.interfaces.config.scope import DEFAULT, USER, Provenance
 from pye.interfaces.runtime import agent as runtime_agent
 from pye.interfaces.runtime.agent import (
     LOG_ENTRY_BYTES,
@@ -39,8 +43,8 @@ from pye.interfaces.runtime.agent import (
     AgentToolCalled,
     FeedPage,
     ToolContext,
-    tool_name,
 )
+from pye.interfaces.runtime.agent_scopes import ATTACH, ScopeDenied, ScopeInfo
 from pye.interfaces.runtime.events import (
     BufferClosed,
     CommandInvoked,
@@ -52,6 +56,7 @@ from pye.interfaces.runtime.events import (
     ViewClosed,
 )
 from pye.interfaces.ui import agent as ui_agent
+from pye.interfaces.ui import prompt as ui_prompt
 from pye.interfaces.ui.agent import (
     AgentHello,
     AgentRefused,
@@ -65,7 +70,7 @@ from pye.interfaces.ui.agent import (
     ToolSpec,
 )
 from pye.interfaces.ui.client import ClientId, Exit
-from pye.interfaces.ui.prompt import PromptCancelled
+from pye.interfaces.ui.prompt import Candidate, PromptCancelled
 from pye.interfaces.ui.view import AtCenter, AtCorner, Corner, ViewId
 
 if TYPE_CHECKING:
@@ -82,6 +87,12 @@ APPROVAL_DELAY = 1.0
 MAX_FACT_CHARS = 200
 """Each fact the attach prompt shows about the agent, cut to this."""
 MAX_ERROR_CHARS = 500
+MAX_SHOWN_FILES = 20
+"""Changed config files the ``reload-config`` ask names; the rest are counted."""
+SESSION = "for this session"
+
+_allowed: ContextVar[list[str] | None] = ContextVar("pye.agent_allowed", default=None)
+"""The allowed Scope checks of the tool call running now, for its Agent Log entry."""
 
 
 def error(message: str) -> ToolResult:
@@ -216,15 +227,20 @@ class AgentLog:
             self._buffer = b
         return b
 
-    def write(self, tool: str, args: Any, result: ToolResult, seconds: float) -> None:
+    def write(self, tool: str, args: Any, result: ToolResult, seconds: float, allowed: Sequence[str] = ()) -> None:
         try:
             shown = json.dumps(args, ensure_ascii=False, separators=(",", ":"))
         except (TypeError, ValueError):
             shown = repr(type(args).__name__)
         stamp = time.strftime("%H:%M:%S")
         body = "\n".join(f"  {line}" for line in _describe(result).splitlines() or [""])
-        entry = f"[{stamp}] {tool} {_cut(shown)} ({seconds * 1000:.0f} ms)\n{body}\n"
+        scopes = f"  scopes: {_cut(', '.join(allowed))}\n" if allowed else ""
+        entry = f"[{stamp}] {tool} {_cut(shown)} ({seconds * 1000:.0f} ms)\n{scopes}{body}\n"
         self.open().append_text(entry)
+
+    def scope(self, scope: str, policy: str, outcome: str) -> None:
+        """One prompt or deny decision of an Agent Scope."""
+        self.open().append_text(f"[{time.strftime('%H:%M:%S')}] scope {scope}: {policy}, {_cut(outcome)}\n")
 
 
 # --- one session ---------------------------------------------------------------------------
@@ -301,13 +317,14 @@ class AgentSession:
 
     def end(self, reason: Literal["stopped", "disconnected", "exit"]) -> None:
         """End the session: ``reason`` is AgentDetached's. Every reason but
-        ``disconnected`` (the channel's own ``close``) sends ``Exit``.
+        ``disconnected`` (the channel's own ``close``) sends ``Exit``. Its
+        grants end with its owner, publishing nothing more.
         """
         if self.closed:
             return
         self.closed = True
         current = asyncio.current_task()
-        for task in list(self._tasks):
+        for task in self._tasks:
             if task is not current:
                 task.cancel()
         self.feed.close()
@@ -329,11 +346,13 @@ class AgentSession:
 
     async def _call(self, tool: str, args: Any) -> ToolResult:
         started = time.monotonic()
+        allowed: list[str] = []
+        _allowed.set(allowed)
         result = await self._run(tool, args)
         if self._result_bytes(result) > ui_agent.MAX_RESULT_BYTES:
             result = error(f"the result of {tool} is larger than MAX_RESULT_BYTES")
         try:
-            self.log.write(tool, args, result, time.monotonic() - started)
+            self.log.write(tool, args, result, time.monotonic() - started, allowed)
         except Exception:  # noqa: BLE001 - a failed log write mustn't lose the result
             log.exception("writing the Agent Log of %s failed", self.label)
         return result
@@ -355,7 +374,7 @@ class AgentSession:
         found = self._manager.tool(tool)
         if found is None:
             return error(f"no enabled tool named {tool!r:.70}")
-        cls, plugin = found
+        cls, plugin, registration = found
         try:
             spec = runtime_agent.tool_spec(cls)
             ui_agent.check_args(spec.input_schema, args)
@@ -364,6 +383,12 @@ class AgentSession:
         except ValueError as e:
             return error(str(e))
         core = self._core
+        use = Use(ScopeInfo(cls.name, tool_consequence(cls), "tool", Provenance(plugin.name, USER)), registration,
+                  lambda: self._manager.registration(cls.name), given)
+        try:
+            await core.agent_scopes.check(self.owner, use, client=client or core.clients.active(), unattended=False)
+        except ScopeDenied as e:
+            return error(str(e))
         with acting(self.owner):
             cause = core.publish(AgentToolCalled(
                 scope=GLOBAL, session=self.owner.name, tool=tool,
@@ -411,37 +436,44 @@ class AgentSession:
 
 
 class AgentManager:
-    """The core's Agent Sessions: attach, the tool list, the Feeds and the indicator."""
+    """The core's Agent Sessions: attach, the tool list, the Feeds, the
+    indicator, and asking the user about Agent Scopes."""
 
     def __init__(self, core: Core) -> None:
         self.core = core
         self.sessions: list[AgentSession] = []  # attach order
         self._numbers = count(1)
-        self._asking = False
+        self._attaching = False
+        self._asks: dict[object, ClientState] = {}  # open asks, withdrawn by a Reload
+        self._withdrawn: set[object] = set()
         self._logs: list[AgentLog] = []  # of every session, ended ones too, while their Buffer is open
         self._indicator: BufferImpl | None = None
-        self._indicators: dict[ClientId, ViewImpl] = {}
         at = RegistrarImpl(core, core.owner, USER)
-        at.subscribe(ViewClosed, lambda r: self._repair(view=r.event.view))
-        at.subscribe(BufferClosed, lambda r: self._repair(buffer=r.event.buffer))
+        at.subscribe(ViewClosed, lambda r: self._repair())
+        at.subscribe(BufferClosed, lambda r: self._repair())
 
     # --- tools ----------------------------------------------------------------------
 
     def specs(self) -> list[ToolSpec]:
-        """The enabled tools, in registration order."""
+        """The advertised tools: enabled and not denied, in registration order."""
         out = []
-        for cls, _ in self.core.extensions.agent_tools():
+        scopes = self.core.agent_scopes
+        for cls, _, _ in self.core.extensions.agent_tools():
+            if scopes.decide(cls.name).policy == "deny":
+                continue
             try:
                 out.append(runtime_agent.tool_spec(cls))
             except Exception:  # noqa: BLE001 - checked at registration; never breaks the list
                 log.warning("Agent Tool %s has no valid spec", cls.name, exc_info=True)
         return out
 
-    def tool(self, name: str) -> tuple[type[AgentTool], Owner] | None:
-        for cls, owner in self.core.extensions.agent_tools():
-            if tool_name(cls) == name:
-                return cls, owner
-        return None
+    def tool(self, name: str) -> tuple[type[AgentTool], Owner, object] | None:
+        """The enabled tool ``name``, denied or not: a denied call is refused by its Scope check."""
+        return next((t for t in self.core.extensions.agent_tools() if t[0].name == name), None)
+
+    def registration(self, name: str) -> object | None:
+        found = self.tool(name)
+        return found[2] if found is not None else None
 
     def tools_changed(self) -> None:
         """The tool list may have changed; a Reload sends one update once it ends."""
@@ -453,48 +485,142 @@ class AgentManager:
     # --- attach ---------------------------------------------------------------------
 
     async def attach(self, hello: AgentHello, peer: Peer | None) -> AgentSession:
-        """``Core.attach_agent``, once the protocol version matched."""
+        """``Core.attach_agent``, once the protocol version matched: the
+        ``agent-attach`` Scope decides, asking yes or no under ``prompt``."""
         if not self.specs():
-            raise AgentRefused("no Agent Tool is enabled")
+            raise AgentRefused("no Agent Tool is enabled and allowed by agent.scopes")
         if len(self.sessions) >= ui_agent.MAX_SESSIONS:
             raise AgentRefused(f"{ui_agent.MAX_SESSIONS} Agent Sessions are already attached")
-        if self._asking:
+        d = self.core.agent_scopes.decide(ATTACH.name)
+        attrs = {"pye.agent.scope": ATTACH.name, "pye.agent.policy": d.policy}
+        if d.key is not None:
+            attrs["pye.agent.key"] = d.key
+        if d.provenance is not None and d.provenance.file is not None:
+            attrs["pye.agent.file"] = d.provenance.file
+        with self.core.tracer.span("agent.scope", owner="core", event=None, **attrs) as span:
+            if d.policy == "deny":
+                span.set_core("pye.agent.answer", "none")
+                raise AgentRefused(f"agent.scopes denies {ATTACH.name}")
+            if d.policy == "prompt":
+                allowed = await self._ask_attach(hello, peer)
+                span.set_core("pye.agent.answer", "once" if allowed else "no")
+                if not allowed:
+                    raise AgentRefused("the user didn't allow the attach")
+            else:
+                span.set_core("pye.agent.answer", "none")
+        if len(self.sessions) >= ui_agent.MAX_SESSIONS:
+            raise AgentRefused(f"{ui_agent.MAX_SESSIONS} Agent Sessions are already attached")
+        return self._start(hello, peer)
+
+    async def _ask_attach(self, hello: AgentHello, peer: Peer | None) -> bool:
+        if self._attaching:
             raise AgentRefused("another attach is already waiting for approval")
         client = self.core.clients.active()
         if client is None:
             raise AgentRefused("no Client is attached to ask the user")
         if not client.prompt.free:
             raise AgentRefused("the Client already has an active prompt")
-        self._asking = True
+        self._attaching = True
         try:
-            allowed = await self._ask(client, hello, peer)
+            answer = await self._typed(client, "*agent attach*", _facts(hello, peer),
+                                       f"Allow agent {hello.name} to use pye? ", ("no", "yes"))
         finally:
-            self._asking = False
-        if not allowed:
-            raise AgentRefused("the user didn't allow the attach")
-        if len(self.sessions) >= ui_agent.MAX_SESSIONS:
-            raise AgentRefused(f"{ui_agent.MAX_SESSIONS} Agent Sessions are already attached")
-        return self._start(hello, peer)
+            self._attaching = False
+        return answer == "yes"
 
-    async def _ask(self, client: ClientState, hello: AgentHello, peer: Peer | None) -> bool:
+    # --- Agent Scope asks -------------------------------------------------------------
+
+    async def ask_scope(self, client: ClientState, root: Owner, use: Use) -> Answer | None:
+        """Ask on ``client`` whether ``root`` may make this use of a Scope:
+        "no", "once" or "session" (C-g and ``ATTACH_SECONDS`` passing are
+        "no"); None when a Reload withdrew the ask."""
+        info = use.info
+        label = root.label or root.name
+        kind = "a Command" if info.kind == "command" else "an Agent Tool"
+        lines = [f"{label} asks to use {info.name}, {kind} provided by {info.provenance.source}:",
+                 f"  {info.consequence or '(no description)'}", "", "With the arguments:",
+                 f"  {shown_args(use.args)}"]
+        if info.name == RELOAD_CONFIG and getattr(use.provider, "owner", None) is self.core.owner:
+            changed = self.core.plugins.changed_since_load()
+            shown = [f"  {f}" for f in changed[:MAX_SHOWN_FILES]]
+            if len(changed) > MAX_SHOWN_FILES:
+                shown.append(f"  and {len(changed) - MAX_SHOWN_FILES} more")
+            lines += ["", "Config files changed since the last load:", *(shown or ["  none"])]
+        lines += ["", "no: refuse this use. once: allow this one use, with these arguments.",
+                  f"{SESSION}: allow {info.name} until the session ends or you revoke it",
+                  "(findandpick picker=agent-scopes).", "Type once or session to choose; RET answers."]
+        answer = await self._typed(client, "*agent scope*", "\n".join(lines) + "\n",
+                                   f"Allow {label} {info.name}? ", ("no", "once", SESSION))
+        if answer is None:
+            return None
+        return "session" if answer == SESSION else "once" if answer == "once" else "no"
+
+    async def _typed(self, client: ClientState, name: str, facts_text: str, question: str,
+                     choices: tuple[str, ...]) -> str | None:
         """Ask on ``client`` with a prompt only the user's typing answers,
-        beside a float of what the agent reported. False for no, C-g,
-        ``ATTACH_SECONDS`` passing or the client going away."""
+        beside a float of ``facts_text``: the chosen label, the first
+        (``choices[0]``, selected first) for C-g, ``ATTACH_SECONDS``
+        passing or the client going away, and None if a Reload withdrew it.
+        The input filters ``choices`` by substring."""
         core = self.core
-        with run_as(core.owner):
-            facts = core.buffers.create("*agent attach*", text=_facts(hello, peer), listed=False, read_only=True)
+        candidates = [Candidate(c, c) for c in choices]
+
+        async def matching(text: str) -> list[Candidate[str]]:
+            typed = text.strip().casefold()
+            return [c for c in candidates if typed in c.label.casefold()]
+
+        with run_as(core.owner):  # the core's own question, not the agent's
+            facts = core.buffers.create(name, text=facts_text, listed=False, read_only=True)
             facts.user_closes = True
-            client.layout.float(facts, AtCenter(), width=0.8)
+            token = object()
             try:
-                with core.tracer.span("agent.attach", owner="core"):
-                    return await asyncio.wait_for(
-                        client.prompt.confirm_typed(f"Allow agent {hello.name} to use pye? ",
-                                                    accept_delay=APPROVAL_DELAY),
-                        ui_agent.ATTACH_SECONDS)
+                client.layout.float(facts, AtCenter(), width=0.8)
+                self._asks[token] = client
+                async with asyncio.timeout(ui_agent.ATTACH_SECONDS):
+                    # Awaited in this task, so a run waiting here is parked like any prompt.
+                    pick = await client.prompt.pick(question, matching, filter=False, answerer=ui_prompt.USER,
+                                                    accept_delay=APPROVAL_DELAY)
+                return pick.values[0] if pick.values else choices[0]
             except (PromptCancelled, TimeoutError):
-                return False
+                return None if token in self._withdrawn else choices[0]
             finally:
+                self._asks.pop(token, None)
+                self._withdrawn.discard(token)
                 core.buffers.close(facts)
+
+    def withdraw_asks(self) -> None:
+        """A Reload started: withdraw every open ask, as a denial."""
+        for token, client in list(self._asks.items()):
+            self._withdrawn.add(token)
+            client.prompt.quit()  # the Client's active prompt is this ask
+
+    # --- Agent Scope records ----------------------------------------------------------
+
+    def log_scope(self, root: Owner, scope: str, policy: str, outcome: str) -> None:
+        """A prompt or deny decision, as an entry of the session's Agent Log."""
+        session = self._session(root)
+        if session is not None:
+            try:
+                session.log.scope(scope, policy, outcome)
+            except Exception:  # noqa: BLE001 - a failed log write mustn't change the decision
+                log.exception("writing the Agent Log of %s failed", session.label)
+
+    def note_allowed(self, root: Owner, scope: str, how: str) -> None:
+        """An allowed check, summarised in the entry of the tool call it is part of."""
+        allowed = _allowed.get()
+        if allowed is not None:
+            allowed.append(f"{scope} {how}")
+
+    def grants_changed(self, root: Owner) -> None:
+        session = self._session(root)
+        if session is not None:
+            session.info = replace(session.info, grants=self.core.agent_scopes.held(root))
+        self._show_indicators()
+
+    def _session(self, root: Owner) -> AgentSession | None:
+        return next((s for s in self.sessions if s.owner is root), None)
+
+    # --- sessions ---------------------------------------------------------------------
 
     def _start(self, hello: AgentHello, peer: Peer | None) -> AgentSession:
         n = next(self._numbers)
@@ -513,6 +639,8 @@ class AgentManager:
     def ended(self, session: AgentSession) -> None:
         if session in self.sessions:
             self.sessions.remove(session)
+        for client in self.core.clients.all():
+            client.prompt.ended(session.owner)
         self._show_indicators()
 
     def close_all(self) -> None:
@@ -544,21 +672,21 @@ class AgentManager:
     def client_attached(self, client: ClientState) -> None:
         self._show_indicators()
 
-    def _repair(self, *, view: ViewId | None = None, buffer: Any = None) -> None:
-        if (view is not None and any(v.id == view for v in self._indicators.values())) or (
-                buffer is not None and self._indicator is not None and self._indicator.id == buffer):
+    def _repair(self) -> None:
+        """Show the indicator again after a View or Buffer closed, in case
+        it was the indicator's (``float`` is idempotent)."""
+        if self.sessions:
             self._show_indicators()
 
     def _show_indicators(self) -> None:
         """Every Client shows one core-owned float at its top-right corner
-        listing the attached sessions' labels; with none, it goes away."""
+        listing the attached sessions' labels, each followed by the Scopes
+        it holds for the session; with none, it goes away."""
         core = self.core
-        labels = [s.label for s in self.sessions]
+        labels = [line for s in self.sessions for line in (s.label, *(f"  +{g}" for g in sorted(s.info.grants)))]
         clients = [c for c in core.clients.all() if not c.closed]
-        self._indicators = {k: v for k, v in self._indicators.items() if any(c.id == k for c in clients)}
         if not labels:
             buffer, self._indicator = self._indicator, None
-            self._indicators.clear()
             if buffer is not None and not buffer.closed:
                 core.buffers.close(buffer)
             return
@@ -574,12 +702,7 @@ class AgentManager:
                 buffer.reset_text(text)
             anchor = AtCorner(Corner.TOP_RIGHT)
             for client in clients:
-                view = self._indicators.get(client.id)
-                if view is not None and client.layout.contains(view) and view.buffer is buffer:
-                    client.layout.place(view, anchor, width=width, height=height)
-                else:
-                    self._indicators[client.id] = client.layout.float(
-                        buffer, anchor, width=width, height=height, face="owner-label")
+                client.layout.float(buffer, anchor, width=width, height=height, face="owner-label")
 
 
 def _facts(hello: AgentHello, peer: Peer | None) -> str:
@@ -598,6 +721,7 @@ def _facts(hello: AgentHello, peer: Peer | None) -> str:
             lines.append(fact("parent pid", peer.parent_pid, "reported"))
         if peer.parent_command:
             lines.append(fact("parent command", " ".join(peer.parent_command), "reported"))
-    lines += ["", "If you allow it, the agent can do anything in pye that you can,",
-              "except change its configuration. Answer by typing: y RET or n RET."]
+    lines += ["", "If you allow it, the agent can use what agent.scopes allows; for anything",
+              "set to prompt it asks you first. It can never change pye's running configuration.",
+              "Answer by typing: y RET or n RET."]
     return "\n".join(lines) + "\n"

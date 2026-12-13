@@ -20,14 +20,14 @@ exists.
   up to their maxima and the screen, or as large as allowed with an Embed
   set; an axis with a fixed size (cells, or a fraction of the anchor's
   base) has that size, clamped to the screen. A float is moved in to stay
-  on screen. A float anchored ``AtPosition`` is hidden while the position is off
-  screen.
+  on screen. A float whose anchor View isn't shown (behind a tab) is
+  hidden.
 
 A View's gutter is as wide as its GutterMarks want (``View.gutter_width``,
 set by the Frame builder, since view decorators run only while a Frame is
 built), up to half the View's width (``clamp_gutter``). The Frame builder
 collects each View's Decorations before it lays out the Frame, so a
-float's size and an ``AtPosition`` anchor use the gutter that Frame draws.
+float's size uses the gutter that Frame draws.
 
 Rows: a View's text area shows, from ``top_line``/``top_row`` down, each
 line's text row followed by the rows its EmbedBlocks reserve (``walk``).
@@ -42,10 +42,9 @@ from typing import TYPE_CHECKING
 from pye.implementations.textsafe import TAB, sanitize, units
 from pye.interfaces.ui.cells import cell_width
 from pye.interfaces import core_settings
-from pye.interfaces.text.text import Position
 from pye.interfaces.ui.client import MAX_COLS, MAX_ROWS, Rect
 from pye.interfaces.ui.embed import Browser
-from pye.interfaces.ui.view import AtCenter, AtCorner, AtPosition, Cells, Corner, Mode, Share, ViewId
+from pye.interfaces.ui.view import AtCenter, AtCorner, Cells, Corner, Mode, Share, ViewId
 
 if TYPE_CHECKING:
     from pye.implementations.core.clients import ClientState
@@ -362,19 +361,6 @@ def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBo
     elif isinstance(anchor, AtCenter):
         top = base.top + (base.height - h) // 2
         left = base.left + (base.width - w) // 2
-    elif isinstance(anchor, AtPosition):
-        box = views.get(anchor.view)
-        target = view.core.clients.view(anchor.view)
-        if box is None or target is None:
-            return None
-        found = position_cell(target, box, anchor.pos)
-        if found is None:
-            return None
-        row, col = found
-        top = row + 1
-        if top + h > screen.top + screen.height:
-            top = row - h
-        left = min(col, screen.left + screen.width - w)
     else:
         return None
     # Keep it on screen: a float that would hang off an edge moves in.
@@ -392,17 +378,3 @@ def _extent(size: int | float | None, base: int, screen: int) -> int | None:
     return max(min(cells, screen), 0)
 
 
-def position_cell(view: ViewImpl, box: ViewBox, pos: Position) -> tuple[int, int] | None:
-    """The screen cell where ``pos`` is drawn in ``view``, or None when it
-    is off screen. Virtual Text isn't counted.
-    """
-    blocks = view.core.decorations.blocks(view)
-    for i, r in enumerate(walk(view, blocks, box.text.height)):
-        if r.block is None and r.line == pos.line:
-            text = view.buffer.text
-            line = text.line(pos.line) if pos.line < text.line_count else ""
-            col = display_col(line, pos.col, tab_width(view), joins_emoji(view)) - view.left_col
-            if not 0 <= col < max(box.text.width - box.gutter_width, 1):
-                return None
-            return box.text.top + i, box.text.left + box.gutter_width + col
-    return None

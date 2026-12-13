@@ -11,6 +11,7 @@ from typing import Annotated, Any
 
 import pytest
 
+from pye.implementations.core.params import command_params
 from pye.interfaces.config.scope import USER, Provenance
 from pye.interfaces.plugins.agent import BUILTIN_TOOLS, MAX_READ_LINES, command_schema
 from pye.interfaces.runtime.agent import AgentToolCalled
@@ -19,14 +20,24 @@ from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.ui.agent import AgentChannel, Peer, TextContent, ToolResult, check_schema
 from pye.interfaces.ui.view import View
-from tests.unit.interfaces.harness import AGENT_HELLO, WIRE, Driver, agent, async_test, core, logged, register
+from tests.unit.interfaces.harness import (
+    AGENT_HELLO,
+    Driver,
+    WIRE,
+    agent,
+    allow_agents,
+    async_test,
+    core,
+    logged,
+    register,
+)
 from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
 
 # --- command_schema ---------------------------------------------------------------------
 
 
 def spec(fn: Callable[..., Any]) -> CommandSpec:
-    return CommandSpec("t-cmd", "", fn, Provenance("user", USER))
+    return CommandSpec("t-cmd", "", fn, Provenance("user", USER), command_params(fn))
 
 
 def injected(ctx: CommandContext, view: View, buffer: Buffer, name: str) -> None: ...
@@ -103,6 +114,7 @@ NAMES: list[str] = []
 
 def setup(api: UserApi) -> None:
     api.system_init()
+    allow_agents(api, "agent-read-clipboard")
     def t_add(a: int, b: int) -> int:
         return a + b
 
@@ -117,6 +129,17 @@ def setup(api: UserApi) -> None:
         NAMES.append(name)
 
     register(api, t_greet, "t-greet")
+    register_with_local_annotations(api)
+
+
+def register_with_local_annotations(api: UserApi) -> None:
+    # LocalAsk resolves only while this function runs, as for a Plugin
+    # that imports its types inside activate.
+    from pye.interfaces.runtime.command import Ask as LocalAsk
+
+    def t_local(path: Annotated[str, LocalAsk("Path: ")]) -> None: ...
+
+    register(api, t_local, "t-local")
 
 
 def payload(result: ToolResult) -> Any:
@@ -159,7 +182,7 @@ async def test_read_buffer_returns_at_most_max_read_lines() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         api.buffers.create("t-long", text="\n".join(f"line {i}" for i in range(MAX_READ_LINES + 500)))
-        got = payload(await channel.call("read_buffer", {"buffer": "t-long"}))
+        got = payload(await channel.call("agent-read-buffer", {"buffer": "t-long"}))
         assert got["truncated"] is True
         assert len(got["text"].splitlines()) == MAX_READ_LINES
 
@@ -168,7 +191,7 @@ async def test_read_buffer_returns_at_most_max_read_lines() -> None:
 async def test_run_command_reports_a_completed_run_and_its_result() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("run_command", {"command": "t-add", "args": {"a": 1, "b": 2}}))
+        got = payload(await channel.call("agent-run-command", {"command": "t-add", "args": {"a": 1, "b": 2}}))
         assert got["outcome"] == "completed" and "3" in str(got["result"])
 
 
@@ -176,7 +199,7 @@ async def test_run_command_reports_a_completed_run_and_its_result() -> None:
 async def test_run_command_reports_a_failed_run_and_its_error() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("run_command", {"command": "t-fail"}))
+        got = payload(await channel.call("agent-run-command", {"command": "t-fail"}))
         assert got["outcome"] == "failed" and "no luck" in str(got["error"])
 
 
@@ -184,7 +207,7 @@ async def test_run_command_reports_a_failed_run_and_its_error() -> None:
 async def test_run_command_reports_a_run_waiting_for_the_user_with_its_prompt() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("run_command", {"command": "t-greet"}))
+        got = payload(await channel.call("agent-run-command", {"command": "t-greet"}))
         assert got["outcome"] == "waiting"
         assert "Name: " in json.dumps(got["prompt"]) and channel.label in json.dumps(got["prompt"])
         client(api).prompt.cancel()
@@ -195,8 +218,8 @@ async def test_send_keys_answers_a_prompt() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         NAMES.clear()
-        await channel.call("run_command", {"command": "t-greet"})
-        payload(await channel.call("send_keys", {"keys": "b o b RET"}))
+        await channel.call("agent-run-command", {"command": "t-greet"})
+        payload(await channel.call("agent-send-keys", {"keys": "b o b RET"}))
         await until(lambda: NAMES == ["bob"])
 
 
@@ -208,7 +231,7 @@ async def test_get_state_hides_a_secret_prompts_input() -> None:
         channel = await attached(api, d)
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Password: ", secret=True))
         await d.type("hunter2")
-        result = await channel.call("get_state", {})
+        result = await channel.call("agent-get-state", {})
         assert "hunter2" not in json.dumps(payload(result), ensure_ascii=False)
         client(api).prompt.cancel()
         await task
@@ -221,7 +244,7 @@ async def test_get_state_hides_another_sessions_peer() -> None:
         cwd = os.getcwd() if WIRE else "/tmp/peer-of-b"
         a = await attached(api, d)
         b = await attached(api, d, hello=AGENT_HELLO, peer=Peer(os.getpid(), cwd=cwd))
-        state = payload(await a.call("get_state", {}))
+        state = payload(await a.call("agent-get-state", {}))
         entry = entry_with(state, b.label)
         assert entry is not None, "get_state doesn't list the other session"
         assert cwd not in json.dumps(entry)
@@ -233,7 +256,17 @@ async def test_read_clipboard_returns_the_text_and_is_logged_as_a_tool_call() ->
         assert d is not None
         channel = await attached(api, d)
         d.clipboard = "clip text"
-        result = await channel.call("read_clipboard", {})
+        result = await channel.call("agent-read-clipboard", {})
         assert "clip text" in json.dumps(payload(result))
-        await until(lambda: any(r.event.tool == "read_clipboard" for r in logged(api, AgentToolCalled)))
+        await until(lambda: any(r.event.tool == "agent-read-clipboard" for r in logged(api, AgentToolCalled)))
 
+
+
+@async_test
+async def test_describe_command_keeps_arguments_whose_types_resolved_only_at_registration() -> None:
+    async with core(setup) as (api, d):
+        channel = await attached(api, d)
+        got = payload(await channel.call("agent-describe-command", {"command": "t-local"}))
+        assert got["input_schema"]["properties"] == {"path": {"type": "string"}}
+        ran = payload(await channel.call("agent-run-command", {"command": "t-local", "args": {"path": "p"}}))
+        assert ran["outcome"] == "completed", ran

@@ -18,6 +18,7 @@ from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.text.selection import SelectionSet
 from pye.interfaces.text.text import Position, Range, TextEdit
 from pye_core_plugins import EvilPlugin, WhichKeyPlugin
+from pye.interfaces.ui.prompt import USER
 from pye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import Driver, async_test, core, file, run, view
 
@@ -313,6 +314,20 @@ async def test_foreign_macro_asks_when_configured() -> None:
         client = api.active_client()
         assert client is not None and client.prompt.active is not None
         assert "agent" in client.prompt.active.label
+        await d.press("ESC ESC")
+        await idle(d)
+        assert body(v) == "abc"
+
+
+@pytest.mark.security
+@async_test
+async def test_a_macro_an_agent_session_wrote_always_asks_the_user() -> None:
+    async with evil("abc") as (api, d, v):  # confirm_foreign_macros is off
+        api.service(Evil).set_register("a", RegisterValue(("x",), "char", "core:agent-1", "set"))
+        await d.press("@ a")
+        client = api.active_client()
+        assert client is not None and client.prompt.active is not None
+        assert "core:agent-1" in client.prompt.active.label and client.prompt.active.answerer == USER
         await d.press("ESC ESC")
         await idle(d)
         assert body(v) == "abc"

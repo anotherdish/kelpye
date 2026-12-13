@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from pye.implementations.core.edits import PendingGroup, current_edit_scope, edit_scope
 from pye.implementations.core.owners import Owner, actor_name, running
 from pye.interfaces.config.scope import DEFAULT, USER, ScopeKind, ScopePath, ScopeRef
-from pye.interfaces.hosts.host import FileStat
+from pye.interfaces.hosts.host import ChangeKind, FileStat
 from pye.interfaces.hosts.location import Location
 from pye.interfaces.hosts.workspace import Workspace
 from pye.interfaces.runtime.events import BufferChanged
@@ -124,9 +124,14 @@ class BufferImpl:
         self.masked = masked
         self.codec_ = codec
         self.disk_stat_ = disk_stat
+        self.disk_text_: Text | None = None
+        self.disk_changed_: ChangeKind | None = None
         self.closed = False
         self.user_closes = False
         """Only the user closes it, never an Agent Session (the Agent Log)."""
+        self.edit_guard: Callable[[], None] | None = None
+        """Called before each edit; raises to refuse it (the prompt's
+        answerer, prompt.py). ``reset_text`` doesn't call it."""
         self.untrack_owner: Callable[[], None] = lambda: None
         self.stop_watching: Callable[[], object] = lambda: None  # see ``Buffers.watch``
         self.saving = False
@@ -143,6 +148,7 @@ class BufferImpl:
         # generation starts whenever the history is replaced or not kept.
         self._generation = 0
         self._state = self._saved = (0, 0)
+        self._save_on_commit = False
 
     # --- identity --------------------------------------------------------------
 
@@ -213,7 +219,18 @@ class BufferImpl:
         return self.location_ is not None and self._state != self._saved
 
     def mark_saved(self) -> None:
-        self._saved = self._state
+        """The text now matches the file. With an Edit Group still open (the
+        running command's), the state it commits to is the saved one.
+        """
+        if self._pending is not None and self._pending.batches:
+            self._save_on_commit = True
+        else:
+            self._saved = self._state
+
+    def mark_unsaved(self) -> None:
+        """The text matches no state in the history (the file moved on)."""
+        self._save_on_commit = False
+        self._saved = (-1, -1)
 
     @property
     def read_only(self) -> bool:
@@ -231,6 +248,14 @@ class BufferImpl:
     @property
     def disk_stat(self) -> FileStat | None:
         return self.disk_stat_
+
+    @property
+    def disk_text(self) -> Text | None:
+        return self.disk_text_
+
+    @property
+    def disk_changed(self) -> ChangeKind | None:
+        return self.disk_changed_
 
     # --- listeners ----------------------------------------------------------------
 
@@ -254,6 +279,8 @@ class BufferImpl:
             raise ValueError(f"{self.name_} is closed")
         if self._read_only and not self._owner_running():
             raise ReadOnlyError(self.name_, self.owner)
+        if self.edit_guard is not None:
+            self.edit_guard()
 
     def _change(self, batch: Batch) -> Batch:
         with self.core.tracer.span("engine.storage.apply", **{"pye.edits": len(batch)}):
@@ -266,8 +293,21 @@ class BufferImpl:
         return inverse
 
     def apply(self, edits: Sequence[TextEdit]) -> None:
-        batch = tuple(edits)
         self._check_writable()
+        self._apply(tuple(edits))
+
+    def apply_as_own_group(self, edits: Sequence[TextEdit]) -> None:
+        """Apply ``edits`` as one committed Edit Group of their own, past
+        read-only and ``edit_guard`` (``Buffers.sync``).
+        """
+        if self.closed:
+            raise ValueError(f"{self.name_} is closed")
+        self.commit_pending()
+        self._end_hold()
+        self._apply(tuple(edits))
+        self.commit_pending()
+
+    def _apply(self, batch: Batch) -> None:
         scope = current_edit_scope()
         if self._pending is not None and self._pending.scope is not scope:
             self.commit_pending()
@@ -316,6 +356,9 @@ class BufferImpl:
                 assert hold is not None
                 hold.last = node
             self._state = (self._generation, node.seq)
+        if self._save_on_commit:
+            self._save_on_commit = False
+            self._saved = self._state
         self._publish_changed(tuple(group.batches))
 
     def _new_generation(self) -> None:

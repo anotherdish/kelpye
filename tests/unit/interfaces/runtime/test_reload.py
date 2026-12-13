@@ -32,8 +32,10 @@ from pye_core_plugins import EvilPlugin
 from tests.unit.interfaces.harness import (
     HELLO,
     Driver,
+    approve,
     async_test,
     core,
+    deny,
     editing,
     file,
     view,
@@ -303,9 +305,8 @@ async def test_an_agent_reloads_once_the_user_allows_it(no_plugins: None) -> Non
         task = await _ask(api)
         client = api.active_client()
         assert client is not None and client.prompt.active is not None
-        assert client.prompt.active.label.startswith("Agent wants to reload pye's config")
-        await driver.type("y")
-        await driver.press("RET")
+        assert client.prompt.active.label.startswith("Allow Agent reload-config")
+        await approve(driver)
         text = await task
         assert "Asked by user:agent, approved by user" in text
         report = api.core.plugins.report
@@ -322,7 +323,7 @@ async def test_an_agent_is_refused_when_the_user_says_no(no_plugins: None) -> No
         assert driver is not None
         user = api.core.plugins.user
         task = await _ask(api)
-        await driver.press("RET")  # "no" is selected first
+        await deny(driver)  # "no" is selected first
         with pytest.raises(ConfigurationRefused):
             await task
         assert api.core.plugins.user is user and api.core.plugins.report.kind == "startup"
@@ -353,7 +354,11 @@ async def test_fed_keys_and_agent_calls_cant_answer_the_approval(no_plugins: Non
         assert client.prompt.active is not None and not task.done()
         assert client.prompt.active.selected == 0  # still "no"
         with agent.acting():
-            client.prompt.select(1)  # an agent touching the prompt answers no
+            client.prompt.select(1)  # an agent's calls on a USER prompt do nothing
+            client.prompt.accept()
+        assert client.prompt.active is not None and not task.done()
+        assert client.prompt.active.selected == 0
+        await driver.press("C-g")
         with pytest.raises(ConfigurationRefused):
             await task
 

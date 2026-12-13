@@ -12,13 +12,16 @@ another ask then ends theirs with ``Preempted`` instead of raising
 RuntimeError, and waits for it to clear. They also ask with
 ``accept_delay``: ``accept`` does nothing until that many seconds after
 the prompt appeared or its input or selection last changed, so keys meant
-for a page can't answer it.
+for a page can't answer it. The core's Agent Session asks (agents.py) use
+it too, with ``answerer=USER``; it isn't part of the ``Prompt`` contract.
 
-``confirm_typed`` asks a yes/no question that only the user at the Client
-can answer, such as whether an Agent Session may attach or reload the
-configuration: keys fed with ``Keyboard.feed`` and ``ClientContext.submit``
-runs are dropped while it is active (``typed_only``), and an Agent Session's
-change to its input, selection or answer cancels it, which answers no.
+``answerer`` (``Prompt``) is enforced in two places: the keyboard drops
+fed keys and submits while a ``USER`` prompt is active
+(``drops_sent_input``), and ``move``, ``select``, ``toggle_mark``,
+``accept`` and edits to the input (``BufferImpl.edit_guard``) do nothing,
+or refuse the edit, for an actor that may not answer. ``quit`` (C-g) is
+never refused. A prompt for an Agent Session is cancelled when the session
+ends.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ from typing import TYPE_CHECKING, Any
 from pye.implementations.core.owners import Owner, actor, check_may_ask, run_as, running
 from pye.interfaces import core_settings
 from pye.interfaces.runtime.events import PromptChanged
-from pye.interfaces.ui.prompt import ActivePrompt, Candidate, Candidates, Pick, PromptCancelled
+from pye.interfaces.ui.prompt import ANYONE, USER, ActivePrompt, Answerer, Candidate, Candidates, Pick, PromptCancelled
 
 if TYPE_CHECKING:
     from pye.implementations.core.buffer import BufferImpl
@@ -56,7 +59,8 @@ class _State:
                  future: asyncio.Future[Pick[Any]], *, multi: bool = False, actions: Collection[str] = (),
                  filter: bool = True, marked: Sequence[Any] = (), selected: Any = _NONE) -> None:
         self.yields = False
-        self.typed_only = False
+        self.answerer: Answerer = ANYONE
+        self.answering: Owner | None = None  # the Agent Session an owner ``answerer`` names
         self.accept_delay = 0.0
         self.accept_at = 0.0
         self.cleared = asyncio.Event()
@@ -109,9 +113,15 @@ class PromptImpl:
         return self._state is not None and self._state.secret
 
     @property
-    def typed_only(self) -> bool:
-        """The active prompt takes only keys typed at the Client (``confirm_typed``)."""
-        return self._state is not None and self._state.typed_only
+    def drops_sent_input(self) -> bool:
+        """The active prompt is ``USER``'s: fed keys and submits are dropped."""
+        return self._state is not None and self._state.answerer == USER
+
+    @property
+    def answering_label(self) -> str | None:
+        """The Owner Label of the Agent Session the active prompt is for, drawn as ``for <label>``."""
+        s = self._state
+        return None if s is None or s.answering is None else s.answering.label or s.answering.name
 
     @property
     def active(self) -> ActivePrompt | None:
@@ -121,7 +131,7 @@ class PromptImpl:
         marked = {id(m) for m in s.marks}
         return ActivePrompt(
             s.label, self.client.layout.prompt_view, s.secret, tuple(s.shown), s.selected,  # type: ignore[arg-type]
-            s.require_match, s.owner_label, multi=s.multi,
+            s.require_match, s.owner_label, answerer=s.answerer, multi=s.multi,
             marked=frozenset(i for i, c in enumerate(s.origin) if id(c) in marked),
             marks=len(s.marks), loading=s.loading, total=len(s.pool),
         )
@@ -136,31 +146,32 @@ class PromptImpl:
 
     # --- asking ----------------------------------------------------------------------
 
-    async def read_text(self, label: str, *, initial: str = "", secret: bool = False) -> str:
-        pick = await self._ask(label, initial=initial, secret=secret, source=None, require_match=False)
+    async def read_text(self, label: str, *, initial: str = "", secret: bool = False,
+                        answerer: Answerer = ANYONE) -> str:
+        pick = await self._ask(label, initial=initial, secret=secret, source=None, require_match=False,
+                               answerer=answerer)
         return pick.query
 
-    async def confirm(self, label: str) -> bool:
-        return await self.choose(label, [Candidate("yes", True), Candidate("no", False)])  # type: ignore[return-value]
+    async def confirm(self, label: str, *, answerer: Answerer = ANYONE) -> bool:
+        return await self.choose(label, [Candidate("yes", True), Candidate("no", False)], answerer=answerer)  # type: ignore[return-value]
 
-    async def choose(self, label: str, candidates: Candidates[Any], *, initial: str = "", require_match: bool = True) -> Any:
-        pick = await self.pick(label, candidates, initial=initial, require_match=require_match)
+    async def choose(self, label: str, candidates: Candidates[Any], *, initial: str = "", require_match: bool = True,
+                     answerer: Answerer = ANYONE, accept_delay: float = 0.0) -> Any:
+        """``accept_delay`` is the core's own (module docstring)."""
+        pick = await self.pick(label, candidates, initial=initial, require_match=require_match, answerer=answerer,
+                               accept_delay=accept_delay)
         return pick.values[0] if pick.values else pick.query
 
     async def pick(self, label: str, candidates: Candidates[Any], *, initial: str = "", require_match: bool = True,
                    multi: bool = False, actions: Collection[str] = (), filter: bool = True,
-                   marked: Sequence[Any] = (), selected: Any = None) -> Pick[Any]:
+                   marked: Sequence[Any] = (), selected: Any = None, answerer: Answerer = ANYONE,
+                   accept_delay: float = 0.0) -> Pick[Any]:
         if marked and not multi:
             raise ValueError("marked needs multi=True")
         return await self._ask(label, initial=initial, secret=False, source=candidates, require_match=require_match,
                                multi=multi, actions=actions, filter=filter, marked=marked,
-                               selected=_NONE if selected is None else selected)
-
-    async def confirm_typed(self, label: str, *, accept_delay: float = 0.0) -> bool:
-        """``confirm`` that only the user's own typing can answer; no is selected first."""
-        pick = await self._ask(label, initial="", secret=False, source=[Candidate("no", False), Candidate("yes", True)],
-                               require_match=True, typed_only=True, accept_delay=accept_delay)
-        return bool(pick.values and pick.values[0] is True)
+                               selected=_NONE if selected is None else selected, answerer=answerer,
+                               accept_delay=accept_delay)
 
     async def ask_yielding(self, label: str, candidates: Candidates[Any], *, accept_delay: float) -> Any:
         """``choose`` for the core's own questions: gives way to any other
@@ -173,10 +184,11 @@ class PromptImpl:
         return pick.values[0] if pick.values else pick.query
 
     async def _ask(self, label: str, *, initial: str, secret: bool, source: Candidates[Any] | None,
-                   require_match: bool, yields: bool = False, accept_delay: float = 0.0, typed_only: bool = False,
+                   require_match: bool, yields: bool = False, accept_delay: float = 0.0, answerer: Answerer = ANYONE,
                    multi: bool = False, actions: Collection[str] = (), filter: bool = True,
                    marked: Sequence[Any] = (), selected: Any = _NONE) -> Pick[Any]:
         check_may_ask()
+        self._answering(answerer)  # raises before waiting for a yielding prompt
         while self._state is not None:
             current = self._state
             if not current.yields or yields:
@@ -190,10 +202,12 @@ class PromptImpl:
                 self._waiting -= 1
         if self.client.closed:
             raise PromptCancelled()
+        answering = self._answering(answerer)  # the session may have ended while waiting
         future: asyncio.Future[Pick[Any]] = asyncio.get_running_loop().create_future()
         state = _State(label, secret, source, require_match, future, multi=multi, actions=actions,
                        filter=filter, marked=marked, selected=selected)
-        state.yields, state.accept_delay, state.typed_only = yields, accept_delay, typed_only
+        state.yields, state.accept_delay = yields, accept_delay
+        state.answerer, state.answering = answerer, answering
         state.accept_at = asyncio.get_running_loop().time() + accept_delay
         self._state = state
         view = self.client.layout.prompt_view
@@ -207,6 +221,7 @@ class PromptImpl:
         state.buffer = buffer
         buffer.reset_text(initial)
         state.unlisten = buffer.add_listener(lambda batch: self._input_changed())
+        buffer.edit_guard = lambda: self._guard(state)
         # Before the prompt shows, so the first key typed already meets this Key State.
         view.set_key_state(self.core.settings.get(core_settings.PROMPT_KEY_STATE, view.scope))
         self._run_source(state)
@@ -216,6 +231,7 @@ class PromptImpl:
             with self.core.tracer.span("prompt.wait", owner="core"):
                 return await self.client.park(future)
         finally:
+            buffer.edit_guard = None
             state.unlisten()
             self._stop_source(state)
             self._state = None
@@ -239,18 +255,39 @@ class PromptImpl:
         if s.accept_delay:
             s.accept_at = asyncio.get_running_loop().time() + s.accept_delay
 
-    def _tampered(self, s: _State) -> bool:
-        """An Agent Session touched a typed-only prompt: cancel it (no)."""
-        a = actor()
-        if not (s.typed_only and a is not None and a.agent_session):
+    def _answering(self, answerer: Answerer) -> Owner | None:
+        """The Agent Session an owner ``answerer`` names, None for ``ANYONE``
+        and ``USER``. Raises ValueError when no such session is attached."""
+        if answerer in (ANYONE, USER):
+            return None
+        session = next((s for s in self.core.agents.sessions if s.owner.name == answerer), None)
+        if session is None:
+            raise ValueError(f"answerer {answerer!r:.80} is not 'anyone', 'user' or an attached Agent Session")
+        return session.owner
+
+    def _refused(self, s: _State) -> bool:
+        """The running actor may not answer ``s``."""
+        if s.answerer == ANYONE:
             return False
-        if not s.future.done():
+        a = actor()
+        if s.answerer == USER:
+            return a is not None and a.agent_session
+        return a is None or not a.within(s.answering)
+
+    def _guard(self, s: _State) -> None:
+        if self._state is s and self._refused(s):
+            who = f"for {self.answering_label}" if s.answering is not None else "for the user to answer"
+            raise PermissionError(f"this prompt is {who}; C-g cancels it")
+
+    def ended(self, session: Owner) -> None:
+        """An Agent Session ended: a prompt for it is cancelled."""
+        s = self._state
+        if s is not None and s.answering is session and not s.future.done():
             s.future.set_exception(PromptCancelled())
-        return True
 
     def _input_changed(self) -> None:
         s = self._state
-        if s is None or self._tampered(s):
+        if s is None:
             return
         self._delay(s)
         s.want_selected = _NONE
@@ -386,7 +423,7 @@ class PromptImpl:
 
     def move(self, delta: int) -> None:
         s = self._state
-        if s is None or not s.shown or self._tampered(s):
+        if s is None or not s.shown or self._refused(s):
             return
         s.want_selected = _NONE
         s.selected = ((s.selected if s.selected is not None else -1 if delta > 0 else 0) + delta) % len(s.shown)
@@ -395,7 +432,7 @@ class PromptImpl:
 
     def select(self, index: int) -> None:
         s = self._state
-        if s is None or not s.shown or self._tampered(s):
+        if s is None or not s.shown or self._refused(s):
             return
         n = len(s.shown)
         s.want_selected = _NONE
@@ -405,7 +442,7 @@ class PromptImpl:
 
     def toggle_mark(self) -> None:
         s = self._state
-        if s is None or not s.multi or s.selected is None or s.selected >= len(s.origin) or self._tampered(s):
+        if s is None or not s.multi or s.selected is None or s.selected >= len(s.origin) or self._refused(s):
             return
         c = s.origin[s.selected]
         for i, m in enumerate(s.marks):
@@ -418,7 +455,7 @@ class PromptImpl:
 
     def accept(self, action: str | None = None) -> None:
         s = self._state
-        if s is None or s.future.done() or self._tampered(s):
+        if s is None or s.future.done() or self._refused(s):
             return
         if action is not None and action not in s.actions:
             raise ValueError(f"this prompt has no action {action!r}")

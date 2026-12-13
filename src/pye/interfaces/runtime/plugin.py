@@ -32,6 +32,8 @@ from pye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
     from pye.interfaces.runtime.agent import AgentSessionInfo
+    from pye.interfaces.runtime.agent_scopes import AgentScopes
+    from pye.interfaces.runtime.python import PythonShell
 
 
 class PluginApi(Registrar, Protocol):
@@ -42,7 +44,7 @@ class PluginApi(Registrar, Protocol):
     # registration (owned, removed when the Plugin unloads)
     def register_command(self, fn: Callable[..., Any]) -> None:
         """Register a function marked with ``@command``. Raises ValueError if
-        it isn't marked, has a parameter named ``unattended``, or has an
+        it isn't marked, has a parameter named ``unattended`` or ``chosen``, or has an
         ``Ask`` it can't serve (see ``command.Ask``). The function runs as
         this Plugin (see ``Commands.run``).
 
@@ -104,6 +106,39 @@ class PluginApi(Registrar, Protocol):
 
     def agent_sessions(self) -> Sequence[AgentSessionInfo]:
         """Every attached Agent Session, in attach order."""
+        ...
+
+    @property
+    def agent_scopes(self) -> AgentScopes:
+        """Every Agent Scope and its configured policy (``runtime/agent_scopes.py``)."""
+        ...
+
+    def grant(self, session: str, scope: str) -> None:
+        """Let the session whose owner is ``session`` use ``scope`` for the
+        rest of the session, as an answer of "for this session" does
+        (``runtime/agent_scopes.py``); ``deny`` still wins. Granting one it holds
+        does nothing. Publishes ``AgentScopeChanged``. Raises, checked in
+        this order, PermissionError when the actor is an Agent Session, and
+        KeyError for an unknown session or a Scope that isn't registered. A
+        command that grants what the user picks asks with ``answerer=USER``
+        (``ui/prompt.py``), so an agent can't pick its own grant.
+        """
+        ...
+
+    def revoke(self, session: str, scope: str) -> None:
+        """End a session's grant of ``scope``: later uses are checked again;
+        what it is running or registered stays. Revoking one not held does
+        nothing. Publishes ``AgentScopeChanged`` when it was held. Raises
+        PermissionError when the actor is an Agent Session, and KeyError for
+        an unknown session.
+        """
+        ...
+
+    @property
+    def python(self) -> PythonShell:
+        """The core's Python Shell (``runtime/python.py``), created on first
+        use.
+        """
         ...
 
     async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:

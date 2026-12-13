@@ -18,24 +18,28 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from pye.implementations.core.edits import edit_scope
+from pye.implementations.core.agent_scopes import Use, approval, consequence_line
 from pye.implementations.core.owners import (
     Owner,
     actor,
     check_may_ask,
     command_body,
+    command_function,
+    in_command,
     is_unattended,
     run_as,
     running,
     unattended_ctx,
 )
+from pye.implementations.core.params import command_params
 from pye.interfaces.config.scope import DEFAULT, USER, Provenance
+from pye.interfaces.runtime.agent_scopes import ATTACH, ScopeInfo
 from pye.interfaces.runtime.command import (
     CommandParam,
     CommandSpec,
     Invocation,
     Middleware,
     NoClient,
-    command_params,
     mark_of,
 )
 from pye.interfaces.runtime.events import CommandCompleted, CommandFailed, CommandInvoked, EventId
@@ -61,14 +65,14 @@ KEYBOARD_QUIT = "pye: keyboard-quit"
 class _Entry:
     base: CommandSpec  # without ``shadows``
     owner: Owner
-    params: tuple[CommandParam, ...]
     signature: inspect.Signature
 
 
 def _params(fn: Callable[..., Any]) -> tuple[inspect.Signature, tuple[CommandParam, ...]]:
     sig = inspect.signature(fn)
-    if "unattended" in sig.parameters:
-        raise ValueError("a command can't have a parameter named 'unattended'")
+    for reserved in ("unattended", "chosen"):
+        if reserved in sig.parameters:
+            raise ValueError(f"a command can't have a parameter named {reserved!r}")
     params = command_params(fn)
     for p in params:
         if p.pending is not None and p.scalar is None:
@@ -93,8 +97,13 @@ class CommandRegistry:
         mark = mark_of(fn)
         if mark is None:
             raise ValueError(f"{getattr(fn, '__name__', fn)!r} isn't marked with @command")
+        if mark.name == ATTACH.name or self.core.extensions.tool_provider(mark.name) is not None:
+            raise ValueError(f"{mark.name!r} is an Agent Tool's or the attach Scope's name")
         sig, params = _params(fn)
-        entry = _Entry(CommandSpec(mark.name, mark.doc, fn, Provenance(owner.name, USER), mark.label), owner, params, sig)
+        consequence = mark.consequence if mark.consequence is not None else consequence_line(mark.doc)
+        spec = CommandSpec(mark.name, mark.doc, fn, Provenance(owner.name, USER), params, mark.label,
+                           consequence=consequence)
+        entry = _Entry(spec, owner, sig)
         stack = self._stacks.setdefault(mark.name, [])
         stack.append(entry)
         self._rebuild(mark.name)
@@ -130,8 +139,15 @@ class CommandRegistry:
     def all(self) -> Sequence[CommandSpec]:
         return list(self._specs.values())
 
-    async def run(self, name: str, /, *, view: View | None = None, unattended: bool = False, **args: Any) -> Any:
-        return await self._run(name, view=view, unattended=unattended, args=args, client=None, input=None)
+    def provider(self, name: str) -> object | None:
+        """The registration that runs ``name`` now, which Agent Scope grants hold."""
+        stack = self._stacks.get(name)
+        return stack[-1] if stack else None
+
+    async def run(self, name: str, /, *, view: View | None = None, unattended: bool = False, chosen: bool = False,
+                  **args: Any) -> Any:
+        return await self._run(name, view=view, unattended=unattended, args=args, client=None, input=None,
+                               chosen=chosen)
 
     async def run_from_input(
         self,
@@ -186,6 +202,7 @@ class CommandRegistry:
         args: dict[str, Any],
         client: ClientState | None,
         input: _FromInput | None,
+        chosen: bool = False,
     ) -> Any:
         spec = self._specs.get(name)
         if spec is None:
@@ -202,17 +219,19 @@ class CommandRegistry:
             if client is None:
                 client = clients.active()
             v = client.layout.active if client is not None else None
-        if v is None and any(p.inject in ("view", "buffer") for p in entry.params):
+        if v is None and any(p.inject in ("view", "buffer") for p in entry.base.params):
             raise NoClient(f"{name} needs a Client")
 
         source = input.actor if input is not None else actor()
         source_name = source.name if source is not None else "user"
+        # Agent Scopes: an agent's run is checked unless a Command it runs hard-codes it.
+        checked = source is not None and source.agent_session and (input is not None or chosen or not in_command())
         unattended = unattended or (is_unattended() and input is None)
-        secrets = {p.name: args.pop(p.name) for p in entry.params if p.ask is not None and p.ask.secret and p.name in args}
+        secrets = {p.name: args.pop(p.name) for p in entry.base.params if p.ask is not None and p.ask.secret and p.name in args}
         if secrets and source is not None and source.agent_session:
             raise ValueError(f"an Agent Session can't pass secret arguments: {', '.join(secrets)}")
         pending = input.pending if input is not None else {}
-        for p in entry.params:
+        for p in entry.base.params:
             if p.pending is not None and p.name not in args and p.name not in secrets and p.pending in pending:
                 value = pending[p.pending]
                 if type(value) is p.scalar:
@@ -238,7 +257,15 @@ class CommandRegistry:
         with bus.handling(invocation) if invocation is not None else nullcontext():
             try:
                 with edit_scope(v), unattended_ctx(unattended):
-                    result = await self._chain(inv, entry, secrets, source)
+                    approved = None
+                    if checked:
+                        assert source is not None
+                        approved = await self._check(source, spec, entry, inv.args, client, unattended)
+                    token = approval.set(approved)
+                    try:
+                        result = await self._chain(inv, entry, secrets, source)
+                    finally:
+                        approval.reset(token)
             except PromptCancelled:
                 if input is not None:
                     input.cancelled = True
@@ -267,6 +294,15 @@ class CommandRegistry:
             raise failure
         return result
 
+    async def _check(self, source: Owner, spec: CommandSpec, entry: _Entry, args: Mapping[str, Any],
+                     client: ClientState | None, unattended: bool) -> str:
+        """The run's Agent Scope check (runtime/agent_scopes.py); raises ScopeDenied."""
+        name = spec.name
+        use = Use(ScopeInfo(name, spec.consequence, "command", spec.provenance), entry,
+                  lambda: self.provider(name), args)
+        ask_on = client if client is not None else self.core.clients.active()
+        return await self.core.agent_scopes.check(source, use, client=ask_on, unattended=unattended)
+
     def _finish(self, cls: type[Any], scope: Any, name: str, invocation: EventId | None, source: str, **fields: Any) -> None:
         if invocation is None:
             return  # nothing was published for this run (secret input)
@@ -292,15 +328,15 @@ class CommandRegistry:
         args = dict(inv.args)
         args.update(secrets)
         ctx: CommandContextImpl = inv.ctx  # type: ignore[assignment]
-        for p in entry.params:
+        for p in entry.base.params:
             if p.inject is not None and p.name in args:
                 raise TypeError(f"{p.name!r} is injected and can't be passed explicitly")
-        for p in entry.params:
+        for p in entry.base.params:
             if p.ask is not None and p.name not in args:
                 check_may_ask()
                 with command_body(running(), source):  # asked on the source's behalf, with its Owner Label
                     args[p.name] = await self._ask(p, ctx)
-        for p in entry.params:
+        for p in entry.base.params:
             if p.inject == "ctx":
                 args[p.name] = ctx
             elif p.inject == "view":
@@ -309,7 +345,7 @@ class CommandRegistry:
                 args[p.name] = ctx.view.buffer
         bound = entry.signature.bind(**args)
         spec = inv.spec
-        with command_body(entry.owner, source), self.core.tracer.span(
+        with command_body(entry.owner, source), command_function(), self.core.tracer.span(
             "command", owner=entry.owner.name, event=ctx.invocation or None, **{"pye.command": spec.name}
         ):
             result = spec.fn(*bound.args, **bound.kwargs)

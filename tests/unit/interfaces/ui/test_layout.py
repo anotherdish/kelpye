@@ -10,7 +10,6 @@ from pye.interfaces.text.text import Position
 from pye.interfaces.ui.view import (
     AtCenter,
     AtCorner,
-    AtPosition,
     Cells,
     Container,
     Corner,
@@ -263,6 +262,16 @@ async def test_neighbor_steps_through_tabs():
 
 
 @async_test
+async def test_neighbor_of_a_float_is_the_last_active_tree_view():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        f = layout.float(api.buffers.create("f"), TOP_RIGHT, focus=True)
+        for direction in Direction:
+            assert layout.neighbor(f, direction).id == b.id
+
+
+@async_test
 async def test_move_past_a_sibling():
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
@@ -422,7 +431,7 @@ async def test_float_maximum_below_one_raises(w, h):
 
 @pytest.mark.parametrize(
     "anchor",
-    [AtCorner(Corner.TOP_LEFT, ViewId("nope")), AtPosition(ViewId("nope"), Position(0, 0))],
+    [AtCorner(Corner.TOP_LEFT, ViewId("nope")), AtCenter(ViewId("nope"))],
 )
 @async_test
 async def test_float_anchor_outside_this_layout_raises(anchor):
@@ -441,20 +450,35 @@ async def test_floats_are_listed_bottom_most_first():
 
 
 @async_test
-async def test_place_a_float():
+async def test_floating_a_floated_buffer_again_moves_its_float():
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
-        f = layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=5, max_height=5)
-        layout.place(f, AtPosition(v.id, Position(0, 0)), max_width=8)
-        assert ids(layout.floats()) == [f.id]
+        buf = api.buffers.create("f")
+        f = layout.float(buf, TOP_RIGHT, max_width=5, max_height=5)
+        other = layout.float(api.buffers.create("g"), TOP_RIGHT)
+        again = layout.float(buf, AtCorner(Corner.TOP_LEFT, v.id), width=8, face="other")
+        assert again is f
+        assert ids(layout.floats()) == [f.id, other.id]  # it keeps its place in the drawing order
 
 
 @async_test
-async def test_place_a_tree_view_raises():
+async def test_floating_a_closed_buffer_raises():
     async with core() as (api, _):
-        layout, v = client(api).layout, view(api)
+        buf = api.buffers.create("f")
+        api.buffers.close(buf)
         with pytest.raises(ValueError):
-            layout.place(v, TOP_RIGHT)
+            client(api).layout.float(buf, TOP_RIGHT)
+
+
+@async_test
+async def test_closing_its_buffer_dismisses_a_float_and_can_be_repeated():
+    async with core() as (api, _):
+        layout = client(api).layout
+        buf = api.buffers.create("f")
+        layout.float(buf, TOP_RIGHT)
+        api.buffers.close(buf)
+        api.buffers.close(buf)
+        assert list(layout.floats()) == []
 
 
 @async_test
@@ -547,12 +571,26 @@ async def test_float_without_maximum_fits_content_up_to_the_screen():
 
 
 @async_test
-async def test_place_switches_an_axis_between_fixed_and_fitting():
+async def test_floating_again_replaces_the_sizes():
     async with core() as (api, d):
         layout = client(api).layout
-        f = layout.float(api.buffers.create("f", text="hello"), AtCorner(Corner.TOP_LEFT), width=30, height=4)
-        layout.place(f, AtCorner(Corner.TOP_LEFT), max_width=80)
-        assert await float_area(api, d, f) == Rect(0, 0, 5, 4)
+        buf = api.buffers.create("f", text="hello")
+        layout.float(buf, AtCorner(Corner.TOP_LEFT), width=30, height=4)
+        f = layout.float(buf, AtCorner(Corner.TOP_LEFT), max_width=80)
+        assert await float_area(api, d, f) == Rect(0, 0, 5, 1)
+
+
+@async_test
+async def test_a_float_is_hidden_while_its_anchor_view_is_behind_a_tab():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, focus=False)
+        layout.set_mode(v, Mode.TABBED)
+        f = layout.float(api.buffers.create("f", text="x"), AtCorner(Corner.TOP_LEFT, b.id))
+        await d.press("C-c z")  # any input, to wait for a Frame
+        assert d.frame is not None and f.id not in [vf.view for vf in d.frame.floats]
+        layout.focus(b)
+        assert await float_area(api, d, f) is not None
 
 
 @pytest.mark.parametrize(

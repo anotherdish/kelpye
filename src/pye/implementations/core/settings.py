@@ -11,11 +11,12 @@ read yet.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import count
 from typing import TYPE_CHECKING, Any
 
-from pye.implementations.core.owners import Owner, check_configuration_write, config_file
+from pye.implementations.core.owners import Owner, check_configuration_write, config_file, running
 from pye.interfaces import core_settings
 from pye.interfaces.config.scope import DEFAULT, Provenance, ScopeKind, ScopePath, ScopeRef
 from pye.interfaces.config.settings import Resolved, Setting
@@ -35,6 +36,7 @@ class _Entry:
     value: Any
     seq: int = field(default_factory=lambda: next(_seq))
     file: str | None = field(default_factory=config_file.get)
+    keys: Mapping[str, Provenance] | None = None  # set by ``update``: where each key was set
 
 
 @dataclass(eq=False, slots=True)
@@ -119,9 +121,14 @@ class SettingsStore:
             found.extend(self._candidates(decl, ref, ignored))
         if found:
             winner, *rest = found
-            return Resolved(winner.value, winner.provenance, tuple(rest), tuple(ignored))
-        source = decl.owner.name if decl.owner is not None else "core"
-        return Resolved(decl.setting.default, Provenance(source, DEFAULT), (), tuple(ignored))
+            return Resolved(winner.value, winner.provenance, tuple(rest), tuple(ignored), winner.keys)
+        default = decl.setting.default
+        provenance = self._default_provenance(decl)
+        return Resolved(default, provenance, (), tuple(ignored), _keys(default, provenance))
+
+    @staticmethod
+    def _default_provenance(decl: _Declared) -> Provenance:
+        return Provenance(decl.owner.name if decl.owner is not None else "core", DEFAULT)
 
     def setter(self, setting: Setting[Any], at: ScopePath) -> Owner | None:
         """The owner whose code value of ``setting`` is in effect along ``at``,
@@ -149,13 +156,13 @@ class SettingsStore:
         entries = self._values.get((setting.name, ref), [])
         users = [e for e in entries if e.owner.is_user]
         others = sorted((e for e in entries if not e.owner.is_user), key=lambda e: e.seq, reverse=True)
-        out = [Resolved(e.value, Provenance(e.owner.name, ref, file=e.file)) for e in users]
+        out = [_resolved(e.value, Provenance(e.owner.name, ref, file=e.file), e.keys) for e in users]
         configs: list[Resolved[Any]] = []
         for c, value in self._config_values(setting, ref):
-            resolved = Resolved(value, Provenance(c.source, ref))
+            resolved = _resolved(value, Provenance(c.source, ref), None)
             (configs if self._config_applies(decl, ref, value) else ignored).append(resolved)
         out.extend(configs)
-        out.extend(Resolved(e.value, Provenance(e.owner.name, ref)) for e in others)
+        out.extend(_resolved(e.value, Provenance(e.owner.name, ref), e.keys) for e in others)
         return out
 
     def _config_applies(self, decl: _Declared, ref: ScopeRef, value: Any, *, trusted: bool | None = None) -> bool:
@@ -163,7 +170,7 @@ class SettingsStore:
         the Workspace's current trust.
         """
         setting = decl.setting
-        if setting.code_only:
+        if setting.code_only or setting.user_only:
             return False
         if ref.kind not in (ScopeKind.WORKSPACE, ScopeKind.HOST):
             return True
@@ -191,15 +198,46 @@ class SettingsStore:
         return SettingValuesImpl(self, owner, scope)
 
     def set_value(self, owner: Owner, setting: Setting[Any], value: Any, at: ScopeRef) -> None:
-        check_configuration_write("set a Setting")
+        setting = self._check_write(owner, setting, "set a Setting")
+        self._put(owner, setting, validate(setting, value), at, None)
+
+    def update_value(self, owner: Owner, setting: Setting[Any], value: Any, at: ScopeRef) -> None:
+        """``SettingValues.update``: merge ``value``'s keys into this owner's
+        value at ``at``, else the default, and record where each key was set."""
+        setting = self._check_write(owner, setting, "update a Setting")
+        decl = self._declaration(setting)
+        if not isinstance(setting.default, Mapping):
+            raise TypeError(f"{setting.name} isn't a table: update needs a Setting whose default is a Mapping")
+        if not isinstance(value, Mapping):
+            raise ValueError(f"{setting.name}: update needs a table")
+        mine = next((e for e in self._values.get((setting.name, at), []) if e.owner is owner), None)
+        if mine is not None and isinstance(mine.value, Mapping):
+            base: Mapping[Any, Any] = mine.value
+            keys = dict(mine.keys) if mine.keys is not None else dict.fromkeys(
+                base, Provenance(owner.name, at, file=mine.file))
+        else:
+            base = setting.default
+            keys = dict.fromkeys(base, self._default_provenance(decl))
+        merged = validate(setting, {**base, **value})
+        here = Provenance(owner.name, at, file=config_file.get())
+        keys.update(dict.fromkeys(value, here))
+        self._put(owner, setting, merged, at, {k: keys[k] for k in merged if k in keys})
+
+    def _check_write(self, owner: Owner, setting: Setting[Any], what: str) -> Setting[Any]:
+        check_configuration_write(what)
         self._check_own_config(owner, setting)
         setting = self._declaration(setting).setting
-        value = validate(setting, value)
+        if setting.user_only and not _users_config_code(owner):
+            raise PermissionError(f"{setting.name} is set only by the user's system-init.py and init.py")
+        return setting
+
+    def _put(self, owner: Owner, setting: Setting[Any], value: Any, at: ScopeRef,
+               keys: Mapping[str, Provenance] | None) -> None:
         if not self.core.scopes.is_open(at):
             raise ValueError(f"{at} isn't open")
         with self._watch(setting, at):
             self._remove(owner, setting.name, at)
-            entry = _Entry(owner, value)
+            entry = _Entry(owner, value, keys=keys)
             entries = self._values.setdefault((setting.name, at), [])
             entries.append(entry)
 
@@ -211,9 +249,7 @@ class SettingsStore:
             self.core.scopes.own(owner, at, release)
 
     def unset_value(self, owner: Owner, setting: Setting[Any], at: ScopeRef) -> None:
-        check_configuration_write("unset a Setting")
-        self._check_own_config(owner, setting)
-        setting = self._declaration(setting).setting
+        setting = self._check_write(owner, setting, "unset a Setting")
         if not self.core.scopes.is_open(at):
             raise ValueError(f"{at} isn't open")
         with self._watch(setting, at):
@@ -272,6 +308,8 @@ class SettingsStore:
         if id is not None:
             with self.core.bus.handling(id):
                 self.core.extensions.setting_changed(setting, at, id)
+        if setting.name == core_settings.AGENT_SCOPES.name:
+            self.core.agents.tools_changed()  # a denied Agent Tool leaves the tool list
 
 
 class _Watch:
@@ -302,6 +340,23 @@ class _Watch:
                 self.store._changed(s, self.at)
 
 
+def _users_config_code(owner: Owner) -> bool:
+    """The user's config code is running: the ``user`` Plugin itself while
+    ``system-init.py`` or ``init.py`` loads (``user_only`` Settings)."""
+    if not owner.is_user or config_file.get() is None:
+        return False
+    r = running()
+    return r is None or r.is_user
+
+
+def _keys(value: Any, provenance: Provenance) -> Mapping[str, Provenance] | None:
+    return dict.fromkeys(value, provenance) if isinstance(value, Mapping) else None
+
+
+def _resolved(value: Any, provenance: Provenance, keys: Mapping[str, Provenance] | None) -> Resolved[Any]:
+    return Resolved(value, provenance, keys=keys if keys is not None else _keys(value, provenance))
+
+
 def _differs(before: Any, after: Any) -> bool:
     if before is None or after is None:
         return before is not after
@@ -321,6 +376,9 @@ class SettingValuesImpl:
 
     def set(self, setting: Setting[Any], value: Any, *, at: ScopeRef | None = None) -> None:
         self._store.set_value(self._owner, setting, value, at if at is not None else self._scope)
+
+    def update(self, setting: Setting[Any], value: Any, *, at: ScopeRef | None = None) -> None:
+        self._store.update_value(self._owner, setting, value, at if at is not None else self._scope)
 
     def unset(self, setting: Setting[Any], *, at: ScopeRef | None = None) -> None:
         self._store.unset_value(self._owner, setting, at if at is not None else self._scope)

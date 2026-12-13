@@ -12,6 +12,7 @@ Three context variables carry who is running (see
 - ``_acting``: an actor override, set by ``acting`` (``ChildRegistrar.acting``)
   and by ``command_body`` (a command run's source).
 - ``_unattended``: the caller chose a run with nobody to ask.
+- ``_in_command``: a Command function is running (``in_command``).
 
 They are ``contextvars``, so tasks started inside a block inherit them.
 Long-lived core tasks are started with a fresh ``contextvars.Context()`` so
@@ -142,6 +143,7 @@ def _safe(release: Callable[[], object], owner: Owner) -> None:
 _running: ContextVar[Owner | None] = ContextVar("pye.running", default=None)
 _acting: ContextVar[Owner | None] = ContextVar("pye.acting", default=None)
 _unattended: ContextVar[bool] = ContextVar("pye.unattended", default=False)
+_in_command: ContextVar[bool] = ContextVar("pye.in_command", default=False)
 
 config_file: ContextVar[str | None] = ContextVar("pye.config_file", default=None)
 """The user config file running now (``"system-init.py"`` or ``"init.py"``),
@@ -207,9 +209,26 @@ def is_unattended() -> bool:
     return _unattended.get()
 
 
+def in_command() -> bool:
+    """Whether a Command function is running: a run started now is nested
+    in it (Agent Scopes check only an agent's runs that aren't, or are chosen)."""
+    return _in_command.get()
+
+
+@contextmanager
+def command_function() -> Generator[None]:
+    """Around a Command function's call (``in_command``)."""
+    token = _in_command.set(True)
+    try:
+        yield
+    finally:
+        _in_command.reset(token)
+
+
 def check_configuration_write(what: str) -> None:
     """The configuration layer's one check (ADR 0009): raises
-    ConfigurationRefused when the actor is an Agent Session or acts for one.
+    ConfigurationRefused when the actor is an Agent Session or acts for
+    one, whatever its Agent Scopes allow (runtime/agent.py).
     """
     a = actor()
     if a is not None and a.agent_session:

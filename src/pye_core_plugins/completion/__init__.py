@@ -72,15 +72,12 @@ class CompletionPlugin(Plugin):
                                                "The characters of a candidate that the input matched."))
         api.declare_setting(SHOW)
         api.values.set(core_settings.PROMPT_RANK, Ranker())
-        state: dict[str, Any] = {"float": None, "buffer": None}
+        state: dict[str, Any] = {"buffer": None}
 
         def close() -> None:
-            f = state["float"]
-            state["float"] = None
-            if f is not None:
-                client = api.client_for(f)
-                if client is not None and any(v is f for v in client.layout.floats()):
-                    client.layout.close(f)
+            b, state["buffer"] = state["buffer"], None
+            if b is not None:
+                api.buffers.close(b)  # closes its float too
 
         def on_prompt(r: Any) -> None:
             prompt_view = api.view(r.event.view)
@@ -109,8 +106,7 @@ class CompletionPlugin(Plugin):
                        for r, c in enumerate(active.candidates[start:start + MAX_ROWS])
                        for a, z in runs(c.positions)]
             api.decoration_layer(b, "completion-match", priority=1).replace(matches, version=b.version)
-            if state["float"] is None:
-                state["float"] = client.layout.float(b, AtCorner(Corner.BOTTOM_LEFT), max_width=100,  # type: ignore[union-attr]
-                                                     max_height=MAX_ROWS, face="completion")
+            client.layout.float(b, AtCorner(Corner.BOTTOM_LEFT), max_width=100,  # type: ignore[union-attr]
+                                max_height=MAX_ROWS, face="completion")
 
         api.subscribe(PromptChanged, on_prompt)

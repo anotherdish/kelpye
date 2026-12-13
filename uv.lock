@@ -777,6 +777,7 @@ name = "pye"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "ipython" },
     { name = "opentelemetry-sdk" },
     { name = "pathspec" },
     { name = "protobuf" },
@@ -801,6 +802,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "ipython", specifier = ">=9.19,<10" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3,<3" },
     { name = "opentelemetry-sdk", specifier = ">=1.46.1" },
     { name = "pathspec", specifier = ">=1.1.1" },

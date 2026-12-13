@@ -2,6 +2,7 @@
 
 import pytest
 
+from pye.interfaces.runtime.agent_scopes import MAX_CONSEQUENCE
 from pye.interfaces.runtime.command import CommandMark, command, mark_of
 
 
@@ -66,3 +67,41 @@ def test_bare_decorator_rejected() -> None:
 
     with pytest.raises(TypeError):
         command(h)  # type: ignore[arg-type]
+
+
+# --- consequence (Agent Scopes) -------------------------------------------------------
+
+
+def test_consequence_is_recorded_on_the_mark() -> None:
+    @command("t-delete", consequence="delete the file at the path given")
+    def f() -> None: ...
+
+    mark = mark_of(f)
+    assert mark is not None and mark.consequence == "delete the file at the path given"
+
+
+def test_consequence_defaults_to_none() -> None:
+    @command()
+    def find_file() -> None:
+        """Find a file."""
+
+    mark = mark_of(find_file)
+    assert mark is not None and mark.consequence is None
+
+
+def test_a_consequence_of_max_consequence_characters_is_accepted() -> None:
+    @command("t-max", consequence="c" * MAX_CONSEQUENCE)
+    def f() -> None: ...
+
+    mark = mark_of(f)
+    assert mark is not None and mark.consequence == "c" * MAX_CONSEQUENCE
+
+
+@pytest.mark.parametrize(
+    "consequence",
+    ["c" * (MAX_CONSEQUENCE + 1), "two\nlines", "a\x1b[31m colour", "bell\x07"],
+    ids=["too long", "newline", "escape", "bell"],
+)
+def test_rejects_a_long_consequence_or_one_with_control_characters(consequence: str) -> None:
+    with pytest.raises(ValueError):
+        command("t-bad", consequence=consequence)

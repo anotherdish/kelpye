@@ -1,4 +1,4 @@
-"""``get_screen``'s renderer: a Frame as text an agent can read.
+"""``agent-get-screen``'s renderer: a Frame as text an agent can read.
 
 A pure function of the Frame and what the Frame doesn't carry about each
 View (its Buffer and Selections), so it is pinned by golden tests. Every

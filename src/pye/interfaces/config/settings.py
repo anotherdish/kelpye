@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -37,6 +37,10 @@ class Setting[T]:
     - ``code_only``: the value can only be set from Python, never from
       config files. Use it for callables, e.g. ``ui.mode_line`` or
       ``editing.indent_function``.
+    - ``user_only``: only the user's config code (``system-init.py`` and
+      ``init.py``) sets it; config files and other owners are ignored or
+      refused (``SettingValues.set``). It keeps a Setting's every value in
+      those two files, e.g. ``agent.scopes``.
     """
 
     name: str
@@ -45,6 +49,7 @@ class Setting[T]:
     doc: str
     workspace: WorkspacePolicy = "trusted"
     code_only: bool = False
+    user_only: bool = False
     validate: Callable[[Any], T] | None = None
 
 
@@ -55,13 +60,16 @@ class Resolved[T]:
     - ``shadowed``: lower-priority values that also exist, most specific first.
     - ``ignored``: config values that were held back: from a Workspace or
       Host config that the Setting's ``WorkspacePolicy`` doesn't allow, or
-      from any config file for a ``code_only`` Setting.
+      from any config file for a ``code_only`` or ``user_only`` Setting.
+    - ``keys``: for a Mapping value, where each key of ``value`` was set
+      (``SettingValues.update``); None for other values.
     """
 
     value: T
     provenance: Provenance
     shadowed: tuple[Resolved[T], ...] = ()
     ignored: tuple[Resolved[T], ...] = ()
+    keys: Mapping[str, Provenance] | None = None
 
 
 class Settings(Protocol):
@@ -108,6 +116,21 @@ class SettingValues(Protocol):
         the caller is an Extension instance setting its own Config Settings
         (see ``Extension``). Raises ConfigurationRefused when the actor is
         an Agent Session (ADR 0009): Setting values are configuration.
+        Raises PermissionError for a ``user_only`` Setting unless the caller
+        is the user's config code (``runtime/agent_scopes.py`` defines it);
+        an Agent Session gets ConfigurationRefused first.
+        """
+        ...
+
+    def update[K, V](
+        self, setting: Setting[Mapping[K, V]], value: Mapping[K, V], *, at: ScopeRef | None = None
+    ) -> None:
+        """``set`` this owner's value at ``at`` to its current value (else
+        the declared default) with ``value``'s keys added or replaced, so
+        ``init.py`` can change single entries ``system-init.py`` set. The
+        merged mapping is validated as a whole. ``Resolved.keys`` records
+        where each key was set. Raises like ``set``, and TypeError for a
+        Setting whose default isn't a Mapping.
         """
         ...
 

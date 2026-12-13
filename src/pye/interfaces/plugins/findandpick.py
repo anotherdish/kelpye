@@ -41,6 +41,7 @@ from pye.interfaces.hosts.location import Location
 from pye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
 from pye.interfaces.text.text import Range
 from pye.interfaces.ui.keymap import C_G, KeyBind, check_key_state, parse_keys
+from pye.interfaces.ui.prompt import ANYONE, Answerer
 
 if TYPE_CHECKING:
     from pye.interfaces.hosts.host import Host
@@ -67,6 +68,9 @@ is a plain accept (RET)."""
 
 MAX_KEYS = 64
 """Keys per state in one ``KeyTable``."""
+
+SOURCE = "source"
+"""``Picker.answerer`` for a dispatcher: the ``findandpick`` run's source."""
 
 type KeyTable = Mapping[str, Mapping[str, str]]
 """``{state: {key: action}}``: a Key State name or ``ANY_STATE``, keys in
@@ -233,12 +237,18 @@ class Picker[T](Extension):
     picker=<what>``. ``description`` is listed when choosing a picker.
     ``live`` Pickers search again for each query (``find`` gets the query
     and its Entries keep their order); the others find once and the prompt
-    ranks their Entries as the user types.
+    ranks their Entries as the user types. ``answerer`` is who may answer
+    its prompt (``Prompt``): ``USER`` for a Picker whose actions only the
+    user may take, such as revoking Agent Scopes, so an Agent Session
+    can't pick in it; ``SOURCE`` for a Picker whose picking runs a Command
+    (a dispatcher, ``runtime/agent_scopes.py``): the ``findandpick`` run's
+    source (``AgentScopes.answerer``).
     """
 
     name: ClassVar[str]
     description: ClassVar[str] = ""
     live: ClassVar[bool] = False
+    answerer: ClassVar[Answerer] = ANYONE
     Config: ClassVar[type[PickerConfig]] = PickerConfig
     config: PickerConfig
 
@@ -329,6 +339,7 @@ __all__ = [
     "ANY_STATE",
     "NAVIGATION",
     "OPEN_ACTIONS",
+    "SOURCE",
     "Entry",
     "FindContext",
     "FindOptions",

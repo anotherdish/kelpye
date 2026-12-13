@@ -33,6 +33,7 @@ from pye.interfaces.hosts.location import LOCAL, Location
 from pye.interfaces.plugins.findandpick import (
     NAVIGATION,
     OPEN_ACTIONS,
+    SOURCE,
     Entry,
     FindContext,
     Picker,
@@ -109,6 +110,8 @@ class Session:
         self.fctx = replace(fctx, command=ctx)
         self.state = state
         self.cls = state.picker
+        # Asked with the run's source as answerer for a dispatcher (Agent Scopes); in the run's body here.
+        self.answerer = self.api.agent_scopes.answerer() if self.cls.answerer == SOURCE else self.cls.answerer
         self.child = child
         self.restore_key_state = state.key_state if resumed else None
         self.ask: ChildRegistrar | None = None  # the current pick's child
@@ -160,7 +163,7 @@ class Session:
         try:
             return await self.ctx.prompt.pick(
                 self.label(), source, initial=st.query, multi=True, actions=self.actions(), filter=filter,
-                marked=st.marked, selected=st.selected)
+                marked=st.marked, selected=st.selected, answerer=self.answerer)
         finally:
             ask, self.ask = self.ask, None
             ask.close()
@@ -489,17 +492,30 @@ class FindAndPick:
 
     # --- commands ---------------------------------------------------------------------
 
-    async def run(self, ctx: CommandContext, picker: str, query: str, cwd: str, limit: int) -> Any:
-        """What ``findandpick`` does (see its doc)."""
+    async def run(self, ctx: CommandContext, picker: str, query: str, cwd: str, limit: int,
+                  dispatch: bool = False) -> Any:
+        """What ``findandpick`` does (see its doc). With ``dispatch`` (the
+        ``findandpick`` command), a picker with a command of its own is
+        opened by running that command as a chosen run, so its Agent Scope
+        is checked as if it had been run by name."""
         api = self.api
         check_query(query)
+
+        async def dispatched(cls: type[AnyPicker]) -> tuple[bool, Any]:
+            if not dispatch or api.commands.get(cls.name) is None:
+                return False, None
+            view = ctx.view if ctx.has_client else None
+            return True, await api.commands.run(cls.name, view=view, chosen=True, query=query, cwd=cwd, limit=limit)
+
         if ctx.unattended or not ctx.has_client:
             if not picker:
                 return [{"name": short_name(c), "description": c.description}
                         for c in await self.available(ctx, cwd or None)]
             if picker == "resume":
                 raise ValueError("resume reopens a picker for a person; name the picker")
-            return await self.unattended(ctx, self.find_picker(picker), query, cwd or None, limit)
+            cls = self.find_picker(picker)
+            ran, result = await dispatched(cls)
+            return result if ran else await self.unattended(ctx, cls, query, cwd or None, limit)
         if picker == "resume":
             client = api.client_for(ctx.view)
             saved = self.resume.get(client) if client is not None else None
@@ -509,12 +525,14 @@ class FindAndPick:
             return None
         if not picker:
             choices = [Candidate(short_name(c), c, c.description) for c in await self.available(ctx, cwd or None)]
-            cls = await ctx.prompt.choose("Picker: ", choices)
+            cls = await ctx.prompt.choose("Picker: ", choices, answerer=api.agent_scopes.answerer())
             if not isinstance(cls, type):
                 return None
         else:
             cls = self.find_picker(picker)
-        await self.interactive(ctx, State(cls, query=query, cwd=cwd or None))
+        ran, _ = await dispatched(cls)
+        if not ran:
+            await self.interactive(ctx, State(cls, query=query, cwd=cwd or None))
         return None
 
     def register(self, pickers: Sequence[type[AnyPicker]]) -> None:
@@ -537,7 +555,7 @@ class FindAndPick:
             to ``limit`` ranked entries, ``[{label, path, line, col, positions}]`` with 1-based
             line and col; with no picker, ``[{name, description}]``. Without a Client it
             searches ``cwd``, else the only open Workspace, else home."""
-            return await self.run(ctx, picker, query, cwd, limit)
+            return await self.run(ctx, picker, query, cwd, limit, dispatch=True)
 
         def picker_command(cls: type[AnyPicker]) -> Any:
             @command(cls.name, doc=f"{cls.description}\n\nThe {short_name(cls)} picker: see ``findandpick``.",
