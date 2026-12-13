@@ -115,7 +115,9 @@ class Browser:
     """The live web, for the user's own browsing (ADR 0010).
 
     It uses the Client's persistent browsing profile and has no message
-    channel. Its traffic leaves from the Client's machine; reach a port on
+    channel: Plugins can't drive it. What it shows (address, title, text, a
+    screenshot) can be read through ``PluginApi.read_embed``, which Agent
+    Sessions use. Its traffic leaves from the Client's machine; reach a port on
     a remote Host through ``ClientContext.open_tunnel``.
 
     The core draws a title row on every View showing a Browser, with the
@@ -156,6 +158,26 @@ class Screencast:
 
 
 type EmbedContent = Image | Page | Browser | Screencast
+
+
+@dataclass(frozen=True, slots=True)
+class EmbedSnapshot:
+    """What one Embed instance shows (``PluginApi.read_embed``). Fields that
+    don't apply are None.
+
+    - ``image``: an Image's data, a Screencast's newest frame, or a Browser
+      screenshot.
+    - ``page``: a Page's content as given.
+    - ``browser`` and ``text``: a Browser's state and visible text.
+    """
+
+    kind: EmbedKind
+    owner: str
+    alt: str
+    image: Image | None = None
+    page: Page | None = None
+    browser: BrowserState | None = None
+    text: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

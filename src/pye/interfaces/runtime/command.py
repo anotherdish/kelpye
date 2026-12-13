@@ -8,7 +8,7 @@ import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.runtime.events import EventId
@@ -20,6 +20,11 @@ from pye.interfaces.ui.style import StyledRun
 from pye.interfaces.config.scope import Provenance
 from pye.interfaces.text.text import Position, TextEdit
 from pye.interfaces.ui.view import Layout, View
+
+if TYPE_CHECKING:
+    import asyncio
+
+    from pye.interfaces.ui.client import ClientId, Frame
 
 
 class NoClient(Exception):
@@ -92,6 +97,66 @@ class Tunnel(Protocol):
 
 class ClientContext(Protocol):
     """One attached Client and its active View."""
+
+    @property
+    def client_id(self) -> ClientId:
+        """Raises NoClient without a Client."""
+        ...
+
+    @property
+    def client_name(self) -> str:
+        """``Hello.client_name``: self-reported, for display. Raises
+        NoClient without a Client.
+        """
+        ...
+
+    @property
+    def frame(self) -> Frame | None:
+        """The newest Frame built for this Client, before the Wire's
+        text-safety rules. None before the first.
+        """
+        ...
+
+    async def submit(
+        self, command: str, args: Mapping[str, ArgValue] | None = None, *, view: View | None = None
+    ) -> asyncio.Future[Any]:
+        """Queue a run of ``command`` with ``args`` as this Client's input,
+        after any input already waiting. It behaves like a key bound to
+        ``command`` with those ``args``, attributed to the current actor as
+        ``Keyboard.feed`` is:
+
+        - It takes Pending Arguments only when this actor left them, and
+          clears another actor's.
+        - An ``Ask`` it needs asks on this Client, labelled with the
+          actor's Owner Label; it isn't unattended.
+        - The Cause in effect becomes its ``CommandInvoked``'s Cause.
+        - ``view`` (default: the active View when its turn comes) is its
+          target. Whether it is focused follows
+          ``core_settings.AGENT_FOCUS`` for an Agent Session; otherwise it
+          isn't.
+        - It ends a Transient Keymap as a key that isn't its own does
+          (``"other-key"``). It doesn't end Pass-through and isn't dropped
+          by it, since it names a command, not a key.
+        - While a prompt only the user's typing can answer is active, it is
+          dropped and the Future is cancelled.
+
+        Returns once the input has been handled: the run has finished or is
+        waiting for the user. The Future has the run's result or exception;
+        it is cancelled if the run was (its ``CommandFailed`` has
+        ``cancelled`` set, as after C-g), and still pending while the run
+        waits for the user. Cancelling ``submit`` before its run starts
+        withdraws the input; once the run has started, cancelling
+        ``submit`` or the Future doesn't affect the run. Called from a
+        run started by this Client's input, it returns at once, as ``feed``
+        does.
+
+        Raises KeyError for an unknown command, ValueError for a View not
+        in this Client's Layout, PermissionError while a secret prompt is
+        active and the actor is an Agent Session, and RuntimeError when
+        ``MAX_PENDING_INPUTS`` inputs are already queued on this Client or
+        after it detaches.
+        """
+        ...
 
     @property
     def view(self) -> View:
@@ -413,8 +478,8 @@ class Commands(Protocol):
           except from user input, never asks the user for anything: an
           ``Ask`` parameter with no explicit argument, and any ``Prompt`` or
           ``Keyboard`` asking call the command makes, raises ``Unattended``.
-          This is the caller's choice, e.g. an MCP tool call that has to
-          fail fast instead of waiting. No command may have a parameter
+          This is the caller's choice, e.g. a caller with nobody to ask
+          that has to fail fast instead of waiting. No command may have a parameter
           named ``unattended``.
 
         Where it runs: ``view`` is the View the run targets, on the Client

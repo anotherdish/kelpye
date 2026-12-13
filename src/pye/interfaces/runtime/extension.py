@@ -100,7 +100,7 @@ class Registrar(Protocol):
         runtime/events.py).
 
         Raises TypeError for an instance of a concrete core Event class in
-        ``runtime/events.py`` or a subclass of one, so a Plugin can't forge
+        ``runtime/events.py`` or ``runtime/agent.py``, or a subclass of one, so a Plugin can't forge
         core facts such as ``BufferSaved``. Plugins subclass ``Event`` or a
         family base (``BufferEvent``, ``ViewEvent``, ``HostEvent``).
         """
@@ -251,8 +251,8 @@ class Registrar(Protocol):
         powers as any other owner. ``agent_session=True`` marks the child,
         and everything under it, as an Agent Session (ADR 0009): any
         configuration write whose actor it is, such as ``Keymap.bind``,
-        raises ``ConfigurationRefused``. The MCP Plugin marks each session
-        this way.
+        raises ``ConfigurationRefused``. The core marks each Agent Session
+        this way (``runtime/agent.py``).
 
         What a labelled owner puts on screen can't pass for the editor's own
         UI. Every View it opens, and every View showing one of its Buffers

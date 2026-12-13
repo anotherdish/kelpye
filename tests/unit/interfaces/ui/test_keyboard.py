@@ -509,6 +509,19 @@ async def test_keys_fed_by_an_agent_session_can_not_reach_the_configuration():
         assert errors == ["refused"]
 
 
+@pytest.mark.security
+@async_test
+async def test_an_agent_session_feeding_keys_during_a_secret_prompt_raises_permission_error():
+    async with core(editing) as (api, _):
+        task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Password: ", secret=True))
+        session = api.child("session-1", label="Agent", agent_session=True)
+        with session.acting(), pytest.raises(PermissionError):
+            await client(api).keyboard.feed("x")
+        assert str(client(api).prompt.active.view.buffer.text) == ""
+        client(api).prompt.cancel()
+        await task
+
+
 @async_test
 async def test_keys_fed_from_an_input_run_go_ahead_of_later_input():
     order: list[str] = []

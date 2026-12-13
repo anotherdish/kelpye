@@ -14,7 +14,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from pye.interfaces.text.buffer import Buffers
 from pye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
@@ -27,7 +27,11 @@ from pye.interfaces.hosts.location import HostId
 from pye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
 from pye.interfaces.config.settings import Setting
 from pye.interfaces.hosts.workspace import Workspaces
+from pye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
 from pye.interfaces.ui.view import View, ViewId
+
+if TYPE_CHECKING:
+    from pye.interfaces.runtime.agent import AgentSessionInfo
 
 
 class PluginApi(Registrar, Protocol):
@@ -92,6 +96,23 @@ class PluginApi(Registrar, Protocol):
 
     def active_client(self) -> ClientContext | None:
         """The most recently active Client, or None if none is attached."""
+        ...
+
+    def clients(self) -> Sequence[ClientContext]:
+        """Every attached Client, in attach order."""
+        ...
+
+    def agent_sessions(self) -> Sequence[AgentSessionInfo]:
+        """Every attached Agent Session, in attach order."""
+        ...
+
+    async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:
+        """What one Embed instance shows, whoever owns it. A Browser is read
+        from its Client (``client.EmbedCapture``). Raises ValueError for an
+        instance that doesn't exist: an instance exists while its Embed is
+        placed in that View, whether or not the Client has reported it
+        ready.
+        """
         ...
 
     def view(self, id: ViewId) -> View | None:

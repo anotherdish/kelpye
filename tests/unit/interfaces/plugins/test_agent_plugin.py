@@ -1,0 +1,239 @@
+"""The bundled ``agent`` Plugin (interfaces/plugins/agent.py): the built-in
+Agent Tools after ``system_init``, and the Command schema they advertise.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Callable
+from typing import Annotated, Any
+
+import pytest
+
+from pye.interfaces.config.scope import USER, Provenance
+from pye.interfaces.plugins.agent import BUILTIN_TOOLS, MAX_READ_LINES, command_schema
+from pye.interfaces.runtime.agent import AgentToolCalled
+from pye.interfaces.runtime.command import Ask, CommandContext, CommandSpec, PendingArg
+from pye.interfaces.runtime.plugin import UserApi
+from pye.interfaces.text.buffer import Buffer
+from pye.interfaces.ui.agent import AgentChannel, Peer, TextContent, ToolResult, check_schema
+from pye.interfaces.ui.view import View
+from tests.unit.interfaces.harness import AGENT_HELLO, WIRE, Driver, agent, async_test, core, logged, register
+from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
+
+# --- command_schema ---------------------------------------------------------------------
+
+
+def spec(fn: Callable[..., Any]) -> CommandSpec:
+    return CommandSpec("t-cmd", "", fn, Provenance("user", USER))
+
+
+def injected(ctx: CommandContext, view: View, buffer: Buffer, name: str) -> None: ...
+
+
+def scalars(s: str, i: int, b: bool) -> None: ...
+
+
+def secret(user: str, password: Annotated[str, Ask("Password: ", secret=True)]) -> None: ...
+
+
+def other_types(name: str, ratio: float, tags: list[str], extra: dict[str, int]) -> None: ...
+
+
+def optional(
+    need: str,
+    asked: Annotated[str, Ask("Name: ")],
+    count: Annotated[int, PendingArg()] = 1,
+    flag: bool = False,
+    maybe: str | None = None,
+) -> None: ...
+
+
+def properties(fn: Callable[..., Any]) -> dict[str, Any]:
+    schema = command_schema(spec(fn))
+    props = schema["properties"]
+    assert isinstance(props, dict)
+    return props
+
+
+def required(fn: Callable[..., Any]) -> set[str]:
+    return set(command_schema(spec(fn)).get("required") or [])  # type: ignore[arg-type]
+
+
+def test_command_schema_passes_check_schema() -> None:
+    for fn in (injected, scalars, secret, other_types, optional):
+        schema = command_schema(spec(fn))
+        assert check_schema(schema) == schema
+
+
+def test_command_schema_leaves_out_injected_parameters() -> None:
+    assert set(properties(injected)) == {"name"}
+
+
+def test_command_schema_maps_str_int_and_bool() -> None:
+    props = properties(scalars)
+    assert {k: v["type"] for k, v in props.items()} == {"s": "string", "i": "integer", "b": "boolean"}
+    assert required(scalars) == {"s", "i", "b"}
+
+
+@pytest.mark.security
+def test_command_schema_leaves_out_secret_ask_parameters() -> None:
+    assert set(properties(secret)) == {"user"}
+
+
+def test_command_schema_leaves_out_parameters_of_other_types() -> None:
+    assert set(properties(other_types)) == {"name"}
+
+
+def test_ask_pending_arg_and_default_parameters_are_optional() -> None:
+    assert set(properties(optional)) == {"need", "asked", "count", "flag", "maybe"}
+    assert required(optional) == {"need"}
+
+
+def test_an_optional_parameter_does_not_accept_null() -> None:
+    assert properties(optional)["maybe"]["type"] == "string"
+
+
+# --- the built-in tools ---------------------------------------------------------------
+
+
+NAMES: list[str] = []
+
+
+def setup(api: UserApi) -> None:
+    api.system_init()
+    def t_add(a: int, b: int) -> int:
+        return a + b
+
+    register(api, t_add, "t-add")
+
+    def t_fail() -> None:
+        raise ValueError("no luck")
+
+    register(api, t_fail, "t-fail")
+
+    def t_greet(name: Annotated[str, Ask("Name: ")]) -> None:
+        NAMES.append(name)
+
+    register(api, t_greet, "t-greet")
+
+
+def payload(result: ToolResult) -> Any:
+    assert not result.is_error, result
+    first = result.content[0]
+    assert isinstance(first, TextContent)
+    return json.loads(first.text)
+
+
+async def attached(api: UserApi, d: Driver | None, **kw: Any) -> AgentChannel:
+    assert d is not None
+    return await agent(api, d, **kw)
+
+
+def entry_with(value: Any, label: str) -> Any:
+    """The innermost dict or list in ``value`` that holds ``label`` as a value."""
+    if isinstance(value, dict):
+        for v in value.values():
+            found = entry_with(v, label)
+            if found is not None:
+                return found
+        return value if label in value.values() else None
+    if isinstance(value, list):
+        for v in value:
+            found = entry_with(v, label)
+            if found is not None:
+                return found
+    return None
+
+
+@async_test
+async def test_system_init_advertises_every_builtin_tool() -> None:
+    async with core(setup) as (api, d):
+        channel = await attached(api, d)
+        assert BUILTIN_TOOLS <= {t.name for t in channel.tools()}
+
+
+@async_test
+async def test_read_buffer_returns_at_most_max_read_lines() -> None:
+    async with core(setup) as (api, d):
+        channel = await attached(api, d)
+        api.buffers.create("t-long", text="\n".join(f"line {i}" for i in range(MAX_READ_LINES + 500)))
+        got = payload(await channel.call("read_buffer", {"buffer": "t-long"}))
+        assert got["truncated"] is True
+        assert len(got["text"].splitlines()) == MAX_READ_LINES
+
+
+@async_test
+async def test_run_command_reports_a_completed_run_and_its_result() -> None:
+    async with core(setup) as (api, d):
+        channel = await attached(api, d)
+        got = payload(await channel.call("run_command", {"command": "t-add", "args": {"a": 1, "b": 2}}))
+        assert got["outcome"] == "completed" and "3" in str(got["result"])
+
+
+@async_test
+async def test_run_command_reports_a_failed_run_and_its_error() -> None:
+    async with core(setup) as (api, d):
+        channel = await attached(api, d)
+        got = payload(await channel.call("run_command", {"command": "t-fail"}))
+        assert got["outcome"] == "failed" and "no luck" in str(got["error"])
+
+
+@async_test
+async def test_run_command_reports_a_run_waiting_for_the_user_with_its_prompt() -> None:
+    async with core(setup) as (api, d):
+        channel = await attached(api, d)
+        got = payload(await channel.call("run_command", {"command": "t-greet"}))
+        assert got["outcome"] == "waiting"
+        assert "Name: " in json.dumps(got["prompt"]) and channel.label in json.dumps(got["prompt"])
+        client(api).prompt.cancel()
+
+
+@async_test
+async def test_send_keys_answers_a_prompt() -> None:
+    async with core(setup) as (api, d):
+        channel = await attached(api, d)
+        NAMES.clear()
+        await channel.call("run_command", {"command": "t-greet"})
+        payload(await channel.call("send_keys", {"keys": "b o b RET"}))
+        await until(lambda: NAMES == ["bob"])
+
+
+@pytest.mark.security
+@async_test
+async def test_get_state_hides_a_secret_prompts_input() -> None:
+    async with core(setup) as (api, d):
+        assert d is not None
+        channel = await attached(api, d)
+        task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Password: ", secret=True))
+        await d.type("hunter2")
+        result = await channel.call("get_state", {})
+        assert "hunter2" not in json.dumps(payload(result), ensure_ascii=False)
+        client(api).prompt.cancel()
+        await task
+
+
+@pytest.mark.security
+@async_test
+async def test_get_state_hides_another_sessions_peer() -> None:
+    async with core(setup) as (api, d):
+        cwd = os.getcwd() if WIRE else "/tmp/peer-of-b"
+        a = await attached(api, d)
+        b = await attached(api, d, hello=AGENT_HELLO, peer=Peer(os.getpid(), cwd=cwd))
+        state = payload(await a.call("get_state", {}))
+        entry = entry_with(state, b.label)
+        assert entry is not None, "get_state doesn't list the other session"
+        assert cwd not in json.dumps(entry)
+
+
+@async_test
+async def test_read_clipboard_returns_the_text_and_is_logged_as_a_tool_call() -> None:
+    async with core(setup) as (api, d):
+        assert d is not None
+        channel = await attached(api, d)
+        d.clipboard = "clip text"
+        result = await channel.call("read_clipboard", {})
+        assert "clip text" in json.dumps(payload(result))
+        await until(lambda: any(r.event.tool == "read_clipboard" for r in logged(api, AgentToolCalled)))
+

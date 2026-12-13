@@ -104,8 +104,9 @@ from pye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
     from pye.interfaces.runtime.plugin import UserApi
+    from pye.interfaces.ui.agent import AgentChannel, AgentHello, Peer
 
-PROTOCOL_VERSION = 6
+PROTOCOL_VERSION = 7
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 MAX_COLS, MAX_ROWS = 1024, 512
 """The largest window, in Cells. The core lays out no more than this
@@ -124,7 +125,9 @@ MAX_VISIT = 64
 MAX_PATH_BYTES = 4096
 """The longest path in ``Hello``, in UTF-8 bytes."""
 HANDSHAKE_SECONDS = 5.0
-"""How long the wire waits for ``Hello``, and then for its answer."""
+"""How long the wire waits for ``Hello`` or ``AgentHello``, and then for
+its answer; an ``AgentHello``'s answer may take ``agent.ATTACH_SECONDS``
+more, the time the user has to approve it."""
 MAX_CLIPBOARD_BYTES = 1024 * 1024
 CHUNK_BYTES = 256 * 1024
 """The most asset or Tunnel bytes in one message."""
@@ -464,6 +467,29 @@ class TunnelClosed:
     reset: bool = False
 
 
+MAX_CAPTURE_TEXT_BYTES = 256 * 1024
+MAX_CAPTURE_IMAGE_BYTES = 2 * 1024 * 1024
+CAPTURE_SECONDS = 5.0
+"""How long the core waits for an ``EmbedCaptured``."""
+
+
+@dataclass(frozen=True, slots=True)
+class EmbedCaptured:
+    """The answer to ``EmbedCapture``. ``text`` is the page's visible text,
+    at most ``MAX_CAPTURE_TEXT_BYTES``; ``image`` is a screenshot of the
+    instance, scaled down to at most ``MAX_CAPTURE_IMAGE_BYTES``. Either is
+    None if the Client couldn't get it, and a Client that can't capture
+    answers with both None. The core treats text over its cap, an image
+    over its cap, or a ``media_type`` outside ``embed.IMAGE_TYPES`` as
+    None.
+    """
+
+    request: int
+    text: str | None
+    image: bytes | None
+    media_type: str = "image/png"
+
+
 type ClientReport = (
     ClipboardText
     | AssetRequest
@@ -479,6 +505,7 @@ type ClientReport = (
     | TunnelData
     | TunnelAck
     | TunnelClosed
+    | EmbedCaptured
 )
 
 
@@ -883,6 +910,20 @@ class Exit:
     error: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class EmbedCapture:
+    """Ask what one Browser instance shows, for an Agent Session's
+    ``PluginApi.read_embed``. Answered by ``EmbedCaptured`` within
+    ``CAPTURE_SECONDS``; the core treats no answer as both None. This lets
+    the core, and so an Agent Session, read the user's Browser, which the
+    user chose knowingly (CONTEXT.md: Browser).
+    """
+
+    request: int
+    embed: EmbedId
+    view: ViewId
+
+
 type ServerOutput = (
     Frame
     | Clipboard
@@ -900,6 +941,7 @@ type ServerOutput = (
     | TunnelAck
     | TunnelClosed
     | TunnelStop
+    | EmbedCapture
     | Exit
 )
 """The core writes these from two queues, each in the order it was filled.
@@ -1000,8 +1042,25 @@ class Core(Protocol):
         """
         ...
 
+    async def attach_agent(self, hello: AgentHello, *, peer: Peer | None = None) -> AgentChannel:
+        """Start an Agent Session (``runtime/agent.py``), returning once the
+        user has approved it. ``serve`` passes the connecting process as
+        ``peer``; a Core from ``connect`` ignores ``peer``, since the
+        serving side finds its own.
+
+        If the connection closes, or this call is cancelled, while the user
+        is being asked, the prompt is withdrawn.
+
+        Raises AgentRefused (``ui/agent.py``) if the attach is refused; in
+        process, ProtocolMismatch for an unsupported ``protocol_version``.
+        Through ``connect``, an ``Exit`` before ``AgentWelcome`` raises
+        AgentRefused with its reason, and the call waits up to
+        ``ATTACH_SECONDS + HANDSHAKE_SECONDS``.
+        """
+        ...
+
     async def close(self) -> None:
-        """Shut the core down: detach every Client, unload Plugins in
+        """Shut the core down: detach every Client, end every Agent Session, unload Plugins in
         reverse activation order (undoing ``UserApi.patch`` patches and
         removing everything they own), then close Hosts. For a Core from
         ``connect``, only its connections close, each as ``Session.close``.
@@ -1074,8 +1133,11 @@ class Server(Protocol):
 
 async def serve(core: Core, socket: Path) -> Server:
     """Expose ``core`` on a Unix socket only this user can reach. One
-    connection is one Session: ``Hello``, then ``Welcome`` or ``Exit``,
-    then the two streams (``proto/pye/v1/editor.proto``).
+    connection is one Session or one Agent Session, chosen by its first
+    message: ``Hello``, then ``Welcome`` or ``Exit``, then the two streams;
+    or ``AgentHello``, then ``AgentWelcome`` once the user approves or
+    ``Exit`` (``proto/pye/v1/editor.proto``, ``ui/agent.py``). An agent
+    connection's peer process is looked up for ``Core.attach_agent``.
 
     ``socket`` must be absolute. Its directory is created with mode 0700 if
     missing, and must be a directory owned by this user with no group or
@@ -1102,8 +1164,9 @@ async def serve(core: Core, socket: Path) -> Server:
 
 
 async def connect(socket: Path) -> Core:
-    """Connect to a core serving at ``socket``. Each ``attach`` opens one
-    connection, which is one Session. Clients can't tell the result from an
+    """Connect to a core serving at ``socket``. Each ``attach`` or
+    ``attach_agent`` opens one connection, which is one Session or one
+    Agent Session. Clients can't tell the result from an
     in-process core, except that ``Session.output`` can be iterated only
     once.
 

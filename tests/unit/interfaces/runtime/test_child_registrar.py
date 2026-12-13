@@ -220,9 +220,10 @@ async def test_child_goes_away_with_its_parent() -> None:
 
 # --- Owner Labels ---------------------------------------------------------------------
 #
-# A label is provenance, not a limit (ADR 0013): the core draws it on what a
-# labelled owner shows, and a labelled owner can do what any other owner can.
-# Limits on agents live at the MCP boundary (ADR 0009).
+# A label is provenance, not a limit: the core draws it on what a labelled
+# owner shows, and a labelled owner can do what any other owner can. What
+# limits an agent belongs to the core-owned Agent Session (runtime/agent.py),
+# not to its label.
 
 
 def _echo(driver: Driver) -> str:
@@ -308,7 +309,7 @@ POWERS: dict[str, Power] = {
 @pytest.mark.parametrize("power", POWERS.values(), ids=POWERS.keys())
 @async_test
 async def test_a_label_grants_the_same_powers(power: Power) -> None:
-    """The user chose to keep agent limits out of the core (ADR 0013)."""
+    """A label adds no limits; an Agent Session's are its own (runtime/agent.py)."""
     async with core(declare) as (api, _):
         with api.child("agent", label=LABEL).acting():
             await power(api)

@@ -673,8 +673,9 @@ class Keyboard(Protocol):
 
         A string is ``parse_keys`` notation; a printable chord carries its
         character as ``text``. Raises ValueError for a mouse chord, or for
-        more than ``MAX_FEED`` keys, and RuntimeError when too many fed keys
-        are already queued on this Client. Fed keys are dropped during
+        more than ``MAX_FEED`` keys, RuntimeError when too many fed keys are
+        already queued on this Client, and PermissionError while a secret
+        prompt is active on this Client and the actor is an Agent Session. Fed keys are dropped during
         Pass-through. Their ``KeyInput`` has ``fed`` set.
 
         One call is one unit, like a keyboard macro: a key that is unbound,

@@ -9,7 +9,8 @@ loaded, so tests register the commands and Keymaps they need (see
 With ``PYE_WIRE=socket`` in the environment, every Client attaches through
 the wire instead: the core is served on a Unix socket (``serve``) and
 reached with ``connect``, while ``UserApi`` stays in process. The same
-tests then check that the wire changes nothing a Client can see.
+tests then check that the wire changes nothing a Client can see. Agent
+Sessions (``agent``) attach through the same Core as Clients.
 """
 
 from __future__ import annotations
@@ -23,14 +24,16 @@ import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from pye.interfaces.hosts.location import Location
+from pye.interfaces.runtime.agent import AgentAttached, AgentTool, ToolContext
 from pye.interfaces.runtime.command import CommandContext, command, mark_of
 from pye.interfaces.runtime.events import Event, EventRecord
 from pye.interfaces.runtime.plugin import PluginApi, UserApi
 from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.text.text import Position, Range, TextEdit
+from pye.interfaces.ui.agent import AgentChannel, AgentHello, JsonObject, Peer, ToolResult
 from pye.interfaces.ui.client import (
     PROTOCOL_VERSION,
     ClientInput,
@@ -312,3 +315,87 @@ def workspace(tmp_path: Path, settings_toml: str = "", *, marker: str = ".git") 
         (root / ".pye").mkdir(exist_ok=True)
         (root / ".pye" / "settings.toml").write_text(settings_toml, encoding="utf-8")
     return root
+
+
+# --- Agent Sessions -------------------------------------------------------------
+
+AGENT_HELLO = AgentHello(PROTOCOL_VERSION, "test-agent", "1.0")
+
+APPROVAL_DELAY = 1.1
+"""A little over the second during which accepting the attach prompt does
+nothing (runtime/agent.py)."""
+
+
+class EchoTool(AgentTool):
+    """A test Agent Tool: returns its arguments as JSON."""
+
+    name: ClassVar[str] = "agent-t-echo"
+    description: ClassVar[str] = "Return the arguments."
+    input_schema: ClassVar[JsonObject] = {
+        "type": "object",
+        "properties": {"text": {"type": "string"}},
+        "additionalProperties": False,
+    }
+    read_only: ClassVar[bool] = True
+    targets: ClassVar[bool] = False
+
+    async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
+        return ToolResult.json(dict(args))
+
+
+def tooled(api: UserApi) -> None:
+    """``editing`` plus ``EchoTool``, so an Agent Session may attach."""
+    editing(api)
+    api.register_extension(EchoTool)
+
+
+async def asked(api: PluginApi, attach: asyncio.Task[Any]) -> None:
+    """Wait until ``attach`` is asking the user, or has ended (its
+    exception, if any, is raised).
+    """
+
+    async def poll() -> None:
+        while not attach.done():
+            client = api.active_client()
+            if client is not None and client.prompt.active is not None:
+                return
+            await asyncio.sleep(0.001)
+
+    await asyncio.wait_for(poll(), 5)
+    if attach.done():
+        attach.result()
+
+
+async def approve(driver: Driver) -> None:
+    """Answer the attach prompt yes, by the user's own typing."""
+    await driver.type("y")
+    await asyncio.sleep(APPROVAL_DELAY)
+    await driver.press("RET")
+
+
+async def agent(
+    api: UserApi, driver: Driver, hello: AgentHello = AGENT_HELLO, *, peer: Peer | None = None
+) -> AgentChannel:
+    """Attach an Agent Session through ``Core.attach_agent`` (over the
+    socket in wire mode) and approve it as the user.
+    """
+    attach = asyncio.create_task(clients_core(api).attach_agent(hello, peer=peer))
+    await asked(api, attach)
+    if not attach.done():
+        await approve(driver)
+    return await asyncio.wait_for(attach, 5)
+
+
+async def session_owner(api: PluginApi, channel: AgentChannel) -> str:
+    """The owner of ``channel``'s session, the ``source`` of what it does,
+    from its ``AgentAttached``.
+    """
+
+    async def poll() -> str:
+        while True:
+            for r in logged(api, AgentAttached):
+                if r.event.label == channel.label:
+                    return r.event.session
+            await asyncio.sleep(0.001)
+
+    return await asyncio.wait_for(poll(), 5)

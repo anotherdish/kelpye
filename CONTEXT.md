@@ -77,7 +77,7 @@ An Embed of HTML and its assets, with no network access. If its owner allows scr
 _Avoid_: webview, iframe, panel
 
 **Browser**:
-An Embed showing the live web for the user's own browsing, with its own profile. Plugins and agents have no channel into it.
+An Embed showing the live web for the user's own browsing, with its own profile. Plugins can't drive it, but can read what it shows (address, title, text, a screenshot), and so can Agent Sessions, a risk the user accepted: the agent sees the user's signed-in pages, and any page's text can try to steer it.
 _Avoid_: web view, tab
 
 **Screencast**:
@@ -121,7 +121,7 @@ A frontend process or task connected to the core. It receives Frames and sends i
 _Avoid_: UI, frontend instance
 
 **Wire**:
-The user-only Unix socket that carries a Client's messages to and from a core in another process, as length-prefixed protobuf. One connection is one Client.
+The user-only Unix socket that carries a Client's messages to and from a core in another process, as length-prefixed protobuf. One connection is one Client, or one Agent Session, chosen by its first message.
 _Avoid_: transport (that is a Host's byte stream), RPC, gRPC
 
 ### Scopes and behaviour
@@ -228,7 +228,7 @@ _Avoid_: quickfix list, results buffer, location list
 ### Layers
 
 **Configuration**:
-What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions can't change it, and can only Reload it with the user's approval.
+What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions can't change the running Configuration; config files they edit take effect only through a Reload the user approves.
 _Avoid_: settings layer, preferences
 
 **Runtime**:
@@ -238,12 +238,24 @@ _Avoid_: session state, live layer
 ### Agents
 
 **Agent Session**:
-One connected LLM agent, from when it attaches until it is stopped. Its sub-owner carries an Owner Label, so everything it does or shows is attributed to it. It can do anything in the Runtime that the user can, and nothing to the Configuration.
+One connected LLM agent, from when the user approves its attach through the MCP Bridge until it is stopped or disconnects. The core owns it, so it survives a Reload. Its sub-owner carries an Owner Label, so everything it does or shows is attributed to it. It acts on the user's own Clients through Agent Tools and has none of its own. It can do anything in the Runtime that the user can, and can't change the running Configuration.
 _Avoid_: agent, bot, conversation
 
-**Inbox**:
-An Agent Session's queue of things that happened to what it made, such as a message from its Page or a Takeover, which the agent reads when it next asks.
-_Avoid_: notifications, event stream, mailbox
+**MCP Bridge**:
+`pye-core mcp`, the process an agent host starts over stdio to reach the core. It only relays tool lists and calls; it knows no tool by name.
+_Avoid_: MCP server, agent client
+
+**Agent Tool**:
+A named operation an Agent Session calls with JSON arguments, advertised by the core with a JSON Schema. Any Plugin can add one as an Extension class; each can be turned off with its `enabled` Setting.
+_Avoid_: MCP tool, function
+
+**Event Feed**:
+An Agent Session's bounded record of the Events and Command runs since it attached, read from a cursor. When it is full the oldest go, and a reader is told how many it missed. Raw keys are never in it.
+_Avoid_: inbox, notifications, event stream
+
+**Agent Log**:
+The read-only `*<label>*` Buffer (e.g. `*agent:claude-code#3*`) of one Agent Session's tool calls, arguments and results.
+_Avoid_: transcript, audit log
 
 **Agent Browser**:
 The automated browser an Agent Session drives, with a profile separate from the user's Browser. The user watches it through a Screencast.

@@ -22,6 +22,17 @@
 // in client.py, or a second Hello is a protocol error: the core replies
 // with Exit (error set) and closes.
 //
+// Agent Session (src/pye/interfaces/ui/agent.py): the agent sends
+// AgentHello first, within 5 seconds; the core replies with AgentWelcome
+// once the user approves (up to ATTACH_SECONDS), or with Exit if the attach
+// is refused. Calls may be sent once AgentWelcome has arrived. A ToolCall's
+// `request` is the agent's own number and must be unique among its
+// unfinished calls; every call gets exactly one ToolResult, a cancelled one
+// included (is_error set). More than MAX_PENDING_CALLS unfinished calls is
+// a protocol error. JSON fields hold UTF-8 JSON; args_json that isn't a JSON
+// object gets an error result. Other breaches of ui/agent.py are protocol
+// errors, as above.
+//
 // Positions and sizes are in Cells unless a field says otherwise.
 syntax = "proto3";
 
@@ -30,6 +41,20 @@ package pye.v1;
 // Not served over gRPC: the messages travel with the framing above.
 service Editor {
   rpc Attach(stream ClientMsg) returns (stream ServerMsg);
+  // Chosen by the connection's first frame, which the core decodes as
+  // Opening: AgentMsg fields start at 64 and ClientMsg reserves 64-127, so
+  // the first frame of either rpc decodes unambiguously. A first frame
+  // with neither hello set is a protocol error. AgentReply shares welcome = 1
+  // and exit = 4 with ServerMsg, so an Exit written before the connection's
+  // kind is known reads correctly in either.
+  rpc Agent(stream AgentMsg) returns (stream AgentReply);
+}
+
+message Opening {
+  oneof first {
+    Hello hello = 1;
+    AgentHello agent_hello = 64;
+  }
 }
 
 // --- client → core -----------------------------------------------------------
@@ -59,7 +84,9 @@ message ClientMsg {
     TunnelData tunnel_data = 19;
     TunnelClosed tunnel_closed = 20;
     TunnelAck tunnel_ack = 21;
+    EmbedCaptured embed_captured = 22;
   }
+  reserved 64 to 127;  // AgentMsg's fields, see Opening
 }
 
 enum EmbedKind {
@@ -274,6 +301,7 @@ message ServerMsg {
     TunnelClosed tunnel_closed = 16;
     TunnelStop tunnel_stop = 17;
     TunnelAck tunnel_ack = 18;
+    EmbedCapture embed_capture = 19;
   }
 }
 
@@ -482,4 +510,92 @@ message Frame {
 message Size {
   uint32 width = 1;
   uint32 height = 2;
+}
+
+// --- Browser capture, for Agent Sessions ------------------------------------
+
+message EmbedCapture {
+  uint64 request = 1;
+  string embed = 2;
+  string view = 3;
+}
+
+message EmbedCaptured {
+  uint64 request = 1;
+  optional string text = 2;
+  optional bytes image = 3;
+  string media_type = 4;
+}
+
+// --- agent → core ------------------------------------------------------------
+
+message AgentMsg {
+  reserved 1 to 63;  // ClientMsg's fields, see Opening
+  oneof msg {
+    AgentHello hello = 64;
+    ToolCall call = 65;
+    CancelCall cancel = 66;
+  }
+}
+
+message AgentHello {
+  uint32 protocol_version = 1;
+  string name = 2;
+  string version = 3;
+}
+
+message ToolCall {
+  uint64 request = 1;
+  string tool = 2;
+  string args_json = 3;
+}
+
+message CancelCall {
+  uint64 request = 1;
+}
+
+// --- core → agent ------------------------------------------------------------
+
+message AgentReply {
+  oneof msg {
+    AgentWelcome welcome = 1;
+    ToolResult result = 2;
+    ToolsChanged tools_changed = 3;
+    Exit exit = 4;
+  }
+}
+
+message AgentWelcome {
+  uint32 protocol_version = 1;
+  string label = 2;
+  repeated ToolSpec tools = 3;
+}
+
+message ToolSpec {
+  string name = 1;
+  string description = 2;
+  string input_schema_json = 3;
+  bool read_only = 4;
+}
+
+message ToolsChanged {
+  repeated ToolSpec tools = 1;
+}
+
+message ImageData {
+  bytes data = 1;
+  string media_type = 2;
+}
+
+message Content {
+  oneof content {
+    string text = 1;
+    ImageData image = 2;
+  }
+}
+
+message ToolResult {
+  uint64 request = 1;
+  repeated Content content = 2;
+  bool is_error = 3;
 }

@@ -152,6 +152,24 @@ PROMPT_KEY_STATE: Setting[str | None] = Setting(
 PROMPT_MAX_CANDIDATES: Setting[int] = Setting(
     "prompt.max_candidates", int, 200, "The most candidates a prompt keeps after ranking.", workspace="never"
 )
+def _feed_size(value: Any) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError("expected an integer")
+    return _int_in(value, 100, 100_000)
+
+
+AGENT_FOCUS: Setting[str] = Setting(
+    "agent_session.focus", str, "keep",
+    "Whether an Agent Session's tool call moves a Client's focus (runtime/agent.py). keep: a call naming a "
+    "View targets it without focusing it, and if the run moves focus elsewhere, focus returns once the run "
+    "settles unless the user moved it meanwhile; a Prompt the run opens takes focus and gives it back as "
+    "usual. follow: a call naming a View focuses it first, and focus stays where the run leaves it.",
+    workspace="never", validate=lambda v: _one_of(v, ("keep", "follow")),
+)
+AGENT_FEED_SIZE: Setting[int] = Setting(
+    "agent_session.feed_size", int, 1000, "Records each Agent Session's Event Feed holds, 100 to 100000.",
+    workspace="never", validate=_feed_size,
+)
 FONT_FAMILY: Setting[str] = Setting(
     "ui.font_family", str, "monospace", "The base font. Resolved at USER Scope: one font per Client.", workspace="never"
 )

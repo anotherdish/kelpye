@@ -1,0 +1,281 @@
+"""The agent channel: how an Agent Session's tool calls reach the core
+(CONTEXT.md: Agent Session, Agent Tool, MCP Bridge).
+
+``proto/pye/v1/editor.proto`` (rpc ``Agent``) is the wire form of these
+types. An Agent Session reaches the core through the same user-only socket
+as Clients (``client.serve``); its connection's first message is an
+``AgentHello`` instead of a ``Hello``. It isn't a Client: it has no Layout,
+Frames or input loop of its own, and acts on the user's Clients through its
+tools (``runtime/agent.py``).
+
+Flow:
+
+1. The agent host starts ``pye-core mcp`` (the MCP Bridge) over stdio.
+2. The bridge answers MCP ``initialize`` at once, then calls
+   ``connect(socket).attach_agent(AgentHello(...))``, naming itself with
+   MCP ``clientInfo``.
+3. The core asks the user (``Core.attach_agent``) and, once approved,
+   returns an ``AgentChannel``.
+4. The bridge declares ``tools.listChanged`` in ``initialize``. Until the
+   user approves, ``tools/list`` is empty and ``tools/call`` returns the
+   error result "waiting for approval in pye", since agent hosts time out
+   long before ``ATTACH_SECONDS``. On approval it sends
+   ``notifications/tools/list_changed``.
+5. Then it serves ``tools/list`` from ``AgentChannel.tools`` and
+   ``tools/call`` through ``AgentChannel.call``. ``ToolsChanged`` becomes
+   ``notifications/tools/list_changed``; ``Exit``, or a refused attach,
+   ends the bridge.
+
+The bridge knows no tool by name, so adding a tool changes neither the
+bridge nor the proto.
+
+Trust:
+
+- The socket's user-id check (``serve``) is the security boundary. The
+  user's approval is consent, not authentication. ``Peer.pid`` comes from
+  the kernel; the other ``Peer`` facts are read from the process table
+  afterwards, and any process of this user can set its own command line,
+  name and working directory.
+- Everything an agent sends is untrusted. A call's arguments are checked
+  against the tool's ``input_schema`` (``check_args``) before the tool sees
+  them.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import AsyncIterator, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Protocol
+
+from pye.interfaces.ui.client import MAX_MESSAGE_BYTES, Exit
+from pye.interfaces.ui.embed import IMAGE_TYPES
+
+type Json = None | bool | int | float | str | list[Json] | tuple[Json, ...] | dict[str, Json]
+type JsonObject = Mapping[str, Json]
+
+MAX_SESSIONS = 8
+"""Agent Sessions attached at once. Further attaches are refused."""
+MAX_CALLS = 8
+"""Tool calls one session runs at once, long ones such as ``wait_events``
+included. Later calls wait their turn."""
+MAX_PENDING_CALLS = 64
+"""Unfinished calls one session may have, running or waiting. More is a
+protocol error."""
+ATTACH_SECONDS = 120.0
+"""How long an attach waits for the user's answer before it is refused."""
+MAX_ARGS_BYTES = 1024 * 1024
+"""One call's encoded arguments."""
+MAX_RESULT_BYTES = MAX_MESSAGE_BYTES - 64 * 1024
+"""One encoded ToolResult. A larger result is replaced by an error result."""
+MAX_DESCRIPTION = 4096
+MAX_PEER_COMMAND_BYTES = 4096
+MAX_JSON_DEPTH = 32
+
+_TOOL_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_AGENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}")
+
+
+@dataclass(frozen=True, slots=True)
+class AgentHello:
+    """An agent's first message. ``protocol_version`` is
+    ``client.PROTOCOL_VERSION``. ``name`` and ``version`` are self-reported
+    (MCP ``clientInfo``) and shown to the user only as that. ``name``
+    matches ``[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}`` so it can't hide
+    characters in a prompt or an Owner Label; the bridge replaces any other
+    character with ``-``. ``version`` is at most 64 printable ASCII
+    characters. Raises ValueError otherwise.
+    """
+
+    protocol_version: int
+    name: str
+    version: str = ""
+
+    def __post_init__(self) -> None:
+        if not _AGENT_NAME.fullmatch(self.name):
+            raise ValueError("an agent name is 1-32 of [A-Za-z0-9 ._-]")
+        if len(self.version) > 64 or not all(" " <= c <= "~" for c in self.version):
+            raise ValueError("an agent version is at most 64 printable ASCII characters")
+
+
+@dataclass(frozen=True, slots=True)
+class Peer:
+    """What the core found out about the connecting process (the bridge):
+    ``pid`` from SO_PEERCRED (LOCAL_PEERPID on macOS), the rest from the
+    process table. A field is None or empty where the platform can't tell.
+    ``parent_command`` is cut to ``MAX_PEER_COMMAND_BYTES``. Informative
+    only (see the module docstring).
+    """
+
+    pid: int
+    cwd: str | None = None
+    parent_pid: int | None = None
+    parent_command: tuple[str, ...] = ()  # the agent host's argv
+
+
+@dataclass(frozen=True, slots=True)
+class ToolSpec:
+    """One Agent Tool as advertised. ``name`` matches ``[a-z][a-z0-9_]{0,63}``;
+    ``input_schema`` passes ``check_schema``. ``read_only`` means the tool
+    changes nothing in the Runtime (MCP ``readOnlyHint``). Raises
+    ValueError otherwise.
+    """
+
+    name: str
+    description: str
+    input_schema: JsonObject
+    read_only: bool = False
+
+    def __post_init__(self) -> None:
+        if not _TOOL_NAME.fullmatch(self.name):
+            raise ValueError(f"invalid tool name: {self.name!r:.70}")
+        if len(self.description) > MAX_DESCRIPTION:
+            raise ValueError("tool description too long")
+        check_schema(self.input_schema)
+
+
+def check_schema(schema: JsonObject) -> JsonObject:
+    """Return ``schema`` if it uses only the JSON Schema subset the core
+    validates, else raise ValueError.
+
+    The top level is ``{"type": "object", "properties": {...}, "required":
+    [...], "additionalProperties": false}``. A property schema uses only:
+
+    - ``type``: one of string, integer, number, boolean or array, or a list
+      of one of them and "null";
+    - ``description`` and ``enum``;
+    - ``minimum``, ``maximum`` and ``maxLength``;
+    - ``items``: a property schema without ``items``; required on an
+      array, allowed only there.
+
+    ``required`` names only declared properties, and "null" is never a
+    type on its own.
+
+    The subset keeps tool schemas small and easy for an LLM to fill, and
+    keeps a JSON Schema library out of the core.
+    """
+    raise NotImplementedError
+
+
+def check_args(schema: JsonObject, args: JsonObject) -> JsonObject:
+    """Return ``args`` if they satisfy ``schema`` (one that passed
+    ``check_schema``), else raise ValueError naming the first offending
+    property, never its value. A ``bool`` isn't an integer or a number; a
+    float, even ``1.0``, isn't an integer; NaN and infinities are refused;
+    unknown properties are refused; values nest at most ``MAX_JSON_DEPTH``
+    deep, counting ``args`` itself as 1.
+    """
+    raise NotImplementedError
+
+
+@dataclass(frozen=True, slots=True)
+class TextContent:
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ImageContent:
+    """Raises ValueError unless ``media_type`` is in ``embed.IMAGE_TYPES``."""
+
+    data: bytes
+    media_type: str
+
+    def __post_init__(self) -> None:
+        if self.media_type not in IMAGE_TYPES:
+            raise ValueError(f"unsupported image type {self.media_type!r:.40}")
+
+
+type Content = TextContent | ImageContent
+
+
+@dataclass(frozen=True, slots=True)
+class ToolResult:
+    """What a call returns (MCP ``CallToolResult``). A structured result is
+    one JSON ``TextContent`` (``ToolResult.json``), optionally followed by
+    images. An ``is_error`` result carries a one-line message, never a
+    traceback. ``json`` raises ValueError for NaN or an infinity.
+    """
+
+    content: tuple[Content, ...]
+    is_error: bool = False
+
+    @classmethod
+    def text(cls, text: str, *, error: bool = False) -> ToolResult:
+        return cls((TextContent(text),), error)
+
+    @classmethod
+    def json(cls, value: Json, *images: ImageContent) -> ToolResult:
+        text = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        return cls((TextContent(text), *images))
+
+
+@dataclass(frozen=True, slots=True)
+class ToolsChanged:
+    """The whole tool list, after it changed: a Plugin registering or
+    unregistering an AgentTool (including through a Reload), or a
+    ``<tool>.enabled`` change.
+    """
+
+    tools: tuple[ToolSpec, ...]
+
+
+type AgentUpdate = ToolsChanged | Exit
+
+
+class AgentRefused(Exception):
+    """The attach was refused. The message says why: no Agent Tool is
+    enabled, no Client to ask, the Client already has an active prompt,
+    another attach is already waiting for approval, ``MAX_SESSIONS``, the
+    user said no, or ``ATTACH_SECONDS`` passed.
+    """
+
+
+class AgentChannel(Protocol):
+    """One attached Agent Session, as the Wire and the bridge see it."""
+
+    @property
+    def label(self) -> str:
+        """The session's Owner Label, e.g. ``agent:claude-code#3``."""
+        ...
+
+    def tools(self) -> Sequence[ToolSpec]:
+        """The enabled tools now, in registration order."""
+        ...
+
+    async def call(self, tool: str, args: JsonObject) -> ToolResult:
+        """Run one tool call as this session. These come back as
+        ``is_error`` results, never as raises: an unknown or disabled tool,
+        arguments that aren't a JSON object, are over ``MAX_ARGS_BYTES`` or
+        fail ``check_args``, a refusal, an exception from the tool, and a
+        result over ``MAX_RESULT_BYTES``.
+
+        At most ``MAX_CALLS`` run at once; the rest wait. Cancelling the
+        call cancels the tool's work, except a Command run it submitted as
+        input, which keeps running as any input does. Raises RuntimeError
+        once the channel has closed.
+        """
+        ...
+
+    def updates(self) -> AsyncIterator[AgentUpdate]:
+        """``ToolsChanged`` as the tool list changes, then one ``Exit`` when
+        the session ends other than by ``close``: the user stopped it
+        (``agent-stop``) or the core is shutting down. Then the iterator
+        ends. A Reload doesn't end a session. Iterate it once.
+        """
+        ...
+
+    async def close(self) -> None:
+        """End the session: its sub-owner closes, removing everything it
+        registered or created, and ``AgentDetached`` is published. Calling
+        it twice does nothing.
+        """
+        ...
+
+
+__all__ = [
+    "ATTACH_SECONDS", "MAX_ARGS_BYTES", "MAX_CALLS", "MAX_DESCRIPTION", "MAX_JSON_DEPTH", "MAX_PEER_COMMAND_BYTES",
+    "MAX_PENDING_CALLS", "MAX_RESULT_BYTES", "MAX_SESSIONS",
+    "AgentChannel", "AgentHello", "AgentRefused", "AgentUpdate", "Content", "ImageContent", "Json",
+    "JsonObject", "Peer", "TextContent", "ToolResult", "ToolSpec", "ToolsChanged", "check_args", "check_schema",
+]

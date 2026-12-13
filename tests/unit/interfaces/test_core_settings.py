@@ -134,3 +134,31 @@ async def test_core_declares_every_core_setting() -> None:
         for s in ALL:
             assert api.settings.find(s.name) == s, s.name
             assert api.settings.get(s, (USER, DEFAULT)) == s.default, s.name
+
+
+@pytest.mark.parametrize("focus", ["keep", "follow"])
+def test_agent_focus_accepts_keep_and_follow(focus: str) -> None:
+    assert validate(cs.AGENT_FOCUS, focus) == focus
+
+
+@pytest.mark.parametrize("focus", ["", "Keep", "steal", None, 1])
+def test_agent_focus_rejects_anything_else(focus: Any) -> None:
+    with pytest.raises(ValueError):
+        validate(cs.AGENT_FOCUS, focus)
+
+
+@pytest.mark.parametrize("size", [100, 1000, 100_000])
+def test_agent_feed_size_accepts_100_to_100000(size: int) -> None:
+    assert validate(cs.AGENT_FEED_SIZE, size) == size
+
+
+@pytest.mark.parametrize("size", [99, 100_001, True, 500.0, "1000"])
+def test_agent_feed_size_rejects_anything_else(size: Any) -> None:
+    with pytest.raises(ValueError):
+        validate(cs.AGENT_FEED_SIZE, size)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("setting", [cs.AGENT_FOCUS, cs.AGENT_FEED_SIZE], ids=lambda s: s.name)
+def test_agent_session_settings_are_never_set_by_a_workspace(setting: Setting[Any]) -> None:
+    assert setting.workspace == "never"
