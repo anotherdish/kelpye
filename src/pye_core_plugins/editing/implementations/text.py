@@ -227,9 +227,9 @@ def move(text: Text, pos: Position, unit: Unit, count: int = 1, *, char: str | N
     line = text.line(pos.line)
     match unit:
         case Unit.CHAR:
-            p: Position | None = pos
+            p = pos
             for _ in range(n):
-                q = next_char(text, p) if forward else prev_char(text, p)  # type: ignore[arg-type]
+                q = next_char(text, p) if forward else prev_char(text, p)
                 if q is None:
                     break
                 p = q

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -72,7 +72,7 @@ def current_edit_scope() -> EditScope | None:
 
 
 @contextmanager
-def edit_scope(view: View | None = None) -> Iterator[None]:
+def edit_scope(view: View | None = None) -> Generator[None]:
     """Open, or join, this task's edit scope. Leaving the outermost one
     commits each Buffer's group, also when leaving by an exception.
     """

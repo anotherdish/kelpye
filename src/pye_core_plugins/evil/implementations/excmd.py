@@ -98,7 +98,8 @@ def register(api: PluginApi, ev: EvilState) -> None:
                     else:
                         raise ValueError("no write since last change (add ! to override)")
                 case "b" | "buffer":
-                    await api.commands.run("switch-buffer", view=view, **({"name": args} if args else {}))
+                    named: dict[str, Any] = {"name": args} if args else {}
+                    await api.commands.run("switch-buffer", view=view, **named)
                 case "bd" | "bdelete":
                     await api.commands.run("kill-buffer", view=view, name=args or None, force=bang)
                 case "bn" | "bnext":
@@ -177,7 +178,8 @@ def register(api: PluginApi, ev: EvilState) -> None:
                 required.append(p.name)
         if len(required) != 1:
             raise ValueError(f"{name} takes arguments; use M-x")
-        await api.commands.run(name, view=view, **{required[0]: args})
+        named: dict[str, Any] = {required[0]: args}
+        await api.commands.run(name, view=view, **named)
 
     def show_registers(ctx: CommandContext, names: str) -> None:
         rows = []
@@ -267,7 +269,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
     async def ex_complete(ctx: CommandContext, label: str, initial: str) -> str:
         names = sorted(set(EX_NAMES) | {s.name for s in api.commands.all()})
         value = await ctx.prompt.choose(label, [Candidate(n, n) for n in names], initial=initial, require_match=False)
-        return str(value)
+        return value
 
     @command("evil-ex", label="ex command")
     async def evil_ex(ctx: CommandContext, view: View, line: str | None = None, range: str | None = None) -> None:

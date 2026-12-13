@@ -2,9 +2,11 @@
 bulk output queues, and Frame scheduling (WP5, clients and interaction).
 
 Inputs: one ordered queue per Client, each item carrying its actor (the
-user for the Client's own input, the caller for ``Keyboard.feed``). Each is
+caller for ``Keyboard.feed``; for the Client's own input, whoever is the
+``user`` Plugin when it is handled, which a Reload replaces). Each is
 handled through the Keyboard, then the loop waits for the command runs it
-started to settle (``ClientState.settle``). Drags are latest-wins.
+started to settle (``ClientState.settle``). Drags are latest-wins. While a
+Reload runs, input waits for it to end (``PluginManager.idle``).
 
 Limits: an input is numbered when ``send`` is called, and ``send`` waits
 while ``MAX_PENDING_INPUTS`` inputs are waiting, after a C-g has already
@@ -150,11 +152,12 @@ class _Feed:
 class _Input:
     """One queued input. ``seq`` is None for fed keys, which carry their
     ``feed``; ``done`` is set once a feed's last key has been handled.
+    ``actor`` None is the ``user`` Plugin at the time it is handled.
     """
 
     seq: int | None
     input: ClientInput
-    actor: Owner
+    actor: Owner | None
     feed: _Feed | None = None
     quit_only: bool = False
     done: asyncio.Future[None] | None = field(default=None)
@@ -232,7 +235,7 @@ class SessionImpl:
         finally:
             self._line.remove(seq)
             self._input_space.set()  # the next in line may go
-        self._inputs.append(_Input(seq, input, self.core.user, quit_only=quit_only))
+        self._inputs.append(_Input(seq, input, None, quit_only=quit_only))
         self._input_ready.set()
         return seq
 
@@ -276,11 +279,15 @@ class SessionImpl:
 
     async def _input_loop(self) -> None:
         if self.client.hello.visit:
+            await self.core.plugins.idle.wait()
             await self._visit()
         while True:
             while not self._inputs:
                 self._input_ready.clear()
                 await self._input_ready.wait()
+            await self.core.plugins.idle.wait()  # a Reload finishes first
+            if not self._inputs:
+                continue  # dropped while waiting (C-g drops fed keys)
             item = self._inputs.popleft()
             self._front = 0
             self._input_space.set()
@@ -336,7 +343,7 @@ class SessionImpl:
             attrs: dict[str, str | int] = {"pye.client": str(self.id), "pye.input.kind": _kind(item.input)}
             if item.seq is not None:
                 attrs["pye.input.seq"] = item.seq
-            with self.core.tracer.span("input", owner="core", **attrs):
+            with self.core.tracer.span("input", owner="core", event=None, **attrs):
                 self._handling = item
                 outcome, task = self._dispatch(item)
                 await client.settle()
@@ -374,12 +381,13 @@ class SessionImpl:
         """What the keyboard made of the input, and the run it started."""
         client = self.client
         input = item.input
+        who = item.actor if item.actor is not None else self.core.user
         if isinstance(input, Key):
-            return client.keyboard.handle(input, actor=item.actor, fed=item.fed, quit_only=item.quit_only)
+            return client.keyboard.handle(input, actor=who, fed=item.fed, quit_only=item.quit_only)
         elif isinstance(input, Mouse):
-            self._mouse(input, item.actor)
+            self._mouse(input, who)
         elif isinstance(input, TextInput):
-            return client.keyboard.handle(input.text, actor=item.actor)
+            return client.keyboard.handle(input.text, actor=who)
         elif isinstance(input, Resize):
             client.size = (input.width, input.height)
             if input.dark != client.dark:
@@ -393,7 +401,7 @@ class SessionImpl:
         elif isinstance(input, CloseRequested):
             name = self.core.settings.get(core_settings.CLOSE_COMMAND, client.layout.active.scope)
             client.start_run(self.core.commands.run_from_input(
-                name, client=client, view=client.layout.active, actor=item.actor))
+                name, client=client, view=client.layout.active, actor=who))
         return "other", None
 
     def _mouse(self, m: Mouse, actor: Owner) -> None:

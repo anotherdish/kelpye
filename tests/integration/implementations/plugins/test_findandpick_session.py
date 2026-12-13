@@ -293,7 +293,7 @@ async def test_a_session_that_fails_to_open_leaves_nothing_behind(tmp_path: Path
 @async_test
 async def test_configuring_an_open_picker_rebuilds_its_keys(tmp_path: Path) -> None:
     from pye.interfaces.ui.keymap import Bound, parse_keys
-    from pye.plugins import BuffersPicker
+    from pye_core_plugins import BuffersPicker
 
     async with picker_core(tmp_path) as (api, d, client, root):
         scratch = api.buffers.create("doomed")
@@ -388,7 +388,7 @@ async def test_wide_screens_put_the_preview_beside_and_ctrl_v_opens_beside(tmp_p
 @needs_rg
 @async_test
 async def test_preview_opens_buffers_closes_the_ones_not_picked(tmp_path: Path) -> None:
-    from pye.plugins import FindAndPickPlugin
+    from pye_core_plugins import FindAndPickPlugin
 
     async with picker_core(tmp_path, lambda api: api.enable(FindAndPickPlugin, preview_opens_buffers=True)) as (
             api, d, client, root):

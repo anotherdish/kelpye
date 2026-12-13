@@ -126,7 +126,7 @@ class BufferImpl:
         self.disk_stat_ = disk_stat
         self.closed = False
         self.untrack_owner: Callable[[], None] = lambda: None
-        self.stop_watching: Callable[[], None] = lambda: None  # see ``Buffers.watch``
+        self.stop_watching: Callable[[], object] = lambda: None  # see ``Buffers.watch``
         self.saving = False
         self._storage: Any = MaskedStorage(core.new_storage, text) if masked else core.new_storage(text=text)
         self._keep_history = history and not masked
@@ -236,7 +236,11 @@ class BufferImpl:
         """``fn(batch)`` after each change, including undo and redo."""
         key = next(self._listener_ids)
         self._listeners[key] = fn
-        return lambda: self._listeners.pop(key, None) and None
+
+        def remove() -> None:
+            self._listeners.pop(key, None)
+
+        return remove
 
     # --- editing -------------------------------------------------------------------
 

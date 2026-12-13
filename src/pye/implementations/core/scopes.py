@@ -54,7 +54,7 @@ class ScopeTargets:
         # A closed target keeps a minimal path, so late lookups can't fail.
         return path() if path is not None else (ref, USER, DEFAULT)
 
-    def own(self, owner: Owner | None, scope: ScopeRef, release: Callable[[], None]) -> Callable[[], None]:
+    def own(self, owner: Owner | None, scope: ScopeRef, release: Callable[[], object]) -> Callable[[], None]:
         """Tie ``release`` to ``owner`` and to ``scope``'s target. Returns
         ``untrack``, for something that went away by itself. Raises
         ValueError if ``scope`` names a target that isn't open.
@@ -81,7 +81,11 @@ class ScopeTargets:
             key = next(self._seq)
             table = self._releases[scope]
             table[key] = fire
-            untrack_target = lambda: table.pop(key, None) and None  # noqa: E731
+
+            def forget() -> None:
+                table.pop(key, None)
+
+            untrack_target = forget
         if owner is not None:
             untrack_owner = owner.track(fire)
         return untrack

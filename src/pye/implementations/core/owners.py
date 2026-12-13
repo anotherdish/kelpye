@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from itertools import count
@@ -50,7 +50,7 @@ class Owner:
         self.agent_session = agent_session or (parent is not None and parent.agent_session)
         self.closed = False
         self._children: dict[object, Owner] = {}
-        self._releases: dict[int, Callable[[], None]] = {}
+        self._releases: dict[int, Callable[[], object]] = {}
         self._seq = count()
 
     def __repr__(self) -> str:
@@ -87,7 +87,7 @@ class Owner:
         child.track(lambda: self._children.pop(key, None))
         return child
 
-    def track(self, release: Callable[[], None]) -> Callable[[], None]:
+    def track(self, release: Callable[[], object]) -> Callable[[], None]:
         """Run ``release`` when this owner closes. Returns ``untrack``, which
         forgets it without running it. On a closed owner ``release`` runs at
         once, so nothing registered after closing outlives the owner.
@@ -97,7 +97,11 @@ class Owner:
             return _noop
         key = next(self._seq)
         self._releases[key] = release
-        return lambda: self._releases.pop(key, None) and None
+
+        def untrack() -> None:
+            self._releases.pop(key, None)
+
+        return untrack
 
     def within(self, other: Owner | None) -> bool:
         """True if this owner is ``other`` or one of its descendants."""
@@ -126,7 +130,7 @@ def _noop() -> None:
     return None
 
 
-def _safe(release: Callable[[], None], owner: Owner) -> None:
+def _safe(release: Callable[[], object], owner: Owner) -> None:
     try:
         release()
     except Exception:  # noqa: BLE001 - one failed release must not stop cleanup
@@ -164,7 +168,7 @@ def actor_name() -> str:
 
 
 @contextmanager
-def run_as(owner: Owner | None) -> Iterator[None]:
+def run_as(owner: Owner | None) -> Generator[None]:
     """Run the enclosed code as ``owner``'s own code, with no actor override."""
     r = _running.set(owner)
     a = _acting.set(None)
@@ -176,7 +180,7 @@ def run_as(owner: Owner | None) -> Iterator[None]:
 
 
 @contextmanager
-def acting(owner: Owner) -> Iterator[None]:
+def acting(owner: Owner) -> Generator[None]:
     """``ChildRegistrar.acting``: ``owner`` is both running owner and actor."""
     r = _running.set(owner)
     a = _acting.set(owner)
@@ -188,7 +192,7 @@ def acting(owner: Owner) -> Iterator[None]:
 
 
 @contextmanager
-def unattended_ctx(flag: bool) -> Iterator[None]:
+def unattended_ctx(flag: bool) -> Generator[None]:
     if not flag:
         yield
         return
@@ -219,7 +223,7 @@ def check_may_ask() -> None:
 
 
 @contextmanager
-def command_body(owner: Owner | None, source: Owner | None) -> Iterator[None]:
+def command_body(owner: Owner | None, source: Owner | None) -> Generator[None]:
     """A command function's body: it runs as the registering ``owner``
     (ownership, the read-only owner rule) while the run's ``source`` stays
     the actor (Event sources, Span owners).

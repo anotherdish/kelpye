@@ -17,7 +17,7 @@ from pye.interfaces.ui.client import Mouse, MouseKind, WindowFocus
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.text.selection import SelectionSet
 from pye.interfaces.text.text import Position, Range, TextEdit
-from pye.plugins import EvilPlugin, WhichKeyPlugin
+from pye_core_plugins import EvilPlugin, WhichKeyPlugin
 from pye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import Driver, async_test, core, file, run, view
 

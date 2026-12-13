@@ -31,7 +31,7 @@ build-backend = "maturin"
 [tool.maturin]
 python-source = "src"
 module-name = "pye._native"
-# The core Plugins live beside pye; pye.plugins re-exports their classes.
+# The core Plugins live beside pye; pye_core_plugins exports their classes.
 python-packages = ["pye_core_plugins"]
 manifest-path = "native/Cargo.toml"
 # Build only from native/Cargo.lock, so dependency versions can't drift.
@@ -50,7 +50,10 @@ members = ["desktop"]
 dev = [
     "hypothesis>=6.173.0",
     "ipdb>=0.13.13",
+    "pyrefly>=1.5.3",
     "pytest>=9.2.0",
+    "types-protobuf>=7.35.1.20261122",
+    "types-regex>=2026.12.8.20261209",
 ]
 
 [tool.pytest.ini_options]
@@ -58,3 +61,8 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "--strict-markers --import-mode=importlib"
 markers = ["security: guards a trust or safety boundary"]
+
+[tool.pyrefly]
+project-includes = ["src", "tests"]
+search-path = ["src", "."]
+python-interpreter-path = ".venv/bin/python"

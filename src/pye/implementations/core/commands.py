@@ -96,10 +96,10 @@ def _params(fn: Callable[..., Any]) -> tuple[inspect.Signature, tuple[_Param, ..
         pending = None
         base = hint
         if typing.get_origin(hint) is Annotated:
-            base = hint.__origin__
-            asks = [m for m in hint.__metadata__ if isinstance(m, Ask)]
+            base, *metadata = typing.get_args(hint)
+            asks = [m for m in metadata if isinstance(m, Ask)]
             ask = asks[0] if asks else None
-            marks = [m for m in hint.__metadata__ if isinstance(m, PendingArg)]
+            marks = [m for m in metadata if isinstance(m, PendingArg)]
             if marks:
                 pending = marks[0].name or p.name
                 _pending_type(p.name, base)

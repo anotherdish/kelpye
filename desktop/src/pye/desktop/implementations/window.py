@@ -34,7 +34,7 @@ from __future__ import annotations
 import os
 import time
 from collections import deque
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -102,7 +102,7 @@ class MainWindow(QWidget):
         self.setWindowTitle("pye")
         self.launcher = launcher
         self.tracer = tracer or OtelTracer(running_owner=lambda: OWNER)
-        self.screen: Screen = new_screen()
+        self._screen: Screen = new_screen()
         self.client: ClientId | None = None
         self.state = "connecting"  # attached, disconnected, closing
         self._visit, self._cwd = tuple(visit), cwd
@@ -147,7 +147,7 @@ class MainWindow(QWidget):
     def _attached(self, msg: Attached) -> None:
         self.client, self.state = msg.client, "attached"
         self._ever_attached = True
-        self.screen = new_screen()
+        self._screen = new_screen()
         self._inputs.clear()
         self._last_resize = None
         self.start_button.hide()
@@ -219,22 +219,22 @@ class MainWindow(QWidget):
                 elif isinstance(msg, TunnelListen):
                     reports.append(TunnelListening(msg.tunnel, None))
                 elif not isinstance(msg, Exit):
-                    reports.extend(self.screen.apply(msg))
+                    reports.extend(self._screen.apply(msg))
         for r in reports:
             self.wire.report(r)
-        for job in self.screen.take_decodes():
+        for job in self._screen.take_decodes():
             self.decoder.submit(job)
         self._show_frame()
 
     def _show_frame(self) -> None:
-        frame = self.screen.frame
+        frame = self._screen.frame
         if frame is None or self.state != "attached":
             return
         moved = self.grid.frame is None or self.grid.frame.cursor != frame.cursor
         self.grid.frame = frame
-        self.grid.images = self.screen.images()
+        self.grid.images = self._screen.images()
         self.pixmaps.keep_only(set(self.grid.images.values()))
-        damage = self.screen.take_damage()
+        damage = self._screen.take_damage()
         m = self.grid.metrics
         if (frame.font.family, frame.font.size) != (m.family, m.size):
             self._set_metrics(metrics(frame.font.family, frame.font.size, self.devicePixelRatioF()))
@@ -260,14 +260,14 @@ class MainWindow(QWidget):
         self._environment_changed()
 
     def _decoded(self, sha256: str, out: QImage | str) -> None:
-        with self.tracer.span("client.image.decode", owner=OWNER,
-                              **({"pixels": out.width() * out.height()} if isinstance(out, QImage) else {})):
+        pixels = out.width() * out.height() if isinstance(out, QImage) else 0
+        with self.tracer.span("client.image.decode", owner=OWNER, pixels=pixels):
             if isinstance(out, str):
-                reports = self.screen.decoded(sha256, out)
+                reports = self._screen.decoded(sha256, out)
             elif self.pixmaps.add(sha256, out):
-                reports = self.screen.decoded(sha256, None)
+                reports = self._screen.decoded(sha256, None)
             else:
-                reports = self.screen.decoded(sha256, "image is too large to keep")
+                reports = self._screen.decoded(sha256, "image is too large to keep")
         for r in reports:
             self.wire.report(r)
         self._show_frame()
@@ -314,7 +314,7 @@ class MainWindow(QWidget):
     # --- profiling -------------------------------------------------------------------------------
 
     @contextmanager
-    def _paint_span(self, frame: Frame | None) -> Iterator[None]:
+    def _paint_span(self, frame: Frame | None) -> Generator[None]:
         if not self.tracer.recording or frame is None:
             yield
             return

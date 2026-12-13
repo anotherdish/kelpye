@@ -133,7 +133,7 @@ class RegistrarImpl:
     def span(self, name: str, **attrs: SpanValue) -> AbstractContextManager[Span]:
         for key, value in attrs.items():
             check_attr(key, value)
-        return self._core.tracer.span(name, **attrs)
+        return self._core.tracer.span(name, owner=self._owner.name, event=None, **attrs)
 
     def spawn_task(self, coro: Awaitable[Any], *, name: str) -> None:
         self._core.spawn(coro, owner=self._owner, name=name)

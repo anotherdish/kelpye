@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.ui.keymap import KeyBind, KeyPrefix
-from pye.plugins import (
+from pye_core_plugins import (
     BuffersPicker,
     CommandsPicker,
     CompletionPlugin,

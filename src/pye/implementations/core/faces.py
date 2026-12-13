@@ -40,6 +40,9 @@ OWNER_LABEL = "owner-label"
 GLOBAL: ScopePath = (USER, DEFAULT)
 _FIELDS = ("fg", "bg", "bold", "italic", "underline", "reverse")
 _FALLBACK = core_settings.FACE_DEFAULT.default
+assert _FALLBACK.fg is not None and _FALLBACK.bg is not None
+_FALLBACK_FG: str = _FALLBACK.fg
+_FALLBACK_BG: str = _FALLBACK.bg
 
 
 def plain(faces: Iterable[Face]) -> tuple[Face, ...]:
@@ -114,7 +117,7 @@ class StyleTable:
             around = self._resolve(plain(faces), path, base)
             style = self._resolve((*plain(faces), "unsafe"), path, base)
             if style == around or style.fg == style.bg:
-                fg, bg = (around.bg, around.fg) if around.fg != around.bg else (_FALLBACK.bg, _FALLBACK.fg)
+                fg, bg = (around.bg, around.fg) if around.fg != around.bg else (_FALLBACK_BG, _FALLBACK_FG)
                 style = dataclasses.replace(style, fg=fg, bg=bg)
             i = self._cache[key] = self._add(style)
         return i

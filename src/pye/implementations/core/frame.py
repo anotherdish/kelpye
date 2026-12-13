@@ -287,7 +287,8 @@ class _Build:
         settings = self.core.settings
         state = view.key_state
         by_state = settings.get(core_settings.CURSOR_SHAPE_BY_STATE, view.scope) if state else None
-        return (by_state or {}).get(state) or settings.get(core_settings.CURSOR_SHAPE, view.scope)
+        shape = by_state.get(state) if by_state and state else None
+        return shape or settings.get(core_settings.CURSOR_SHAPE, view.scope)
 
     def _pass_through(self) -> PassThrough | None:
         instance = self.client.keyboard.passing_through
@@ -394,6 +395,7 @@ class _Build:
         n = len(s)
         plain = s.isascii() and s.isprintable()
         drawn = () if plain else units(s, join_emoji)
+        at: dict[int, int] = {}
         if plain:
             def snap(c: int) -> int:
                 return c

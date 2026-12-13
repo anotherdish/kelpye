@@ -1,7 +1,7 @@
 """Bundled Plugins see the core only through ``pye.interfaces`` (ADR 0006),
 like any third-party Plugin. One may import another bundled Plugin's package
 root for its Plugin class, to name it in ``requires``, as a third-party Plugin
-would through ``pye.plugins``; never that Plugin's internals."""
+would through ``pye_core_plugins``; never that Plugin's internals."""
 
 from __future__ import annotations
 

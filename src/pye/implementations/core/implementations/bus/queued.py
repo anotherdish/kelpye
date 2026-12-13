@@ -16,7 +16,7 @@ import asyncio
 import inspect
 import logging
 from collections import deque
-from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Generator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -169,7 +169,7 @@ class QueuedEventBus:
         return self._handling(id, self._depth_of(id))
 
     @contextmanager
-    def _handling(self, id: EventId, depth: int) -> Iterator[None]:
+    def _handling(self, id: EventId, depth: int) -> Generator[None]:
         token = self._cause.set((id, depth))
         try:
             yield
@@ -229,7 +229,7 @@ class QueuedEventBus:
             self._failures.pop(sub.owner, None)
 
     @contextmanager
-    def _delivering(self, sub: _Sub, item: _Queued) -> Iterator[None]:
+    def _delivering(self, sub: _Sub, item: _Queued) -> Generator[None]:
         record = item.record
         tracer = self._tracer
         with (

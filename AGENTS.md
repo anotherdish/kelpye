@@ -1,5 +1,6 @@
 # Guidance
 
+- Dont write ADRs, rely on interface engineering principals and best practices to guide architecutre and design decisions
 - Before implementing a new large feature or request, do research on existing popular libraries or open source projects (with permissive licenses for commericalization) that we can use to implement the feature instead of building it from scratch.
 - If i ever ask you to do something or suggest something that you think (based on research) is a bad idea, tell me about why it is a bad idea and check if i still want to do it BEFORE doing it. 
 - Architecture and technical decisions and choices in this codebase are based on the best available known information at the time of authoring, so during the process of developement, technical requirements or scope may change that requires refactoring of existing code and conflicing with existing decisions. at all times, try to take into account the new direction being presented, understand the overall intent, and make any refactors and updates to that best support a secure, consise, and reliable  software solution. Look to remove unnessecary abstration and complexity if not needed
@@ -15,7 +16,7 @@
 - When producing an ADR, i dont want the language to be forceful (aka "we will" or "we must") do this, but should be a consise nartative of what the user's desires were during the design process, rather than assertions about design or implementations/interfaces
 - When building components, build them so that execution provenance is possible, and we can easily do execution profiling to determine expensive operations and bottlenecks to the system
 - I want to make the keymap binding and plugin system VERY TRANSPARENT to users, so they know exactly what keybinds exist/configurations for the plugins, and if updates need to be made they are easy to find and update
-- Use type hinting and static analysis tools to ensure code quality and maintainability. This will help catch potential issues early in the development process and improve overall code readability.
+- Use type hinting and static analysis tools to ensure code quality and maintainability. This will help catch potential issues early in the development process and improve overall code readability. Use the pyrefly type checker to validate type safety during development
 ## Models
 
 - Use opus 5.5 for subagents 

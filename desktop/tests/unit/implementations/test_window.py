@@ -139,7 +139,7 @@ def test_no_core_at_all_is_fatal(make, qtbot: QtBot) -> None:  # type: ignore[no
     launcher.fail = True
     with qtbot.waitSignal(w.fatal, timeout=WAIT) as sig:
         w.start()
-    assert "nothing there" in sig.args[0] and not w.isVisible()
+    assert sig.args is not None and "nothing there" in sig.args[0] and not w.isVisible()
 
 
 def test_resize_is_sent_only_when_something_changed(make, qtbot: QtBot) -> None:  # type: ignore[no-untyped-def]

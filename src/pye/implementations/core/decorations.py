@@ -318,7 +318,7 @@ class DecorationRegistry:
         """
         sources: list[Source] = []
         for layer in self.layers_for(view):
-            found = []
+            found: list[Decoration] = []
             for d in layer.decorations:
                 if isinstance(d, EmbedBlock):
                     continue
@@ -340,7 +340,7 @@ class DecorationRegistry:
                 continue
             try:
                 with run_as(d.owner), self.core.tracer.span("view.decorate", owner=d.owner.name):
-                    found = [x for x in d.fn(view, first, last) if isinstance(x, _DECORATIONS)
+                    found: list[Decoration] = [x for x in d.fn(view, first, last) if isinstance(x, _DECORATIONS)
                              and not isinstance(x, EmbedBlock)]
             except Exception:  # noqa: BLE001 - handled like an Event callback failure
                 log.warning("a view decorator of %s failed", d.owner.name, exc_info=True)

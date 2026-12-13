@@ -119,7 +119,7 @@ def register(api: PluginApi, service: EditingService) -> None:
     async def choose_buffer(ctx: CommandContext, label: str) -> str:
         names = [b.name for b in api.buffers.all() if b is not ctx.view.buffer] + [ctx.view.buffer.name]
         value = await ctx.prompt.choose(label, [Candidate(n, n) for n in names], require_match=False)
-        return str(value)
+        return value
 
     history: dict[str, list[str]] = {}
     browsing: dict[str, int] = {}  # prompt label: index into its history while walking it

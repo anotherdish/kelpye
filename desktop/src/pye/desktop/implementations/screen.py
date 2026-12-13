@@ -202,7 +202,7 @@ class ScreenImpl:
             return []
         return self.decoded(sha256, reason)
 
-    def decoded(self, sha256: str, error: str | None) -> Sequence[ClientReport]:
+    def decoded(self, sha256: str, error: str | None) -> list[ClientReport]:
         asset = self._assets.get(sha256)
         if asset is None:
             return []

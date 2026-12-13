@@ -179,11 +179,8 @@ def register(api: PluginApi, ev: EvilState) -> None:
         goals = ev.ed.goals(view) if vertical else None
         tab = ev.tab(view)
         visual = view.key_state == "visual"
-        if visual:
-            kind, vims = ev.vim_selections(view)
-            heads = [v.head for v in vims]
-        else:
-            heads = [s.head for s in view.selections.selections]
+        kind, vims = ev.vim_selections(view) if visual else ("char", [])
+        heads = [v.head for v in vims] if visual else [s.head for s in view.selections.selections]
         new: list[Position] = []
         kept: list[int] = []
         moved = False
@@ -552,6 +549,8 @@ def register(api: PluginApi, ev: EvilState) -> None:
                     p = Position(p.line, 0)
                 case "last-insert":
                     p = text.clamp(ev.mark(view, "^") or p)
+                case "here":
+                    pass
             positions.append(p)
         ev.cursors(view, positions)
         rec = ev.record(view, "evil-insert", {"at": at if at != "last-insert" else "here", "count": count})

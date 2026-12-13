@@ -244,17 +244,15 @@ class ClientRegistry:
         from pye.implementations.core.session import SessionImpl
 
         client = ClientState(self.core, hello)
-        init_error = self.core.plugins.init_error
-        if init_error is not None and not init_error.closed:
-            first = init_error
-        else:
-            listed = self.core.buffers.all()
-            first = listed[0] if listed else self.core.buffers.create_unowned(SCRATCH)
+        report = self.core.plugins.report_buffer  # shown in a float when there is news (``plugins.attached``)
+        listed = [b for b in self.core.buffers.all() if b is not report]
+        first = listed[0] if listed else self.core.buffers.create_unowned(SCRATCH)
         client.layout.init(first, client.prompt_buffer)
         notice, self.core.plugins.notice = self.core.plugins.notice, None
         if notice is not None:
             client.message(notice)
         self._clients.append(client)
+        self.core.plugins.attached(client)
         session = SessionImpl(self.core, client)
         client.session = session
         session.start()

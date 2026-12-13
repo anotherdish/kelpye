@@ -283,7 +283,7 @@ class _Watch:
 
     def _snapshot(self) -> list[Any]:
         path = self.store.core.scopes.path_of(self.at)
-        out = []
+        out: list[tuple[Any, Provenance] | None] = []
         for s in self.settings:
             try:
                 r = self.store.resolve(s, path)

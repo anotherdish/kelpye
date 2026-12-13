@@ -17,7 +17,7 @@ from pye.interfaces.plugins.findandpick import Entry, FindContext, FindOptions, 
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.text.selection import SelectionSet
 from pye.interfaces.text.text import Position
-from pye.plugins import (
+from pye_core_plugins import (
     BuffersPicker,
     CommandsPicker,
     CompletionPlugin,

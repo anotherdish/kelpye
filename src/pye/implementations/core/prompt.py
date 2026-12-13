@@ -13,6 +13,12 @@ RuntimeError, and waits for it to clear. They also ask with
 ``accept_delay``: ``accept`` does nothing until that many seconds after
 the prompt appeared or its input or selection last changed, so keys meant
 for a page can't answer it.
+
+``confirm_typed`` asks a yes/no question that only the user at the Client
+can answer, such as whether an Agent Session may reload the configuration:
+keys fed with ``Keyboard.feed`` are dropped while it is active
+(``typed_only``), and an Agent Session's change to its input, selection or
+answer cancels it, which answers no.
 """
 
 from __future__ import annotations
@@ -50,6 +56,7 @@ class _State:
                  future: asyncio.Future[Pick[Any]], *, multi: bool = False, actions: Collection[str] = (),
                  filter: bool = True, marked: Sequence[Any] = (), selected: Any = _NONE) -> None:
         self.yields = False
+        self.typed_only = False
         self.accept_delay = 0.0
         self.accept_at = 0.0
         self.cleared = asyncio.Event()
@@ -102,6 +109,11 @@ class PromptImpl:
         return self._state is not None and self._state.secret
 
     @property
+    def typed_only(self) -> bool:
+        """The active prompt takes only keys typed at the Client (``confirm_typed``)."""
+        return self._state is not None and self._state.typed_only
+
+    @property
     def active(self) -> ActivePrompt | None:
         s = self._state
         if s is None:
@@ -144,6 +156,12 @@ class PromptImpl:
                                multi=multi, actions=actions, filter=filter, marked=marked,
                                selected=_NONE if selected is None else selected)
 
+    async def confirm_typed(self, label: str) -> bool:
+        """``confirm`` that only the user's own typing can answer; no is selected first."""
+        pick = await self._ask(label, initial="", secret=False, source=[Candidate("no", False), Candidate("yes", True)],
+                               require_match=True, typed_only=True)
+        return bool(pick.values and pick.values[0] is True)
+
     async def ask_yielding(self, label: str, candidates: Candidates[Any], *, accept_delay: float) -> Any:
         """``choose`` for the core's own questions: gives way to any other
         ask (raises Preempted), and accepts only after ``accept_delay``.
@@ -155,7 +173,7 @@ class PromptImpl:
         return pick.values[0] if pick.values else pick.query
 
     async def _ask(self, label: str, *, initial: str, secret: bool, source: Candidates[Any] | None,
-                   require_match: bool, yields: bool = False, accept_delay: float = 0.0,
+                   require_match: bool, yields: bool = False, accept_delay: float = 0.0, typed_only: bool = False,
                    multi: bool = False, actions: Collection[str] = (), filter: bool = True,
                    marked: Sequence[Any] = (), selected: Any = _NONE) -> Pick[Any]:
         check_may_ask()
@@ -175,7 +193,7 @@ class PromptImpl:
         future: asyncio.Future[Pick[Any]] = asyncio.get_running_loop().create_future()
         state = _State(label, secret, source, require_match, future, multi=multi, actions=actions,
                        filter=filter, marked=marked, selected=selected)
-        state.yields, state.accept_delay = yields, accept_delay
+        state.yields, state.accept_delay, state.typed_only = yields, accept_delay, typed_only
         state.accept_at = asyncio.get_running_loop().time() + accept_delay
         self._state = state
         view = self.client.layout.prompt_view
@@ -221,9 +239,18 @@ class PromptImpl:
         if s.accept_delay:
             s.accept_at = asyncio.get_running_loop().time() + s.accept_delay
 
+    def _tampered(self, s: _State) -> bool:
+        """An Agent Session touched a typed-only prompt: cancel it (no)."""
+        a = actor()
+        if not (s.typed_only and a is not None and a.agent_session):
+            return False
+        if not s.future.done():
+            s.future.set_exception(PromptCancelled())
+        return True
+
     def _input_changed(self) -> None:
         s = self._state
-        if s is None:
+        if s is None or self._tampered(s):
             return
         self._delay(s)
         s.want_selected = _NONE
@@ -359,7 +386,7 @@ class PromptImpl:
 
     def move(self, delta: int) -> None:
         s = self._state
-        if s is None or not s.shown:
+        if s is None or not s.shown or self._tampered(s):
             return
         s.want_selected = _NONE
         s.selected = ((s.selected if s.selected is not None else -1 if delta > 0 else 0) + delta) % len(s.shown)
@@ -368,7 +395,7 @@ class PromptImpl:
 
     def select(self, index: int) -> None:
         s = self._state
-        if s is None or not s.shown:
+        if s is None or not s.shown or self._tampered(s):
             return
         n = len(s.shown)
         s.want_selected = _NONE
@@ -378,7 +405,7 @@ class PromptImpl:
 
     def toggle_mark(self) -> None:
         s = self._state
-        if s is None or not s.multi or s.selected is None or s.selected >= len(s.origin):
+        if s is None or not s.multi or s.selected is None or s.selected >= len(s.origin) or self._tampered(s):
             return
         c = s.origin[s.selected]
         for i, m in enumerate(s.marks):
@@ -391,7 +418,7 @@ class PromptImpl:
 
     def accept(self, action: str | None = None) -> None:
         s = self._state
-        if s is None or s.future.done():
+        if s is None or s.future.done() or self._tampered(s):
             return
         if action is not None and action not in s.actions:
             raise ValueError(f"this prompt has no action {action!r}")

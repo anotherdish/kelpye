@@ -1,5 +1,5 @@
 """ADR 0017: installed Plugins aren't enabled; system-init.py, the starter
-init.py, ``*init errors*`` and describe-plugins.
+init.py, the ``*init*`` Init Report and describe-plugins.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pye.interfaces.runtime.extension import Extension
 from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from pye.interfaces.ui.client import start_core
 from pye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
-from pye.plugins import EditingPlugin, WhichKeyPlugin
+from pye_core_plugins import EditingPlugin, WhichKeyPlugin
 from tests.unit.interfaces.harness import async_test, core
 
 GLOBAL = (USER, DEFAULT)
@@ -65,7 +65,7 @@ async def test_init_wins_over_system_init_and_provenance_names_the_file() -> Non
 
 
 @async_test
-async def test_system_init_runs_once() -> None:
+async def test_system_init_runs_once_per_load() -> None:
     def setup(api: UserApi) -> None:
         api.system_init()
         api.disable(WhichKeyPlugin)
@@ -116,15 +116,16 @@ async def test_starter_never_overwrites_or_follows_a_symlink(tmp_path: Path) -> 
 
 
 @async_test
-async def test_init_py_error_shows_init_errors_with_the_file(tmp_path: Path) -> None:
+async def test_init_py_error_is_in_the_init_report_with_the_file(tmp_path: Path) -> None:
     config = tmp_path / "pye"
     config.mkdir(mode=0o700)
     (config / "init.py").write_text("def activate(api):\n    api.system_init()\n    1 / 0\n")
     c = await start_core(config_dir=config)
     try:
-        assert c.plugins.init_error is not None
-        assert c.plugins.init_error.name == "*init errors*"
-        text = str(c.plugins.init_error.text)
+        report = c.plugins.report_buffer
+        assert report is not None and report.name == "*init*"
+        assert c.plugins.report is not None and c.plugins.report.outcome == "defaults"
+        text = str(report.text)
         assert "ZeroDivisionError" in text and str(config / "init.py") in text
         assert BUNDLED <= set(c.plugins.enabled())
     finally:

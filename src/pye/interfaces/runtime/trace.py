@@ -71,6 +71,8 @@ CORE_TEXT_ATTRS = frozenset(
         "pye.key.scope",  # the binding's Scope kind
         "pye.key.state",  # the binding's Key State name
         "pye.key.reason",  # why a Transient Keymap ended (keymap.EndReason)
+        "pye.reload.asked_by",  # the owner name that ran reload-config
+        "pye.reload.approved_by",  # who allowed an Agent Session's reload-config
     }
 )
 """The only attribute keys whose values may be ``str``. Each holds a name

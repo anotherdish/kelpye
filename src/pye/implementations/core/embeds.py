@@ -311,7 +311,7 @@ class ScreencastEmbedImpl(EmbedImpl):
 
     latest: ScreencastFrame | None = None
 
-    def push(self, frame: bytes, media_type: str = "image/jpeg") -> None:
+    def push(self, frame: bytes | bytearray, media_type: str = "image/jpeg") -> None:
         if not isinstance(frame, (bytes, bytearray)):
             raise TypeError("a Screencast frame is bytes")
         if len(frame) > MAX_SCREENCAST_FRAME:

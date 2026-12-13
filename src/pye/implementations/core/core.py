@@ -235,7 +235,6 @@ async def start_core(
     is for whoever serves the core (``Core.exit_with_last_client``).
     """
     core = Core(config_dir=config_dir, exit_with_last_client=exit_with_last_client)
-    core.plugins.discover_entry_points()
     await core.plugins.run_init(init, config_dir)
     await core.bus.drain()
     return core

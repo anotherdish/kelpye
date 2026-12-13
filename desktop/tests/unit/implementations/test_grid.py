@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QColor, QImage, QInputMethodEvent, QWheelEvent
 from pytestqt.qtbot import QtBot
 
@@ -102,7 +102,7 @@ def test_input_methods_commit_text_and_keep_preedit_local(grid: tuple[GridWidget
     g.inputMethodEvent(commit)
     assert sent == [TextInput("日本")] and g.preedit == ""
     rect = g.inputMethodQuery(Qt.InputMethodQuery.ImCursorRectangle)
-    assert rect.x() == round(g.metrics.cell_w)
+    assert isinstance(rect, QRect) and rect.x() == round(g.metrics.cell_w)
 
 
 def test_mouse_is_sent_in_cells_and_drags_only_on_a_new_cell(grid: tuple[GridWidget, list[ClientInput]],
@@ -128,13 +128,13 @@ def test_wheel_notches_and_pixel_scrolling(grid: tuple[GridWidget, list[ClientIn
                                  Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
 
     wheel(QPoint(), QPoint(0, 240))
-    assert [e.kind for e in sent] == [MouseKind.WHEEL_UP] * 2
+    assert [e.kind if isinstance(e, Mouse) else e for e in sent] == [MouseKind.WHEEL_UP] * 2
     sent.clear()
     half = int(g.metrics.cell_h / 2) + 1
     wheel(QPoint(0, -half), QPoint(0, -1))
     assert sent == []
     wheel(QPoint(0, -half), QPoint(0, -1))
-    assert [e.kind for e in sent] == [MouseKind.WHEEL_DOWN]
+    assert [e.kind if isinstance(e, Mouse) else e for e in sent] == [MouseKind.WHEEL_DOWN]
 
 
 def test_damage_maps_cells_to_pixels(grid: tuple[GridWidget, list[ClientInput]]) -> None:

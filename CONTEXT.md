@@ -142,12 +142,20 @@ A Setting's rule for whether a Workspace's config may set it: never, only once t
 _Avoid_: dangerous setting, safe setting
 
 **Plugin**:
-A unit of trusted Python code that is installed and enabled explicitly, and loaded once per process. It registers Commands, Settings, Event types and Extension classes. Configuration enables a Plugin by importing its class and passing it to `api.enable`; installed Plugins are listed by name through their entry points without being imported. Its `name` identifies it once enabled and prefixes its Settings.
+A unit of trusted Python code that is installed and enabled explicitly. It registers Commands, Settings, Event types and Extension classes. Configuration enables a Plugin by importing its class and passing it to `api.enable`; installed Plugins are listed by name through their entry points without being imported. Its `name` identifies it once enabled and prefixes its Settings. Importing its modules does nothing by itself; everything it registers happens in `activate`, so a Reload can import it again.
 _Avoid_: package, module, mode
 
 **System Init**:
 `system-init.py`, the configuration shipped in the core package: it enables the bundled Plugins and binds whole-Plugin defaults such as the `SPC` leader. The user's `init.py` runs it with `api.system_init()` and overrides what it likes; without that call the core stays bare.
 _Avoid_: default plugins, built-in config
+
+**Reload**:
+The `reload-config` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views and layout survive; what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to pye itself or to third-party libraries need a restart. An Agent Session's Reload waits for the user's approval.
+_Avoid_: hot reload, restart, refresh
+
+**Init Report**:
+The `*init*` Buffer, written at startup and after each Reload: what loaded, which files changed, who asked, any error, leftover objects from the previous load and what still needs a restart. It pops up in a Floating View after each Reload and when startup fails.
+_Avoid_: init errors, reload log
 
 **Extension**:
 An instance of a class provided by a plugin, attached to one Scope. While attached, it contributes keymaps, event subscriptions, Decoration Layers and Setting values to that Scope. Its configuration is a set of Settings named after it.
@@ -220,7 +228,7 @@ _Avoid_: quickfix list, results buffer, location list
 ### Layers
 
 **Configuration**:
-What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions can't change it.
+What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions can't change it, and can only Reload it with the user's approval.
 _Avoid_: settings layer, preferences
 
 **Runtime**:

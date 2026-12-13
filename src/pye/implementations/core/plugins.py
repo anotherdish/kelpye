@@ -1,42 +1,76 @@
 """Installed and enabled Plugins, the ``user`` Plugin, ``system-init.py``,
-the starter ``init.py``, ``*init errors*`` and ``UserApi.patch`` (ADR 0002,
-ADR 0005, ADR 0017).
+the starter ``init.py``, loading and reloading the configuration, the
+``*init*`` Init Report and ``UserApi.patch`` (ADR 0002, ADR 0005, ADR 0017).
 
 Installed isn't enabled: ``pye.plugins`` entry points are listed by name
 without importing them, for describe-plugins. A Plugin runs only when
 configuration imports its class and passes it to ``UserApi.enable``.
+
+Startup and ``reload-config`` load the configuration the same way, in two
+steps: ``_load`` runs the module bodies of ``system-init.py`` and
+``init.py`` (their imports happen here), then ``_activate`` runs init's
+``activate`` as the ``user`` Plugin. A Reload first takes the
+configuration's modules out of ``sys.modules`` (``reload.ModuleSnapshot``),
+and tears the running configuration down only once the new code has
+loaded. If activating it fails, the old modules go back and the previous
+load's ``activate`` runs again; if that fails too, ``system-init.py`` alone.
 """
 
 from __future__ import annotations
 
+import asyncio
+import importlib
 import importlib.metadata
 import inspect
 import logging
 import os
+import sys
 import traceback
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from pye.implementations.core.builtins import CLOSE_INIT_REPORT
 from pye.implementations.core.owners import Owner, config_file, run_as
-from pye.implementations.core.registrar import PluginApiImpl, UserApiImpl
+from pye.implementations.core.registrar import PluginApiImpl, RegistrarImpl, UserApiImpl
+from pye.implementations.core.reload import (
+    InitReport,
+    ModuleSnapshot,
+    Outcome,
+    PurgeRule,
+    changed_files,
+    libraries,
+    matching_files,
+    sha256_files,
+    survivors,
+    weak_refs,
+)
 from pye.interfaces.config.scope import USER
+from pye.interfaces.runtime.events import EventRecord, KeyInput
 from pye.interfaces.runtime.plugin import Patch, Plugin, UserApi
+from pye.interfaces.ui.keymap import C_G, KeyBind
+from pye.interfaces.ui.view import AtCenter
 
 if TYPE_CHECKING:
     from pye.implementations.core.buffer import BufferImpl
+    from pye.implementations.core.clients import ClientState
     from pye.implementations.core.core import Core
 
 log = logging.getLogger("pye.plugins")
 
+type Init = Callable[[UserApi], None | Awaitable[None]]
+
 ENTRY_POINT_GROUP = "pye.plugins"
 RESERVED = frozenset({"user", "core"})
 """Owner names no Plugin may take: the user's config and the core's own Commands."""
-INIT_ERRORS = "*init errors*"
+INIT_REPORT = "*init*"
 SYSTEM_INIT = Path(__file__).resolve().parents[2] / "system-init.py"
 """The default configuration shipped in the core package (ADR 0017)."""
 
-STARTER = '''"""Your pye configuration: pye runs activate(api) when it starts.
+STARTER = '''"""Your pye configuration: pye runs activate(api) when it starts, and
+again on M-x reload-config.
 
 api.system_init() applies pye's defaults, which enable the bundled Plugins
 (editing, evil, which-key, completion) and bind the SPC leader. Read them in
@@ -49,7 +83,7 @@ from __future__ import annotations
 
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.ui.keymap import KeyBind  # noqa: F401 - for the binding below
-from pye.plugins import EvilPlugin, WhichKeyPlugin
+from pye_core_plugins import EvilPlugin, WhichKeyPlugin
 
 
 def activate(api: UserApi) -> None:
@@ -63,26 +97,55 @@ def activate(api: UserApi) -> None:
 '''
 
 
+@dataclass(eq=False, frozen=True, slots=True)
+class _Load:
+    """One load's ``activate`` functions: init's and ``system-init.py``'s.
+    The running load is kept to activate again if a Reload fails."""
+
+    activate: Init
+    system: Init
+
+
+def _system_only(api: UserApi) -> None:
+    """The ``user`` Plugin when there is no ``init.py`` to run (``--no-init``)."""
+    api.system_init()
+
+
 class PluginManager:
     def __init__(self, core: Core) -> None:
         self.core = core
         self.user = Owner("user")
         self.user_api = UserApiImpl(core, self.user, USER)
-        self.init_error: BufferImpl | None = None
+        self.report: InitReport | None = None
+        self.report_buffer: BufferImpl | None = None
+        """``*init*``, rewritten in place by each load; looked up by reference, never by name."""
         self.notice: str | None = None
         """Said in the first Client's Echo Area, e.g. that a starter init.py was written."""
         self.system_init_ran = False
+        """``system-init.py`` ran in the current load."""
+        self.idle = asyncio.Event()
+        """Set except while a Reload runs; Clients' input waits for it."""
+        self.idle.set()
         self._entry_points: dict[str, importlib.metadata.EntryPoint] = {}
         self._enabled: dict[str, tuple[type[Plugin], Owner]] = {}  # activation order
         self._activating: set[str] = set()
         self._patches: list[Patch] = []
+        self._init: Init | None = None
+        self._config_dir: Path | None = None
+        self._good: _Load | None = None  # the running load, unless it fell back to system-init.py
+        self._system: Init | None = None  # system-init.py's activate for the current load
+        self._hashes: dict[Path, str] = {}  # the configuration's files as the running load read them
+        self._reloading = False
+        self._show_on_attach = False
 
     # --- installed and enabled ---------------------------------------------------
 
     def discover_entry_points(self) -> None:
         """Note every ``pye.plugins`` entry point by name, importing nothing."""
+        found: dict[str, importlib.metadata.EntryPoint] = {}
         for ep in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
-            self._entry_points.setdefault(ep.name, ep)
+            found.setdefault(ep.name, ep)
+        self._entry_points = found
 
     def installed(self) -> Sequence[str]:
         """Names of the ``pye.plugins`` entry points."""
@@ -101,73 +164,219 @@ class PluginManager:
             return f"{cls.__module__}:{cls.__qualname__}{package}"
         return f"{ep.value}{package}" if ep is not None else "?"
 
-    # --- the user Plugin -------------------------------------------------------
+    # --- loading the configuration ---------------------------------------------
 
-    async def run_init(self, init: Callable[[UserApi], None | Awaitable[None]] | None, config_dir: Path | None) -> bool:
-        """Run ``init`` (or ``config_dir/init.py``) as the ``user`` Plugin.
+    async def run_init(self, init: Init | None, config_dir: Path | None) -> InitReport:
+        """Load the configuration at startup: ``init`` (or ``config_dir/init.py``)
+        as the ``user`` Plugin.
 
-        A missing ``init.py`` is first written as a starter. The core runs
-        ``system-init.py`` itself when there is no ``init.py`` to run
-        (``--no-init``) or when ``init`` raised before calling
-        ``system_init``. If ``init`` raised, what it registered is removed
-        first, ``*init errors*`` holds the traceback, and this returns False.
+        A missing ``init.py`` is first written as a starter. With no
+        ``init.py`` to run (``--no-init``) the ``user`` Plugin runs
+        ``system-init.py`` alone. If loading fails, what it registered is
+        removed, the core runs ``system-init.py`` instead, and the Init
+        Report holds the traceback and is shown to the first Client.
         """
-        self.system_init_ran = False
-        path: Path | None = None
-        if init is None:
-            if config_dir is None:
-                await self._fallback()
-                return True
-            path = config_dir / "init.py"
-            if not path.exists():
-                self._write_starter(config_dir)
-            if not path.is_file():
-                await self._fallback()
-                return True
-            init = _load_init(path)
-        token = config_file.set("init.py")
+        self._init, self._config_dir = init, config_dir
+        self.discover_entry_points()
+        rule = self._rule(self._entry_points.values())
+        error: str | None
         try:
-            with run_as(self.user), self.core.tracer.span("plugin.activate", owner="user"):
-                result = init(self.user_api)
+            load = self._load()
+        except Exception:  # noqa: BLE001 - shown to the user in the Init Report
+            error = traceback.format_exc()
+        else:
+            error = await self._activate(load)
+            if error is None:
+                self._good = load
+        outcome: Outcome = "ok"
+        if error is not None:
+            log.error("init failed:\n%s", error)
+            self._reset_user()
+            await self._fallback()
+            outcome = "defaults"
+            self.notice = f"init.py failed; see {INIT_REPORT}"
+        self._hashes = self._config_hashes(rule)
+        libraries.track(rule, sys.modules)
+        report = InitReport("startup", outcome, plugins=tuple(self._enabled), error=error)
+        self._publish(report, client=None, show=not report.ok)
+        return report
+
+    @property
+    def reloading(self) -> bool:
+        return self._reloading
+
+    def start_reload(self, *, asked_by: str, approved_by: str | None,
+                     client: ClientState | None) -> asyncio.Task[InitReport]:
+        """Start ``reload-config`` as a core task, which nobody's C-g or
+        closing cancels. Clients' input waits until it ends. The Init
+        Report is shown on ``client`` (else on the next Client to attach).
+        Raises RuntimeError while a Reload is running.
+        """
+        if self._reloading:
+            raise RuntimeError("reload-config is already running")
+        self._reloading = True
+        self.idle.clear()
+        return self.core.spawn_detached(self._run_reload(asked_by, approved_by, client), name="reload-config")
+
+    async def _run_reload(self, asked_by: str, approved_by: str | None, client: ClientState | None) -> InitReport:
+        try:
+            with self.core.tracer.span("reload", owner="core") as span:
+                span.set_core("pye.reload.asked_by", asked_by)
+                if approved_by is not None:
+                    span.set_core("pye.reload.approved_by", approved_by)
+                report = await self._reload(asked_by, approved_by)
+            self._publish(report, client=client, show=True)
+            await self.core.bus.drain()
+            return report
+        finally:
+            self._reloading = False
+            self.idle.set()
+
+    async def _reload(self, asked_by: str, approved_by: str | None) -> InitReport:
+        tracer = self.core.tracer
+        restart = libraries.stale()
+        old_entry_points = self._entry_points
+
+        def report(outcome: Outcome, **fields: Any) -> InitReport:
+            return InitReport("reload", outcome, plugins=tuple(self._enabled), asked_by=asked_by,
+                              approved_by=approved_by, restart=restart, **fields)
+
+        # Load: the new code is imported while the old still runs.
+        with tracer.span("reload.load", owner="core"):
+            importlib.invalidate_caches()
+            self.discover_entry_points()
+            rule = self._rule([*old_entry_points.values(), *self._entry_points.values()])
+            snapshot = ModuleSnapshot.take(rule)
+            snapshot.purge()
+            try:
+                load = self._load()
+            except Exception:  # noqa: BLE001 - shown to the user in the Init Report
+                failure = traceback.format_exc()
+                changed = changed_files(self._hashes, self._config_hashes(rule, snapshot.saved))
+                snapshot.restore()
+                self._entry_points = old_entry_points
+                return report("unchanged", changed=changed, error=failure, not_reloaded=snapshot.not_reloaded)
+
+        old_good, self._good = self._good, None
+        old_classes = [cls for cls, _ in self._enabled.values()]
+        with tracer.span("reload.teardown", owner="core"):
+            self._reset_user()
+        with tracer.span("reload.activate", owner="core"):
+            error = await self._activate(load)
+        hashes = self._config_hashes(rule)
+        changed = changed_files(self._hashes, self._config_hashes(rule, snapshot.saved))
+        not_reloaded = snapshot.not_reloaded
+
+        if error is None:
+            self._good = load
+            self._hashes = hashes
+            libraries.track(rule, sys.modules)
+            refs = weak_refs([*snapshot.saved.values(), *old_classes])
+            del snapshot, old_classes, old_good
+            return report("ok", changed=changed, leaks=survivors(refs), not_reloaded=not_reloaded)
+
+        log.error("reload-config failed:\n%s", error)
+        with tracer.span("reload.rollback", owner="core"):
+            self._reset_user()
+            snapshot.restore()
+            self._entry_points = old_entry_points
+            outcome: Outcome = "rolled back"
+            if old_good is not None and await self._activate(old_good) is None:
+                self._good = old_good
+            else:
+                if old_good is not None:
+                    self._reset_user()
+                await self._fallback()
+                outcome = "defaults"
+        return report(outcome, changed=changed, error=error, not_reloaded=not_reloaded)
+
+    def _rule(self, entry_points: Iterable[importlib.metadata.EntryPoint]) -> PurgeRule:
+        """What a Reload imports again: the top-level packages of these
+        entry points' modules, and modules in the config directory."""
+        packages = {ep.module.partition(".")[0] for ep in entry_points}
+        return PurgeRule(frozenset(packages), self._config_dir)
+
+    def _init_path(self) -> Path | None:
+        """``config_dir/init.py``, written as a starter if missing; None if
+        there is none to run."""
+        if self._config_dir is None:
+            return None
+        path = self._config_dir / "init.py"
+        if not path.exists():
+            self._write_starter(self._config_dir)
+        return path if path.is_file() else None
+
+    def _config_hashes(self, rule: PurgeRule, old: Mapping[str, object] | None = None) -> dict[Path, str]:
+        """The configuration's files as they are now: its modules' (loaded
+        now, or in ``old``, the previous load's) and the init files."""
+        files = matching_files(rule, {**(old or {}), **sys.modules})
+        files.append(SYSTEM_INIT)
+        if self._init is None and self._config_dir is not None:
+            files.append(self._config_dir / "init.py")
+        return sha256_files(files)
+
+    def _load(self) -> _Load:
+        """Run the module bodies of ``system-init.py`` and ``init.py``, so
+        their imports happen, and return their ``activate`` functions."""
+        system = self._exec(SYSTEM_INIT, "pye_system_init", "system-init.py")
+        if self._init is not None:
+            return _Load(self._init, system)
+        path = self._init_path()
+        if path is None:
+            return _Load(_system_only, system)
+        return _Load(self._exec(path, "pye_user_init", "init.py"), system)
+
+    def _exec(self, path: Path, module: str, file: str) -> Init:
+        """``activate`` of the config file at ``path``, compiled from source,
+        so no bytecode cache is written next to the user's config."""
+        with run_as(self.user), _config_file(file):
+            source = path.read_text(encoding="utf-8")
+            namespace: dict[str, Any] = {"__name__": module, "__file__": str(path)}
+            exec(compile(source, str(path), "exec"), namespace)  # noqa: S102 - the user's own trusted config
+        activate = namespace.get("activate")
+        if activate is None:
+            raise AttributeError(f"{path} defines no activate(api)")
+        return activate  # type: ignore[no-any-return]
+
+    async def _activate(self, load: _Load) -> str | None:
+        """Run ``load``'s init as the ``user`` Plugin; the traceback if it raised."""
+        self._system = load.system
+        self.system_init_ran = False
+        try:
+            with run_as(self.user), _config_file("init.py"), self.core.tracer.span("plugin.activate", owner="user"):
+                result = load.activate(self.user_api)
                 if inspect.isawaitable(result):
                     await result
-        except Exception:  # noqa: BLE001 - shown to the user in *init errors*
-            text = traceback.format_exc()
-            log.error("init failed:\n%s", text)
-            self._unload_all()
-            self.user.close()
-            self.user = Owner("user")
-            self.user_api = UserApiImpl(self.core, self.user, USER)
-            where = f"in {path}" if path is not None else "in init"
-            body = (f"pye's configuration raised an error {where}, so pye started with only its defaults\n"
-                    f"(system-init.py). Fix the file and restart pye.\n\n{text}")
-            self.init_error = self.core.buffers.create_unowned(INIT_ERRORS, text=body, read_only=True)
-            self.notice = f"init.py failed; see {INIT_ERRORS}"
-            await self._fallback()
-            return False
-        finally:
-            config_file.reset(token)
-        return True
+        except Exception:  # noqa: BLE001 - shown to the user in the Init Report
+            return traceback.format_exc()
+        return None
 
     async def _fallback(self) -> None:
-        """Run system-init.py for the user, so there is always a working editor."""
+        """Run system-init.py for the user, so there is always a working editor.
+        It is run from source again, so it imports the modules in place now."""
         self.system_init_ran = False
         try:
+            self._system = self._exec(SYSTEM_INIT, "pye_system_init", "system-init.py")
             with run_as(self.user), self.core.tracer.span("plugin.activate", owner="user"):
                 self.system_init(self.user_api)
         except Exception:  # noqa: BLE001 - a broken install still gets a bare core
             log.exception("system-init.py failed")
 
+    def _reset_user(self) -> None:
+        """Unload every Plugin and the ``user`` Plugin, and start a fresh one."""
+        self._unload_all()
+        self.user.close()
+        self.user = Owner("user")
+        self.user_api = UserApiImpl(self.core, self.user, USER)
+        self.system_init_ran = False
+
     def system_init(self, api: UserApi) -> None:
-        """``UserApi.system_init``: run the shipped ``system-init.py`` once."""
-        if self.system_init_ran:
+        """``UserApi.system_init``: run the shipped ``system-init.py`` once per load."""
+        if self.system_init_ran or self._system is None:
             return
         self.system_init_ran = True
-        token = config_file.set("system-init.py")
-        try:
-            _load_init(SYSTEM_INIT, "pye_system_init")(api)
-        finally:
-            config_file.reset(token)
+        with _config_file("system-init.py"):
+            self._system(api)
 
     def _write_starter(self, config_dir: Path) -> None:
         """Write the starter ``init.py``: the directory made 0700 if new, the
@@ -185,6 +394,62 @@ class PluginManager:
             log.warning("couldn't write a starter init.py in %s: %s", config_dir, e)
             return
         self.notice = f"Wrote a starter {config_dir / 'init.py'}; edit it to configure pye"
+
+    # --- the Init Report ---------------------------------------------------------
+
+    def _publish(self, report: InitReport, *, client: ClientState | None, show: bool) -> None:
+        """Write ``report`` into ``*init*`` and, with ``show``, show it on
+        ``client``, or on the next Client to attach."""
+        self.report = report
+        text = report.render()
+        buffer = self.report_buffer
+        if buffer is None or buffer.closed:
+            self.report_buffer = self.core.buffers.create_unowned(INIT_REPORT, text=text, read_only=True,
+                                                                  history=False)
+        else:
+            buffer.reset_text(text)
+        if not show:
+            return
+        if client is not None and not client.closed:
+            self.show_report(client)
+        else:
+            self._show_on_attach = True
+
+    def attached(self, client: ClientState) -> None:
+        """A Client attached: show it a report still waiting to be seen."""
+        if self._show_on_attach:
+            self._show_on_attach = False
+            self.show_report(client)
+
+    def show_report(self, client: ClientState) -> None:
+        """Show ``*init*`` in a Floating View that takes focus. ``q``
+        (``close-init-report``, in a Keymap of that View, so it wins over
+        any Key State's) and C-g close it, and focus goes back."""
+        buffer = self.report_buffer
+        if buffer is None or buffer.closed:
+            return
+        layout = client.layout
+        for view in layout.floats():
+            if view.buffer is buffer:
+                layout.focus(view)
+                return
+        core = self.core
+        with run_as(core.owner):
+            view = layout.float(buffer, AtCenter(), width=0.8, focus=True)
+            at = RegistrarImpl(core, core.owner, view.ref)
+            at.keymap.bind(KeyBind("q", CLOSE_INIT_REPORT))
+
+            def on_key(r: EventRecord[KeyInput]) -> None:
+                if r.event.chord == C_G and layout.contains(view):
+                    layout.close(view)
+
+            at.subscribe(KeyInput, on_key)
+
+    def close_report(self, client: ClientState) -> None:
+        """Close ``client``'s Floating Views of ``*init*``."""
+        for view in list(client.layout.floats()):
+            if view.buffer is self.report_buffer:
+                client.layout.close(view)
 
     # --- enable and disable ----------------------------------------------------
 
@@ -277,6 +542,16 @@ class PluginManager:
         return list(self._patches)
 
 
+@contextmanager
+def _config_file(name: str) -> Generator[None]:
+    """Record ``name`` with the Setting values and bindings made inside."""
+    token = config_file.set(name)
+    try:
+        yield
+    finally:
+        config_file.reset(token)
+
+
 def _name(plugin: Any) -> str:
     """The name of a Plugin class, which identifies it once enabled."""
     if not (isinstance(plugin, type) and issubclass(plugin, Plugin)):
@@ -288,32 +563,12 @@ def _name(plugin: Any) -> str:
 
 
 def _check_same(enabled: type[Plugin], plugin: type[Plugin]) -> None:
-    """Raise unless ``plugin`` is the enabled class, or a reloaded copy of it
-    (the same module and qualified name, as when init.py is run again)."""
-    if plugin is enabled:
-        return
-    if (plugin.__module__, plugin.__qualname__) == (enabled.__module__, enabled.__qualname__):
-        return
-    raise ValueError(
-        f"a different Plugin named {enabled.name!r} is enabled: "
-        f"{enabled.__module__}.{enabled.__qualname__}, not {plugin.__module__}.{plugin.__qualname__}"
-    )
-
-
-def _load_init(path: Path, module: str = "pye_user_init") -> Callable[[UserApi], None | Awaitable[None]]:
-    """``activate`` of the config file at ``path``, compiled from source each
-    run, so no bytecode cache is written next to the user's config."""
-
-    def init(api: UserApi) -> None | Awaitable[None]:
-        source = path.read_text(encoding="utf-8")
-        namespace: dict[str, Any] = {"__name__": module, "__file__": str(path)}
-        exec(compile(source, str(path), "exec"), namespace)  # noqa: S102 - the user's own trusted config
-        activate = namespace.get("activate")
-        if activate is None:
-            raise AttributeError(f"{path} defines no activate(api)")
-        return activate(api)  # type: ignore[no-any-return]
-
-    return init
+    """Raise unless ``plugin`` is the enabled class."""
+    if plugin is not enabled:
+        raise ValueError(
+            f"a different Plugin named {enabled.name!r} is enabled: "
+            f"{enabled.__module__}.{enabled.__qualname__}, not {plugin.__module__}.{plugin.__qualname__}"
+        )
 
 
 def _discard(awaitable: Awaitable[Any]) -> None:

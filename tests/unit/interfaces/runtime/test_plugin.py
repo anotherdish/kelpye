@@ -78,8 +78,8 @@ async def test_failed_init_shows_traceback_and_falls_back_to_system_init() -> No
     async with core(setup) as (api, _):
         assert api.commands.get("t-mine") is None
         shown = view(api).buffer
-        assert shown.name == "*init errors*"
-        assert "boom in init" in str(shown.text)
+        assert shown.name == "*init*"
+        assert "boom in init" in str(shown.text) and "reload-config" in str(shown.text)
         # system-init.py ran for the user, so the editor still works.
         assert api.commands.get("evil-operator") is not None
 
@@ -91,7 +91,7 @@ async def test_failed_init_after_system_init_still_ends_with_the_defaults() -> N
         raise RuntimeError("late boom")
 
     async with core(setup) as (api, _):
-        assert view(api).buffer.name == "*init errors*"
+        assert view(api).buffer.name == "*init*"
         assert api.commands.get("evil-operator") is not None
         assert api.keys.resolve(parse_keys("SPC f f"), GLOBAL, "normal") != Unbound()
 
@@ -147,11 +147,10 @@ async def test_enable_rejects_a_different_class_with_an_enabled_name() -> None:
             api.enable(Other)
         with pytest.raises(ValueError):
             api.disable(Other)
+        # A copy with the same module and qualified name is still another class.
+        with pytest.raises(ValueError):
+            api.enable(second)
         assert api.core.plugins.enabled() == ["p"]
-        # The same module and qualified name, as when init.py runs again.
-        api.enable(second)
-        api.disable(second)
-        assert api.core.plugins.enabled() == []
 
 
 @async_test

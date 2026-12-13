@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import time
 from collections import defaultdict, deque
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from functools import lru_cache
 from itertools import count
@@ -222,7 +222,7 @@ class OtelTracer:
     @contextmanager
     def _open(
         self, name: str, owner: str, event: EventId | None, attrs: dict[str, SpanValue | str]
-    ) -> Iterator[_LiveSpan]:
+    ) -> Generator[_LiveSpan]:
         from opentelemetry import context, trace
         from opentelemetry.trace import Status, StatusCode
 
@@ -246,7 +246,7 @@ class OtelTracer:
                 self._records.append(_record(span))
 
     @contextmanager
-    def _attached(self, ctx: Any) -> Iterator[None]:
+    def _attached(self, ctx: Any) -> Generator[None]:
         from opentelemetry import context
 
         token = context.attach(ctx)
@@ -293,7 +293,7 @@ def _record(span: ReadableSpan) -> SpanRecord:
 
     attributes = span.attributes or {}
     event = attributes.get(_EVENT)
-    assert span.start_time is not None and span.end_time is not None
+    assert span.context is not None and span.start_time is not None and span.end_time is not None
     return SpanRecord(
         id=SpanId(span.context.span_id),
         parent=SpanId(span.parent.span_id) if span.parent is not None else None,

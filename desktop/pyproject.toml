@@ -37,3 +37,8 @@ pythonpath = ["."]
 addopts = "--strict-markers --import-mode=importlib"
 markers = ["security: guards a trust or safety boundary"]
 qt_api = "pyside6"
+
+[tool.pyrefly]
+project-includes = ["src", "tests"]
+search-path = ["src", "."]
+python-interpreter-path = "../.venv/bin/python"

@@ -7,7 +7,7 @@ import zlib
 
 import pytest
 from PySide6.QtCore import QBuffer, QIODevice
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QImageWriter
 from pytestqt.qtbot import QtBot
 
 from pye.desktop.implementations.images import MAX_SIDE, Decoder, Pixmaps, decode, install_limits
@@ -20,7 +20,7 @@ def encoded(fmt: str, w: int = 4, h: int = 3) -> bytes:
     img.fill(0x336699)
     buf = QBuffer()
     buf.open(QIODevice.OpenModeFlag.WriteOnly)
-    assert img.save(buf, fmt)
+    assert QImageWriter(buf, fmt.encode()).write(img)
     return bytes(buf.data().data())
 
 
@@ -72,6 +72,7 @@ def test_the_decoder_reports_on_the_gui_thread(qtbot: QtBot) -> None:
     d = Decoder()
     with qtbot.waitSignal(d.decoded, timeout=5000) as sig:
         d.submit(Decode("abc", "image/png", png(2, 2)))
+    assert sig.args is not None
     sha, out = sig.args
     assert sha == "abc" and isinstance(out, QImage)
     assert d.wait()

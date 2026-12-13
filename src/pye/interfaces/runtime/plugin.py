@@ -145,9 +145,15 @@ class UserApi(PluginApi, Protocol):
     """What ``init.py`` receives. ``init.py`` is a module that defines
     ``activate(api: UserApi)``, sync or async; it is the ``user`` Plugin.
 
-    If ``activate`` raises, everything it registered is removed, the core
-    runs ``system-init.py`` instead, and the traceback is shown in
-    ``*init errors*``.
+    ``reload-config`` runs it again: its module body, then ``activate``
+    with a fresh ``UserApi``. What the previous run registered, Setting
+    values and bindings changed since included, is removed first.
+
+    If ``activate`` raises at startup, everything it registered is removed,
+    the core runs ``system-init.py`` instead, and the traceback is shown in
+    the Init Report, the ``*init*`` Buffer; fixing the file and running
+    ``reload-config`` loads it without a restart. If it raises in a Reload,
+    the previous configuration is restored.
 
     Values set while ``system-init.py`` or ``init.py`` runs record that file
     (``Provenance.file``, ``Bound.file``), so describe commands say which
@@ -158,14 +164,15 @@ class UserApi(PluginApi, Protocol):
         """Run pye's shipped ``system-init.py`` with this api: it enables the
         bundled Plugins and binds whole-plugin defaults such as the ``SPC``
         leader. The starter ``init.py`` calls it first; without the call the
-        core stays bare. Runs once; later calls do nothing.
+        core stays bare. Runs once per load (startup or ``reload-config``);
+        later calls do nothing.
         """
         ...
 
     def enable(self, plugin: type[Plugin], **config: Any) -> None:
         """Activate ``plugin`` (and first, its ``requires``), e.g.
         ``api.enable(EvilPlugin, escape_keys="jj")`` with the class imported
-        from ``pye.plugins`` or a pip package. ``config`` sets USER-Scope
+        from ``pye_core_plugins`` or a pip package. ``config`` sets USER-Scope
         values for its Settings: ``key`` is the Setting ``f"{plugin.name}.{key}"``,
         and an unknown one raises KeyError. Enabling it again only applies
         ``config``. Nothing else enables a Plugin.
@@ -173,8 +180,7 @@ class UserApi(PluginApi, Protocol):
         An enabled Plugin is identified by its ``name``. Raises TypeError if
         ``plugin`` isn't a Plugin class, and ValueError if its name is
         invalid or reserved (``"user"``) or a different class with that name
-        is enabled. A copy of the same class re-created by running
-        ``init.py`` again (same module and qualified name) counts as the same.
+        is enabled.
         """
         ...
 
@@ -226,6 +232,21 @@ class Plugin(ABC):
     the class to ``UserApi.enable``. Installed Plugins declare a
     ``pye.plugins`` entry point under their ``name``, which describe-plugins
     lists without importing them.
+
+    Reload (``reload-config``) imports every module under the top-level
+    package of each such entry point again, and the config directory's
+    modules, so:
+
+    - Importing a Plugin's modules has no side effects: everything it
+      contributes happens in ``activate``, through the api, and is removed
+      when it unloads.
+    - Module-level state is rebuilt on each Reload; state that must outlive
+      one belongs outside the Plugin (in a file, or a Buffer).
+    - Objects of the previous load still reachable after a Reload (its
+      modules or Plugin classes, kept by a cache, a thread or another
+      module) are listed in the Init Report. Plugin classes from other
+      packages still work but aren't reloaded, and nor are compiled
+      extension modules, pye itself or third-party libraries.
 
     ``name`` identifies the Plugin once enabled and prefixes its Settings.
     ``requires`` lists Plugin classes that must be activated first. Version

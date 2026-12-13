@@ -63,7 +63,7 @@ def register(api: PluginApi) -> None:
     async def choose_command(ctx: CommandContext, label: str) -> str:
         specs = sorted(api.commands.all(), key=lambda s: s.name)
         cands = [Candidate(s.name, s.name, _summary(s.doc)) for s in specs]
-        return str(await ctx.prompt.choose(label, cands))
+        return await ctx.prompt.choose(label, cands)
 
     async def read_key_sequence(ctx: CommandContext, label: str) -> str:
         ctx.message(label)
@@ -80,7 +80,7 @@ def register(api: PluginApi) -> None:
         return [Candidate(s.name, s.name, _summary(s.doc)) for s in sorted(api.settings.declared(), key=lambda s: s.name)]
 
     async def choose_setting(ctx: CommandContext, label: str) -> str:
-        return str(await ctx.prompt.choose(label, choose_setting_names()))
+        return await ctx.prompt.choose(label, choose_setting_names())
 
     @command("execute-command", label="run command")
     async def execute_command(ctx: CommandContext, name: Annotated[str, Ask("M-x ", using=choose_command)]) -> None:

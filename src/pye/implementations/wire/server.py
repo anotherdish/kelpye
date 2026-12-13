@@ -147,7 +147,7 @@ def _tracer_of(core: Core) -> Tracer:
 
 def _span(tracer: Tracer, name: str, **attrs: str) -> contextlib.AbstractContextManager[object]:
     """A span, or nothing at all while not recording."""
-    return tracer.span(name, owner="core", **attrs) if tracer.recording else _NULL
+    return tracer.span(name, owner="core", event=None, **attrs) if tracer.recording else _NULL
 
 
 async def serve_connection(

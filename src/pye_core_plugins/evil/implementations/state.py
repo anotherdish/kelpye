@@ -42,7 +42,7 @@ def _one_of(*allowed: str) -> Callable[[Any], str]:
     def check(value: Any) -> str:
         if value not in allowed:
             raise ValueError(f"must be one of {allowed}")
-        return str(value)
+        return value
 
     return check
 

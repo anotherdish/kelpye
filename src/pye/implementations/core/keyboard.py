@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pye.implementations.core.keys import bound_to
 from pye.implementations.core.owners import Owner, actor, check_may_ask, run_as
@@ -341,7 +341,8 @@ class KeyboardImpl:
             text: str | None = input
         else:
             key, text = input, input.text
-        view = mouse.view if mouse is not None else self.client.layout.active
+        # the core builds MouseTargets from its own Views
+        view = cast("ViewImpl", mouse.view) if mouse is not None else self.client.layout.active
         if key is not None and not key.chord.key.endswith("-drag"):
             self.core.publish(KeyInput(scope=view.scope, chord=key.chord, fed=fed), source=actor.name)
         self._started = None
@@ -363,6 +364,10 @@ class KeyboardImpl:
     def _dispatch(self, key: Key | None, text: str | None, view: ViewImpl, mouse: MouseTarget | None,
                   who: Owner, fed: bool, quit_only: bool) -> tuple[str, str, Bound | None, int]:
         chord = key.chord if key is not None else None
+
+        # A prompt only the user's typing may answer (Prompt.confirm_typed) drops fed keys.
+        if fed and self.client.prompt.typed_only:
+            return "prompt", "dropped", None, 1
 
         # 0. Pass-through: the core never routes keys into an Embed.
         if self._passing is not None:

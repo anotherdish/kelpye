@@ -250,7 +250,7 @@ class ExtensionManager:
             rule = None if explicit else self._matching_rule(entry, target, ref.kind)
             present = key in self._instances
             path = self.core.scopes.path_of(ref)
-            enabled = bool(self.core.settings.get(entry.enabled, path))
+            enabled = self.core.settings.get(entry.enabled, path)
             if present and self._instances[key].attachment is not None:
                 if not enabled:
                     self._detach(key)  # explicit: only ``enabled`` detaches it here

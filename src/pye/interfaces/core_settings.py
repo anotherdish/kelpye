@@ -76,10 +76,11 @@ def _style_from_config(value: Any) -> Style:
         return value
     if not isinstance(value, dict):
         raise ValueError("a face is a table of style fields")
-    if "inherit" in value:
-        value = {**value, "inherit": tuple(value["inherit"])}
+    fields: dict[str, Any] = dict(value)
+    if "inherit" in fields:
+        fields["inherit"] = tuple(fields["inherit"])
     try:
-        return Style(**value)
+        return Style(**fields)
     except TypeError as e:
         raise ValueError(str(e)) from None
 

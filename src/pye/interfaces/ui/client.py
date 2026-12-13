@@ -1027,7 +1027,7 @@ async def start_core(
     defaults only by calling ``api.system_init()``.
 
     If ``init`` (or ``init.py``) raises, what the ``user`` Plugin registered
-    is removed, the traceback is shown in a Buffer named ``*init errors*``,
+    is removed, the traceback is shown in the Init Report (``*init*``),
     and the core runs ``system-init.py`` so the editor still works.
     ``config_dir=None`` with no ``init`` skips ``init.py`` and runs
     ``system-init.py`` (``--no-init``).

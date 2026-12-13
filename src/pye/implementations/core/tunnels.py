@@ -32,7 +32,7 @@ import contextlib
 import logging
 from dataclasses import dataclass, field
 from itertools import count
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeIs
 
 from pye.implementations.core.owners import Owner, running
 from pye.interfaces.hosts.host import ByteStream, Host, HostError
@@ -61,7 +61,7 @@ log = logging.getLogger("pye.tunnels")
 type TunnelReport = TunnelListening | TunnelConnected | TunnelData | TunnelAck | TunnelClosed
 
 
-def _int(value: Any) -> bool:
+def _int(value: object) -> TypeIs[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
@@ -146,7 +146,7 @@ class TunnelManager:
             tunnel = TunnelImpl(self, client, TunnelId(next(self._ids)), h, port, running())
             self._tunnels[tunnel.id] = tunnel
             if tunnel.owner_ is not None:
-                tunnel.untrack = tunnel.owner_.track(lambda: self.close_now(tunnel) and None)
+                tunnel.untrack = tunnel.owner_.track(lambda: self.close_now(tunnel))
             tunnel.watcher = self.core.spawn_detached(self._watch_host(tunnel), name=f"host watch of tunnel {tunnel.id}")
             client.output(TunnelListen(tunnel.id))
             try:
@@ -293,7 +293,7 @@ class TunnelManager:
                     with self.core.tracer.span("tunnel.connect", **attrs):
                         async with asyncio.timeout(contract.TUNNEL_CONNECT_SECONDS):
                             conn.stream = await tunnel.host_.connect_tcp(tunnel.port)
-                except (OSError, TimeoutError, HostError, ValueError) as e:
+                except (OSError, HostError, ValueError) as e:  # TimeoutError is an OSError
                     log.info("tunnel %s couldn't connect: %s", tunnel.id, type(e).__name__)
                     self._reset(conn)
                     return
