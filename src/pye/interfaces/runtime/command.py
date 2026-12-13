@@ -5,10 +5,12 @@ from __future__ import annotations
 import functools
 import inspect
 import re
+import types
+import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.runtime.events import EventId
@@ -356,6 +358,57 @@ class CommandSpec:
     provenance: Provenance
     label: str | None = None  # a short name for which-key and describe-key
     shadows: CommandSpec | None = None  # the command of the same name this one replaced
+
+
+type Injected = Literal["ctx", "view", "buffer"]
+
+
+@dataclass(frozen=True, slots=True)
+class CommandParam:
+    """One parameter of a Command function, as runs fill it (``CommandSpec``).
+
+    ``type`` is the annotation without ``Annotated``: None when there is
+    none, or when ``typing.get_type_hints`` can't resolve it. ``inject`` is
+    set for a ``CommandContext``, ``View`` or ``Buffer`` annotation. ``ask``
+    and ``pending`` come from the first ``Ask`` and ``PendingArg`` markers,
+    ``pending`` holding the Pending Argument's name. ``keyword`` is False for
+    a parameter that can't be passed by name (positional-only, ``*args``,
+    ``**kwargs``).
+    """
+
+    name: str
+    type: Any
+    inject: Injected | None = None
+    ask: Ask | None = None
+    pending: str | None = None
+    has_default: bool = False
+    keyword: bool = True
+
+    @property
+    def optional(self) -> bool:
+        """A run can start without it: it has a default, an Ask or a PendingArg."""
+        return self.has_default or self.ask is not None or self.pending is not None
+
+    @property
+    def scalar(self) -> type | None:
+        """``str``, ``int`` or ``bool`` when ``type`` is one of them,
+        optionally ``| None``; else None."""
+        hint = self.type
+        if typing.get_origin(hint) in (typing.Union, types.UnionType):
+            args = [a for a in typing.get_args(hint) if a is not type(None)]
+            hint = args[0] if len(args) == 1 else None
+        return hint if hint in (str, int, bool) else None
+
+
+def command_params(fn: Callable[..., Any]) -> tuple[CommandParam, ...]:
+    """``fn``'s parameters in order. Annotations resolve as at registration,
+    including names local to the functions defining ``fn`` while they run.
+    Raises ValueError if ``fn`` has no signature, or if an annotation that
+    names ``Ask`` can't be resolved, since its marker would be lost.
+    """
+    from pye.implementations.core.params import command_params as _command_params
+
+    return _command_params(fn)
 
 
 @dataclass(frozen=True, slots=True)

@@ -148,6 +148,9 @@ def check_schema(schema: JsonObject) -> JsonObject:
     - ``minimum``, ``maximum`` and ``maxLength``;
     - ``items``: a property schema without ``items``, allowed only on an
       array. An array without it holds strings, numbers and booleans.
+    - ``"type": "object"`` only with ``"additionalProperties": true``, and
+      only at the top of a property: named values the tool checks itself,
+      such as ``run_command``'s ``args``.
 
     ``required`` names only declared properties, and "null" is never a
     type on its own.

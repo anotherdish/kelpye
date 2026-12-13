@@ -1,6 +1,7 @@
 """``pye-core`` (``python -m pye``): run a headless core (ADR 0014).
 
 ``pye-core serve [--socket PATH] [--config-dir DIR | --no-init] [--exit-with-last-client]``
+``pye-core mcp [--socket PATH]``
 
 Serves a core on the user-only Unix socket (``client.serve``) until it is
 asked to exit: by ``exit-pye``, by closing the last window when started
@@ -10,17 +11,23 @@ once without asking about modified Buffers. Started with
 within ``START_GRACE_SECONDS``, so a desktop Client that failed at start
 doesn't leave a core behind.
 
+``mcp`` runs the MCP Bridge on stdin and stdout for an agent host (needs
+the ``mcp`` extra). It exits when stdin closes, or with a message on stderr
+when the attach is refused or the Agent Session ends.
+
 Logs go to stderr, every line made safe (``textsafe.sanitize``), so a file
 name can't put terminal escapes into a log someone reads with ``cat``.
 
 Exit status: 0 after a requested exit, 1 on an error, 2 for bad arguments,
-3 when another core is already serving at the socket.
+3 when another core is already serving at the socket. ``mcp`` exits 1 when
+the attach is refused or the session ends with an error.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib.util
 import logging
 import os
 import signal
@@ -64,6 +71,8 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--exit-with-last-client", action="store_true",
                        help="exit when the last window closes, or if none attaches at start")
     serve.add_argument("--start-grace", type=float, default=START_GRACE_SECONDS, help=argparse.SUPPRESS)
+    mcp = commands.add_parser("mcp", help="run the MCP Bridge on stdio for an agent host")
+    mcp.add_argument("--socket", type=Path, help="the core's socket (default: $XDG_RUNTIME_DIR/pye/core.sock)")
     return parser
 
 
@@ -72,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(SafeFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+    if args.command == "mcp":
+        return _mcp(args)
     try:
         return asyncio.run(_serve(args))
     except FileExistsError as e:
@@ -105,6 +116,21 @@ async def _serve(args: argparse.Namespace) -> int:
     finally:
         await core.close()
     return 0
+
+
+def _mcp(args: argparse.Namespace) -> int:
+    if importlib.util.find_spec("mcp") is None:
+        print("pye-core mcp: install pye[mcp]", file=sys.stderr)
+        return 1
+    from pye.implementations.mcp.bridge import serve_stdio
+    from pye.interfaces.ui.client import default_socket
+
+    log = logging.getLogger("pye.mcp")
+    ended = asyncio.run(serve_stdio((args.socket or default_socket()).absolute()))
+    if ended is None:
+        return 0
+    (log.error if ended.error else log.info)("%s", ended.reason)
+    return 1 if ended.error else 0
 
 
 def _stop(core: Core, sig: signal.Signals) -> None:

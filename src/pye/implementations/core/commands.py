@@ -11,13 +11,11 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-import sys
 import types
-import typing
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Any
 
 from pye.implementations.core.edits import edit_scope
 from pye.implementations.core.owners import (
@@ -32,17 +30,15 @@ from pye.implementations.core.owners import (
 )
 from pye.interfaces.config.scope import DEFAULT, USER, Provenance
 from pye.interfaces.runtime.command import (
-    Ask,
-    CommandContext,
+    CommandParam,
     CommandSpec,
     Invocation,
     Middleware,
     NoClient,
-    PendingArg,
+    command_params,
     mark_of,
 )
 from pye.interfaces.runtime.events import CommandCompleted, CommandFailed, CommandInvoked, EventId
-from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.ui.keymap import ArgValue, Bound, Key, KeySequence
 from pye.interfaces.ui.prompt import Candidate, PromptCancelled
 from pye.interfaces.ui.view import View
@@ -60,107 +56,26 @@ GLOBAL = (USER, DEFAULT)
 KEYBOARD_QUIT = "pye: keyboard-quit"
 """The message of the CancelledError with which C-g cancels a command's task."""
 
-_INJECTED: dict[Any, str] = {CommandContext: "ctx", View: "view", Buffer: "buffer"}
-
-
-@dataclass(frozen=True, slots=True)
-class _Param:
-    name: str
-    inject: str | None  # "ctx", "view" or "buffer"
-    ask: Ask | None
-    ask_type: Any
-    pending: str | None = None  # the Pending Argument that fills it (PendingArg)
-
 
 @dataclass(eq=False, slots=True)
 class _Entry:
     base: CommandSpec  # without ``shadows``
     owner: Owner
-    params: tuple[_Param, ...]
+    params: tuple[CommandParam, ...]
     signature: inspect.Signature
 
 
-def _params(fn: Callable[..., Any]) -> tuple[inspect.Signature, tuple[_Param, ...]]:
+def _params(fn: Callable[..., Any]) -> tuple[inspect.Signature, tuple[CommandParam, ...]]:
     sig = inspect.signature(fn)
     if "unattended" in sig.parameters:
         raise ValueError("a command can't have a parameter named 'unattended'")
-    hints = _hints(fn)
-    out = []
-    for p in sig.parameters.values():
-        if hints is None:
-            raw = p.annotation
-            if isinstance(raw, str) and "Ask" in raw:
-                raise ValueError(f"can't resolve the annotation of {p.name!r}: {raw}")
-            hint: Any = raw if not isinstance(raw, str) else None
-        else:
-            hint = hints.get(p.name)
-        ask = None
-        pending = None
-        base = hint
-        if typing.get_origin(hint) is Annotated:
-            base, *metadata = typing.get_args(hint)
-            asks = [m for m in metadata if isinstance(m, Ask)]
-            ask = asks[0] if asks else None
-            marks = [m for m in metadata if isinstance(m, PendingArg)]
-            if marks:
-                pending = marks[0].name or p.name
-                _pending_type(p.name, base)
-        if ask is not None and ask.using is None and base not in (str, bool, int):
-            raise ValueError(f"can't ask for {p.name!r} of type {base!r} without using=")
-        out.append(_Param(p.name, _INJECTED.get(base), ask, base, pending))
-    return sig, tuple(out)
-
-
-def _pending_type(name: str, hint: Any) -> type:
-    """The scalar type of a ``PendingArg`` parameter: str, int or bool, optionally ``| None``."""
-    union = typing.get_origin(hint) in (typing.Union, types.UnionType)
-    args = [a for a in typing.get_args(hint) if a is not type(None)] if union else [hint]
-    if len(args) != 1 or args[0] not in (str, int, bool):
-        raise ValueError(f"a PendingArg parameter is str, int or bool, not {hint!r}: {name!r}")
-    return args[0]  # type: ignore[no-any-return]
-
-
-def _matches(value: ArgValue, hint: Any) -> bool:
-    want = _pending_type("", hint)
-    return type(value) is want
-
-
-def _hints(fn: Callable[..., Any]) -> dict[str, Any] | None:
-    """``get_type_hints``, retried with the locals of the functions that
-    define ``fn``, so an ``Ask(using=helper)`` naming a local function
-    resolves. None if the annotations can't be resolved.
-    """
-    try:
-        return typing.get_type_hints(fn, include_extras=True)
-    except Exception:  # noqa: BLE001 - retried below
-        pass
-    try:
-        return typing.get_type_hints(fn, localns=_enclosing_locals(fn), include_extras=True)
-    except Exception:  # noqa: BLE001 - checked per parameter by the caller
-        return None
-
-
-def _enclosing_locals(fn: Callable[..., Any]) -> dict[str, Any]:
-    """The locals of the functions lexically enclosing ``fn`` that are still
-    running on the stack, innermost first: the scopes a string annotation
-    (``from __future__ import annotations``) would be evaluated in.
-
-    A frame encloses ``fn`` when its code object holds ``fn``'s code as a
-    constant; the search then continues outwards from that frame's code.
-    A name used only in an annotation isn't captured in ``fn``'s closure,
-    so the defining frames are the only place it can be found. This
-    resolves while the command is registered from where it is defined.
-    """
-    code = getattr(inspect.unwrap(fn), "__code__", None)
-    out: dict[str, Any] = {}
-    frame = sys._getframe(1)
-    while frame is not None and code is not None:
-        if code in frame.f_code.co_consts:
-            for k, v in frame.f_locals.items():
-                out.setdefault(k, v)
-            code = frame.f_code
-        frame = frame.f_back
-    return out
+    params = command_params(fn)
+    for p in params:
+        if p.pending is not None and p.scalar is None:
+            raise ValueError(f"a PendingArg parameter is str, int or bool, not {p.type!r}: {p.name!r}")
+        if p.ask is not None and p.ask.using is None and p.type not in (str, bool, int):
+            raise ValueError(f"can't ask for {p.name!r} of type {p.type!r} without using=")
+    return sig, params
 
 
 class CommandRegistry:
@@ -300,7 +215,7 @@ class CommandRegistry:
         for p in entry.params:
             if p.pending is not None and p.name not in args and p.name not in secrets and p.pending in pending:
                 value = pending[p.pending]
-                if _matches(value, p.ask_type):
+                if type(value) is p.scalar:
                     args[p.name] = value
 
         scope = v.scope if v is not None else GLOBAL
@@ -402,14 +317,14 @@ class CommandRegistry:
                 result = await result
         return result
 
-    async def _ask(self, p: _Param, ctx: CommandContextImpl) -> Any:
+    async def _ask(self, p: CommandParam, ctx: CommandContextImpl) -> Any:
         ask = p.ask
         assert ask is not None
         if ask.using is not None:
             return await ask.using(ctx, ask.label)
-        if p.ask_type is bool:
+        if p.type is bool:
             return await ctx.prompt.choose(ask.label, [Candidate("yes", True), Candidate("no", False)])
-        if p.ask_type is int:
+        if p.type is int:
             text = await ctx.prompt.read_text(ask.label, secret=ask.secret)
             return int(text.strip())
         return await ctx.prompt.read_text(ask.label, secret=ask.secret)

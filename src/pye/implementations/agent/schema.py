@@ -14,8 +14,9 @@ if TYPE_CHECKING:
     from pye.interfaces.runtime.agent import AgentTool
 
 _TOP_KEYS = frozenset({"type", "properties", "required", "additionalProperties"})
-_PROPERTY_KEYS = frozenset({"type", "description", "enum", "minimum", "maximum", "maxLength", "items"})
-_TYPES = frozenset({"string", "integer", "number", "boolean", "array"})
+_PROPERTY_KEYS = frozenset(
+    {"type", "description", "enum", "minimum", "maximum", "maxLength", "items", "additionalProperties"})
+_TYPES = frozenset({"string", "integer", "number", "boolean", "array", "object"})
 _SCALARS = frozenset({"string", "integer", "number", "boolean"})
 _TARGETS: dict[str, Json] = {
     "client": {"type": "string", "description": "A Client id. Default: the Client holding view, else the active one."},
@@ -79,12 +80,14 @@ def _kinds(name: str, kind: Json) -> frozenset[str]:
 def _check_property(name: str, prop: Json, *, nested: bool) -> None:
     if not isinstance(prop, Mapping):
         raise ValueError(f"property {_name(name)}: a property schema is an object")
-    allowed = _PROPERTY_KEYS - {"items"} if nested else _PROPERTY_KEYS
+    allowed = _PROPERTY_KEYS - {"items", "additionalProperties"} if nested else _PROPERTY_KEYS
     if extra := set(prop) - allowed:
         raise ValueError(f"property {_name(name)}: unsupported keywords {sorted(map(str, extra))!r:.200}")
     if "type" not in prop:
         raise ValueError(f"property {_name(name)}: missing type")
     kind = min(_kinds(name, prop["type"]) - {"null"})
+    if (kind == "object") != (prop.get("additionalProperties") is True) or (kind == "object" and nested):
+        raise ValueError(f"property {_name(name)}: an object needs additionalProperties true, at the top")
     if "description" in prop and not isinstance(prop["description"], str):
         raise ValueError(f"property {_name(name)}: description is a string")
     for bound in ("minimum", "maximum"):
@@ -103,7 +106,7 @@ def _check_property(name: str, prop: Json, *, nested: bool) -> None:
         if not _is_list(enum) or not enum:
             raise ValueError(f"property {_name(name)}: enum is a non-empty list")
         for value in enum:
-            if kind == "array" or _type_error(prop, value) is not None:
+            if kind in ("array", "object") or _type_error(prop, value) is not None:
                 raise ValueError(f"property {_name(name)}: enum values match its type")
 
 
@@ -167,6 +170,8 @@ def _fits(kind: str, value: Json) -> bool:
             return isinstance(value, bool)
         case "array":
             return _is_list(value)
+        case "object":
+            return isinstance(value, Mapping)
         case _:
             return value is None
 

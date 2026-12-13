@@ -76,3 +76,30 @@ def test_check_schema_refuses_incoherent_properties(prop: dict[str, Json]) -> No
 def test_required_must_name_declared_properties() -> None:
     with pytest.raises(ValueError):
         check_schema({"type": "object", "properties": {}, "required": ["p"], "additionalProperties": False})
+
+
+OBJECT: dict[str, Json] = {
+    "type": "object",
+    "properties": {"o": {"type": "object", "additionalProperties": True}},
+    "additionalProperties": False,
+}
+
+
+def test_an_object_property_with_additional_properties_holds_named_json_values() -> None:
+    assert check_schema(OBJECT) == OBJECT
+    check_args(OBJECT, {"o": {"a": 1, "b": "x", "c": [True]}})
+    for value in ("x", [1], None):
+        with pytest.raises(ValueError):
+            check_args(OBJECT, {"o": value})
+
+
+@pytest.mark.parametrize("prop", [
+    {"type": "object"},
+    {"type": "object", "additionalProperties": False},
+    {"type": "string", "additionalProperties": True},
+    {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+    {"type": "object", "additionalProperties": True, "enum": [{}]},
+], ids=["bare", "closed", "on a string", "in items", "enum"])
+def test_an_object_property_is_only_the_open_top_level_form(prop: dict[str, Json]) -> None:
+    with pytest.raises(ValueError):
+        check_schema({"type": "object", "properties": {"p": prop}, "additionalProperties": False})

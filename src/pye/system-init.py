@@ -14,6 +14,7 @@ from __future__ import annotations
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.ui.keymap import KeyBind, KeyPrefix
 from pye_core_plugins import (
+    AgentPlugin,
     BuffersPicker,
     CommandsPicker,
     CompletionPlugin,
@@ -63,6 +64,9 @@ def activate(api: UserApi) -> None:
         CompletionPlugin,
         show=True,                       # list a prompt's candidates under it (findandpick hides it for its own)
     )
+    # The built-in Agent Tools, for Agent Sessions attached with `pye-core mcp`.
+    # Turn one off with its Setting, e.g. agent-send-keys.enabled = False.
+    api.enable(AgentPlugin)
     api.enable(
         FindAndPickPlugin,
         hidden=False,                    # include hidden files and directories

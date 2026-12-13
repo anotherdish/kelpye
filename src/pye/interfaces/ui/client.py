@@ -1102,6 +1102,18 @@ async def start_core(
     return await _start_core(config_dir=config_dir, init=init)
 
 
+def safe_text(text: str, *, buffer_text: bool = False) -> str:
+    """``text`` as the text-safety rules above deliver it: controls in caret
+    notation, lone surrogates as U+FFFD, format characters as ``<U+XXXX>``.
+    With ``buffer_text``, a zero-width joiner between two pictographs stays,
+    as in a ``Line``'s runs. Idempotent. For anything shown to an agent as
+    display text.
+    """
+    from pye.implementations.textsafe import sanitize
+
+    return sanitize(text, join_emoji=buffer_text)
+
+
 # --- the wire ------------------------------------------------------------------
 
 

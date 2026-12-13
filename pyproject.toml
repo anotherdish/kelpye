@@ -12,6 +12,10 @@ dependencies = [
     "wcwidth>=0.9.6,<0.10",
 ]
 
+[project.optional-dependencies]
+# The MCP Bridge (pye-core mcp); the core runs without it.
+mcp = ["mcp>=2.3,<3"]
+
 [project.scripts]
 pye-core = "pye.__main__:main"
 
@@ -23,6 +27,7 @@ evil = "pye_core_plugins.evil:EvilPlugin"
 which-key = "pye_core_plugins.which_key:WhichKeyPlugin"
 completion = "pye_core_plugins.completion:CompletionPlugin"
 findandpick = "pye_core_plugins.findandpick:FindAndPickPlugin"
+agent = "pye_core_plugins.agent:AgentPlugin"
 
 [build-system]
 requires = ["maturin==1.14.1"]
