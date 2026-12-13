@@ -10,17 +10,31 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Coroutine, Sequence
+from collections.abc import Mapping
 from itertools import count
 from typing import TYPE_CHECKING, Any
 
-from pye.implementations.core.keyboard import KeyboardImpl
+from pye.implementations.core.keyboard import KeyboardImpl, check_not_secret
 from pye.implementations.core.layout import LayoutImpl
 from pye.implementations.core.owners import actor
 from pye.implementations.core.prompt import PromptImpl
 from pye.interfaces.hosts.location import HostId
-from pye.interfaces.ui.client import MAX_CLIPBOARD_BYTES, Clipboard, ClientId, ClipboardRead, Exit, Hello
+from pye.interfaces.ui import client as ui_client
+from pye.interfaces.ui.client import (
+    MAX_CLIPBOARD_BYTES,
+    Clipboard,
+    ClientId,
+    ClipboardRead,
+    EmbedCapture,
+    EmbedCaptured,
+    Exit,
+    Frame,
+    Hello,
+)
+from pye.interfaces.ui.embed import EmbedId
+from pye.interfaces.ui.keymap import ArgValue
 from pye.interfaces.ui.style import StyledRun
-from pye.interfaces.ui.view import ViewId
+from pye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
     from pye.implementations.core.buffer import BufferImpl
@@ -51,6 +65,10 @@ class ClientState:
         self._signal = asyncio.Event()
         self._clipboard_ids = count(1)
         self._clipboard_reads: dict[int, asyncio.Future[str | None]] = {}
+        self._capture_ids = count(1)
+        self._captures: dict[int, asyncio.Future[EmbedCaptured | None]] = {}
+        self.frame: Frame | None = None
+        """The newest Frame built for this Client (``ClientContext.frame``)."""
         self.layout = LayoutImpl(core, self)
         self.keyboard = KeyboardImpl(core, self)
         self.prompt = PromptImpl(core, self)
@@ -164,16 +182,40 @@ class ClientState:
         self.output(ClipboardRead(request))
         return await fut
 
+    # --- Browser capture -------------------------------------------------------------
+
+    async def capture(self, embed: EmbedId, view: ViewId) -> EmbedCaptured | None:
+        """Ask the Client what one Browser instance shows; None without an
+        answer within ``CAPTURE_SECONDS``."""
+        if self.closed:
+            return None
+        request = next(self._capture_ids)
+        fut: asyncio.Future[EmbedCaptured | None] = asyncio.get_running_loop().create_future()
+        self._captures[request] = fut
+        self.output(EmbedCapture(request, embed, view))
+        try:
+            return await asyncio.wait_for(fut, ui_client.CAPTURE_SECONDS)
+        except TimeoutError:
+            return None
+        finally:
+            self._captures.pop(request, None)
+
+    def capture_answer(self, report: EmbedCaptured) -> None:
+        fut = self._captures.pop(report.request, None) if isinstance(report.request, int) else None
+        if fut is not None and not fut.done():
+            fut.set_result(report)
+
     def output(self, message: Any) -> None:
         if self.session is not None:
             self.session.queue(message)
 
     def close(self) -> None:
         self.closed = True
-        for fut in self._clipboard_reads.values():
+        for fut in [*self._clipboard_reads.values(), *self._captures.values()]:
             if not fut.done():
                 fut.set_result(None)
         self._clipboard_reads.clear()
+        self._captures.clear()
         self.keyboard.close_all()
         self.prompt.quit()
         for t in self.runs:
@@ -187,6 +229,42 @@ class ClientContextImpl:
 
     def __init__(self, client: ClientState) -> None:
         self._client = client
+
+    @property
+    def client_id(self) -> ClientId:
+        return self._client.id
+
+    @property
+    def client_name(self) -> str:
+        return self._client.hello.client_name
+
+    @property
+    def frame(self) -> Frame | None:
+        return self._client.frame
+
+    async def submit(
+        self, command: str, args: Mapping[str, ArgValue] | None = None, *, view: View | None = None
+    ) -> asyncio.Future[Any]:
+        from pye.implementations.core.session import _Submit
+
+        client = self._client
+        session = client.session
+        if session is None or client.closed:
+            raise RuntimeError("the Client is detached")
+        if client.core.commands.get(command) is None:
+            raise KeyError(command)
+        target: ViewImpl | None = None
+        if view is not None:
+            target = client.core.clients.view(view.id)
+            if target is None or target is not view or not client.layout.contains(target):
+                raise ValueError(f"View {view.id} isn't in this Client's Layout")
+        who = actor()
+        check_not_secret(client, who or client.core.user)
+        outcome: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        # The run's error is shown in the Echo Area; a caller that drops the Future isn't warned again.
+        outcome.add_done_callback(lambda f: f.cancelled() or f.exception())
+        await session.submit(_Submit(command, dict(args or {}), target, outcome), who)
+        return outcome
 
     @property
     def view(self) -> ViewImpl:
@@ -239,6 +317,7 @@ class ClientRegistry:
     def __init__(self, core: Core) -> None:
         self.core = core
         self._clients: list[ClientState] = []  # most recently active first
+        self._attached: list[ClientState] = []  # attach order
 
     async def attach(self, hello: Hello) -> SessionImpl:
         from pye.implementations.core.session import SessionImpl
@@ -252,7 +331,9 @@ class ClientRegistry:
         if notice is not None:
             client.message(notice)
         self._clients.append(client)
+        self._attached.append(client)
         self.core.plugins.attached(client)
+        self.core.agents.client_attached(client)
         session = SessionImpl(self.core, client)
         client.session = session
         session.start()
@@ -262,6 +343,8 @@ class ClientRegistry:
     def detached(self, client: ClientState) -> None:
         if client in self._clients:
             self._clients.remove(client)
+        if client in self._attached:
+            self._attached.remove(client)
 
     def mark_active(self, client: ClientState) -> None:
         if client in self._clients:
@@ -273,6 +356,12 @@ class ClientRegistry:
 
     def all(self) -> list[ClientState]:
         return list(self._clients)
+
+    def in_attach_order(self) -> list[ClientState]:
+        return list(self._attached)
+
+    def get(self, id: ClientId) -> ClientState | None:
+        return next((c for c in self._clients if c.id == id), None)
 
     def secret_active(self) -> bool:
         """A secret Prompt is active on some Client."""

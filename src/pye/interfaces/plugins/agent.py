@@ -94,7 +94,9 @@ def command_schema(spec: CommandSpec) -> JsonObject:
     """The input schema of a Command, by the rules in the module docstring.
     Never raises: a parameter that can't be expressed is left out.
     """
-    raise NotImplementedError
+    from pye_core_plugins.agent.implementations.schema import command_schema as _command_schema
+
+    return _command_schema(spec)
 
 
 __all__ = ["BUILTIN_TOOLS", "MAX_READ_LINES", "PLUGIN", "command_schema"]

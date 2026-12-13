@@ -15,6 +15,7 @@ from hypothesis import strategies as st
 from pye.implementations.wire import convert
 from pye.implementations.wire.convert import Welcome, decode_client, decode_server, encode_client, encode_server
 from pye.implementations.wire.framing import ProtocolError
+from pye.interfaces.ui import agent as a
 from pye.interfaces.ui import client as c
 from pye.interfaces.ui.embed import BrowserAction, BrowserState, EmbedId, EmbedKind, Pointer, PointerKind
 from pye.interfaces.ui.keymap import Key, KeyChord, Mod
@@ -80,6 +81,7 @@ CLIENT: dict[type, st.SearchStrategy[Any]] = {
     c.TunnelData: st.builds(c.TunnelData, u64.map(c.TunnelId), u64, st.binary(max_size=16)),
     c.TunnelClosed: st.builds(c.TunnelClosed, u64.map(c.TunnelId), u64, st.booleans()),
     c.TunnelAck: st.builds(c.TunnelAck, u64.map(c.TunnelId), u64, u64),
+    c.EmbedCaptured: st.builds(c.EmbedCaptured, u64, st.none() | text, st.none() | st.binary(max_size=16), text),
 }
 
 
@@ -145,6 +147,7 @@ SERVER: dict[type, st.SearchStrategy[Any]] = {
     c.TunnelClosed: CLIENT[c.TunnelClosed],
     c.TunnelAck: CLIENT[c.TunnelAck],
     c.TunnelStop: st.builds(c.TunnelStop, u64.map(c.TunnelId)),
+    c.EmbedCapture: st.builds(c.EmbedCapture, u64, embed_ids, view_ids),
     c.Exit: st.builds(c.Exit, text, st.booleans()),
     Welcome: st.builds(Welcome, u32, text.map(c.ClientId)),
 }
@@ -286,3 +289,87 @@ def test_a_valid_frame_decodes() -> None:
     out = decode_server(via_bytes(frame(), pb.ServerMsg))
     assert isinstance(out, c.Frame) and out.initial_size == c.Size(80, 24)
 
+
+
+# --- the Agent rpc ---------------------------------------------------------------------
+
+agent_names = st.from_regex(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}", fullmatch=True)
+specs = st.builds(
+    a.ToolSpec,
+    st.from_regex(r"[a-z][a-z0-9_]{0,10}", fullmatch=True),
+    text,
+    st.just({"type": "object", "properties": {"n": {"type": "integer"}}, "additionalProperties": False}),
+    st.booleans(),
+)
+contents = st.one_of(
+    st.builds(a.TextContent, text),
+    st.builds(a.ImageContent, st.binary(max_size=16), st.sampled_from(sorted(a.IMAGE_TYPES))),
+)
+AGENT: list[st.SearchStrategy[Any]] = [
+    st.builds(a.AgentHello, u32, agent_names, st.from_regex(r"[ -~]{0,8}", fullmatch=True)),
+    st.builds(convert.ToolCall, u64, text, text),
+    st.builds(convert.CancelCall, u64),
+]
+REPLY: list[st.SearchStrategy[Any]] = [
+    st.builds(convert.AgentWelcome, u32, text, st.lists(specs, max_size=2).map(tuple)),
+    st.builds(convert.CallResult, u64, st.builds(a.ToolResult, st.lists(contents, max_size=2).map(tuple), st.booleans())),
+    st.builds(a.ToolsChanged, st.lists(specs, max_size=2).map(tuple)),
+    st.builds(c.Exit, text, st.booleans()),
+]
+
+
+@given(st.one_of(*AGENT))
+def test_agent_messages_round_trip(x: Any) -> None:
+    assert convert.decode_agent(via_bytes(convert.encode_agent(x), pb.AgentMsg)) == x
+
+
+@given(st.one_of(*REPLY))
+def test_agent_replies_round_trip(x: Any) -> None:
+    assert convert.decode_reply(via_bytes(convert.encode_reply(x), pb.AgentReply)) == x
+
+
+def test_the_first_frame_of_either_rpc_decodes_as_opening() -> None:
+    agent = pb.AgentMsg(hello=pb.AgentHello(protocol_version=c.PROTOCOL_VERSION, name="bot"))
+    assert isinstance(convert.decode_opening(via_bytes(agent, pb.Opening)), a.AgentHello)
+    assert isinstance(convert.decode_opening(via_bytes(hello(), pb.Opening)), c.Hello)
+    with pytest.raises(ProtocolError):
+        convert.decode_opening(via_bytes(pb.ClientMsg(text_input=pb.TextInput(text="x")), pb.Opening))
+
+
+def test_an_exit_reads_the_same_as_server_msg_and_agent_reply() -> None:
+    exit = c.Exit("bye", error=True)
+    assert convert.decode_reply(via_bytes(encode_server(exit), pb.AgentReply)) == exit
+
+
+def spec(**fields: Any) -> pb.ToolSpec:
+    return pb.ToolSpec(**{"name": "t", "input_schema_json": '{"type":"object","properties":{}}', **fields})
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    "msg, cls",
+    [
+        (pb.AgentMsg(), pb.AgentMsg),
+        (pb.AgentMsg(hello=pb.AgentHello(name="")), pb.AgentMsg),
+        (pb.AgentMsg(hello=pb.AgentHello(name="a‮b")), pb.AgentMsg),
+        (pb.AgentMsg(hello=pb.AgentHello(name="a", version="\x1b")), pb.AgentMsg),
+        (pb.AgentReply(), pb.AgentReply),
+        (pb.AgentReply(tools_changed=pb.ToolsChanged(tools=[spec(name="Bad")])), pb.AgentReply),
+        (pb.AgentReply(tools_changed=pb.ToolsChanged(tools=[spec(input_schema_json="[]")])), pb.AgentReply),
+        (pb.AgentReply(tools_changed=pb.ToolsChanged(tools=[spec(input_schema_json="{")])), pb.AgentReply),
+        (pb.AgentReply(tools_changed=pb.ToolsChanged(tools=[spec(input_schema_json="[" * 100_000)])), pb.AgentReply),
+        (pb.AgentReply(result=pb.ToolResult(content=[pb.Content()])), pb.AgentReply),
+        (pb.AgentReply(result=pb.ToolResult(content=[pb.Content(image=pb.ImageData(media_type="text/html"))])),
+         pb.AgentReply),
+    ],
+)
+def test_agent_messages_are_refused(msg: Any, cls: type) -> None:
+    decode = convert.decode_agent if cls is pb.AgentMsg else convert.decode_reply
+    with pytest.raises(ProtocolError):
+        decode(via_bytes(msg, cls))
+
+
+@pytest.mark.parametrize("bad", ["NaN", '{"x": Infinity}', "[" * 100_000])
+def test_parse_json_is_strict(bad: str) -> None:
+    with pytest.raises(ValueError):
+        convert.parse_json(bad)

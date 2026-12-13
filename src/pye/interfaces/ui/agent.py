@@ -146,8 +146,8 @@ def check_schema(schema: JsonObject) -> JsonObject:
       of one of them and "null";
     - ``description`` and ``enum``;
     - ``minimum``, ``maximum`` and ``maxLength``;
-    - ``items``: a property schema without ``items``; required on an
-      array, allowed only there.
+    - ``items``: a property schema without ``items``, allowed only on an
+      array. An array without it holds strings, numbers and booleans.
 
     ``required`` names only declared properties, and "null" is never a
     type on its own.
@@ -155,7 +155,9 @@ def check_schema(schema: JsonObject) -> JsonObject:
     The subset keeps tool schemas small and easy for an LLM to fill, and
     keeps a JSON Schema library out of the core.
     """
-    raise NotImplementedError
+    from pye.implementations.agent.schema import check_schema as _check_schema
+
+    return _check_schema(schema)
 
 
 def check_args(schema: JsonObject, args: JsonObject) -> JsonObject:
@@ -166,7 +168,9 @@ def check_args(schema: JsonObject, args: JsonObject) -> JsonObject:
     unknown properties are refused; values nest at most ``MAX_JSON_DEPTH``
     deep, counting ``args`` itself as 1.
     """
-    raise NotImplementedError
+    from pye.implementations.agent.schema import check_args as _check_args
+
+    return _check_args(schema, args)
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,7 +244,9 @@ class AgentChannel(Protocol):
         ...
 
     def tools(self) -> Sequence[ToolSpec]:
-        """The enabled tools now, in registration order."""
+        """The enabled tools, in registration order. Through ``connect`` it
+        is as of the latest ``ToolsChanged`` received.
+        """
         ...
 
     async def call(self, tool: str, args: JsonObject) -> ToolResult:

@@ -20,6 +20,8 @@ what the desktop tells the core (ADR 0014).
   who may read it belong at the agent boundary (ADR 0013). Only the
   system clipboard is used, never the primary selection. Tunnels aren't
   offered by this Client: ``TunnelListen`` is refused.
+- This Client shows no Browser, so ``EmbedCapture`` is answered with
+  nothing captured.
 
 Profiling (ADR 0012): spans ``client.apply``, ``client.paint`` and
 ``client.image.decode``, owned by ``desktop``, with numbers only. A paint
@@ -59,6 +61,8 @@ from pye.interfaces.ui.client import (
     ClipboardRead,
     ClipboardText,
     CloseRequested,
+    EmbedCapture,
+    EmbedCaptured,
     Exit,
     Frame,
     Hello,
@@ -218,6 +222,8 @@ class MainWindow(QWidget):
                     reports.append(ClipboardText(msg.request, _clipboard_text()))
                 elif isinstance(msg, TunnelListen):
                     reports.append(TunnelListening(msg.tunnel, None))
+                elif isinstance(msg, EmbedCapture):
+                    reports.append(EmbedCaptured(msg.request, None, None))
                 elif not isinstance(msg, Exit):
                     reports.extend(self._screen.apply(msg))
         for r in reports:

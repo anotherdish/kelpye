@@ -231,6 +231,7 @@ class PluginManager:
         finally:
             self._reloading = False
             self.idle.set()
+            self.core.agents.tools_changed()
 
     async def _reload(self, asked_by: str, approved_by: str | None) -> InitReport:
         tracer = self.core.tracer
@@ -239,7 +240,8 @@ class PluginManager:
 
         def report(outcome: Outcome, **fields: Any) -> InitReport:
             return InitReport("reload", outcome, plugins=tuple(self._enabled), asked_by=asked_by,
-                              approved_by=approved_by, restart=restart, **fields)
+                              approved_by=approved_by, restart=restart,
+                              sessions=tuple(s.label for s in self.core.agents.sessions), **fields)
 
         # Load: the new code is imported while the old still runs.
         with tracer.span("reload.load", owner="core"):
@@ -289,6 +291,19 @@ class PluginManager:
                 await self._fallback()
                 outcome = "defaults"
         return report(outcome, changed=changed, error=error, not_reloaded=not_reloaded)
+
+    def changed_since_load(self) -> list[str]:
+        """The configuration's files whose contents changed since the
+        running load read them, relative to the config directory where
+        they are in it."""
+        now = self._config_hashes(self._rule(self._entry_points.values()))
+        out = []
+        for path in changed_files(self._hashes, now):
+            if self._config_dir is not None and path.is_relative_to(self._config_dir):
+                out.append(str(path.relative_to(self._config_dir)))
+            else:
+                out.append(str(path))
+        return out
 
     def _rule(self, entry_points: Iterable[importlib.metadata.EntryPoint]) -> PurgeRule:
         """What a Reload imports again: the top-level packages of these

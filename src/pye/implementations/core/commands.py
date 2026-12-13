@@ -27,6 +27,7 @@ from pye.implementations.core.owners import (
     command_body,
     is_unattended,
     run_as,
+    running,
     unattended_ctx,
 )
 from pye.interfaces.config.scope import DEFAULT, USER, Provenance
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
     from pye.implementations.core.core import Core
     from pye.implementations.core.view import ViewImpl
     from pye.interfaces.runtime.command import MouseTarget
+    from pye.interfaces.ui.client import ClientId, Frame
 
 log = logging.getLogger("pye.commands")
 
@@ -230,25 +232,34 @@ class CommandRegistry:
         binding: Bound | None = None,
         pending: Mapping[str, ArgValue] = {},
         args: Mapping[str, Any] = {},
+        outcome: asyncio.Future[Any] | None = None,
     ) -> bool:
         """A run started by a Client's input: ``actor`` is its source, a
         binding's arguments follow ``args``, ``pending`` fills ``PendingArg``
         parameters, and errors are reported in the Echo Area. Returns False
         if the run failed or was cancelled, which ends a ``Keyboard.feed``.
+        ``outcome`` (``ClientContext.submit``) gets the run's result or
+        exception, or is cancelled with it.
         """
         if name not in self._specs:
             client.message(f"{name} is undefined")
+            _settle(outcome, error=KeyError(name))
             return False
         given = dict(binding.args) if binding is not None else {}
         given.update(args)
         inp = _FromInput(actor, key, tuple(keys), text, mouse, binding, dict(pending))
         try:
-            await self._run(name, view=view, unattended=False, args=given, client=client, input=inp)
+            result = await self._run(name, view=view, unattended=False, args=given, client=client, input=inp)
+        except asyncio.CancelledError:
+            _settle(outcome, cancelled=True)
+            raise
         except Exception as e:  # noqa: BLE001 - reported to the user, not raised into the input loop
             client.message(str(e) or type(e).__name__)
+            _settle(outcome, error=e)
             return False
         finally:
             client.previous_command = name
+        _settle(outcome, cancelled=inp.cancelled, result=result)
         return not inp.cancelled
 
     async def _run(
@@ -283,6 +294,8 @@ class CommandRegistry:
         source_name = source.name if source is not None else "user"
         unattended = unattended or (is_unattended() and input is None)
         secrets = {p.name: args.pop(p.name) for p in entry.params if p.ask is not None and p.ask.secret and p.name in args}
+        if secrets and source is not None and source.agent_session:
+            raise ValueError(f"an Agent Session can't pass secret arguments: {', '.join(secrets)}")
         pending = input.pending if input is not None else {}
         for p in entry.params:
             if p.pending is not None and p.name not in args and p.name not in secrets and p.pending in pending:
@@ -370,7 +383,8 @@ class CommandRegistry:
         for p in entry.params:
             if p.ask is not None and p.name not in args:
                 check_may_ask()
-                args[p.name] = await self._ask(p, ctx)
+                with command_body(running(), source):  # asked on the source's behalf, with its Owner Label
+                    args[p.name] = await self._ask(p, ctx)
         for p in entry.params:
             if p.inject == "ctx":
                 args[p.name] = ctx
@@ -399,6 +413,18 @@ class CommandRegistry:
             text = await ctx.prompt.read_text(ask.label, secret=ask.secret)
             return int(text.strip())
         return await ctx.prompt.read_text(ask.label, secret=ask.secret)
+
+
+def _settle(outcome: asyncio.Future[Any] | None, *, cancelled: bool = False, error: BaseException | None = None,
+            result: Any = None) -> None:
+    if outcome is None or outcome.done():
+        return
+    if cancelled:
+        outcome.cancel()
+    elif error is not None:
+        outcome.set_exception(error)
+    else:
+        outcome.set_result(result)
 
 
 @dataclass(slots=True)
@@ -480,6 +506,22 @@ class CommandContextImpl:
 
     def detach(self, reason: str) -> None:
         self._need().context.detach(reason)
+
+    @property
+    def client_id(self) -> ClientId:
+        return self._need().context.client_id
+
+    @property
+    def client_name(self) -> str:
+        return self._need().context.client_name
+
+    @property
+    def frame(self) -> Frame | None:
+        return self._need().context.frame
+
+    async def submit(self, command: str, args: Mapping[str, ArgValue] | None = None, *,
+                     view: View | None = None) -> asyncio.Future[Any]:
+        return await self._need().context.submit(command, args, view=view)
 
     @property
     def key(self) -> Key | None:

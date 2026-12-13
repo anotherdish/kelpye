@@ -52,7 +52,7 @@ import time
 import zlib
 from collections import deque
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import count
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -62,6 +62,8 @@ from pye.implementations.textsafe import sanitize
 from pye.interfaces import core_settings
 from pye.interfaces.config.scope import DEFAULT, USER
 from pye.interfaces.ui.client import (
+    MAX_CAPTURE_IMAGE_BYTES,
+    MAX_CAPTURE_TEXT_BYTES,
     MAX_MESSAGE_BYTES,
     AssetError,
     AssetRef,
@@ -96,6 +98,7 @@ from pye.interfaces.ui.embed import (
     EmbedId,
     EmbedInstance,
     EmbedKind,
+    EmbedSnapshot,
     Image,
     Page,
     Pointer,
@@ -506,6 +509,40 @@ class EmbedRegistry:
             for inst in state.instances.values():
                 self._gone(inst, "detached")
 
+    # --- reading what an instance shows -------------------------------------------------------
+
+    async def snapshot(self, ref: EmbedInstance) -> EmbedSnapshot:
+        """``PluginApi.read_embed``. A Browser is captured from its Client;
+        what the Client sends over a cap, or of another image type, is None.
+        """
+        embed = self.get(ref.embed)
+        view = self.core.clients.view(ref.view)
+        if embed is None or view is None or not self._shows(view, embed):
+            raise ValueError(f"no instance of Embed {ref.embed} in View {ref.view}")
+        content = embed.content
+        snap = EmbedSnapshot(embed.kind, embed.owner, embed.alt)
+        if isinstance(content, Image):
+            return replace(snap, image=content)
+        if isinstance(content, Page):
+            return replace(snap, page=content)
+        if isinstance(embed, ScreencastEmbedImpl):
+            latest = embed.latest
+            return replace(snap, image=Image(latest.data, latest.media_type, embed.alt) if latest else None)
+        state = self.browser_state(embed.id, view.id)
+        captured = await view.client.capture(embed.id, view.id)
+        if captured is None:
+            return replace(snap, browser=state)
+        return replace(snap, browser=state, text=_captured_text(captured.text),
+                       image=_captured_image(captured.image, captured.media_type, embed.alt))
+
+    def _shows(self, view: ViewImpl, embed: EmbedImpl) -> bool:
+        """``embed`` is placed in ``view``: over it, or in rows between its lines."""
+        if embed.closed:
+            return False
+        if view.embed is embed:
+            return True
+        return any(b.embed is embed for bs in self.core.decorations.blocks(view).values() for b in bs)
+
     # --- instances ---------------------------------------------------------------------------
 
     def instance(self, ref: EmbedInstance) -> _Instance | None:
@@ -695,6 +732,22 @@ class EmbedRegistry:
             raise ValueError("the instance isn't in this Client's Layout")
         if isinstance(embed.content, Image) or (isinstance(embed.content, Page) and not embed.content.keys):
             raise ValueError("this Embed doesn't take keys")
+
+
+def _captured_text(text: Any) -> str | None:
+    if not isinstance(text, str) or len(text.encode("utf-8", "surrogatepass")) > MAX_CAPTURE_TEXT_BYTES:
+        return None
+    return text
+
+
+def _captured_image(data: Any, media_type: Any, alt: str) -> Image | None:
+    if not isinstance(data, bytes) or len(data) > MAX_CAPTURE_IMAGE_BYTES or not isinstance(media_type, str):
+        return None
+    try:
+        _check_image(data, media_type)
+    except ValueError:
+        return None
+    return Image(data, media_type, alt)
 
 
 def _text(value: Any) -> str:

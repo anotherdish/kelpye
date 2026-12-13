@@ -253,6 +253,8 @@ class InitReport:
     leaks: tuple[str, ...] = ()
     restart: tuple[Path, ...] = ()
     not_reloaded: tuple[str, ...] = ()
+    sessions: tuple[str, ...] = ()
+    """Agent Sessions attached through the Reload; what they created survives it."""
 
     @property
     def ok(self) -> bool:
@@ -277,6 +279,7 @@ class InitReport:
         section("Still referenced from the previous load (may be harmless):", self.leaks)
         section("Changed, but only a restart loads them (pye or a library):", self.restart)
         section("Not reloaded (compiled extension modules):", self.not_reloaded)
+        section("Kept, with what they created (Agent Sessions):", self.sessions)
         lines.append("")
         lines.append("Close with q or C-g.")
         return "\n".join(lines) + "\n"

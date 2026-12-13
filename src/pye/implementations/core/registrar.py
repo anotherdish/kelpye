@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import builtins
 import inspect
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
@@ -18,6 +19,7 @@ from pye.implementations.core.implementations.trace.otel import check_attr
 from pye.implementations.core.owners import Owner, acting
 from pye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
 from pye.interfaces.config.settings import Setting, Settings, SettingValues
+from pye.interfaces.runtime import agent as _agent
 from pye.interfaces.runtime import events as _events
 from pye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
 from pye.interfaces.runtime.events import Callback, Event, EventId, EventRecord, Subscription
@@ -27,6 +29,7 @@ from pye.interfaces.runtime.service import interface_name
 from pye.interfaces.runtime.trace import Cost, Span, SpanId, SpanRecord, SpanValue
 from pye.interfaces.text.buffer import Buffer, Buffers
 from pye.interfaces.ui.decoration import DecorationLayer, ViewDecorator
+from pye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
 from pye.interfaces.ui.keymap import Keymap, KeyResolver, check_key_state
 from pye.interfaces.ui.view import View, ViewId
 
@@ -35,17 +38,22 @@ if TYPE_CHECKING:
     from pye.interfaces.hosts.host import Host, HostFactory
     from pye.interfaces.hosts.location import HostId
     from pye.interfaces.hosts.workspace import Workspaces
+    from pye.interfaces.runtime.agent import AgentSessionInfo
 
 _FAMILY_BASES = (Event, _events.BufferEvent, _events.ViewEvent, _events.HostEvent)
 CORE_FACTS: tuple[type[Event], ...] = tuple(
     cls
-    for cls in vars(_events).values()
+    for module in (_events, _agent)
+    for cls in vars(module).values()
     if isinstance(cls, type)
     and issubclass(cls, Event)
-    and cls.__module__ == _events.__name__
+    and cls.__module__ == module.__name__
     and cls not in _FAMILY_BASES
 )
 """Event classes only the core publishes (``Registrar.emit``)."""
+
+_PLUGIN_SPAN = re.compile(r"[a-z0-9.-]{1,64}")
+"""``Registrar.span``'s names; the core's own may also hold ``_`` (``agent.get_state``)."""
 
 
 def check_emittable(event: Event) -> None:
@@ -131,6 +139,8 @@ class RegistrarImpl:
         return RegistrarImpl(self._core, self._owner, scope)
 
     def span(self, name: str, **attrs: SpanValue) -> AbstractContextManager[Span]:
+        if not isinstance(name, str) or not _PLUGIN_SPAN.fullmatch(name):
+            raise ValueError(f"bad span name {name!r}: expected [a-z0-9.-], at most 64 characters")
         for key, value in attrs.items():
             check_attr(key, value)
         return self._core.tracer.span(name, owner=self._owner.name, event=None, **attrs)
@@ -260,6 +270,15 @@ class PluginApiImpl(RegistrarImpl):
     def active_client(self) -> ClientContext | None:
         client = self._core.clients.active()
         return client.context if client is not None else None
+
+    def clients(self) -> Sequence[ClientContext]:
+        return [c.context for c in self._core.clients.in_attach_order()]
+
+    def agent_sessions(self) -> Sequence[AgentSessionInfo]:
+        return [s.info for s in self._core.agents.sessions]
+
+    async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:
+        return await self._core.embeds.snapshot(instance)
 
     def view(self, id: ViewId) -> View | None:
         return self._core.clients.view(id)

@@ -19,7 +19,7 @@ from itertools import count
 from typing import TYPE_CHECKING
 
 from pye.implementations.core.buffer import BufferImpl
-from pye.implementations.core.owners import Owner, run_as, running
+from pye.implementations.core.owners import Owner, actor, run_as, running
 from pye.interfaces import core_settings
 from pye.interfaces.config.scope import ScopeKind, ScopeRef
 from pye.interfaces.hosts.host import ChangeKind, FileKind, FileStat, Host
@@ -270,6 +270,9 @@ class Buffers:
 
     def close(self, buffer: Buffer) -> None:
         b = self._impl(buffer)
+        who = actor()
+        if b.user_closes and who is not None and who.agent_session:
+            raise PermissionError(f"an Agent Session can't close {b.name}")
         self._close(b)
 
     def close_silently(self, b: BufferImpl) -> None:

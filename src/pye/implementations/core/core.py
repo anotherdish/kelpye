@@ -3,6 +3,7 @@
 Services are plain attributes (ADR 0006). Every component keeps only
 ``self.core`` and looks its siblings up at each use, so replacing or
 wrapping ``core.buffers`` (or patching a method) takes effect everywhere.
+Agent Sessions are the core's (``agents``), so they outlive a Reload.
 
 ``publish`` is the only path to the bus and ``spawn`` the only way the
 core starts a task on someone's behalf.
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from pye.implementations.core import builtins
+from pye.implementations.core.agents import AgentManager, AgentSession
 from pye.implementations.core.browser_asks import BrowserAsks
 from pye.implementations.core.buffers import Buffers
 from pye.implementations.core.clients import ClientRegistry
@@ -45,6 +47,7 @@ from pye.interfaces import core_settings
 from pye.interfaces.config.scope import DEFAULT, USER
 from pye.interfaces.runtime.events import Event, EventId, PromptChanged
 from pye.interfaces.runtime.plugin import UserApi
+from pye.interfaces.ui.agent import AgentHello, AgentRefused, Peer
 from pye.interfaces.ui.client import PROTOCOL_VERSION, Hello, ProtocolMismatch, Session
 
 log = logging.getLogger("pye.core")
@@ -89,6 +92,7 @@ class Core:
             spawn=self._spawn_callback,
             on_dropped=self._dropped,
         )
+        self.agents = AgentManager(self)
         self.services = Services(self)
         self.commands = CommandRegistry(self)
         self.keys = KeyRegistry(self)
@@ -129,6 +133,8 @@ class Core:
         if secret_input.get() and not (isinstance(event, PromptChanged)):
             return None
         id = self.bus.publish(event, source=source if source is not None else actor_name(), cause=cause)
+        if self.agents.sessions:
+            self.agents.published(id)
         self.invalidate()
         return id
 
@@ -203,11 +209,19 @@ class Core:
             raise RuntimeError("the core is closed")
         return await self.clients.attach(hello)
 
+    async def attach_agent(self, hello: AgentHello, *, peer: Peer | None = None) -> AgentSession:
+        if hello.protocol_version != PROTOCOL_VERSION:
+            raise ProtocolMismatch(f"protocol {hello.protocol_version} isn't {PROTOCOL_VERSION}")
+        if self._closed:
+            raise AgentRefused("the core is closed")
+        return await self.agents.attach(hello, peer)
+
     async def close(self) -> None:
         if self._closed:
             return
         self._closed = True
         await self.clients.close_all()
+        self.agents.close_all()
         self.plugins.close()
         while self._tasks:
             tasks = list(self._tasks)

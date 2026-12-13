@@ -20,6 +20,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from pye.interfaces.ui.agent import MAX_PEER_COMMAND_BYTES, Peer
+
 _SUN_PATH_MAX = 108 if sys.platform.startswith("linux") else 104
 """``sun_path`` holds this many bytes, counting the terminating NUL."""
 
@@ -104,6 +106,59 @@ def peer_uid(sock: _socket.socket) -> int:
         creds = sock.getsockopt(0, 1, struct.calcsize("IIh16I"))
         return int(struct.unpack_from("II", creds)[1])
     raise OSError("this platform can't report a Unix socket peer's user id")
+
+
+def _peer_pid(sock: _socket.socket) -> int:
+    if hasattr(_socket, "SO_PEERCRED"):  # Linux: struct ucred is pid, uid, gid
+        creds = sock.getsockopt(_socket.SOL_SOCKET, _socket.SO_PEERCRED, struct.calcsize("iII"))
+        return int(struct.unpack("iII", creds)[0])
+    if sys.platform == "darwin":  # LOCAL_PEERPID (2) at level SOL_LOCAL (0)
+        return int(struct.unpack("i", sock.getsockopt(0, 2, struct.calcsize("i")))[0])
+    raise OSError("this platform can't report a Unix socket peer's process id")
+
+
+def _text(raw: bytes) -> str:
+    return raw.decode("utf-8", "replace")
+
+
+def _proc_parent(pid: int) -> int:
+    # /proc/<pid>/stat: "pid (comm) state ppid ..."; comm may hold spaces and parentheses.
+    with open(f"/proc/{pid}/stat", "rb") as f:
+        fields = f.read(4096).rpartition(b")")[2].split()
+    return int(fields[1])
+
+
+def _proc_command(pid: int) -> tuple[str, ...]:
+    with open(f"/proc/{pid}/cmdline", "rb") as f:
+        raw = f.read(MAX_PEER_COMMAND_BYTES).rstrip(b"\0")
+    # Replacement characters are longer than the bytes they replace, so cut again.
+    text = _text(raw).encode()[:MAX_PEER_COMMAND_BYTES].decode("utf-8", "ignore")
+    return tuple(text.split("\0")) if text else ()
+
+
+def peer(sock: _socket.socket) -> Peer | None:
+    """The process at the other end of a Unix socket, as far as this
+    platform can tell (ui/agent.py ``Peer``), or None if not even its
+    process id is known. Never raises.
+    """
+    try:
+        pid = _peer_pid(sock)
+    except (OSError, struct.error):
+        return None
+    cwd: str | None = None
+    parent: int | None = None
+    command: tuple[str, ...] = ()
+    if os.path.isdir("/proc"):
+        try:
+            cwd = _text(os.readlink(f"/proc/{pid}/cwd".encode()))
+        except OSError:
+            pass
+        try:
+            parent = _proc_parent(pid)
+            command = _proc_command(parent)
+        except (OSError, ValueError, IndexError):
+            pass
+    return Peer(pid, cwd, parent, command)
 
 
 def can_check_peers() -> bool:

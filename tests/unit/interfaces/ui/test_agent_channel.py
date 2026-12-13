@@ -192,7 +192,9 @@ async def test_tools_keep_a_stable_order() -> None:
 async def test_a_disabled_tool_is_not_listed() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
+        updates = channel.updates()
         api.configure(FailTool, enabled=False)
+        await next_update(updates)
         assert "t_fail" not in names(channel.tools())
         assert "t_echo" in names(channel.tools())
 

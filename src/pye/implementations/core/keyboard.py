@@ -1,6 +1,6 @@
 """One Client's keyboard: the dispatch order of ``ui/keymap.py``, Transient
-Keymaps (``read_key`` among them), Pending input, Pass-through, ``feed`` and
-``describe`` (ADR 0015).
+Keymaps (``read_key`` among them), Pending input, Pass-through, ``feed``,
+submitted commands (``ClientContext.submit``) and ``describe`` (ADR 0015).
 
 ``handle`` decides what one input does and starts at most one command run
 (``ClientState.start_run``); it never waits for the run. The input loop
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from pye.implementations.core.keys import bound_to
@@ -55,6 +55,13 @@ if TYPE_CHECKING:
     from pye.interfaces.runtime.command import MouseTarget
 
 log = logging.getLogger("pye.keyboard")
+
+
+def check_not_secret(client: ClientState, who: Owner) -> None:
+    """Redaction (runtime/agent.py): an Agent Session can't send input to a
+    Client while a secret prompt is active on it."""
+    if who.agent_session and client.secret_active:
+        raise PermissionError("an Agent Session can't send input while a secret prompt is active")
 
 
 def escape_chords(core: Core) -> tuple[KeyChord, ...]:
@@ -290,6 +297,7 @@ class KeyboardImpl:
         if session is None or self.client.closed:
             raise RuntimeError("the Client is detached")
         who = actor() or self.core.user
+        check_not_secret(self.client, who)
         with self.core.tracer.span("key.feed", owner=who.name, **{"pye.key.count": len(items)}):
             await session.feed(items, who)
 
@@ -365,8 +373,9 @@ class KeyboardImpl:
                   who: Owner, fed: bool, quit_only: bool) -> tuple[str, str, Bound | None, int]:
         chord = key.chord if key is not None else None
 
-        # A prompt only the user's typing may answer (Prompt.confirm_typed) drops fed keys.
-        if fed and self.client.prompt.typed_only:
+        # A prompt only the user's typing may answer (Prompt.confirm_typed) drops fed keys,
+        # and an Agent Session's fed keys never reach a secret prompt.
+        if fed and (self.client.prompt.typed_only or (who.agent_session and self.client.secret_active)):
             return "prompt", "dropped", None, 1
 
         # 0. Pass-through: the core never routes keys into an Embed.
@@ -466,6 +475,47 @@ class KeyboardImpl:
         self.client.message(f"{format_keys(seq)} is undefined")
         self.clear_pending()
         return layer, "unbound", None, len(seq)
+
+    def submit(self, command: str, args: Mapping[str, ArgValue], *, view: ViewImpl, who: Owner,
+               outcome: asyncio.Future[Any]) -> tuple[str, asyncio.Task[bool] | None]:
+        """Handle one ``ClientContext.submit`` as ``who``: like a key bound
+        to ``command``, except that it isn't dropped by, and doesn't end,
+        Pass-through. Returns what happened and the run's task.
+        """
+        with self.core.tracer.span("key.dispatch", owner="core") as span:
+            try:
+                result = self._submit(command, args, view, who, outcome)
+            except Exception as e:
+                if self._started is None and not outcome.done():
+                    outcome.set_exception(e)
+                raise
+            if span.recording:
+                span.set_core("pye.key.layer", "submit")
+                span.set_core("pye.key.result", result)
+        return result, self._started if result == "run" else None
+
+    def _submit(self, command: str, args: Mapping[str, ArgValue], view: ViewImpl, who: Owner,
+                outcome: asyncio.Future[Any]) -> str:
+        self._started = None
+        if self.client.prompt.typed_only:
+            outcome.cancel()
+            return "dropped"
+        if who.agent_session and self.client.secret_active:
+            outcome.set_exception(PermissionError("an Agent Session can't send input during a secret prompt"))
+            return "dropped"
+        if view.closed or not self.client.layout.contains(view):
+            outcome.set_exception(ValueError(f"View {view.id} is closed"))
+            return "dropped"
+        pending = self._pending
+        if (pending.keys or pending.args) and pending.actor != who.name:
+            self.clear_pending()
+        if not self._pending.keys:
+            self._end_transients("other-key")
+        taken = dict(self._pending.args) if self._pending.view == view.id else {}
+        self.clear_pending()
+        self._started = self.client.start_run(self.core.commands.run_from_input(
+            command, client=self.client, view=view, actor=who, pending=taken, args=args, outcome=outcome))
+        return "run"
 
     def _run(self, bound: Bound, *, view: ViewImpl, key: Key | None, keys: KeySequence, text: str | None,
              mouse: MouseTarget | None, who: Owner) -> None:

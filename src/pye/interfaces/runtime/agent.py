@@ -273,7 +273,9 @@ def tool_spec(cls: type[AgentTool]) -> ToolSpec:
     its schema when ``targets`` is set. Raises ValueError as described for
     ``register_extension`` in ``AgentTool``.
     """
-    raise NotImplementedError
+    from pye.implementations.agent.schema import tool_spec as _tool_spec
+
+    return _tool_spec(cls)
 
 
 __all__ = [

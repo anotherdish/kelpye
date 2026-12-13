@@ -125,6 +125,8 @@ class BufferImpl:
         self.codec_ = codec
         self.disk_stat_ = disk_stat
         self.closed = False
+        self.user_closes = False
+        """Only the user closes it, never an Agent Session (the Agent Log)."""
         self.untrack_owner: Callable[[], None] = lambda: None
         self.stop_watching: Callable[[], object] = lambda: None  # see ``Buffers.watch``
         self.saving = False
@@ -438,6 +440,17 @@ class BufferImpl:
         end = Position(last, len(snap.line(last)))
         if end != Position(0, 0) or text:
             self._change((TextEdit(Range(Position(0, 0), end), text),))
+        self._end_hold()
+        self._new_generation()
+
+    def append_text(self, text: str) -> None:
+        """Add ``text`` at the end without an undo step or ``BufferChanged``
+        (the Agent Log, whose writes would otherwise fill Event Feeds)."""
+        self.commit_pending()
+        snap = self.text
+        last = snap.line_count - 1
+        end = Position(last, len(snap.line(last)))
+        self._change((TextEdit(Range(end, end), text),))
         self._end_hold()
         self._new_generation()
 

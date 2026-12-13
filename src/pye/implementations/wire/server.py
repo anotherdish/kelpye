@@ -1,12 +1,14 @@
-"""The core's side of the wire: one connection is one Session
-(ui/client.py ``serve``).
+"""The core's side of the wire: one connection is one Session or one
+Agent Session (ui/client.py ``serve``).
 
 Per connection:
 
 1. The peer's user id must be ours, or the connection closes with no reply.
-2. ``Hello`` must arrive within ``HANDSHAKE_SECONDS``. The core either
-   attaches the Client, answered with ``Welcome``, or refuses it, answered
-   with ``Exit``.
+2. The first message, decoded as ``Opening``, must arrive within
+   ``HANDSHAKE_SECONDS``. An ``AgentHello`` hands the connection to
+   ``wire/agent.py``, with the peer process looked up (``unix.peer``). A
+   ``Hello`` is answered by attaching the Client, with ``Welcome``, or by
+   refusing it, with ``Exit``.
 3. Two tasks then run until either ends. The reader decodes each message
    and never waits for the Session: each input's ``Session.send`` starts
    in its own task as soon as it is read, so a C-g read behind a full
@@ -23,7 +25,7 @@ Per connection:
 
 Spans (ADR 0012), owned by ``"core"``, go to the served core's Tracer:
 ``wire.handshake``, ``wire.connection`` for an attached Client's whole
-connection, and ``wire.decode`` and ``wire.encode`` for each message. Each
+connection, ``wire.agent`` for an Agent Session's, and ``wire.decode`` and ``wire.encode`` for each message. Each
 is a root, so the Profile shows them while the connection is still open.
 With profiling off they cost one check.
 
@@ -43,9 +45,11 @@ from pathlib import Path
 from pye.implementations.core.implementations.trace.otel import OtelTracer
 from pye.implementations.core.interfaces.trace import Tracer
 from pye.implementations.wire import unix
-from pye.implementations.wire.convert import Welcome, decode_client, encode_server
+from pye.implementations.wire.agent import serve_agent
+from pye.implementations.wire.convert import Welcome, decode_client, decode_opening, encode_server
 from pye.implementations.wire.framing import ProtocolError, frame, parse, read_body
 from pye.interfaces.ui import client as contract
+from pye.interfaces.ui.agent import AgentHello
 from pye.interfaces.ui.client import (
     PROTOCOL_VERSION,
     ClientInput,
@@ -163,9 +167,19 @@ async def serve_connection(
         if uid != os.getuid():
             log.warning("refused a connection from user %s", uid)
             return
+        session: Session | None = None
         with _span(tracer, "wire.handshake"):
-            session = await _handshake(core, reader, writer)
-        if session is not None:
+            async with asyncio.timeout(contract.HANDSHAKE_SECONDS):
+                body = await read_body(reader)
+            if body is None:
+                return
+            first = decode_opening(parse(body, pb.Opening))
+            if isinstance(first, Hello):
+                session = await _handshake(core, first, writer)
+        if isinstance(first, AgentHello):
+            with _span(tracer, "wire.agent"):
+                await serve_agent(core, first, unix.peer(sock), reader, writer)
+        elif session is not None:
             with _span(tracer, "wire.connection", **{"pye.client": str(session.id)}):
                 await _run(session, reader, writer, tracer)
     except ProtocolError as e:
@@ -177,14 +191,7 @@ async def serve_connection(
         await _close_writer(writer)
 
 
-async def _handshake(core: Core, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> Session | None:
-    async with asyncio.timeout(contract.HANDSHAKE_SECONDS):
-        body = await read_body(reader)
-    if body is None:
-        return None
-    hello = decode_client(parse(body, pb.ClientMsg))
-    if not isinstance(hello, Hello):
-        raise ProtocolError("expected Hello")
+async def _handshake(core: Core, hello: Hello, writer: asyncio.StreamWriter) -> Session | None:
     try:
         session = await core.attach(hello)
     except (ProtocolMismatch, RuntimeError) as e:

@@ -15,10 +15,10 @@ the prompt appeared or its input or selection last changed, so keys meant
 for a page can't answer it.
 
 ``confirm_typed`` asks a yes/no question that only the user at the Client
-can answer, such as whether an Agent Session may reload the configuration:
-keys fed with ``Keyboard.feed`` are dropped while it is active
-(``typed_only``), and an Agent Session's change to its input, selection or
-answer cancels it, which answers no.
+can answer, such as whether an Agent Session may attach or reload the
+configuration: keys fed with ``Keyboard.feed`` and ``ClientContext.submit``
+runs are dropped while it is active (``typed_only``), and an Agent Session's
+change to its input, selection or answer cancels it, which answers no.
 """
 
 from __future__ import annotations
@@ -156,10 +156,10 @@ class PromptImpl:
                                multi=multi, actions=actions, filter=filter, marked=marked,
                                selected=_NONE if selected is None else selected)
 
-    async def confirm_typed(self, label: str) -> bool:
+    async def confirm_typed(self, label: str, *, accept_delay: float = 0.0) -> bool:
         """``confirm`` that only the user's own typing can answer; no is selected first."""
         pick = await self._ask(label, initial="", secret=False, source=[Candidate("no", False), Candidate("yes", True)],
-                               require_match=True, typed_only=True)
+                               require_match=True, typed_only=True, accept_delay=accept_delay)
         return bool(pick.values and pick.values[0] is True)
 
     async def ask_yielding(self, label: str, candidates: Candidates[Any], *, accept_delay: float) -> Any:

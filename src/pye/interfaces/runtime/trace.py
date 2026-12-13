@@ -60,7 +60,7 @@ SpanId = NewType("SpanId", int)
 CORE_TEXT_ATTRS = frozenset(
     {
         "pye.client",  # ClientId
-        "pye.input.kind",  # "key", "text", "mouse", "resize", "focus" or "close"
+        "pye.input.kind",  # "key", "text", "mouse", "resize", "focus", "close", "visit" or "submit"
         "pye.command",  # a Command name
         "pye.event.type",  # an Event class's qualified name
         "pye.host",  # a HostId

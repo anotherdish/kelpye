@@ -11,12 +11,12 @@ from typing import ClassVar
 
 from pye.interfaces.config.scope import DEFAULT, USER
 from pye.interfaces.core_settings import AGENT_FEED_SIZE
-from pye.interfaces.runtime.agent import AgentTool, FeedPage, ToolContext
+from pye.interfaces.runtime.agent import AgentTool, AgentToolCalled, FeedPage, ToolContext
 from pye.interfaces.runtime.events import CommandInvoked, Event, EventId, KeyInput, KeyPending
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.ui.agent import AgentChannel, JsonObject, ToolResult
 from pye.interfaces.ui.keymap import KeyBind
-from tests.unit.interfaces.harness import Driver, agent, async_test, core, register, tooled
+from tests.unit.interfaces.harness import Driver, agent, async_test, core, register, session_owner, tooled
 
 GLOBAL = (USER, DEFAULT)
 
@@ -147,9 +147,12 @@ async def test_dropped_counts_the_records_after_the_cursor_that_left_the_feed() 
         first = await read(channel)
         await api.commands.run("t-burst", n=150)
         second = await read(channel, first.cursor)
+        owner = await session_owner(api, channel)
         published = [
             r for r in api.events.recent(limit=10**6)
-            if first.cursor < r.id <= second.cursor and not isinstance(r.event, (KeyInput, KeyPending))
+            if first.cursor < r.id <= second.cursor
+            and not isinstance(r.event, (KeyInput, KeyPending))
+            and not (isinstance(r.event, AgentToolCalled) and r.source == owner)
         ]
         assert len(second.records) == 100
         assert second.dropped + len(second.records) == len(published)

@@ -2,8 +2,10 @@
 bulk output queues, and Frame scheduling (WP5, clients and interaction).
 
 Inputs: one ordered queue per Client, each item carrying its actor (the
-caller for ``Keyboard.feed``; for the Client's own input, whoever is the
-``user`` Plugin when it is handled, which a Reload replaces). Each is
+caller for ``Keyboard.feed`` and ``ClientContext.submit``; for the Client's
+own input, whoever is the ``user`` Plugin when it is handled, which a Reload
+replaces). A submit is a command run queued as input: it goes through the
+Keyboard as a key bound to that command would. Each is
 handled through the Keyboard, then the loop waits for the command runs it
 started to settle (``ClientState.settle``). Drags are latest-wins. While a
 Reload runs, input waits for it to end (``PluginManager.idle``).
@@ -41,7 +43,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import count
 from typing import TYPE_CHECKING, Any
@@ -65,6 +67,7 @@ from pye.interfaces.ui.client import (
     ClientReport,
     ClipboardText,
     CloseRequested,
+    EmbedCaptured,
     EmbedClose,
     EmbedOpen,
     Exit,
@@ -148,15 +151,27 @@ class _Feed:
     parent: _Feed | None
 
 
+@dataclass(eq=False, slots=True)
+class _Submit:
+    """One ``ClientContext.submit``. ``view`` None is the active View when
+    its turn comes; ``outcome`` is the Future ``submit`` returned."""
+
+    command: str
+    args: Mapping[str, Any]
+    view: ViewImpl | None
+    outcome: asyncio.Future[Any]
+
+
 @dataclass(slots=True)
 class _Input:
     """One queued input. ``seq`` is None for fed keys, which carry their
-    ``feed``; ``done`` is set once a feed's last key has been handled.
-    ``actor`` None is the ``user`` Plugin at the time it is handled.
+    ``feed``, and for submits; ``done`` is set once a feed's last key, or a
+    submit, has been handled. ``actor`` None is the ``user`` Plugin at the
+    time it is handled.
     """
 
     seq: int | None
-    input: ClientInput
+    input: ClientInput | _Submit
     actor: Owner | None
     feed: _Feed | None = None
     quit_only: bool = False
@@ -267,10 +282,43 @@ class SessionImpl:
         self._input_ready.set()
         await done
 
+    async def submit(self, submit: _Submit, actor: Owner | None) -> None:
+        """Queue a command run as ``actor``'s input (``ClientContext.submit``).
+        From a command run started by this Client's input it goes ahead of
+        later input and this returns at once; otherwise it goes last and this
+        returns once it has been handled. Cancelled before then, it is
+        withdrawn.
+        """
+        if self._closed:
+            raise RuntimeError("the session is closed")
+        if len(self._inputs) >= MAX_PENDING_INPUTS:
+            raise RuntimeError(f"{MAX_PENDING_INPUTS} inputs are already queued on this Client")
+        item = _Input(None, submit, actor)
+        if asyncio.current_task() in self.client.runs:
+            self._inputs.insert(self._front, item)
+            self._front += 1
+            self._input_ready.set()
+            return
+        done: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        item.done = done
+        self._inputs.append(item)
+        self._input_ready.set()
+        try:
+            await done
+        except asyncio.CancelledError:
+            if item in self._inputs:
+                self._inputs.remove(item)
+                self._front = min(self._front, len(self._inputs))
+                self._input_space.set()
+                submit.outcome.cancel()
+            raise
+
     async def report(self, report: ClientReport) -> None:
         if self._closed:
             return
-        if isinstance(report, ClipboardText):
+        if isinstance(report, EmbedCaptured):
+            self.client.capture_answer(report)
+        elif isinstance(report, ClipboardText):
             self.client.clipboard_answer(report.request, report.text)
         elif isinstance(report, _TUNNEL_REPORTS):
             self.core.tunnels.report(self.client, report)
@@ -345,8 +393,11 @@ class SessionImpl:
                 attrs["pye.input.seq"] = item.seq
             with self.core.tracer.span("input", owner="core", event=None, **attrs):
                 self._handling = item
+                keep = self._keeps_focus(item)
                 outcome, task = self._dispatch(item)
                 await client.settle()
+                if keep is not None:
+                    self._return_focus(keep)
                 if item.feed is not None and (
                         outcome == "unbound" or (task is not None and task.done() and not task.cancelled()
                                                  and task.exception() is None and task.result() is False)):
@@ -377,11 +428,32 @@ class SessionImpl:
         if not self._inputs:
             self.queue(self._build())
 
+    def _keeps_focus(self, item: _Input) -> ViewImpl | None:
+        """The View an Agent Session's submit should leave focused
+        (``agent_session.focus`` is ``keep``), else None."""
+        if not isinstance(item.input, _Submit) or item.actor is None or not item.actor.agent_session:
+            return None
+        active = self.client.layout.active
+        return active if self.core.settings.get(core_settings.AGENT_FOCUS, active.scope) == "keep" else None
+
+    def _return_focus(self, view: ViewImpl) -> None:
+        """The run settled: give focus back to ``view`` if the run moved it,
+        except to a prompt, which gives it back itself."""
+        layout = self.client.layout
+        if layout.active is not view and layout.active is not layout.prompt_view and layout.contains(view):
+            layout.focus(view)
+
     def _dispatch(self, item: _Input) -> tuple[str, asyncio.Task[bool] | None]:
         """What the keyboard made of the input, and the run it started."""
         client = self.client
         input = item.input
         who = item.actor if item.actor is not None else self.core.user
+        if isinstance(input, _Submit):
+            view = input.view if input.view is not None else client.layout.active
+            if (input.view is not None and who.agent_session and client.layout.contains(view)
+                    and self.core.settings.get(core_settings.AGENT_FOCUS, view.scope) == "follow"):
+                client.layout.focus(view)
+            return client.keyboard.submit(input.command, input.args, view=view, who=who, outcome=input.outcome)
         if isinstance(input, Key):
             return client.keyboard.handle(input, actor=who, fed=item.fed, quit_only=item.quit_only)
         elif isinstance(input, Mouse):
@@ -500,7 +572,10 @@ class SessionImpl:
         self._wake.set()
 
     def _build(self) -> Frame:
-        return self.core.frames.build(self.client, frame_id=next(self._frame_ids), last_input_seq=self.client.handled_seq)
+        frame = self.core.frames.build(self.client, frame_id=next(self._frame_ids),
+                                       last_input_seq=self.client.handled_seq)
+        self.client.frame = frame
+        return frame
 
     def mark_dirty(self) -> None:
         self._dirty.set()
@@ -572,6 +647,8 @@ class SessionImpl:
         self._wake.set()
         self._input_space.set()
         for item in self._inputs:
+            if isinstance(item.input, _Submit):
+                item.input.outcome.cancel()
             if item.done is not None and not item.done.done():
                 item.done.set_exception(RuntimeError("the session is closed"))
         for t in self._tasks:
@@ -602,7 +679,9 @@ def _text_position(view: ViewImpl, box: ViewBox, m: Mouse) -> Position:
     return Position(line, col_at(text.line(line), x, tab_width(view), joins_emoji(view)))
 
 
-def _kind(input: ClientInput) -> str:
+def _kind(input: ClientInput | _Submit) -> str:
+    if isinstance(input, _Submit):
+        return "submit"
     if isinstance(input, Key):
         return "key"
     if isinstance(input, TextInput):

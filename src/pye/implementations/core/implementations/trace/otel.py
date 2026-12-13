@@ -31,7 +31,7 @@ from pye.interfaces.runtime.trace import (
 if TYPE_CHECKING:
     from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 
-_NAME = re.compile(r"[a-z0-9.-]{1,64}")
+_NAME = re.compile(r"[a-z0-9._-]{1,64}")
 _KEY = re.compile(r"[a-z0-9_.]+")
 _OWNER, _SPAN_ID, _EVENT = "pye.owner", "pye.span_id", "pye.event"
 _RESERVED = frozenset({_OWNER, _SPAN_ID, _EVENT})
@@ -41,7 +41,7 @@ _NULL = nullcontext()
 @lru_cache(maxsize=4096)
 def _check_name(name: str) -> None:
     if not _NAME.fullmatch(name):
-        raise ValueError(f"bad span name {name!r}: expected [a-z0-9.-], at most 64 characters")
+        raise ValueError(f"bad span name {name!r}: expected [a-z0-9._-], at most 64 characters")
 
 
 @lru_cache(maxsize=4096)

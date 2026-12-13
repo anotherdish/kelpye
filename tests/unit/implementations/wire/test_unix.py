@@ -169,3 +169,31 @@ async def test_connect_refuses_a_socket_others_can_reach() -> None:
         await server.close()
         await core.close()
         shutil.rmtree(d, ignore_errors=True)
+
+
+# --- the peer process -----------------------------------------------------------------
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="needs /proc")
+def test_the_peer_is_found_from_the_kernel_and_the_process_table() -> None:
+    a, b = socket.socketpair()
+    with a, b:
+        peer = unix.peer(a)
+    assert peer is not None
+    assert (peer.pid, peer.parent_pid, peer.cwd) == (os.getpid(), os.getppid(), os.getcwd())
+    assert peer.parent_command  # this test runner's parent
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="needs /proc")
+def test_the_parent_command_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(unix, "MAX_PEER_COMMAND_BYTES", 10)
+    a, b = socket.socketpair()
+    with a, b:
+        peer = unix.peer(a)
+    assert peer is not None and len("\0".join(peer.parent_command).encode()) <= 10
+
+
+def test_an_unknown_peer_is_none_and_never_raises() -> None:
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.close()
+    assert unix.peer(sock) is None

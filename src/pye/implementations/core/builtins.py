@@ -15,9 +15,13 @@
 - ``reload-config``: loads the configuration again (Reload, see
   ``plugins.PluginManager``) and shows the Init Report. An Agent Session's
   run asks the user first, with a prompt only keys typed at the Client can
-  answer; an unattended one is refused. Returns the report's text.
+  answer, naming the config files changed since the last load; an
+  unattended one is refused. Returns the report's text.
 - ``close-init-report``: closes the Init Report's Floating View (``q`` and
   C-g in that View).
+- ``agent-stop`` and ``show-agent-log``: end an Agent Session and show its
+  Agent Log (runtime/agent.py). Each takes the session's label, and asks
+  which one only when there is more than one to choose from.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ from pye.implementations.core.owners import Owner, actor, is_unattended, run_as
 from pye.interfaces.config.settings import ConfigurationRefused
 from pye.interfaces.hosts.host import HostError
 from pye.interfaces.hosts.location import LOCAL, Location
+from pye.interfaces.runtime.agent import LOG_COMMAND, STOP_COMMAND
 from pye.interfaces.runtime.command import CommandContext, command
 from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.ui.prompt import Candidate, PromptCancelled
@@ -45,6 +50,9 @@ DESCRIBE_PLUGINS = "describe-plugins"
 PLUGINS_BUFFER = "*plugins*"
 RELOAD_CONFIG = "reload-config"
 CLOSE_INIT_REPORT = "close-init-report"
+
+MAX_SHOWN_FILES = 5
+"""Changed config files a Reload approval names; the rest are counted."""
 
 _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
 
@@ -130,8 +138,47 @@ def register(core: Core) -> None:
         if client is not None:
             core.plugins.close_report(client)
 
-    for fn in (close_window, exit_pye, visit_files, describe_plugins, reload_config, close_init_report):
+    @command(STOP_COMMAND)
+    async def agent_stop(ctx: CommandContext, session: str | None = None) -> str:
+        """End an Agent Session, chosen from those attached by its label. An
+        Agent Session may stop only itself. Returns the label.
+        """
+        agents = core.agents
+        own = agents.session_of(actor())
+        if own is not None:
+            if session not in (None, own.label):
+                raise PermissionError(f"{own.label} may stop only itself")
+            chosen = own
+        else:
+            choices = {s.label: s for s in agents.sessions}
+            chosen = choices[await _choose(ctx, "Stop Agent Session: ", list(choices), session)]
+        chosen.end("stopped")
+        return chosen.label
+
+    @command(LOG_COMMAND)
+    async def show_agent_log(ctx: CommandContext, session: str | None = None) -> None:
+        """Show an Agent Session's Agent Log, chosen by its label; ended
+        sessions' logs stay until closed."""
+        logs = {g.label: g for g in core.agents.logs()}
+        label = await _choose(ctx, "Agent Log: ", list(logs), session)
+        ctx.view.show(logs[label].open())
+
+    for fn in (close_window, exit_pye, visit_files, describe_plugins, reload_config, close_init_report,
+               agent_stop, show_agent_log):
         core.commands.register(fn, core.owner)
+
+
+async def _choose(ctx: CommandContext, label: str, labels: list[str], given: str | None) -> str:
+    """``given`` if it is one of ``labels``; else the only one, or the user's choice."""
+    if given is not None:
+        if given not in labels:
+            raise ValueError(f"no Agent Session {given!r:.80}")
+        return given
+    if not labels:
+        raise ValueError("no Agent Session")
+    if len(labels) == 1:
+        return labels[0]
+    return await ctx.prompt.choose(label, [Candidate(n, n) for n in labels])
 
 
 async def _approve(core: Core, ctx: CommandContext, agent: Owner) -> str:
@@ -143,9 +190,13 @@ async def _approve(core: Core, ctx: CommandContext, agent: Owner) -> str:
     client = core.clients.client_of(ctx.view.id) if ctx.has_client else None
     if client is None:
         raise ConfigurationRefused(f"{label} can't reload the configuration: no Client to ask the user")
+    changed = core.plugins.changed_since_load()
+    shown = ", ".join(changed[:MAX_SHOWN_FILES]) + (f" and {len(changed) - MAX_SHOWN_FILES} more"
+                                                   if len(changed) > MAX_SHOWN_FILES else "")
+    files = f" (changed: {shown})" if changed else " (no config file changed)"
     try:
         with run_as(core.owner):  # the core's own question, not the agent's
-            allowed = await client.prompt.confirm_typed(f"{label} wants to reload pye's config. Allow? ")
+            allowed = await client.prompt.confirm_typed(f"{label} wants to reload pye's config{files}. Allow? ")
     except PromptCancelled:
         allowed = False
     if not allowed:

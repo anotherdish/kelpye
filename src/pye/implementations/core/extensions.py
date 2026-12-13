@@ -26,8 +26,9 @@ from typing import TYPE_CHECKING, Any
 
 from pye.implementations.core.owners import Owner, run_as
 from pye.implementations.core.registrar import RegistrarImpl
-from pye.interfaces.config.scope import Provenance, ScopeKind, ScopePath, ScopeRef
+from pye.interfaces.config.scope import DEFAULT, USER, Provenance, ScopeKind, ScopePath, ScopeRef
 from pye.interfaces.config.settings import Setting
+from pye.interfaces.runtime import agent as runtime_agent
 from pye.interfaces.runtime.events import EventId, ExtensionAttached, ExtensionDetached
 from pye.interfaces.runtime.extension import ActivationRule, Extension, ScopeTarget
 
@@ -128,6 +129,9 @@ class ExtensionManager:
             raise ValueError(f"invalid Extension name: {name!r}")
         if name in self._classes:
             raise ValueError(f"Extension {name!r} is already registered")
+        tool = isinstance(cls, type) and issubclass(cls, runtime_agent.AgentTool)
+        if tool:
+            runtime_agent.tool_spec(cls)  # raises ValueError for a tool the core can't advertise
         config = getattr(cls, "Config", None)
         if config is None or not dataclasses.is_dataclass(config):
             raise ValueError(f"{name}.Config must be a dataclass")
@@ -164,12 +168,18 @@ class ExtensionManager:
                 if inst.cls is entry:
                     self._detach(key)
             self._classes.pop(name, None)
+            if tool:
+                self.core.agents.tools_changed()
 
         self.core.scopes.own(owner, ScopeRef(ScopeKind.USER), release)
+        if tool:
+            self.core.agents.tools_changed()
+            return  # Agent Tools are called, never attached
         for target in list(self._targets.values()):
             self.reconcile(target)
 
     def add_rule(self, rule: ActivationRule, owner: Owner) -> None:
+        _refuse_tool(rule.extension)
         self._rule_seq += 1
         entry = _Rule(rule, owner, self._rule_seq)
         self._rules.append(entry)
@@ -188,6 +198,19 @@ class ExtensionManager:
         if not isinstance(base, type):
             raise TypeError(f"extension_types needs a class, not {base!r}")
         return [c.cls for c in self._classes.values() if issubclass(c.cls, base)]
+
+    def agent_tools(self) -> list[tuple[type[runtime_agent.AgentTool], Owner]]:
+        """The enabled Agent Tools, in registration order, with their Plugins."""
+        path = (USER, DEFAULT)
+        return [(c.cls, c.owner) for c in self._classes.values()
+                if issubclass(c.cls, runtime_agent.AgentTool) and self.core.settings.get(c.enabled, path)]
+
+    def tool_config(self, cls: type[Extension]) -> Any:
+        """A new Config for ``cls`` resolved at USER Scope."""
+        entry = self._entry(cls)
+        if entry is None:
+            raise KeyError(cls.name)
+        return self._config(entry, (USER, DEFAULT))
 
     def _entry(self, cls: type[Extension]) -> _Class | None:
         entry = self._classes.get(getattr(cls, "name", None))  # type: ignore[arg-type]
@@ -210,6 +233,7 @@ class ExtensionManager:
 
     def attach(self, cls: type[Extension], target: ScopeTarget, by: Owner) -> _Attachment:
         """``Registrar.attach``."""
+        _refuse_tool(cls)
         entry = self._entry(cls)
         if entry is None:
             raise KeyError(f"{getattr(cls, 'name', cls)!r} isn't a registered Extension")
@@ -334,6 +358,7 @@ class ExtensionManager:
         runs this inside ``bus.handling(cause)``.
         """
         if any(setting.name == c.enabled.name for c in self._classes.values()):
+            self.core.agents.tools_changed()
             for ref, target in list(self._targets.items()):
                 if at in self.core.scopes.path_of(ref):
                     self.reconcile(target)
@@ -352,6 +377,11 @@ class ExtensionManager:
                     continue
                 self._detach(key)
                 self.reconcile(inst.target)
+
+
+def _refuse_tool(cls: Any) -> None:
+    if isinstance(cls, type) and issubclass(cls, runtime_agent.AgentTool):
+        raise TypeError(f"{cls.name} is an Agent Tool: tools are called by Agent Sessions, not attached to Scopes")
 
 
 def _checker(hint: Any) -> Callable[[Any], Any]:
