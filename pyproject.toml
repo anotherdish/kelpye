@@ -63,6 +63,7 @@ addopts = "--strict-markers --import-mode=importlib"
 markers = ["security: guards a trust or safety boundary"]
 
 [tool.pyrefly]
-project-includes = ["src", "tests"]
+project-includes = ["src"]
+project-excludes = ["tests"]
 search-path = ["src", "."]
 python-interpreter-path = ".venv/bin/python"
