@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "interface-engineering": {
+      "commit": "b06428889451f88404da93466041404bf6e03b24",
+      "computedHash": "89099e12f817d90d31ebd6f832a7cc12dec3032bf42ac0d66a1d1f435c9a7c49",
+      "skillPath": ".agents/skills/interface-engineering/SKILL.md",
+      "source": "anotherdish/vibe2",
+      "sourceType": "github"
+    },
+    "vibe": {
+      "commit": "b06428889451f88404da93466041404bf6e03b24",
+      "computedHash": "8c7822dabaa68d48076c19419acb092d873f9b09435a6d64376f1830a550827a",
+      "skillPath": ".agents/skills/vibe/SKILL.md",
+      "source": "anotherdish/vibe2",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
