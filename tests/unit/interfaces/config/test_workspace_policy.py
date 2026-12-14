@@ -1,7 +1,7 @@
 """Interface contract for WorkspacePolicy, code-only Settings and Workspace
 Trust (config/settings.py, hosts/workspace.py, ADR 0005, ADR 0006).
 
-A Workspace's ``.pye/settings.toml`` is untrusted data from a repository.
+A Workspace's ``.kelpye/settings.toml`` is untrusted data from a repository.
 Assumed file format: one dotted Setting name per key, e.g. ``"t.trusted" = 2``.
 """
 
@@ -13,12 +13,12 @@ from typing import ClassVar
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER
-from pye.interfaces.config.settings import Setting
-from pye.interfaces.runtime.events import SettingChanged, WorkspaceOpened
-from pye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.runtime.events import SettingChanged, WorkspaceOpened
+from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.buffer import Buffer
 from tests.unit.interfaces.harness import async_test, core, file, logged, workspace
 
 pytestmark = pytest.mark.security

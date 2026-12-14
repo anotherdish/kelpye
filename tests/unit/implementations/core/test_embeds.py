@@ -12,9 +12,9 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces import core_settings as cs
-from pye.interfaces.text.text import Position as P
-from pye.interfaces.ui.client import (
+from kelpye.interfaces import core_settings as cs
+from kelpye.interfaces.text.text import Position as P
+from kelpye.interfaces.ui.client import (
     CHUNK_BYTES,
     AssetChunk,
     AssetError,
@@ -34,8 +34,8 @@ from pye.interfaces.ui.client import (
     OpenImage,
     ScreencastFrame,
 )
-from pye.interfaces.ui.decoration import EmbedBlock
-from pye.interfaces.ui.embed import (
+from kelpye.interfaces.ui.decoration import EmbedBlock
+from kelpye.interfaces.ui.embed import (
     MAX_MESSAGE_JSON_BYTES,
     Asset,
     EmbedInstance,
@@ -44,7 +44,7 @@ from pye.interfaces.ui.embed import (
     PageHandler,
     Screencast,
 )
-from pye.interfaces.ui.view import ViewId
+from kelpye.interfaces.ui.view import ViewId
 from tests.unit.implementations.core.presentation_helpers import (
     Recorder,
     attach,
@@ -394,7 +394,7 @@ async def test_assets_are_served_in_chunks() -> None:
 
 @async_test
 async def test_a_browser_ask_that_cannot_be_shown_safely_is_refused_at_once() -> None:
-    from pye.interfaces.ui.embed import Browser
+    from kelpye.interfaces.ui.embed import Browser
 
     async with client() as (api, d):
         e = api.embed(Browser("https://example.com", "the web"))

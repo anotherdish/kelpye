@@ -12,15 +12,15 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.hosts.location import LOCAL, Location
-from pye.interfaces.plugins.evil import Evil, RegisterValue
-from pye.interfaces.plugins.findandpick import Entry, FindContext, FindOptions, Picker
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.text.selection import SelectionSet
-from pye.interfaces.text.text import Position
-from pye.interfaces.ui.prompt import USER
-from pye.interfaces.plugins.evil import NORMAL
-from pye_core_plugins import (
+from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.plugins.evil import Evil, RegisterValue
+from kelpye.interfaces.plugins.findandpick import Entry, FindContext, FindOptions, Picker
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.prompt import USER
+from kelpye.interfaces.plugins.evil import NORMAL
+from kelpye_core_plugins import (
     AgentScopesPicker,
     BuffersPicker,
     CommandsPicker,

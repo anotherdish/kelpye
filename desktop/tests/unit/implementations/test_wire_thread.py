@@ -9,10 +9,10 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from pye.desktop.implementations.wire_thread import Attached, Detached, Mailbox, Unavailable, WireThread
-from pye.interfaces.runtime.command import CommandContext, command
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.client import (
+from kelpye.desktop.implementations.wire_thread import Attached, Detached, Mailbox, Unavailable, WireThread
+from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.client import (
     PROTOCOL_VERSION,
     AssetChunk,
     Clipboard,
@@ -22,8 +22,8 @@ from pye.interfaces.ui.client import (
     Frame,
     Hello,
 )
-from pye.interfaces.ui.embed import EmbedId
-from pye.interfaces.ui.keymap import Key, KeyChord
+from kelpye.interfaces.ui.embed import EmbedId
+from kelpye.interfaces.ui.keymap import Key, KeyChord
 from tests.helpers import InProcess, frame
 
 HELLO = Hello(PROTOCOL_VERSION, "test", 80, 24, 8.0, 16.0)

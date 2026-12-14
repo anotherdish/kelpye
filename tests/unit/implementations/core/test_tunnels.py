@@ -10,11 +10,11 @@ from typing import Any
 
 import pytest
 
-from pye.implementations.core.core import Core
-from pye.implementations.core.hosts import LocalHost
-from pye.interfaces.hosts.host import HostUnavailable
-from pye.interfaces.hosts.location import LOCAL
-from pye.interfaces.ui.client import (
+from kelpye.implementations.core.core import Core
+from kelpye.implementations.core.hosts import LocalHost
+from kelpye.interfaces.hosts.host import HostUnavailable
+from kelpye.interfaces.hosts.location import LOCAL
+from kelpye.interfaces.ui.client import (
     CHUNK_BYTES,
     MAX_PENDING_OUTPUTS,
     TunnelAck,
@@ -110,7 +110,7 @@ async def test_spans_name_the_host_and_port_and_count_bytes() -> None:
         records = [r for root in api.profile.turns(limit=10**6) for r in api.profile.tree(root.id)]
         by_name = {r.name: dict(r.attrs) for r in records if r.name.startswith("tunnel.")}
         assert set(by_name) == {"tunnel.open", "tunnel.conn", "tunnel.connect"}
-        assert by_name["tunnel.open"] == {"pye.host": "local", "pye.port": port}
+        assert by_name["tunnel.open"] == {"kelpye.host": "local", "kelpye.port": port}
         assert by_name["tunnel.conn"]["bytes_received"] == 6 and by_name["tunnel.conn"]["bytes_sent"] == 6
         assert not any("secret" in str(v) for attrs in by_name.values() for v in attrs.values())
         assert d.of(TunnelListen)

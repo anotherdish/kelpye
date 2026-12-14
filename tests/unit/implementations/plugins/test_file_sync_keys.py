@@ -8,19 +8,19 @@ from pathlib import Path
 
 import pytest
 
-from pye.interfaces.plugins.file_sync import REVIEW_KEYS
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.text.text import Position
-from pye.interfaces.ui.keymap import Bound, parse_keys
-from pye.interfaces.plugins.evil import NORMAL
+from kelpye.interfaces.plugins.file_sync import REVIEW_KEYS
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.keymap import Bound, parse_keys
+from kelpye.interfaces.plugins.evil import NORMAL
 from tests.unit.interfaces.harness import async_test, core, edit, file
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 
 @pytest.fixture(autouse=True)
 def fast(monkeypatch: pytest.MonkeyPatch) -> None:
-    from pye.implementations.core import hosts
-    from pye_core_plugins.file_sync.implementations import controller
+    from kelpye.implementations.core import hosts
+    from kelpye_core_plugins.file_sync.implementations import controller
 
     monkeypatch.setattr(hosts, "POLL_INTERVAL", 0.01)
     monkeypatch.setattr(controller, "DEBOUNCE", 0.01)

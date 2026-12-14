@@ -1,4 +1,4 @@
-"""HostIds and Locations (pye.interfaces.hosts.location)."""
+"""HostIds and Locations (kelpye.interfaces.hosts.location)."""
 
 from pathlib import PurePosixPath as PP
 
@@ -6,7 +6,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pye.interfaces.hosts.location import LOCAL, HostId, Location, host_id
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location, host_id
 
 security = pytest.mark.security
 

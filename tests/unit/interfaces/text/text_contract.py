@@ -1,4 +1,4 @@
-"""The contract of ``Text`` (pye.interfaces.text.text). Subclass it with a
+"""The contract of ``Text`` (kelpye.interfaces.text.text). Subclass it with a
 ``make_text`` factory for each implementation; TextStorage and its snapshots
 both satisfy it.
 """
@@ -9,7 +9,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from pye.interfaces.text.text import Position, Range, Text
+from kelpye.interfaces.text.text import Position, Range, Text
 
 P = Position
 CONTRACT = settings(suppress_health_check=[HealthCheck.differing_executors])

@@ -1,7 +1,7 @@
 """Session limits (ui/client.py ``Session``, ``MAX_PENDING_INPUTS``,
 ``MAX_PENDING_OUTPUTS``): C-g still cancels a busy command however many
 inputs are waiting, and a Client that falls too far behind is detached.
-Both hold in process and over the wire (``PYE_WIRE=socket``).
+Both hold in process and over the wire (``KELPYE_WIRE=socket``).
 """
 
 from __future__ import annotations
@@ -13,12 +13,12 @@ from pathlib import Path
 
 import pytest
 
-from pye.interfaces import core_settings as cs
-from pye.interfaces.runtime.command import CommandContext
-from pye.interfaces.runtime.events import AppearanceChanged, CommandFailed, CommandInvoked, KeyInput
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.text.text import Position as P
-from pye.interfaces.ui.client import (
+from kelpye.interfaces import core_settings as cs
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.events import AppearanceChanged, CommandFailed, CommandInvoked, KeyInput
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.text import Position as P
+from kelpye.interfaces.ui.client import (
     MAX_PENDING_INPUTS,
     MAX_PENDING_OUTPUTS,
     Exit,
@@ -29,7 +29,7 @@ from pye.interfaces.ui.client import (
     TextInput,
     WindowFocus,
 )
-from pye.interfaces.ui.keymap import Key, KeyBind, KeyChord, Mod
+from kelpye.interfaces.ui.keymap import Key, KeyBind, KeyChord, Mod
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, editing, file, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
 
@@ -220,15 +220,15 @@ async def test_files_named_in_hello_open_before_any_input(tmp_path: Path) -> Non
 
 @async_test
 async def test_each_input_span_carries_the_inputs_sequence_number() -> None:
-    # A Client's own spans join the core's on pye.client and pye.input.seq (ADR 0012).
+    # A Client's own spans join the core's on kelpye.client and kelpye.input.seq (ADR 0012).
     async with core() as (api, d):
         assert d is not None
         api.profile.start()
         await d.send(WindowFocus(True))
         await d.send(WindowFocus(False))
         inputs = [dict(r.attrs) for r in api.profile.turns() if r.name == "input"]
-        assert sorted(a["pye.input.seq"] for a in inputs) == [1, 2]
-        assert {a["pye.client"] for a in inputs} == {str(d.session.id)}
+        assert sorted(a["kelpye.input.seq"] for a in inputs) == [1, 2]
+        assert {a["kelpye.client"] for a in inputs} == {str(d.session.id)}
 
 
 # --- the task model (ADR 0015) ----------------------------------------------------

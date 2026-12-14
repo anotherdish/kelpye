@@ -1,4 +1,4 @@
-# pye
+# kelpye
 
 An editor in the spirit of Emacs, written in Python. It has a small, headless core. Nearly all of its behaviour is supplied by plugins, which attach to scopes and react to events.
 
@@ -154,7 +154,7 @@ _Avoid_: package, module, mode
 _Avoid_: default plugins, built-in config
 
 **Reload**:
-The `reload-config` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views and layout survive; what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to pye itself or to third-party libraries need a restart. An Agent Session's Reload is checked as the `reload-config` Agent Scope.
+The `reload-config` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views and layout survive; what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to kelpye itself or to third-party libraries need a restart. An Agent Session's Reload is checked as the `reload-config` Agent Scope.
 _Avoid_: hot reload, restart, refresh
 
 **Init Report**:
@@ -246,7 +246,7 @@ One connected LLM agent, from when the user approves its attach through the MCP 
 _Avoid_: agent, bot, conversation
 
 **MCP Bridge**:
-`pye-core mcp`, the process an agent host starts over stdio to reach the core. It only relays tool lists and calls; it knows no tool by name.
+`kelpye-core mcp`, the process an agent host starts over stdio to reach the core. It only relays tool lists and calls; it knows no tool by name.
 _Avoid_: MCP server, agent client
 
 **Agent Tool**:
@@ -312,7 +312,7 @@ _Avoid_: trace log, benchmark
 ### Hosts and locations
 
 **Host**:
-A machine that pye reads files on and runs processes on. It is either the local machine or a remote one.
+A machine that kelpye reads files on and runs processes on. It is either the local machine or a remote one.
 _Avoid_: server, machine, remote
 
 **Location**:

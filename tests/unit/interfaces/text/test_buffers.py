@@ -12,18 +12,18 @@ from typing import Any, ClassVar
 
 import pytest
 
-from pye.interfaces.config.scope import ScopeKind
-from pye.interfaces.core_settings import FILES_MAX_SIZE
-from pye.interfaces.hosts.host import ChangeKind, FileTooLarge, WriteConflict
-from pye.interfaces.hosts.location import Location
-from pye.interfaces.runtime.events import BufferChanged, BufferClosed, BufferCreated, BufferSaved, FileChangedOnDisk
-from pye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.text.buffer import Buffer, BufferId
-from pye.interfaces.text.codec import Newline
-from pye.interfaces.text.selection import SelectionSet
-from pye.interfaces.text.text import Position, Range, TextEdit
-from pye.interfaces.ui.view import AtCorner, Corner
+from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.core_settings import FILES_MAX_SIZE
+from kelpye.interfaces.hosts.host import ChangeKind, FileTooLarge, WriteConflict
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.events import BufferChanged, BufferClosed, BufferCreated, BufferSaved, FileChangedOnDisk
+from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.buffer import Buffer, BufferId
+from kelpye.interfaces.text.codec import Newline
+from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.view import AtCorner, Corner
 from tests.unit.interfaces.harness import async_test, core, edit, file, logged, register, view, workspace
 from tests.unit.interfaces.ui.ui_helpers import until
 
@@ -584,7 +584,7 @@ async def test_sync_writes_a_read_only_undecodable_buffer(tmp_path: Path) -> Non
 
 @pytest.fixture
 def fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
-    from pye.implementations.core import hosts
+    from kelpye.implementations.core import hosts
 
     monkeypatch.setattr(hosts, "POLL_INTERVAL", 0.01)
 
@@ -607,7 +607,7 @@ async def test_an_outside_change_sets_disk_changed_and_sync_clears_it(tmp_path: 
 
 
 @async_test
-async def test_pyes_own_save_is_not_an_outside_change(tmp_path: Path, fast_polling: None) -> None:
+async def test_kelpyes_own_save_is_not_an_outside_change(tmp_path: Path, fast_polling: None) -> None:
     loc = file(tmp_path, "a.txt", "a\n")
     async with core() as (api, _):
         b = await api.buffers.open(loc)

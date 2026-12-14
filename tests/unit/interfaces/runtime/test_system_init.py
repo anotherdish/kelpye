@@ -12,15 +12,15 @@ from typing import ClassVar
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER
-from pye.interfaces.core_settings import TAB_WIDTH
-from pye.interfaces.runtime.extension import Extension
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.ui.client import start_core
-from pye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
-from pye_core_plugins import EditingPlugin, WhichKeyPlugin
+from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.core_settings import TAB_WIDTH
+from kelpye.interfaces.runtime.extension import Extension
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.ui.client import start_core
+from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
+from kelpye_core_plugins import EditingPlugin, WhichKeyPlugin
 from tests.unit.interfaces.harness import async_test, core
-from pye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import KeyState
 
 NORMAL = KeyState("normal")
 
@@ -90,7 +90,7 @@ async def test_no_init_runs_system_init() -> None:
 @pytest.mark.security
 @async_test
 async def test_first_run_writes_a_private_starter_init(tmp_path: Path) -> None:
-    config = tmp_path / "pye"
+    config = tmp_path / "kelpye"
     c = await start_core(config_dir=config)
     try:
         init = config / "init.py"
@@ -106,7 +106,7 @@ async def test_first_run_writes_a_private_starter_init(tmp_path: Path) -> None:
 @pytest.mark.security
 @async_test
 async def test_starter_never_overwrites_or_follows_a_symlink(tmp_path: Path) -> None:
-    config = tmp_path / "pye"
+    config = tmp_path / "kelpye"
     config.mkdir()
     target = tmp_path / "elsewhere.py"
     os.symlink(target, config / "init.py")  # dangling: exists() is False
@@ -120,7 +120,7 @@ async def test_starter_never_overwrites_or_follows_a_symlink(tmp_path: Path) -> 
 
 @async_test
 async def test_init_py_error_is_in_the_init_report_with_the_file(tmp_path: Path) -> None:
-    config = tmp_path / "pye"
+    config = tmp_path / "kelpye"
     config.mkdir(mode=0o700)
     (config / "init.py").write_text("def activate(api):\n    api.system_init()\n    1 / 0\n")
     c = await start_core(config_dir=config)
@@ -174,7 +174,7 @@ async def test_system_init_writes_out_every_bundled_plugin_setting() -> None:
         assert ours
         # The Config Settings of Extensions the bundled Plugins register too
         # (e.g. findandpick's Pickers), except ``{name}.enabled``.
-        extensions = [c for c in api.extension_types(Extension) if c.__module__.startswith("pye_core_plugins.")]
+        extensions = [c for c in api.extension_types(Extension) if c.__module__.startswith("kelpye_core_plugins.")]
         fields = [f"{c.name}.{f.name}" for c in extensions for f in dataclasses.fields(c.Config)]
         assert "findandpick-buffers.keys" in fields
         for name in fields:

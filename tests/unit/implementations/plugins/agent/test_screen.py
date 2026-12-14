@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from pye.interfaces.text.selection import Selection, SelectionSet
-from pye.interfaces.text.text import Position as P
-from pye.interfaces.ui.client import (
+from kelpye.interfaces.text.selection import Selection, SelectionSet
+from kelpye.interfaces.text.text import Position as P
+from kelpye.interfaces.ui.client import (
     Bar,
     Cursor,
     EmbedPlacement,
@@ -17,10 +17,10 @@ from pye.interfaces.ui.client import (
     Run,
     ViewFrame,
 )
-from pye.interfaces.ui.embed import EmbedId
-from pye.interfaces.ui.keymap import parse_keys
-from pye.interfaces.ui.view import ViewId
-from pye_core_plugins.agent.implementations.screen import ViewInfo, render_screen
+from kelpye.interfaces.ui.embed import EmbedId
+from kelpye.interfaces.ui.keymap import parse_keys
+from kelpye.interfaces.ui.view import ViewId
+from kelpye_core_plugins.agent.implementations.screen import ViewInfo, render_screen
 
 V1, V2, F1, E1 = ViewId("v1"), ViewId("v2"), ViewId("v3"), ViewId("v4")
 

@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from pye.interfaces.plugins.repl import CONSOLE, CONSOLE_SUBMIT, OPEN_CONSOLE
-from pye.interfaces.runtime.command import CommandContext
-from pye.interfaces.runtime.plugin import PluginApi, UserApi
-from pye.interfaces.runtime.python import EvaluationStarted
-from pye.interfaces.text.text import Position, Range, TextEdit
-from pye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
-from pye.interfaces.ui.view import View
-from pye_core_plugins import AgentPlugin, ReplPlugin
+from kelpye.interfaces.plugins.repl import CONSOLE, CONSOLE_SUBMIT, OPEN_CONSOLE
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
+from kelpye.interfaces.runtime.python import EvaluationStarted
+from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
+from kelpye.interfaces.ui.view import View
+from kelpye_core_plugins import AgentPlugin, ReplPlugin
 from tests.unit.interfaces.harness import (
     agent,
     allow_agents,

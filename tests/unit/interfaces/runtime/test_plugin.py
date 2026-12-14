@@ -10,14 +10,14 @@ from typing import Any, ClassVar
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER
-from pye.interfaces.config.settings import Setting
-from pye.interfaces.runtime.command import Invocation, Next, command
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.ui.client import start_core
-from pye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
+from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.runtime.command import Invocation, Next, command
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.ui.client import start_core
+from kelpye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
 from tests.unit.interfaces.harness import HELLO, async_test, core, register, view
-from pye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import KeyState
 
 NORMAL = KeyState("normal")
 

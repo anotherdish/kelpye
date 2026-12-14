@@ -9,8 +9,8 @@ from typing import Annotated, Any
 
 import pytest
 
-from pye.interfaces.runtime.command import Ask, CommandContext, Invocation, Next
-from pye.interfaces.runtime.events import CommandFailed
+from kelpye.interfaces.runtime.command import Ask, CommandContext, Invocation, Next
+from kelpye.interfaces.runtime.events import CommandFailed
 from tests.unit.interfaces.harness import async_test, core, logged, register
 
 

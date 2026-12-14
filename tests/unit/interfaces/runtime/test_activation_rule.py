@@ -1,4 +1,4 @@
-"""ActivationRule construction and ``files`` (pye.interfaces.runtime.extension)."""
+"""ActivationRule construction and ``files`` (kelpye.interfaces.runtime.extension)."""
 
 from dataclasses import dataclass
 from pathlib import PurePosixPath as PP
@@ -6,10 +6,10 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.config.scope import ScopeKind
-from pye.interfaces.hosts.location import LOCAL, Location
-from pye.interfaces.runtime.extension import ActivationRule, Extension
-from pye.interfaces.text.buffer_type import SPECIAL, TEXT, BufferType
+from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.runtime.extension import ActivationRule, Extension
+from kelpye.interfaces.text.buffer_type import SPECIAL, TEXT, BufferType
 
 
 class Py(Extension):

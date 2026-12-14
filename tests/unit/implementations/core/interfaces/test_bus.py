@@ -2,10 +2,10 @@ import asyncio
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
-from pye.implementations.core.implementations.bus.queued import QueuedEventBus
-from pye.implementations.core.implementations.trace.otel import OtelTracer
-from pye.interfaces.config.scope import ScopePath, ScopeRef
-from pye.interfaces.runtime.events import EventRecord
+from kelpye.implementations.core.implementations.bus.queued import QueuedEventBus
+from kelpye.implementations.core.implementations.trace.otel import OtelTracer
+from kelpye.interfaces.config.scope import ScopePath, ScopeRef
+from kelpye.interfaces.runtime.events import EventRecord
 from tests.unit.implementations.core.interfaces.bus_contract import (
     GLOBAL,
     PATHS,
@@ -71,4 +71,4 @@ def test_delivery_spans_are_parented_on_the_publisher() -> None:
     [root] = tracer.turns()
     [delivery] = tracer.for_event(id)
     assert root.name == "command" and delivery.parent == root.id and delivery.owner == "p"
-    assert ("pye.event.type", f"{Ping.__module__}.{Ping.__qualname__}") in delivery.attrs
+    assert ("kelpye.event.type", f"{Ping.__module__}.{Ping.__qualname__}") in delivery.attrs

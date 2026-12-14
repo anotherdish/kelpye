@@ -6,11 +6,11 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from pye.interfaces.core_settings import TAB_WIDTH
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.text.buffer_type import TEXT, BufferType
-from pye.interfaces.ui.keymap import KeyBind
-from pye_core_plugins import EditingPlugin
+from kelpye.interfaces.core_settings import TAB_WIDTH
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.text.buffer_type import TEXT, BufferType
+from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye_core_plugins import EditingPlugin
 from tests.unit.interfaces.harness import async_test, core, view
 
 NOTES = BufferType("notes", "Notes", parent=TEXT, doc="Plain notes.")

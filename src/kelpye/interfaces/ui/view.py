@@ -1,0 +1,389 @@
+"""Views and the Layout, a tiling tree of Containers plus Floating Views (CONTEXT.md)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING, NewType, Protocol
+
+from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.config.scope import ScopePath
+from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.style import Face
+
+if TYPE_CHECKING:
+    from kelpye.interfaces.ui.embed import Embed
+    from kelpye.interfaces.ui.keymap import KeyState
+
+ViewId = NewType("ViewId", str)
+
+
+class View(Protocol):
+    """A View belongs to exactly one Client's Layout for its whole life.
+    Changing anything here schedules a new Frame.
+    """
+
+    @property
+    def id(self) -> ViewId: ...
+
+    @property
+    def buffer(self) -> Buffer: ...
+
+    @property
+    def scope(self) -> ScopePath:
+        """``(view,) + buffer.scope``."""
+        ...
+
+    @property
+    def prompt(self) -> bool:
+        """True for a Client's prompt View, which lives for as long as the
+        Client does. Its Buffer's type is ``PROMPT``.
+        """
+        ...
+
+    @property
+    def selections(self) -> SelectionSet:
+        """Always valid in ``buffer.text``. Edits to the Buffer move the Selections automatically."""
+        ...
+
+    def select(self, selections: SelectionSet) -> None:
+        """Clamp the Selections into the text, store them, and publish
+        ``SelectionChanged`` if they changed.
+        """
+        ...
+
+    @property
+    def top_line(self) -> int:
+        """The first visible line."""
+        ...
+
+    @property
+    def top_row(self) -> int:
+        """How many rows of ``top_line`` are scrolled out above the View.
+        Row 0 is the line's text; the rows after it are the ones its
+        ``EmbedBlock`` Decorations reserve. It is 0 for a line with none.
+        """
+        ...
+
+    @property
+    def height(self) -> int:
+        """The number of visible rows, as laid out by the core. Rows
+        reserved by ``EmbedBlock`` Decorations count, so fewer text lines
+        than this may be showing.
+        """
+        ...
+
+    @property
+    def left_col(self) -> int:
+        """The first visible column, in cells. Lines aren't wrapped."""
+        ...
+
+    @property
+    def width(self) -> int:
+        """The number of visible text columns, excluding the gutter."""
+        ...
+
+    def scroll_to(self, line: int, left_col: int | None = None, *, row: int = 0) -> None:
+        """Clamp ``line`` into the Buffer and make it the top line, with
+        ``row`` (clamped) as ``top_row``. If ``left_col`` is given, scroll
+        horizontally to it too.
+        """
+        ...
+
+    def reveal(self, pos: Position) -> None:
+        """Scroll as little as possible, vertically and horizontally, to make ``pos`` visible."""
+        ...
+
+    def show(self, buffer: Buffer) -> None:
+        """Show a different Buffer in this View. Selections go back to where
+        this View last left that Buffer, or to the start. Removes the
+        View's Embed. Raises ValueError for a closed Buffer.
+        """
+        ...
+
+    @property
+    def embed(self) -> Embed | None:
+        """The Embed drawn over this View's text area, if any."""
+        ...
+
+    def set_embed(self, embed: Embed | None) -> None:
+        """Draw ``embed`` over the whole text area, or remove it with None.
+
+        The View still shows its Buffer, which is the Embed's text form:
+        a Client that can't draw the Embed's kind shows the Buffer, and so
+        do agents and tests. Selections and scrolling still apply to it.
+        The mode line and title row stay visible.
+
+        The Embed is removed when its owner goes away. Raises ValueError for
+        the prompt View.
+        """
+        ...
+
+    @property
+    def key_state(self) -> KeyState | None:
+        """The View's Key State. Keymaps bound for it are checked before
+        stateless ones at each Scope (``KeyResolver.resolve``).
+
+        The core sets it to ``keys.initial_state`` at the View's Scope path
+        when the View is created, shows another Buffer, or its Buffer's
+        type changes. The prompt View is the exception: it takes it when a
+        prompt opens and has None between prompts. Plugins change it from
+        there (evil's ``ESC``).
+        """
+        ...
+
+    def set_key_state(self, state: KeyState | None) -> None:
+        """Set the Key State; TypeError for anything but a ``KeyState`` or
+        None. If it changes, publishes ``KeyStateChanged`` and clears this View's Pending
+        input, so a command that changes state and pends arguments does it
+        in that order. It is runtime, not configuration, so agents may set it.
+        """
+        ...
+
+
+class Mode(StrEnum):
+    """How a Container arranges its children."""
+
+    SPLIT_H = "split-h"  # side by side
+    SPLIT_V = "split-v"  # one above the other
+    TABBED = "tabbed"  # only the focused child is shown, under one row of tabs
+    STACKED = "stacked"  # only the focused child is shown, under one title row per child
+
+
+class Direction(StrEnum):
+    LEFT = "left"
+    RIGHT = "right"
+    UP = "up"
+    DOWN = "down"
+
+
+@dataclass(frozen=True, slots=True)
+class Cells:
+    """A fixed size in Cells along the Container's axis."""
+
+    n: int
+
+
+@dataclass(frozen=True, slots=True)
+class Share:
+    """A share of the space left after fixed sizes, by weight."""
+
+    weight: float = 1.0
+
+
+type Size = Cells | Share
+
+
+@dataclass(frozen=True, slots=True)
+class Leaf:
+    view: ViewId
+
+
+@dataclass(frozen=True, slots=True)
+class Container:
+    """Has at least one child. ``sizes`` has one entry per child and is
+    ignored in TABBED and STACKED modes. ``focused`` is the index of the
+    child that was focused last, which is the one shown in those modes.
+    """
+
+    mode: Mode
+    children: tuple[LayoutNode, ...]
+    sizes: tuple[Size, ...]
+    focused: int = 0
+
+
+type LayoutNode = Leaf | Container
+
+
+class Corner(StrEnum):
+    TOP_LEFT = "top-left"
+    TOP_RIGHT = "top-right"
+    BOTTOM_LEFT = "bottom-left"
+    BOTTOM_RIGHT = "bottom-right"
+
+
+@dataclass(frozen=True, slots=True)
+class AtCorner:
+    """In a corner of ``view``'s text area, or of the whole screen above
+    the Echo Area when ``view`` is None.
+    """
+
+    corner: Corner
+    view: ViewId | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AtCenter:
+    """Centred on ``view``'s text area, or on the whole screen above the
+    Echo Area when ``view`` is None.
+    """
+
+    view: ViewId | None = None
+
+
+type Anchor = AtCorner | AtCenter
+
+type Extent = int | float
+"""A fixed float size: a number of cells (an ``int`` >= 1), or a fraction
+in (0, 1] (a ``float``) of the anchor's base, which is the anchored View's
+text area for ``AtCorner`` and ``AtCenter`` with a ``view``, and the screen
+otherwise. Always clamped to the screen; a fraction is at least one cell.
+"""
+
+
+class Layout(Protocol):
+    """One Client's arrangement of Views, modelled on a tiling window
+    manager: a tree of Containers whose leaves are Views, plus Floating
+    Views drawn over it. Every UI element is a View placed in one of the
+    two: a side panel is a fixed-size child of the root, a set of tabs is a
+    TABBED Container, a popup is a float.
+
+    Methods take a View and act on it or on its parent Container, so
+    callers never handle Container identities. The prompt View lives in the
+    Echo Area and isn't part of the tree or the floats. The tree always
+    contains at least one View, and exactly one View (in the tree, floating
+    or the prompt) is active.
+
+    When the screen is too small, ``Share`` children shrink first, then
+    ``Cells`` children. Tab and title rows are drawn by the core from
+    ``core_settings.VIEW_TITLE``.
+    """
+
+    @property
+    def root(self) -> LayoutNode: ...
+
+    @property
+    def active(self) -> View: ...
+
+    def views(self) -> Sequence[View]:
+        """Views in the tree, depth first, in child order, including those
+        hidden behind a tab. Excludes floats.
+        """
+        ...
+
+    def focus(self, view: View) -> None:
+        """Make ``view`` active. Publishes ``ViewFocused``."""
+        ...
+
+    def open(
+        self,
+        buffer: Buffer,
+        *,
+        beside: View | None = None,
+        side: Direction = Direction.RIGHT,
+        size: Size | None = None,
+        focus: bool = True,
+    ) -> View:
+        """Open a new View of ``buffer`` in the tree, on ``side`` of ``beside``.
+
+        - If ``beside``'s Container already runs along that axis (SPLIT_H or
+          TABBED for LEFT/RIGHT, SPLIT_V or STACKED for UP/DOWN), the new
+          View becomes its sibling.
+        - Otherwise ``beside`` is wrapped in a new SPLIT_H or SPLIT_V
+          Container together with the new View.
+        - ``beside=None`` places it at that edge of the whole tree, which is
+          how a docked panel is made.
+
+        ``size`` defaults to an equal ``Share``. Raises ValueError if
+        ``beside`` is a float or isn't in this Layout.
+        """
+        ...
+
+    def split(self, view: View, side: Direction = Direction.RIGHT, *, focus: bool = True) -> View:
+        """``open`` the same Buffer beside ``view``, with a copy of its
+        Selections. Raises like ``open``.
+        """
+        ...
+
+    def set_mode(self, view: View, mode: Mode) -> None:
+        """Change how ``view``'s parent Container arranges its children. A
+        View that is the whole tree is first wrapped in a Container.
+        """
+        ...
+
+    def resize(self, view: View, size: Size) -> None:
+        """Set ``view``'s size within its parent Container. Raises
+        ValueError for a float, or when the parent is TABBED or STACKED.
+        """
+        ...
+
+    def neighbor(self, view: View, direction: Direction) -> View | None:
+        """The View that focus would move to from ``view`` in that
+        direction, or None at the edge. In TABBED and STACKED Containers
+        this steps through the tabs. From a float, in any direction, it is
+        the most recently active View in the tree: floats are reached by
+        opening them with ``focus``, not by moving.
+        """
+        ...
+
+    def move(self, view: View, direction: Direction) -> None:
+        """Move ``view`` one step in that direction: past a sibling, or out
+        of its Container into the parent when it is at the edge. Containers
+        left with one child collapse. Does nothing at the edge of the tree.
+        """
+        ...
+
+    def float(
+        self,
+        buffer: Buffer,
+        anchor: Anchor,
+        *,
+        width: Extent | None = None,
+        height: Extent | None = None,
+        max_width: int | None = None,
+        max_height: int | None = None,
+        face: Face = "float",
+        focus: bool = False,
+    ) -> View:
+        """Float ``buffer`` over the Container tree, and return its Floating View.
+
+        A float is identified by its Buffer: if a float of this Layout
+        already shows ``buffer`` (the top-most, if ``View.show`` gave two
+        floats the same Buffer), it is moved and resized to these arguments
+        and kept in its place in the drawing order. Otherwise a new float
+        opens. So callers keep the Buffer, not the View, and call ``float``
+        whenever they want it shown. To dismiss it, close the Buffer, or
+        ``close`` the View.
+
+        - It is an ordinary View (Selections, Scope, Decoration Layers) with
+          no mode line.
+        - Each axis is sized one of two ways. A fixed ``width`` / ``height``
+          (an ``Extent``) keeps that size whatever the content. Otherwise it
+          is as large as its Buffer's content, up to ``max_width`` /
+          ``max_height`` (default: the screen), and resizes as the content
+          changes. With an Embed set on it, it is as large as allowed.
+        - ``face`` is its base face, so its background can differ from the
+          text beneath.
+        - Later floats are drawn over earlier ones.
+        - With ``focus`` it becomes active and receives keys; otherwise the
+          active View doesn't change.
+
+        Visibility: an open float is drawn whenever the View it is anchored
+        to is. While that View is hidden behind a tab, the float is hidden
+        too, and it comes back with it.
+
+        Lifetime: it closes when its Buffer closes, when the View it is
+        anchored to closes, when the owner that first floated it goes away
+        (see ``Registrar``), or when the Client detaches.
+
+        Raises ValueError for a closed Buffer, a maximum or a cell count
+        less than 1, a fraction outside (0, 1], both a size and a maximum
+        for one axis, or an anchor naming a View that isn't in this Layout.
+        """
+        ...
+
+    def floats(self) -> Sequence[View]:
+        """Floating Views, bottom-most first."""
+        ...
+
+    def close(self, view: View) -> None:
+        """Remove ``view``. In the tree, Containers left with one child collapse.
+        If the closed View was active, the most recently active View in the
+        tree becomes active.
+
+        Raises ValueError when ``view`` is the only View in the tree or is
+        the prompt View.
+        """
+        ...

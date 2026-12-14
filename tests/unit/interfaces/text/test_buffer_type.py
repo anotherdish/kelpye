@@ -1,9 +1,9 @@
-"""BufferType values (pye.interfaces.text.buffer_type)."""
+"""BufferType values (kelpye.interfaces.text.buffer_type)."""
 
 import pytest
 
-from pye.interfaces.config.scope import ScopeKind, ScopeRef
-from pye.interfaces.text.buffer_type import (
+from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
+from kelpye.interfaces.text.buffer_type import (
     CORE_TYPES,
     MAX_TYPE_DEPTH,
     MAX_TYPE_LABEL,

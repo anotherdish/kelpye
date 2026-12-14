@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import random
 
-from pye_core_plugins.file_sync.implementations.merge import Kind, lines, merge3, resolve
+from kelpye_core_plugins.file_sync.implementations.merge import Kind, lines, merge3, resolve
 
 BASE = "a\nb\nc\nd\ne\n"
 

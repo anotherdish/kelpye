@@ -10,11 +10,11 @@ from typing import Any, ClassVar
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER, Provenance, ScopeKind
-from pye.interfaces.config.settings import Setting
-from pye.interfaces.core_settings import FONT_SIZE
-from pye.interfaces.runtime.events import SettingChanged
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.config.scope import DEFAULT, USER, Provenance, ScopeKind
+from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.core_settings import FONT_SIZE
+from kelpye.interfaces.runtime.events import SettingChanged
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from tests.unit.interfaces.harness import async_test, core, file, logged, register, view, workspace
 
 SIZE = Setting("t.size", int, 1, "A test Setting.")
@@ -265,7 +265,7 @@ async def test_declarations_removed_with_declaring_plugin() -> None:
 @pytest.mark.security
 @async_test
 async def test_an_agent_session_cannot_set_or_unset_a_setting_value():
-    from pye.interfaces.config.settings import ConfigurationRefused
+    from kelpye.interfaces.config.settings import ConfigurationRefused
 
     async with core(declare, attach=False) as (api, _):
         session = api.child("session-1", label="Agent", agent_session=True)
@@ -368,7 +368,7 @@ async def test_update_raises_like_set_for_an_undeclared_setting() -> None:
 @pytest.mark.security
 @async_test
 async def test_an_agent_session_cannot_update_a_setting_value() -> None:
-    from pye.interfaces.config.settings import ConfigurationRefused
+    from kelpye.interfaces.config.settings import ConfigurationRefused
 
     async with core(declare_tables, attach=False) as (api, _):
         session = api.child("session-1", label="Agent", agent_session=True)

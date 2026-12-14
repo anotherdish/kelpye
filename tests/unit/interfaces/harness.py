@@ -6,7 +6,7 @@ the ``UserApi`` it was given and a Client ``Session``. No bundled Plugin is
 loaded, so tests register the commands and Keymaps they need (see
 ``editing``).
 
-With ``PYE_WIRE=socket`` in the environment, every Client attaches through
+With ``KELPYE_WIRE=socket`` in the environment, every Client attaches through
 the wire instead: the core is served on a Unix socket (``serve``) and
 reached with ``connect``, while ``UserApi`` stays in process. The same
 tests then check that the wire changes nothing a Client can see. Agent
@@ -26,17 +26,17 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, ClassVar
 
-from pye.interfaces.core_settings import AGENT_SCOPES
-from pye.interfaces.hosts.location import Location
-from pye.interfaces.runtime.agent import AgentAttached, AgentTool, ToolContext
-from pye.interfaces.runtime.agent_scopes import Policy
-from pye.interfaces.runtime.command import CommandContext, command, mark_of
-from pye.interfaces.runtime.events import Event, EventRecord
-from pye.interfaces.runtime.plugin import PluginApi, UserApi
-from pye.interfaces.text.buffer import Buffer
-from pye.interfaces.text.text import Position, Range, TextEdit
-from pye.interfaces.ui.agent import AgentChannel, AgentHello, JsonObject, Peer, ToolResult
-from pye.interfaces.ui.client import (
+from kelpye.interfaces.core_settings import AGENT_SCOPES
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.agent import AgentAttached, AgentTool, ToolContext
+from kelpye.interfaces.runtime.agent_scopes import Policy
+from kelpye.interfaces.runtime.command import CommandContext, command, mark_of
+from kelpye.interfaces.runtime.events import Event, EventRecord
+from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
+from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.agent import AgentChannel, AgentHello, JsonObject, Peer, ToolResult
+from kelpye.interfaces.ui.client import (
     PROTOCOL_VERSION,
     ClientInput,
     Clipboard,
@@ -52,8 +52,8 @@ from pye.interfaces.ui.client import (
     serve,
     start_core,
 )
-from pye.interfaces.ui.keymap import Key, KeyBind, parse_keys
-from pye.interfaces.ui.view import View, ViewId
+from kelpye.interfaces.ui.keymap import Key, KeyBind, parse_keys
+from kelpye.interfaces.ui.view import View, ViewId
 
 HELLO = Hello(
     protocol_version=PROTOCOL_VERSION,
@@ -66,9 +66,9 @@ HELLO = Hello(
 
 TIMEOUT = 10
 
-WIRE = os.environ.get("PYE_WIRE", "")
+WIRE = os.environ.get("KELPYE_WIRE", "")
 if WIRE not in ("", "socket"):
-    raise RuntimeError(f"PYE_WIRE must be unset or 'socket', not {WIRE!r}")
+    raise RuntimeError(f"KELPYE_WIRE must be unset or 'socket', not {WIRE!r}")
 
 _client_cores: dict[int, Core] = {}
 
@@ -207,7 +207,7 @@ async def _clients_core(c: Core) -> AsyncIterator[Core]:
     if not WIRE:
         yield c
         return
-    directory = tempfile.mkdtemp(prefix="pye-", dir="/tmp")  # short, for sun_path
+    directory = tempfile.mkdtemp(prefix="kelpye-", dir="/tmp")  # short, for sun_path
     try:
         server = await serve(c, Path(directory) / "core.sock")
         try:
@@ -309,13 +309,13 @@ def file(tmp_path: Path, name: str, text: str | bytes = "") -> Location:
 
 def workspace(tmp_path: Path, settings_toml: str = "", *, marker: str = ".git") -> Path:
     """A Workspace root under ``tmp_path`` with ``marker`` and, if given,
-    ``.pye/settings.toml``. Returns the root directory.
+    ``.kelpye/settings.toml``. Returns the root directory.
     """
     root = tmp_path / "ws"
     (root / marker).mkdir(parents=True, exist_ok=True)
     if settings_toml:
-        (root / ".pye").mkdir(exist_ok=True)
-        (root / ".pye" / "settings.toml").write_text(settings_toml, encoding="utf-8")
+        (root / ".kelpye").mkdir(exist_ok=True)
+        (root / ".kelpye" / "settings.toml").write_text(settings_toml, encoding="utf-8")
     return root
 
 
@@ -468,6 +468,6 @@ def no_installed_plugins(monkeypatch: Any) -> None:
     real = importlib.metadata.entry_points
 
     def entry_points(**kw: Any) -> Any:
-        return importlib.metadata.EntryPoints([]) if kw.get("group") == "pye.plugins" else real(**kw)
+        return importlib.metadata.EntryPoints([]) if kw.get("group") == "kelpye.plugins" else real(**kw)
 
     monkeypatch.setattr(importlib.metadata, "entry_points", entry_points)

@@ -12,9 +12,9 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.hosts.location import LOCAL, Location
-from pye.interfaces.hosts.workspace import Workspace
-from pye_core_plugins.findandpick.implementations.search import (
+from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye_core_plugins.findandpick.implementations.search import (
     GIT_ENV,
     Hit,
     ProgramMissing,

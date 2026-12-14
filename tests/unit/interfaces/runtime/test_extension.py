@@ -13,18 +13,18 @@ from typing import Any, ClassVar
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER, ScopeKind
-from pye.interfaces.config.settings import Setting
-from pye.interfaces.runtime.events import (
+from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeKind
+from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.runtime.events import (
     ExtensionAttached,
     ExtensionDetached,
     SettingChanged,
 )
-from pye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.text.buffer import Buffer
-from pye.interfaces.ui.keymap import Bound, KeyBind, Unbound, parse_keys
-from pye.interfaces.ui.view import View
+from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.ui.keymap import Bound, KeyBind, Unbound, parse_keys
+from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import async_test, core, file, logged, register, view
 
 GLOBAL = (USER, DEFAULT)

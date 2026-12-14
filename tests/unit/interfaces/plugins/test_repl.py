@@ -17,8 +17,8 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.core_settings import AGENT_SCOPES
-from pye.interfaces.plugins.repl import (
+from kelpye.interfaces.core_settings import AGENT_SCOPES
+from kelpye.interfaces.plugins.repl import (
     BINDINGS,
     CONSOLE,
     CONSOLE_KEYS,
@@ -31,16 +31,16 @@ from pye.interfaces.plugins.repl import (
     PLUGIN,
     REPL,
 )
-from pye.interfaces.runtime.agent import AgentTool
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.runtime.python import EvaluationFinished, EvaluationStarted
-from pye.interfaces.text.buffer import Buffer
-from pye.interfaces.text.selection import Selection, SelectionSet
-from pye.interfaces.text.text import Position
-from pye.interfaces.ui.agent import AgentChannel, ImageContent, TextContent, ToolResult
-from pye.interfaces.ui.embed import EmbedInstance, EmbedKind
-from pye.interfaces.ui.keymap import Bound, Key, parse_keys
-from pye.interfaces.ui.view import View
+from kelpye.interfaces.runtime.agent import AgentTool
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.runtime.python import EvaluationFinished, EvaluationStarted
+from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.selection import Selection, SelectionSet
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.agent import AgentChannel, ImageContent, TextContent, ToolResult
+from kelpye.interfaces.ui.embed import EmbedInstance, EmbedKind
+from kelpye.interfaces.ui.keymap import Bound, Key, parse_keys
+from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import (
     HELLO,
     Driver,
@@ -58,7 +58,7 @@ from tests.unit.interfaces.harness import (
 )
 from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import client, until
-from pye.interfaces.plugins.evil import NORMAL
+from kelpye.interfaces.plugins.evil import NORMAL
 
 EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind))
 
@@ -83,7 +83,7 @@ def state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 @pytest.fixture
 def repl() -> type[Plugin]:
     """The bundled Plugin class, as ``init.py`` imports it."""
-    from pye_core_plugins import ReplPlugin  # type: ignore[attr-defined]
+    from kelpye_core_plugins import ReplPlugin  # type: ignore[attr-defined]
 
     return ReplPlugin  # type: ignore[no-any-return]
 

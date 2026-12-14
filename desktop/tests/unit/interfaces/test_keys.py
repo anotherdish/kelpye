@@ -6,9 +6,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pye.desktop.interfaces.keys import NAMED_KEYS, KeyPress, translate
-from pye.interfaces.ui.client import TextInput
-from pye.interfaces.ui.keymap import Key, KeyChord, Mod, parse_keys
+from kelpye.desktop.interfaces.keys import NAMED_KEYS, KeyPress, translate
+from kelpye.interfaces.ui.client import TextInput
+from kelpye.interfaces.ui.keymap import Key, KeyChord, Mod, parse_keys
 
 S, C, M, SUPER = Mod.SHIFT, Mod.CTRL, Mod.META, Mod.SUPER
 

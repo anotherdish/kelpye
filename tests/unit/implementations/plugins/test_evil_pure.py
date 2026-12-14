@@ -5,15 +5,15 @@ from __future__ import annotations
 
 import pytest
 
-from pye.implementations.core.implementations.storage.lines import LinesStorage
-from pye_core_plugins.evil.implementations import ex, keymaps
-from pye_core_plugins.evil.implementations import motions as m
-from pye_core_plugins.evil.implementations.registers import Registers
-from pye.interfaces.plugins.evil import MotionKind, RegisterValue
-from pye.interfaces.text.selection import Selection
-from pye.interfaces.text.text import Position as P
-from pye.interfaces.text.text import Range, Text
-from pye.interfaces.ui.keymap import parse_keys
+from kelpye.implementations.core.implementations.storage.lines import LinesStorage
+from kelpye_core_plugins.evil.implementations import ex, keymaps
+from kelpye_core_plugins.evil.implementations import motions as m
+from kelpye_core_plugins.evil.implementations.registers import Registers
+from kelpye.interfaces.plugins.evil import MotionKind, RegisterValue
+from kelpye.interfaces.text.selection import Selection
+from kelpye.interfaces.text.text import Position as P
+from kelpye.interfaces.text.text import Range, Text
+from kelpye.interfaces.ui.keymap import parse_keys
 from tests.unit.interfaces.harness import async_test, core
 
 

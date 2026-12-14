@@ -86,7 +86,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pye-native"
+name = "kelpye-native"
 version = "0.1.0"
 dependencies = [
  "prost",

@@ -9,10 +9,10 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.agent import TextContent, ToolResult
-from pye.interfaces.text.buffer_type import SPECIAL
-from pye.interfaces.ui.keymap import Bound, parse_keys
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.agent import TextContent, ToolResult
+from kelpye.interfaces.text.buffer_type import SPECIAL
+from kelpye.interfaces.ui.keymap import Bound, parse_keys
 from tests.unit.interfaces.harness import agent, allow_agents, async_test, core
 from tests.unit.interfaces.ui.test_read_embed import PNG
 

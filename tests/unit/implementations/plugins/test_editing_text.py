@@ -8,12 +8,12 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pye.implementations.core.implementations.storage.lines import LinesStorage
-from pye_core_plugins.editing.implementations import search
-from pye_core_plugins.editing.implementations.text import col_at, display_col, move, text_object, word_at
-from pye.interfaces.plugins.editing import CannotMove, TextObject, Unit
-from pye.interfaces.text.text import Position as P
-from pye.interfaces.text.text import Range, Text
+from kelpye.implementations.core.implementations.storage.lines import LinesStorage
+from kelpye_core_plugins.editing.implementations import search
+from kelpye_core_plugins.editing.implementations.text import col_at, display_col, move, text_object, word_at
+from kelpye.interfaces.plugins.editing import CannotMove, TextObject, Unit
+from kelpye.interfaces.text.text import Position as P
+from kelpye.interfaces.text.text import Range, Text
 
 
 def t(s: str) -> Text:

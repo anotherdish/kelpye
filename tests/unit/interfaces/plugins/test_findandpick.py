@@ -13,9 +13,9 @@ from typing import ClassVar
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER
-from pye.interfaces.hosts.location import LOCAL, Location
-from pye.interfaces.plugins.findandpick import (
+from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.plugins.findandpick import (
     Entry,
     FindContext,
     KeyTable,
@@ -27,11 +27,11 @@ from pye.interfaces.plugins.findandpick import (
     go_to,
     keys_field,
 )
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.text.text import Position
-from pye.interfaces.ui.keymap import Bound, parse_keys
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.keymap import Bound, parse_keys
 from tests.unit.interfaces.harness import async_test, core, edit, file, view
-from pye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import KeyState
 
 INSERT = KeyState("insert")
 NORMAL = KeyState("normal")

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.ui.agent import MAX_JSON_DEPTH, Json, check_args, check_schema
+from kelpye.interfaces.ui.agent import MAX_JSON_DEPTH, Json, check_args, check_schema
 
 SCHEMA: dict[str, Json] = {
     "type": "object",

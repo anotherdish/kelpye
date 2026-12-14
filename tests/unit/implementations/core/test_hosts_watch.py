@@ -7,10 +7,10 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from pye.implementations.core import hosts
-from pye.implementations.core.hosts import LocalHost
-from pye.interfaces.hosts.host import ChangeKind, FsChange
-from pye.interfaces.runtime.events import FileChangedOnDisk
+from kelpye.implementations.core import hosts
+from kelpye.implementations.core.hosts import LocalHost
+from kelpye.interfaces.hosts.host import ChangeKind, FsChange
+from kelpye.interfaces.runtime.events import FileChangedOnDisk
 from tests.unit.interfaces.harness import async_test, core, file, logged
 from tests.unit.interfaces.ui.ui_helpers import until
 
@@ -70,7 +70,7 @@ async def test_an_outside_change_to_an_open_buffers_file_is_published(tmp_path: 
 
 
 @async_test
-async def test_pyes_own_save_is_not_published(tmp_path: Path) -> None:
+async def test_kelpyes_own_save_is_not_published(tmp_path: Path) -> None:
     loc = file(tmp_path, "a.txt", "a\n")
     async with core() as (api, _):
         b = await api.buffers.open(loc)

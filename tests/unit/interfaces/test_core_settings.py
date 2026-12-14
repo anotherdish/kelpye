@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces import core_settings as cs
-from pye.interfaces.config.scope import DEFAULT, USER
-from pye.interfaces.config.settings import Setting
-from pye.interfaces.ui.style import Style
+from kelpye.interfaces import core_settings as cs
+from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.ui.style import Style
 from tests.unit.interfaces.harness import async_test, core
 
 ALL: list[Setting[Any]] = [v for v in vars(cs).values() if isinstance(v, Setting)]

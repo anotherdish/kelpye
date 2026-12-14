@@ -12,10 +12,10 @@ from typing import Annotated, Any, ClassVar
 
 import pytest
 
-from pye.interfaces.runtime.agent import STOP_COMMAND, AgentDetached, AgentTool, ToolContext, tool_spec
-from pye.interfaces.runtime.command import Ask
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.ui.agent import (
+from kelpye.interfaces.runtime.agent import STOP_COMMAND, AgentDetached, AgentTool, ToolContext, tool_spec
+from kelpye.interfaces.runtime.command import Ask
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.ui.agent import (
     MAX_CALLS,
     MAX_RESULT_BYTES,
     AgentChannel,
@@ -26,7 +26,7 @@ from pye.interfaces.ui.agent import (
     ToolsChanged,
     ToolSpec,
 )
-from pye.interfaces.ui.client import Exit
+from kelpye.interfaces.ui.client import Exit
 from tests.unit.interfaces.harness import (
     Driver,
     EchoTool,
@@ -165,7 +165,7 @@ def no_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
     real = importlib.metadata.entry_points
 
     def entry_points(**kw: Any) -> Any:
-        return importlib.metadata.EntryPoints([]) if kw.get("group") == "pye.plugins" else real(**kw)
+        return importlib.metadata.EntryPoints([]) if kw.get("group") == "kelpye.plugins" else real(**kw)
 
     monkeypatch.setattr(importlib.metadata, "entry_points", entry_points)
 

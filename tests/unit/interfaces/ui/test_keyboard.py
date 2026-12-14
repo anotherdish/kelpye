@@ -11,16 +11,16 @@ import zlib
 
 import pytest
 
-from pye.interfaces.config.settings import ConfigurationRefused
-from pye.interfaces.runtime.command import CommandContext, Unattended, command
-from pye.interfaces.runtime.events import CommandFailed, CommandInvoked, KeyInput, KeyPending
-from pye.interfaces.ui.client import Mouse, MouseKind, TextInput
-from pye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Image, Page
-from pye.interfaces.ui.keymap import MAX_FEED, MAX_TRANSIENT_DEPTH, Key, KeyBind, KeyChord, Pending, parse_keys
-from pye.interfaces.ui.view import ViewId
+from kelpye.interfaces.config.settings import ConfigurationRefused
+from kelpye.interfaces.runtime.command import CommandContext, Unattended, command
+from kelpye.interfaces.runtime.events import CommandFailed, CommandInvoked, KeyInput, KeyPending
+from kelpye.interfaces.ui.client import Mouse, MouseKind, TextInput
+from kelpye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Image, Page
+from kelpye.interfaces.ui.keymap import MAX_FEED, MAX_TRANSIENT_DEPTH, Key, KeyBind, KeyChord, Pending, parse_keys
+from kelpye.interfaces.ui.view import ViewId
 from tests.unit.interfaces.harness import HELLO, allow_agents, async_test, core, editing, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, recorder, start_prompt, until
-from pye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import KeyState
 
 INSERT = KeyState("insert")
 NORMAL = KeyState("normal")

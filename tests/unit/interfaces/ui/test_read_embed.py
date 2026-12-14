@@ -14,15 +14,15 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.client import (
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.client import (
     CAPTURE_SECONDS,
     MAX_CAPTURE_IMAGE_BYTES,
     MAX_CAPTURE_TEXT_BYTES,
     EmbedCapture,
     EmbedCaptured,
 )
-from pye.interfaces.ui.embed import (
+from kelpye.interfaces.ui.embed import (
     Asset,
     Browser,
     EmbedId,
@@ -33,7 +33,7 @@ from pye.interfaces.ui.embed import (
     Page,
     Screencast,
 )
-from pye.interfaces.ui.view import View
+from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import until
 

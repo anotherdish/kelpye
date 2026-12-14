@@ -1,4 +1,4 @@
-from pye.implementations.core.implementations.codec.utf8 import Utf8Codec
+from kelpye.implementations.core.implementations.codec.utf8 import Utf8Codec
 from tests.unit.implementations.core.interfaces.codec_contract import CodecContract
 
 

@@ -3,10 +3,10 @@ one: pure functions of the Evaluation."""
 
 from __future__ import annotations
 
-from pye.interfaces.runtime.python import Display, Evaluation, Failure, Result, Stream
-from pye.interfaces.ui.embed import Image, Page
-from pye_core_plugins.repl.implementations.render import block
-from pye_core_plugins.repl.implementations.tools import eval_result
+from kelpye.interfaces.runtime.python import Display, Evaluation, Failure, Result, Stream
+from kelpye.interfaces.ui.embed import Image, Page
+from kelpye_core_plugins.repl.implementations.render import block
+from kelpye_core_plugins.repl.implementations.tools import eval_result
 from tests.unit.interfaces.ui.test_read_embed import PNG
 
 

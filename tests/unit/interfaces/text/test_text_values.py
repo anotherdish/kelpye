@@ -1,8 +1,8 @@
-"""Position, Range and TextEdit (pye.interfaces.text.text)."""
+"""Position, Range and TextEdit (kelpye.interfaces.text.text)."""
 
 import pytest
 
-from pye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.text.text import Position, Range, TextEdit
 
 P = Position
 

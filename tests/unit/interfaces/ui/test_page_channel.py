@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from pye.interfaces.ui.embed import Asset, Page, PageHandler
+from kelpye.interfaces.ui.embed import Asset, Page, PageHandler
 from tests.unit.interfaces.harness import async_test, core
 
 

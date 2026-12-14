@@ -1,9 +1,9 @@
-"""``@command`` and ``mark_of`` (pye.interfaces.runtime.command)."""
+"""``@command`` and ``mark_of`` (kelpye.interfaces.runtime.command)."""
 
 import pytest
 
-from pye.interfaces.runtime.agent_scopes import MAX_CONSEQUENCE
-from pye.interfaces.runtime.command import CommandMark, command, mark_of
+from kelpye.interfaces.runtime.agent_scopes import MAX_CONSEQUENCE
+from kelpye.interfaces.runtime.command import CommandMark, command, mark_of
 
 
 def test_name_defaults_to_dashed_fn_name() -> None:

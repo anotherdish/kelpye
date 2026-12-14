@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.runtime.plugin import UserApi
 from tests.unit.interfaces.harness import async_test, core
 
 

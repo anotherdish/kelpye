@@ -10,14 +10,14 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from pye.interfaces.hosts.host import (
+from kelpye.interfaces.hosts.host import (
     DirEntry,
     FileKind,
     FileStat,
     FileTooLarge,
     HostError,
 )
-from pye.interfaces.hosts.location import LOCAL, HostId
+from kelpye.interfaces.hosts.location import LOCAL, HostId
 
 P = PurePosixPath
 

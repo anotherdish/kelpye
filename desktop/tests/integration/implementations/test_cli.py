@@ -1,4 +1,4 @@
-"""``pye`` end to end: a window process, the core it starts, and a clean exit
+"""``kelpye`` end to end: a window process, the core it starts, and a clean exit
 (desktop implementations/cli.py). Runs on Qt's offscreen platform.
 """
 
@@ -26,9 +26,9 @@ def env(tmp: Path) -> dict[str, str]:
     return e
 
 
-def pye(tmp: Path, *args: str) -> subprocess.Popen[str]:
+def kelpye(tmp: Path, *args: str) -> subprocess.Popen[str]:
     return subprocess.Popen(
-        [sys.executable, "-m", "pye.desktop.implementations.cli", *args], cwd=tmp, env=env(tmp),
+        [sys.executable, "-m", "kelpye.desktop.implementations.cli", *args], cwd=tmp, env=env(tmp),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
     )
 
@@ -48,14 +48,14 @@ def wait_for(pred, timeout: float = TIMEOUT) -> None:  # type: ignore[no-untyped
 
 def test_opens_a_window_paints_a_frame_and_exits_with_its_core(tmp_path: Path) -> None:
     (tmp_path / "notes.txt").write_text("hello from a file\n")
-    socket = tmp_path / "run" / "pye" / "core.sock"
+    socket = tmp_path / "run" / "kelpye" / "core.sock"
     profile = tmp_path / "spans.jsonl"
-    p = pye(tmp_path, "--socket", str(socket), "--profile", str(profile), "notes.txt")
+    p = kelpye(tmp_path, "--socket", str(socket), "--profile", str(profile), "notes.txt")
     try:
         wait_for(lambda: any(s["name"] == "client.paint" for s in spans(profile)))
         paint = next(s for s in spans(profile) if s["name"] == "client.paint")
-        assert paint["attributes"]["pye.owner"] == "desktop"  # type: ignore[index]
-        assert paint["attributes"]["pye.frame"] >= 1  # type: ignore[index]
+        assert paint["attributes"]["kelpye.owner"] == "desktop"  # type: ignore[index]
+        assert paint["attributes"]["kelpye.frame"] >= 1  # type: ignore[index]
         assert any(s["name"] == "client.connect" for s in spans(profile))
         assert profile.stat().st_mode & 0o777 == 0o600
         assert socket.exists()
@@ -63,7 +63,7 @@ def test_opens_a_window_paints_a_frame_and_exits_with_its_core(tmp_path: Path) -
         out, err = p.communicate(timeout=TIMEOUT)
         assert p.returncode == 0, err
         wait_for(lambda: not socket.exists())
-        log = tmp_path / "state" / "pye" / "core.log"
+        log = tmp_path / "state" / "kelpye" / "core.log"
         assert log.stat().st_mode & 0o777 == 0o600
     finally:
         if p.poll() is None:
@@ -74,13 +74,13 @@ def test_no_core_is_exit_status_1(tmp_path: Path) -> None:
     bad = tmp_path / "shared"
     bad.mkdir(mode=0o777)
     os.chmod(bad, 0o777)
-    p = pye(tmp_path, "--socket", str(bad / "core.sock"))
+    p = kelpye(tmp_path, "--socket", str(bad / "core.sock"))
     out, err = p.communicate(timeout=TIMEOUT)
-    assert p.returncode == 1 and "pye:" in err
+    assert p.returncode == 1 and "kelpye:" in err
 
 
 @pytest.mark.parametrize("args", [["--nope"], [f"f{i}" for i in range(65)], ["a" * 5000]])
 def test_bad_arguments_are_exit_status_2(tmp_path: Path, args: list[str]) -> None:
-    p = pye(tmp_path, *args)
+    p = kelpye(tmp_path, *args)
     p.communicate(timeout=TIMEOUT)
     assert p.returncode == 2

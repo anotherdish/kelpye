@@ -1,4 +1,4 @@
-from pye.implementations.core.implementations.storage.lines import LinesStorage
+from kelpye.implementations.core.implementations.storage.lines import LinesStorage
 from tests.unit.implementations.core.interfaces.storage_contract import (
     TextStorageContract,
     TextStorageSnapshotContract,

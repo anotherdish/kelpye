@@ -8,12 +8,12 @@ import asyncio
 
 import pytest
 
-from pye.implementations.core import browser_asks
-from pye.implementations.core.browser_asks import safe_file_name, safe_origin
-from pye.implementations.core.prompt import Preempted
-from pye.interfaces.ui.client import BrowserAnswer, BrowserAsk, BrowserAskKind
-from pye.interfaces.ui.embed import Browser
-from pye.interfaces.ui.prompt import Candidate
+from kelpye.implementations.core import browser_asks
+from kelpye.implementations.core.browser_asks import safe_file_name, safe_origin
+from kelpye.implementations.core.prompt import Preempted
+from kelpye.interfaces.ui.client import BrowserAnswer, BrowserAsk, BrowserAskKind
+from kelpye.interfaces.ui.embed import Browser
+from kelpye.interfaces.ui.prompt import Candidate
 from tests.unit.implementations.core.presentation_helpers import client
 from tests.unit.interfaces.harness import async_test, editing, view
 

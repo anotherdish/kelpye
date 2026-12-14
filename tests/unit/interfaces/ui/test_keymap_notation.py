@@ -1,10 +1,10 @@
-"""KeyChord, parse_keys and format_keys (pye.interfaces.ui.keymap)."""
+"""KeyChord, parse_keys and format_keys (kelpye.interfaces.ui.keymap)."""
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pye.interfaces.ui.keymap import KeyChord, Mod, format_keys, parse_keys
+from kelpye.interfaces.ui.keymap import KeyChord, Mod, format_keys, parse_keys
 
 K = KeyChord
 

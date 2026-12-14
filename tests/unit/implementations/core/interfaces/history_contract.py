@@ -2,9 +2,9 @@
 
 from abc import ABC, abstractmethod
 
-from pye.implementations.core.interfaces.history import UndoHistory
-from pye.interfaces.text.text import Position, Range, TextEdit
-from pye.interfaces.text.undo import EditGroup
+from kelpye.implementations.core.interfaces.history import UndoHistory
+from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.text.undo import EditGroup
 
 ORIGIN = Range(Position(0, 0), Position(0, 0))
 

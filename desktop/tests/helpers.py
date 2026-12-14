@@ -10,9 +10,9 @@ from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
-from pye.desktop.interfaces.launcher import CoreUnavailable
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.client import (
+from kelpye.desktop.interfaces.launcher import CoreUnavailable
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.client import (
     Hello,
     Session,
     start_core,
@@ -28,8 +28,8 @@ from pye.interfaces.ui.client import (
     Run,
     ViewFrame,
 )
-from pye.interfaces.ui.embed import EmbedId
-from pye.interfaces.ui.view import ViewId
+from kelpye.interfaces.ui.embed import EmbedId
+from kelpye.interfaces.ui.view import ViewId
 
 STYLES = (ResolvedStyle("#d4d4d4", "#1e1e1e"), ResolvedStyle("#1e1e1e", "#d4d4d4", bold=True))
 V1, V2, ECHO = ViewId("v1"), ViewId("v2"), ViewId("echo")

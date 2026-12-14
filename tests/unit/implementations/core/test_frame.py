@@ -5,20 +5,20 @@ faces.py). Driven through a Client reading Frames.
 
 from __future__ import annotations
 
-from pye.interfaces.ui.keymap import KeyState
-from pye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import KeyBind
 
 import pytest
 
-from pye.interfaces import core_settings as cs
-from pye.interfaces.text.selection import Selection, SelectionSet
-from pye.interfaces.text.text import Position as P
-from pye.interfaces.text.text import Range
-from pye.interfaces.ui.client import CursorShape, ResolvedStyle
-from pye.interfaces.ui.decoration import EmbedBlock, GutterMark, Placement, Span, VirtualText
-from pye.interfaces.ui.embed import Asset, EmbedInstance, Page
-from pye.interfaces.ui.style import Style, StyledRun
-from pye.interfaces.ui.view import AtCorner, Corner, Direction, Mode
+from kelpye.interfaces import core_settings as cs
+from kelpye.interfaces.text.selection import Selection, SelectionSet
+from kelpye.interfaces.text.text import Position as P
+from kelpye.interfaces.text.text import Range
+from kelpye.interfaces.ui.client import CursorShape, ResolvedStyle
+from kelpye.interfaces.ui.decoration import EmbedBlock, GutterMark, Placement, Span, VirtualText
+from kelpye.interfaces.ui.embed import Asset, EmbedInstance, Page
+from kelpye.interfaces.ui.style import Style, StyledRun
+from kelpye.interfaces.ui.view import AtCorner, Corner, Direction, Mode
 from tests.unit.implementations.core.presentation_helpers import (
     bar_texts,
     client,

@@ -6,7 +6,7 @@ through ``api.profile``, so any conforming implementation passes.
 
 from __future__ import annotations
 
-from pye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.keymap import KeyBind
 
 import asyncio
 from dataclasses import dataclass
@@ -15,15 +15,15 @@ from typing import Annotated
 
 import pytest
 
-from pye.interfaces.core_settings import PROFILE_MAX_SPANS
-from pye.interfaces.hosts.location import LOCAL, Location
-from pye.interfaces.runtime.command import Ask, CommandContext, Invocation, Next, command
-from pye.interfaces.runtime.events import CommandInvoked, Event, EventRecord
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.runtime.trace import CORE_TEXT_ATTRS, SpanRecord
-from pye.interfaces.text.buffer import Buffer
-from pye.interfaces.text.text import Position, Range, TextEdit
-from pye.interfaces.ui.view import View
+from kelpye.interfaces.core_settings import PROFILE_MAX_SPANS
+from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.runtime.command import Ask, CommandContext, Invocation, Next, command
+from kelpye.interfaces.runtime.events import CommandInvoked, Event, EventRecord
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.runtime.trace import CORE_TEXT_ATTRS, SpanRecord
+from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.view import View
 
 from tests.unit.interfaces.runtime.trace_harness import (
     ancestors,
@@ -95,7 +95,7 @@ def test_span_rejects_bad_names_and_attributes_even_while_off() -> None:
                     pass
             with api.span("t.x") as span:
                 with pytest.raises(ValueError):
-                    span.set("pye.owner", 1)
+                    span.set("kelpye.owner", 1)
                 with pytest.raises(ValueError):
                     span.set("Bad Key", 1)
                 with pytest.raises(TypeError):
@@ -178,7 +178,7 @@ def test_command_span_is_owned_by_its_plugin_and_names_its_invocation() -> None:
             [span] = named(api, "command")
             assert span.owner == "user"
             assert span.event == seen[0]
-            assert ("pye.command", "t-mark") in span.attrs
+            assert ("kelpye.command", "t-mark") in span.attrs
             invoked = api.events.get(seen[0])
             assert invoked is not None and isinstance(invoked.event, CommandInvoked)
 
@@ -223,14 +223,14 @@ def test_each_subscription_gets_a_delivery_span_owned_by_its_subscriber() -> Non
             spans = named(api, "event.deliver")
             assert {s.owner for s in spans} == {"user", "user:agent"}
             assert all(s.event == ids[0] for s in spans)
-            assert all(("pye.event.type", f"{Ping.__module__}.{Ping.__qualname__}") in s.attrs for s in spans)
+            assert all(("kelpye.event.type", f"{Ping.__module__}.{Ping.__qualname__}") in s.attrs for s in spans)
 
     run(go())
 
 
 async def _emit_ping(api: UserApi, n: int = 1) -> None:
     """Emit from a command, so delivery happens in the normal drain."""
-    from pye.interfaces.config.scope import DEFAULT, USER
+    from kelpye.interfaces.config.scope import DEFAULT, USER
 
     @command(f"t-ping-{n}")
     def fn() -> None:
@@ -242,7 +242,7 @@ async def _emit_ping(api: UserApi, n: int = 1) -> None:
 
 def test_delivery_spans_follow_causes() -> None:
     async def go() -> None:
-        from pye.interfaces.config.scope import DEFAULT, USER
+        from kelpye.interfaces.config.scope import DEFAULT, USER
 
         pong_cause: list[int | None] = []
 
@@ -386,7 +386,7 @@ def test_engine_calls_are_spanned_with_sizes() -> None:
             api.profile.start()
             await api.commands.run("t-edit")
             [span] = named(api, "engine.storage.apply")
-            assert ("pye.edits", 1) in span.attrs
+            assert ("kelpye.edits", 1) in span.attrs
 
     run(go())
 
@@ -427,7 +427,7 @@ def test_host_io_is_spanned_without_paths(tmp_path: object) -> None:
             api.profile.start()
             await api.buffers.open(Location(LOCAL, PurePosixPath(str(file))))
             spans = named(api, "host.read")
-            assert spans and all(("pye.host", "local") in s.attrs for s in spans)
+            assert spans and all(("kelpye.host", "local") in s.attrs for s in spans)
             assert secret_name not in everything(api)
             assert "hello" not in everything(api)
 
@@ -552,6 +552,6 @@ def _records_are_frozen(record: SpanRecord) -> None:
 
 
 def test_span_record_is_immutable() -> None:
-    from pye.interfaces.runtime.trace import SpanId
+    from kelpye.interfaces.runtime.trace import SpanId
 
     _records_are_frozen(SpanRecord(SpanId(1), None, "t", "user", 0, 1))

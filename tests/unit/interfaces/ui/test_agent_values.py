@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.ui.agent import (
+from kelpye.interfaces.ui.agent import (
     MAX_DESCRIPTION,
     AgentHello,
     ImageContent,
@@ -19,8 +19,8 @@ from pye.interfaces.ui.agent import (
     ToolResult,
     ToolSpec,
 )
-from pye.interfaces.ui.client import PROTOCOL_VERSION
-from pye.interfaces.ui.embed import IMAGE_TYPES
+from kelpye.interfaces.ui.client import PROTOCOL_VERSION
+from kelpye.interfaces.ui.embed import IMAGE_TYPES
 
 SCHEMA: JsonObject = {"type": "object", "properties": {}, "additionalProperties": False}
 

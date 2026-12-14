@@ -1,11 +1,11 @@
 [package]
-name = "pye-native"
+name = "kelpye-native"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 [lib]
-# Imported in Python as pye._native (see [tool.maturin] in pyproject.toml).
+# Imported in Python as kelpye._native (see [tool.maturin] in pyproject.toml).
 name = "_native"
 crate-type = ["cdylib"]
 

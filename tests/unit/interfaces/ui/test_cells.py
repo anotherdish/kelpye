@@ -6,8 +6,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pye.implementations.textsafe import sanitize
-from pye.interfaces.ui.cells import cell_width, graphemes
+from kelpye.implementations.textsafe import sanitize
+from kelpye.interfaces.ui.cells import cell_width, graphemes
 
 
 @pytest.mark.parametrize(

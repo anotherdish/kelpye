@@ -17,8 +17,8 @@ from typing import Any
 
 import pytest
 
-from pye.implementations.wire.framing import frame, read_message
-from pye.interfaces.ui.agent import (
+from kelpye.implementations.wire.framing import frame, read_message
+from kelpye.interfaces.ui.agent import (
     MAX_PENDING_CALLS,
     AgentHello,
     AgentRefused,
@@ -29,8 +29,8 @@ from pye.interfaces.ui.agent import (
     ToolsChanged,
     ToolSpec,
 )
-from pye.interfaces.ui.client import PROTOCOL_VERSION, Exit, Hello, connect, serve
-from pye.v1 import editor_pb2 as pb
+from kelpye.interfaces.ui.client import PROTOCOL_VERSION, Exit, Hello, connect, serve
+from kelpye.v1 import editor_pb2 as pb
 from tests.unit.interfaces.harness import async_test
 
 pytestmark = pytest.mark.security
@@ -103,7 +103,7 @@ class FakeCore:
 
 @asynccontextmanager
 async def served() -> AsyncIterator[tuple[FakeCore, Path]]:
-    d = Path(tempfile.mkdtemp(prefix="pye-", dir="/tmp"))
+    d = Path(tempfile.mkdtemp(prefix="kelpye-", dir="/tmp"))
     core = FakeCore()
     server = await serve(core, d / "core.sock")  # type: ignore[arg-type]
     try:

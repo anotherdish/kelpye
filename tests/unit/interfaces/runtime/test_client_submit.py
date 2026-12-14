@@ -10,12 +10,12 @@ from typing import Annotated, Any
 
 import pytest
 
-from pye.interfaces.runtime.command import Ask, CommandContext, PendingArg
-from pye.interfaces.runtime.events import CommandInvoked
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.client import Key
-from pye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Page
-from pye.interfaces.ui.keymap import KeyBind, Pending, parse_keys
+from kelpye.interfaces.runtime.command import Ask, CommandContext, PendingArg
+from kelpye.interfaces.runtime.events import CommandInvoked
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.client import Key
+from kelpye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Page
+from kelpye.interfaces.ui.keymap import KeyBind, Pending, parse_keys
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, clients_core, core, editing, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
 

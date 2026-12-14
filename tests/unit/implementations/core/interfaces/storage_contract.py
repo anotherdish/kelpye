@@ -9,8 +9,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pye.implementations.core.interfaces.storage import TextStorage
-from pye.interfaces.text.text import Position, Range, Text, TextEdit
+from kelpye.implementations.core.interfaces.storage import TextStorage
+from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
 from tests.unit.interfaces.text.text_contract import CONTRACT, TextContract
 
 P = Position

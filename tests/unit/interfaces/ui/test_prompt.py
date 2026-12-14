@@ -13,11 +13,11 @@ import dataclasses
 
 import pytest
 
-from pye.interfaces.text.buffer_type import PROMPT
-from pye.interfaces.ui.keymap import KeyState
-from pye.interfaces import core_settings
-from pye.interfaces.runtime.command import CommandContext, Unattended, command
-from pye.interfaces.runtime.events import (
+from kelpye.interfaces.text.buffer_type import PROMPT
+from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces import core_settings
+from kelpye.interfaces.runtime.command import CommandContext, Unattended, command
+from kelpye.interfaces.runtime.events import (
     BufferChanged,
     CommandInvoked,
     Event,
@@ -26,9 +26,9 @@ from pye.interfaces.runtime.events import (
     PromptChanged,
     SelectionChanged,
 )
-from pye.interfaces.text.text import Position, Range, TextEdit
-from pye.interfaces.ui.client import TextInput
-from pye.interfaces.ui.prompt import Candidate, Pick, PromptCancelled
+from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.client import TextInput
+from kelpye.interfaces.ui.prompt import Candidate, Pick, PromptCancelled
 from tests.unit.interfaces.harness import async_test, core, editing, logged
 from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt, until
 

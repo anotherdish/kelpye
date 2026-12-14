@@ -1,11 +1,11 @@
-"""map_position, Selection and SelectionSet (pye.interfaces.text.selection)."""
+"""map_position, Selection and SelectionSet (kelpye.interfaces.text.selection)."""
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pye.interfaces.text.selection import Selection, SelectionSet, map_position
-from pye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
+from kelpye.interfaces.text.text import Position, Range, TextEdit
 
 P = Position
 

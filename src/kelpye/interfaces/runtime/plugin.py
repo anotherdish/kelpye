@@ -1,0 +1,356 @@
+"""Plugins and the API they receive (ADR 0002, 0005, 0006).
+
+Plugins are trusted Python code that the user has enabled. They see the
+core only through ``PluginApi`` and the types in ``kelpye.interfaces``.
+
+``kelpye.interfaces`` is a stability contract, not a security boundary: any
+in-process Plugin could reach core internals, which is why Plugins run only
+when the user enables them (ADR 0005). The ``user`` Plugin, the user's own
+``init.py``, is expected to reach in; see ``UserApi``.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+
+from kelpye.interfaces.text.buffer import Buffers
+from kelpye.interfaces.text.buffer_type import BufferType, BufferTypes
+from kelpye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
+from kelpye.interfaces.runtime.events import EventLog
+from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar
+from kelpye.interfaces.runtime.trace import Profile
+from kelpye.interfaces.hosts.host import Host, HostFactory
+from kelpye.interfaces.ui.keymap import KeyResolver
+from kelpye.interfaces.hosts.location import HostId
+from kelpye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
+from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.hosts.workspace import Workspaces
+from kelpye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
+from kelpye.interfaces.ui.view import View, ViewId
+
+if TYPE_CHECKING:
+    from kelpye.interfaces.runtime.agent import AgentSessionInfo
+    from kelpye.interfaces.runtime.agent_scopes import AgentScopes
+    from kelpye.interfaces.runtime.python import PythonShell
+
+
+class PluginApi(Registrar, Protocol):
+    """A Registrar at USER Scope, plus registration and services available
+    only to Plugins.
+    """
+
+    # registration (owned, removed when the Plugin unloads)
+    def register_command(self, fn: Callable[..., Any]) -> None:
+        """Register a function marked with ``@command``. Raises ValueError if
+        it isn't marked, has a parameter named ``unattended`` or ``chosen``, or has an
+        ``Ask`` it can't serve (see ``command.Ask``). The function runs as
+        this Plugin (see ``Commands.run``).
+
+        Registering a name that exists replaces that command: the newest
+        registration wins, and ``CommandSpec.shadows`` holds the one it
+        replaced. Unloading the owner restores the previous one. This is
+        how a user redefines a built-in command.
+        """
+        ...
+
+    def declare_setting(self, setting: Setting[Any]) -> None:
+        """Raises ValueError if the name is taken."""
+        ...
+
+    def register_extension(self, cls: type[Extension]) -> None:
+        """Also declares the Extension's Config Settings (see Extension)."""
+        ...
+
+    def add_rule(self, rule: ActivationRule) -> None: ...
+
+    def register_buffer_type(self, type: BufferType) -> None:
+        """Register ``type``, owned by this Plugin (see
+        ``text/buffer_type.py``). Contributions waiting at it apply now.
+        The same Plugin registering the name again (a Reload) replaces the
+        value: its label, doc and parent, within the same family. Buffers
+        of the type then show the new value.
+
+        Raises ValueError if ``type.parent`` is None or isn't registered,
+        if another Plugin registered the name, if the name is a core
+        type's, or if the name was a type of the other family before.
+        Raises PermissionError for a type descending from another Plugin's
+        owned type.
+        """
+        ...
+
+    def buffer_type_files(self, type: BufferType, *globs: str) -> None:
+        """File Buffers whose file name matches any of ``globs`` take the
+        file type ``type``, matched as ``ActivationRule.files`` matches.
+        ``type`` needn't be registered yet; the rule is skipped until it
+        is; one that turns out to be owned is never chosen. Raises
+        ValueError like ``ActivationRule.files``, and for a type registered
+        as owned.
+        """
+        ...
+
+    @property
+    def buffer_types(self) -> BufferTypes: ...
+
+    def add_middleware(self, middleware: Middleware) -> None: ...
+
+    def add_save_transform(self, fn: SaveTransform, *, order: int = 0) -> None: ...
+
+    def provide_hosts(self, type: str, factory: HostFactory) -> None:
+        """Handle Host configs whose ``type`` is this value, e.g. ``"ssh"``."""
+        ...
+
+    # services
+    @property
+    def commands(self) -> Commands: ...
+
+    @property
+    def buffers(self) -> Buffers: ...
+
+    @property
+    def workspaces(self) -> Workspaces: ...
+
+    @property
+    def events(self) -> EventLog: ...
+
+    @property
+    def keys(self) -> KeyResolver: ...
+
+    @property
+    def profile(self) -> Profile:
+        """Profiling control and results (see ``runtime/trace.py``), read by
+        describe commands and by agents for "what was slow".
+        """
+        ...
+
+    def active_client(self) -> ClientContext | None:
+        """The most recently active Client, or None if none is attached."""
+        ...
+
+    def clients(self) -> Sequence[ClientContext]:
+        """Every attached Client, in attach order."""
+        ...
+
+    def agent_sessions(self) -> Sequence[AgentSessionInfo]:
+        """Every attached Agent Session, in attach order."""
+        ...
+
+    @property
+    def agent_scopes(self) -> AgentScopes:
+        """Every Agent Scope and its configured policy (``runtime/agent_scopes.py``)."""
+        ...
+
+    def grant(self, session: str, scope: str) -> None:
+        """Let the session whose owner is ``session`` use ``scope`` for the
+        rest of the session, as an answer of "for this session" does
+        (``runtime/agent_scopes.py``); ``deny`` still wins. Granting one it holds
+        does nothing. Publishes ``AgentScopeChanged``. Raises, checked in
+        this order, PermissionError when the actor is an Agent Session, and
+        KeyError for an unknown session or a Scope that isn't registered. A
+        command that grants what the user picks asks with ``answerer=USER``
+        (``ui/prompt.py``), so an agent can't pick its own grant.
+        """
+        ...
+
+    def revoke(self, session: str, scope: str) -> None:
+        """End a session's grant of ``scope``: later uses are checked again;
+        what it is running or registered stays. Revoking one not held does
+        nothing. Publishes ``AgentScopeChanged`` when it was held. Raises
+        PermissionError when the actor is an Agent Session, and KeyError for
+        an unknown session.
+        """
+        ...
+
+    @property
+    def python(self) -> PythonShell:
+        """The core's Python Shell (``runtime/python.py``), created on first
+        use.
+        """
+        ...
+
+    async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:
+        """What one Embed instance shows, whoever owns it. A Browser is read
+        from its Client (``client.EmbedCapture``). Raises ValueError for an
+        instance that doesn't exist: an instance exists while its Embed is
+        placed in that View, whether or not the Client has reported it
+        ready.
+        """
+        ...
+
+    def view(self, id: ViewId) -> View | None:
+        """The open View with this id in any Client's Layout: in the tree,
+        floating, or the prompt View. None once it has closed. Events and
+        ``EmbedInstance`` carry ids; this turns one back into the View.
+        """
+        ...
+
+    def client_for(self, view: View) -> ClientContext | None:
+        """The Client whose Layout holds ``view``, or None if the View has
+        closed. Event callbacks use this, since "most recently active" is
+        wrong when several Clients are attached.
+        """
+        ...
+
+    def extensions(self, at: ScopePath) -> Sequence[tuple[str, ScopeRef, Provenance]]:
+        """Extensions attached along ``at``: (Extension.name, the Scope it's
+        attached at, the rule that attached it, or ``"attached by {owner}"``).
+        Used by describe and provenance views.
+        """
+        ...
+
+    def extension_types[E: Extension](self, base: type[E]) -> Sequence[type[E]]:
+        """Registered Extension classes that are ``base`` or subclass it, in
+        registration order, whichever Plugin registered them. This is how a
+        Plugin finds the Extensions written for it (e.g. every Picker).
+        Raises TypeError if ``base`` isn't a class.
+        """
+        ...
+
+    async def host(self, id: HostId) -> Host:
+        """Get the Host, connecting it if needed.
+
+        Raises HostUnavailable if the Host isn't configured at USER Scope or
+        can't be reached.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Patch:
+    """One attribute replaced through ``UserApi.patch``."""
+
+    target: str  # e.g. "kelpye.implementations.core.buffers.Buffers.save"
+    original: Any
+    replacement: Any
+
+
+class UserApi(PluginApi, Protocol):
+    """What ``init.py`` receives. ``init.py`` is a module that defines
+    ``activate(api: UserApi)``, sync or async; it is the ``user`` Plugin.
+
+    ``reload-config`` runs it again: its module body, then ``activate``
+    with a fresh ``UserApi``. What the previous run registered, Setting
+    values and bindings changed since included, is removed first.
+
+    If ``activate`` raises at startup, everything it registered is removed,
+    the core runs ``system-init.py`` instead, and the traceback is shown in
+    the Init Report, the ``*init*`` Buffer; fixing the file and running
+    ``reload-config`` loads it without a restart. If it raises in a Reload,
+    the previous configuration is restored.
+
+    Values set while ``system-init.py`` or ``init.py`` runs record that file
+    (``Provenance.file``, ``Bound.file``), so describe commands say which
+    file set them; the later write wins.
+    """
+
+    def system_init(self) -> None:
+        """Run kelpye's shipped ``system-init.py`` with this api: it enables the
+        bundled Plugins and binds whole-plugin defaults such as the ``SPC``
+        leader. The starter ``init.py`` calls it first; without the call the
+        core stays bare. Runs once per load (startup or ``reload-config``);
+        later calls do nothing.
+        """
+        ...
+
+    def enable(self, plugin: type[Plugin], **config: Any) -> None:
+        """Activate ``plugin`` (and first, its ``requires``), e.g.
+        ``api.enable(EvilPlugin, escape_keys="jj")`` with the class imported
+        from ``kelpye_core_plugins`` or a pip package. ``config`` sets USER-Scope
+        values for its Settings: ``key`` is the Setting ``f"{plugin.name}.{key}"``,
+        and an unknown one raises KeyError. Enabling it again only applies
+        ``config``. Nothing else enables a Plugin.
+
+        An enabled Plugin is identified by its ``name``. Raises TypeError if
+        ``plugin`` isn't a Plugin class, and ValueError if its name is
+        invalid or reserved (``"user"``) or a different class with that name
+        is enabled.
+        """
+        ...
+
+    def configure(self, extension: type[Extension], **fields: Any) -> None:
+        """Set USER-Scope values for ``extension``'s Config Settings by
+        field name (``enabled`` included), e.g.
+        ``api.configure(BuffersPicker, keys={...})`` sets
+        ``"{extension.name}.keys"``. Like ``enable``'s ``config``, the values
+        record the config file that set them.
+
+        Raises ValueError if ``extension`` isn't registered (enable the
+        Plugin that registers it first) or a value is invalid, and KeyError
+        for an unknown field, before setting anything.
+        """
+        ...
+
+    def disable(self, plugin: type[Plugin]) -> None:
+        """Unload ``plugin`` and, first, every enabled Plugin that requires
+        it, newest first. Everything they registered or own is removed, and
+        commands they shadowed are back. Does nothing if it isn't enabled.
+        Raises like ``enable`` for an invalid argument, so the ``user``
+        Plugin can't be disabled.
+        """
+        ...
+
+    @property
+    def core(self) -> Any:
+        """The core object itself. Its services are plain attributes that
+        the core looks up each time it uses them, so replacing or wrapping
+        one takes effect immediately. Nothing behind this has a stability
+        promise, except that ``core.tracer`` is the core's ``Tracer``
+        (``kelpye.implementations.core.interfaces.trace``), where exporters are
+        attached.
+        """
+        ...
+
+    def patch(self, obj: Any, attr: str, wrapper: Callable[[Any], Any]) -> None:
+        """Replace ``obj.attr`` with ``wrapper(original)``. The patch is
+        undone when ``init.py`` is reloaded or unloaded, and is listed by
+        ``patches`` so describe commands can show what was changed.
+        """
+        ...
+
+    def patches(self) -> Sequence[Patch]: ...
+
+
+class Plugin(ABC):
+    """A unit of trusted code. It runs only if the user's ``init.py`` passes
+    the class to ``UserApi.enable``. Installed Plugins declare a
+    ``kelpye.plugins`` entry point under their ``name``, which describe-plugins
+    lists without importing them.
+
+    Reload (``reload-config``) imports every module under the top-level
+    package of each such entry point again, and the config directory's
+    modules, so:
+
+    - Importing a Plugin's modules has no side effects: everything it
+      contributes happens in ``activate``, through the api, and is removed
+      when it unloads.
+    - Module-level state is rebuilt on each Reload; state that must outlive
+      one belongs outside the Plugin (in a file, or a Buffer).
+    - Objects of the previous load still reachable after a Reload (its
+      modules or Plugin classes, kept by a cache, a thread or another
+      module) are listed in the Init Report. Plugin classes from other
+      packages still work but aren't reloaded, and nor are compiled
+      extension modules, kelpye itself or third-party libraries.
+
+    ``name`` identifies the Plugin once enabled and prefixes its Settings.
+    ``requires`` lists Plugin classes that must be activated first. Version
+    constraints between Plugins belong in their packages' dependencies,
+    which pip or uv resolve; describe-plugins shows the installed version.
+    ``capabilities`` is declared metadata (ADR 0005) and isn't enforced yet.
+    """
+
+    name: ClassVar[str]
+    requires: ClassVar[tuple[type[Plugin], ...]] = ()
+    capabilities: ClassVar[frozenset[str]] = frozenset()
+
+    @abstractmethod
+    def activate(self, api: PluginApi) -> None:
+        """Register contributions. If this raises, everything registered so
+        far is removed and the Plugin is reported as failed.
+
+        Activation is synchronous so ``UserApi.enable`` can report the result
+        at once. Work that needs to await (loading an index, starting a
+        process) goes in ``api.spawn_task``; the task belongs to the Plugin
+        and is cancelled when it is disabled.
+        """

@@ -5,13 +5,13 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from typing import Any
 
-from pye.interfaces.hosts.location import LOCAL, Location
-from pye.interfaces.plugins.findandpick import Entry
-from pye.interfaces.ui.prompt import ActivePrompt, Candidate
-from pye_core_plugins.findandpick.implementations.export import export_line
-from pye_core_plugins.findandpick.implementations.pickers import FilesPicker, LiveGrepPicker
-from pye_core_plugins.findandpick.implementations.session import span_name
-from pye_core_plugins.findandpick.implementations.ui import render, runs
+from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.plugins.findandpick import Entry
+from kelpye.interfaces.ui.prompt import ActivePrompt, Candidate
+from kelpye_core_plugins.findandpick.implementations.export import export_line
+from kelpye_core_plugins.findandpick.implementations.pickers import FilesPicker, LiveGrepPicker
+from kelpye_core_plugins.findandpick.implementations.session import span_name
+from kelpye_core_plugins.findandpick.implementations.ui import render, runs
 
 ROOT = PurePosixPath("/w")
 

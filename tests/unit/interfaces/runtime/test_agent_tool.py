@@ -12,10 +12,10 @@ from typing import Any, ClassVar
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER, ScopeKind
-from pye.interfaces.config.settings import ConfigurationRefused
-from pye.interfaces.core_settings import TAB_WIDTH
-from pye.interfaces.runtime.agent import (
+from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeKind
+from kelpye.interfaces.config.settings import ConfigurationRefused
+from kelpye.interfaces.core_settings import TAB_WIDTH
+from kelpye.interfaces.runtime.agent import (
     LOG_COMMAND,
     LOG_ENTRY_BYTES,
     AgentAttached,
@@ -25,13 +25,13 @@ from pye.interfaces.runtime.agent import (
     ToolContext,
     tool_spec,
 )
-from pye.interfaces.runtime.events import CommandInvoked, Event, EventId
-from pye.interfaces.runtime.extension import ActivationRule
-from pye.interfaces.runtime.plugin import PluginApi, UserApi
-from pye.interfaces.text.buffer import Buffer, BufferId
-from pye.interfaces.ui.agent import AgentChannel, JsonObject, ToolResult
-from pye.interfaces.ui.keymap import KeyBind
-from pye.interfaces.ui.view import View
+from kelpye.interfaces.runtime.events import CommandInvoked, Event, EventId
+from kelpye.interfaces.runtime.extension import ActivationRule
+from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
+from kelpye.interfaces.text.buffer import Buffer, BufferId
+from kelpye.interfaces.ui.agent import AgentChannel, JsonObject, ToolResult
+from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import (
     Driver,
     EchoTool,

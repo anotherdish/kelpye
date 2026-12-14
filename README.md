@@ -1,16 +1,16 @@
-# pye
+# kelpye
 
 ## Connecting an agent
 
-An LLM agent reaches a running pye through the MCP Bridge, `pye-core mcp`,
-which needs the `mcp` extra (`pip install 'pye[mcp]'`). The agent host
-starts it over stdio. pye asks you to approve the agent, and its tools
+An LLM agent reaches a running kelpye through the MCP Bridge, `kelpye-core mcp`,
+which needs the `mcp` extra (`pip install 'kelpye[mcp]'`). The agent host
+starts it over stdio. kelpye asks you to approve the agent, and its tools
 appear to the agent once you do.
 
 Claude Code:
 
 ```sh
-claude mcp add pye -- pye-core mcp
+claude mcp add kelpye -- kelpye-core mcp
 ```
 
 Other MCP hosts:
@@ -18,7 +18,7 @@ Other MCP hosts:
 ```json
 {
   "mcpServers": {
-    "pye": { "command": "pye-core", "args": ["mcp"] }
+    "kelpye": { "command": "kelpye-core", "args": ["mcp"] }
   }
 }
 ```

@@ -1,8 +1,8 @@
-"""Style validation (pye.interfaces.ui.style)."""
+"""Style validation (kelpye.interfaces.ui.style)."""
 
 import pytest
 
-from pye.interfaces.ui.style import Style
+from kelpye.interfaces.ui.style import Style
 
 
 def test_accepts_hex_any_case() -> None:

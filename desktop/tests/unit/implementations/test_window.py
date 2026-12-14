@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.keymap import KeyBind
 
 from collections.abc import Callable, Iterator
 
@@ -10,13 +10,13 @@ import pytest
 from PySide6.QtGui import QClipboard, QGuiApplication
 from pytestqt.qtbot import QtBot
 
-from pye.desktop.implementations import wire_thread
-from pye.desktop.implementations.window import MainWindow
-from pye.interfaces.runtime.command import CommandContext, command
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.client import Resize
-from pye.interfaces.ui.decoration import EmbedBlock
-from pye.interfaces.ui.embed import Image
+from kelpye.desktop.implementations import wire_thread
+from kelpye.desktop.implementations.window import MainWindow
+from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.client import Resize
+from kelpye.interfaces.ui.decoration import EmbedBlock
+from kelpye.interfaces.ui.embed import Image
 from tests.helpers import InProcess, png
 
 WAIT = 10_000
@@ -156,9 +156,9 @@ def test_resize_is_sent_only_when_something_changed(make, qtbot: QtBot) -> None:
 
 
 def test_a_capture_is_answered_with_nothing_captured(make, qtbot: QtBot, monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    from pye.interfaces.ui.client import EmbedCapture, EmbedCaptured
-    from pye.interfaces.ui.embed import EmbedId
-    from pye.interfaces.ui.view import ViewId
+    from kelpye.interfaces.ui.client import EmbedCapture, EmbedCaptured
+    from kelpye.interfaces.ui.embed import EmbedId
+    from kelpye.interfaces.ui.view import ViewId
 
     w, _ = make()
     sent: list[object] = []

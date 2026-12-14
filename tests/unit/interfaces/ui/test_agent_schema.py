@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.ui.agent import MAX_JSON_DEPTH, Json, JsonObject, check_args, check_schema
+from kelpye.interfaces.ui.agent import MAX_JSON_DEPTH, Json, JsonObject, check_args, check_schema
 
 
 def obj(properties: dict[str, Json], required: list[Json] | None = None) -> dict[str, Json]:

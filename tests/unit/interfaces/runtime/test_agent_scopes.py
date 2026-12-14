@@ -16,10 +16,10 @@ from typing import Any, ClassVar, cast
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT
-from pye.interfaces.config.settings import ConfigurationRefused
-from pye.interfaces.core_settings import AGENT_SCOPES
-from pye.interfaces.runtime.agent import (
+from kelpye.interfaces.config.scope import DEFAULT
+from kelpye.interfaces.config.settings import ConfigurationRefused
+from kelpye.interfaces.core_settings import AGENT_SCOPES
+from kelpye.interfaces.runtime.agent import (
     LOG_COMMAND,
     AgentDetached,
     AgentScopeChanged,
@@ -27,13 +27,13 @@ from pye.interfaces.runtime.agent import (
     AgentTool,
     ToolContext,
 )
-from pye.interfaces.runtime.agent_scopes import ATTACH, MAX_CONSEQUENCE, Policy, ScopeDenied, ScopeInfo
-from pye.interfaces.runtime.command import command
-from pye.interfaces.runtime.events import CommandFailed
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.ui.agent import AgentChannel, AgentRefused, JsonObject, TextContent, ToolResult, ToolsChanged
-from pye.interfaces.ui.keymap import KeyBind
-from pye.interfaces.ui.prompt import USER, ActivePrompt
+from kelpye.interfaces.runtime.agent_scopes import ATTACH, MAX_CONSEQUENCE, Policy, ScopeDenied, ScopeInfo
+from kelpye.interfaces.runtime.command import command
+from kelpye.interfaces.runtime.events import CommandFailed
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.ui.agent import AgentChannel, AgentRefused, JsonObject, TextContent, ToolResult, ToolsChanged
+from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.prompt import USER, ActivePrompt
 from tests.unit.interfaces.harness import (
     AGENT_HELLO,
     APPROVAL_DELAY,

@@ -1,11 +1,11 @@
-pye
-Copyright the pye authors.
+kelpye
+Copyright the kelpye authors.
 
 This product includes code ported from third-party software:
 
 codemirror-vim (https://github.com/replit/codemirror-vim)
   Word scanning and the word text object in
-  src/pye/implementations/plugins/editing/implementations/text.py are
+  src/kelpye/implementations/plugins/editing/implementations/text.py are
   ported from its findWord, moveToWord and expandWordUnderCursor.
 
   CodeMirror, copyright (c) by Marijn Haverbeke and others
@@ -31,7 +31,7 @@ codemirror-vim (https://github.com/replit/codemirror-vim)
 
 fzy (https://github.com/jhawthorn/fzy)
   The fuzzy scoring in
-  src/pye_core_plugins/completion/implementations/fuzzy.py is written from
+  src/kelpye_core_plugins/completion/implementations/fuzzy.py is written from
   its matching algorithm and scoring constants.
 
   The MIT License (MIT)
@@ -65,7 +65,7 @@ This product depends on third-party software distributed unmodified:
 
 pathspec (https://github.com/cpburnz/python-pathspec)
   Used by the findandpick Plugin to read .gitignore files
-  (src/pye_core_plugins/findandpick/implementations/walk.py).
+  (src/kelpye_core_plugins/findandpick/implementations/walk.py).
   Copyright (c) Caleb P. Burns and contributors.
   Distributed under the Mozilla Public License 2.0
   (https://mozilla.org/MPL/2.0/). Its source is available at the URL above.

@@ -14,9 +14,9 @@ from types import FrameType
 
 import pytest
 
-from pye.implementations.core import python_shell
-from pye.implementations.core.python_shell import History, RoutingStream, add_interrupt
-from pye.interfaces.runtime.python import INTERRUPT_SIGNAL, Stream
+from kelpye.implementations.core import python_shell
+from kelpye.implementations.core.python_shell import History, RoutingStream, add_interrupt
+from kelpye.interfaces.runtime.python import INTERRUPT_SIGNAL, Stream
 from tests.unit.interfaces.harness import async_test, core, editing, isolate_state
 
 
@@ -100,7 +100,7 @@ async def test_closing_the_core_puts_back_what_the_shell_changed(monkeypatch: py
         assert not hasattr(builtins, "__IPYTHON__") and not hasattr(builtins, "display")
         assert sys.modules["__main__"] is main
     assert (sys.stdout, sys.stderr) == (out, err)
-    assert "__pye_repl__" not in sys.modules
+    assert "__kelpye_repl__" not in sys.modules
     from IPython.core.interactiveshell import InteractiveShell
 
     assert not InteractiveShell.initialized()
@@ -108,17 +108,17 @@ async def test_closing_the_core_puts_back_what_the_shell_changed(monkeypatch: py
 
 
 @async_test
-async def test_the_ipython_profile_is_in_pyes_own_state_directory(state: Path) -> None:
+async def test_the_ipython_profile_is_in_kelpyes_own_state_directory(state: Path) -> None:
     async with core(editing) as (api, _):
         await api.python.evaluate("1")
-        profile = state / "pye" / "ipython"
+        profile = state / "kelpye" / "ipython"
         assert stat.S_IMODE(profile.stat().st_mode) == 0o700
         assert plain_text(await api.python.evaluate("get_ipython().profile_dir.location")) == repr(
             str(profile / "profile"))
 
 
 def plain_text(ev: object) -> str:
-    from pye.interfaces.runtime.python import Evaluation, Result
+    from kelpye.interfaces.runtime.python import Evaluation, Result
 
     assert isinstance(ev, Evaluation)
     [r] = [o for o in ev.outputs if isinstance(o, Result)]

@@ -10,9 +10,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pye.implementations.wire.framing import ProtocolError, encode_length, frame, read_message
-from pye.interfaces.ui.client import MAX_MESSAGE_BYTES
-from pye.v1 import editor_pb2 as pb
+from kelpye.implementations.wire.framing import ProtocolError, encode_length, frame, read_message
+from kelpye.interfaces.ui.client import MAX_MESSAGE_BYTES
+from kelpye.v1 import editor_pb2 as pb
 from tests.unit.interfaces.harness import run
 
 pytestmark = pytest.mark.security

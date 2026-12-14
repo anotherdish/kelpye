@@ -11,12 +11,12 @@ from collections.abc import Callable
 
 import pytest
 
-from pye.interfaces.runtime.command import CommandContext
-from pye.interfaces.runtime.events import BufferChanged
-from pye.interfaces.runtime.plugin import PluginApi
-from pye.interfaces.text.buffer import Buffer, ReadOnlyError
-from pye.interfaces.text.selection import SelectionSet
-from pye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.events import BufferChanged
+from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.text.buffer import Buffer, ReadOnlyError
+from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position, Range, TextEdit
 from tests.unit.interfaces.harness import async_test, core, edit, logged, register, view
 
 ORIGIN = Position(0, 0)

@@ -1,5 +1,5 @@
 """The bundled ``file-sync`` Plugin (``plugins/file_sync.py``): a file
-changed outside pye reloads, merges, or opens a review, by
+changed outside kelpye reloads, merges, or opens a review, by
 ``file-sync.prompt``.
 """
 
@@ -11,22 +11,22 @@ from pathlib import Path
 
 import pytest
 
-from pye.interfaces.hosts.host import WriteConflict
-from pye.interfaces.hosts.location import Location
-from pye.interfaces.runtime.command import command
-from pye.interfaces.runtime.plugin import PluginApi, UserApi
-from pye.interfaces.text.buffer import Buffer
-from pye.interfaces.text.text import Position
-from pye.interfaces.ui.view import View
-from pye_core_plugins import FileSyncPlugin
+from kelpye.interfaces.hosts.host import WriteConflict
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.command import command
+from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
+from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.view import View
+from kelpye_core_plugins import FileSyncPlugin
 from tests.unit.interfaces.harness import async_test, core, edit, file
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 
 @pytest.fixture(autouse=True)
 def fast(monkeypatch: pytest.MonkeyPatch) -> None:
-    from pye.implementations.core import hosts
-    from pye_core_plugins.file_sync.implementations import controller
+    from kelpye.implementations.core import hosts
+    from kelpye_core_plugins.file_sync.implementations import controller
 
     monkeypatch.setattr(hosts, "POLL_INTERVAL", 0.01)
     monkeypatch.setattr(controller, "DEBOUNCE", 0.01)

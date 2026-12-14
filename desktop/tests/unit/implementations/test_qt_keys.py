@@ -6,9 +6,9 @@ import pytest
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
 
-from pye.desktop.implementations import qt_keys
-from pye.desktop.interfaces.keys import NAMED_KEYS, KeyPress
-from pye.interfaces.ui.keymap import Mod
+from kelpye.desktop.implementations import qt_keys
+from kelpye.desktop.interfaces.keys import NAMED_KEYS, KeyPress
+from kelpye.interfaces.ui.keymap import Mod
 
 K = Qt.Key
 

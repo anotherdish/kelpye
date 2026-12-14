@@ -1,6 +1,6 @@
 """Tunnels (ui/client.py, runtime/command.py ``open_tunnel``): the test acts
 as the Client, and a TCP server on 127.0.0.1 stands for the program on the
-Host. Runs over the wire too (``PYE_WIRE=socket``).
+Host. Runs over the wire too (``KELPYE_WIRE=socket``).
 """
 
 from __future__ import annotations
@@ -13,12 +13,12 @@ from typing import Any, ClassVar
 
 import pytest
 
-from pye.interfaces.hosts.host import HostUnavailable
-from pye.interfaces.hosts.location import LOCAL, HostId
-from pye.interfaces.runtime.command import CommandContext, Tunnel, command
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.ui import client as contract
-from pye.interfaces.ui.client import (
+from kelpye.interfaces.hosts.host import HostUnavailable
+from kelpye.interfaces.hosts.location import LOCAL, HostId
+from kelpye.interfaces.runtime.command import CommandContext, Tunnel, command
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.ui import client as contract
+from kelpye.interfaces.ui.client import (
     CHUNK_BYTES,
     MAX_TUNNEL_CONNS,
     MAX_TUNNELS,

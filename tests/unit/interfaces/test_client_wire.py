@@ -6,8 +6,8 @@ import dataclasses
 
 import pytest
 
-from pye.interfaces.ui import agent, client, embed, keymap
-from pye.v1 import editor_pb2 as pb
+from kelpye.interfaces.ui import agent, client, embed, keymap
+from kelpye.v1 import editor_pb2 as pb
 
 # Wire messages whose dataclass has another name.
 RENAMED = {

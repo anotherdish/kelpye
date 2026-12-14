@@ -8,8 +8,8 @@ import pytest
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from pye.implementations.core.implementations.trace.otel import OtelTracer
-from pye.interfaces.runtime.events import EventId
+from kelpye.implementations.core.implementations.trace.otel import OtelTracer
+from kelpye.interfaces.runtime.events import EventId
 
 
 def test_shared_noop_while_off_and_checks_still_apply() -> None:
@@ -24,14 +24,14 @@ def test_shared_noop_while_off_and_checks_still_apply() -> None:
     with pytest.raises(ValueError):
         t.span("a", k="text")
     with pytest.raises(ValueError):
-        t.span("a", **{"pye.owner": "x"})
+        t.span("a", **{"kelpye.owner": "x"})
     assert t.context() is None and list(t.turns()) == []
 
 
 def test_records_tree_owner_event_and_failure() -> None:
     t = OtelTracer(running_owner=lambda: "plug")
     t.start()
-    with t.span("input", **{"pye.client": "c1"}):
+    with t.span("input", **{"kelpye.client": "c1"}):
         with t.span("command", owner="user", event=EventId(7)) as s:
             s.set("n", 2)
         with pytest.raises(RuntimeError), t.span("event.deliver"):
@@ -40,7 +40,7 @@ def test_records_tree_owner_event_and_failure() -> None:
     tree = list(t.tree(root.id))
     assert [r.name for r in tree] == ["input", "command", "event.deliver"]
     assert all(r.parent == root.id for r in tree[1:])
-    assert ("pye.client", "c1") in root.attrs and root.owner == "plug"
+    assert ("kelpye.client", "c1") in root.attrs and root.owner == "plug"
     assert tree[1].owner == "user" and tree[1].event == 7 and tree[1].attrs == (("n", 2),)
     assert tree[2].failed and not tree[1].failed
     assert [r.name for r in t.for_event(EventId(7))] == ["command"]
@@ -92,7 +92,7 @@ def test_resume_parents_on_the_captured_context_across_tasks() -> None:
     assert names["t.inner"].parent == names["event.deliver"].id
 
 
-def test_exported_spans_carry_pye_ids() -> None:
+def test_exported_spans_carry_kelpye_ids() -> None:
     t = OtelTracer()
     exporter = InMemorySpanExporter()
     t.add_processor(SimpleSpanProcessor(exporter))
@@ -101,9 +101,9 @@ def test_exported_spans_carry_pye_ids() -> None:
         pass
     ours = {r.id: r for r in t.tree(t.turns()[0].id)}
     spans = exporter.get_finished_spans()
-    assert {s.attributes["pye.span_id"] for s in spans} == set(ours)  # type: ignore[index]
+    assert {s.attributes["kelpye.span_id"] for s in spans} == set(ours)  # type: ignore[index]
     for s in spans:
-        record = ours[s.attributes["pye.span_id"]]  # type: ignore[index]
-        assert s.attributes["pye.owner"] == record.owner  # type: ignore[index]
+        record = ours[s.attributes["kelpye.span_id"]]  # type: ignore[index]
+        assert s.attributes["kelpye.owner"] == record.owner  # type: ignore[index]
         assert (s.parent.span_id if s.parent else None) == record.parent
-    assert any(s.attributes.get("pye.event") == 3 for s in spans)  # type: ignore[union-attr]
+    assert any(s.attributes.get("kelpye.event") == 3 for s in spans)  # type: ignore[union-attr]

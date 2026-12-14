@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from pye.implementations.wire import unix
-from pye.interfaces.ui.client import connect, default_socket, serve, start_core
+from kelpye.implementations.wire import unix
+from kelpye.interfaces.ui.client import connect, default_socket, serve, start_core
 from tests.unit.interfaces.harness import async_test
 
 pytestmark = pytest.mark.security
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.security
 @pytest.fixture
 def short() -> Iterator[Path]:
     """A private directory with a path short enough for ``sun_path``."""
-    d = Path(tempfile.mkdtemp(prefix="pye-", dir="/tmp"))
+    d = Path(tempfile.mkdtemp(prefix="kelpye-", dir="/tmp"))
     try:
         yield d
     finally:
@@ -37,9 +37,9 @@ def mode(path: Path) -> int:
 
 def test_default_socket(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1")
-    assert default_socket() == Path("/run/user/1/pye/core.sock")
+    assert default_socket() == Path("/run/user/1/kelpye/core.sock")
     monkeypatch.delenv("XDG_RUNTIME_DIR")
-    assert default_socket() == Path(tempfile.gettempdir()) / f"pye-{os.getuid()}" / "core.sock"
+    assert default_socket() == Path(tempfile.gettempdir()) / f"kelpye-{os.getuid()}" / "core.sock"
 
 
 def test_the_directory_is_made_private_and_the_socket_0600(short: Path) -> None:
@@ -153,7 +153,7 @@ def test_peer_uid() -> None:
 
 @async_test
 async def test_connect_refuses_a_socket_others_can_reach() -> None:
-    d = Path(tempfile.mkdtemp(prefix="pye-", dir="/tmp"))
+    d = Path(tempfile.mkdtemp(prefix="kelpye-", dir="/tmp"))
     core = await start_core(config_dir=None)
     server = await serve(core, d / "core.sock")
     try:

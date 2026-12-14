@@ -8,9 +8,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pye.implementations.textsafe import joins_emoji, render_char, safe_output, sanitize, units
-from pye.interfaces.ui.cells import cell_width
-from pye.interfaces.ui.client import (
+from kelpye.implementations.textsafe import joins_emoji, render_char, safe_output, sanitize, units
+from kelpye.interfaces.ui.cells import cell_width
+from kelpye.interfaces.ui.client import (
     AssetChunk,
     AssetRef,
     BrowserCommand,
@@ -27,8 +27,8 @@ from pye.interfaces.ui.client import (
     Run,
     ViewFrame,
 )
-from pye.interfaces.ui.embed import BrowserAction, EmbedId
-from pye.interfaces.ui.view import ViewId
+from kelpye.interfaces.ui.embed import BrowserAction, EmbedId
+from kelpye.interfaces.ui.view import ViewId
 
 
 @pytest.mark.parametrize(

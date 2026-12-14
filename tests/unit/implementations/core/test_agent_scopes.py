@@ -9,11 +9,11 @@ from typing import Any, ClassVar
 
 import pytest
 
-from pye.implementations.core.agent_scopes import consequence_line, deciding_key, shown_args
-from pye.interfaces.runtime.agent import AgentTool, ToolContext
-from pye.interfaces.runtime.agent_scopes import MAX_CONSEQUENCE
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.agent import JsonObject, ToolResult
+from kelpye.implementations.core.agent_scopes import consequence_line, deciding_key, shown_args
+from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
+from kelpye.interfaces.runtime.agent_scopes import MAX_CONSEQUENCE
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.agent import JsonObject, ToolResult
 from tests.unit.interfaces.harness import (
     agent,
     allow_agents,

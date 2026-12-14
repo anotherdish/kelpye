@@ -7,13 +7,13 @@ from __future__ import annotations
 import json
 from typing import Any, ClassVar
 
-from pye.interfaces.core_settings import AGENT_FOCUS
-from pye.interfaces.runtime.agent import AgentTool, ToolContext
-from pye.interfaces.runtime.command import CommandContext
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.runtime.events import ViewFocused
-from pye.interfaces.ui.agent import JsonObject, TextContent, ToolResult
-from pye.interfaces.ui.view import View
+from kelpye.interfaces.core_settings import AGENT_FOCUS
+from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.runtime.events import ViewFocused
+from kelpye.interfaces.ui.agent import JsonObject, TextContent, ToolResult
+from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import agent, allow_agents, async_test, core, logged, register, tooled, view
 from tests.unit.interfaces.ui.ui_helpers import client, until
 

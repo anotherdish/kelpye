@@ -14,13 +14,13 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.hosts.location import Location
-from pye.interfaces.runtime.command import ClientContext
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.client import Hello
-from pye.interfaces.ui.prompt import ActivePrompt
-from pye.interfaces.ui.view import View
-from pye.interfaces.plugins.evil import INSERT, NORMAL
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.command import ClientContext
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.client import Hello
+from kelpye.interfaces.ui.prompt import ActivePrompt
+from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.plugins.evil import INSERT, NORMAL
 from tests.unit.interfaces.harness import HELLO, Driver, allow_agents, async_test, core, workspace
 from tests.unit.interfaces.ui.ui_helpers import until
 
@@ -260,7 +260,7 @@ async def test_keymaps_picker_shows_where_keys_come_from(tmp_path: Path) -> None
 
 @async_test
 async def test_picker_keys_are_bound_on_the_prompt_view_only_while_open(tmp_path: Path) -> None:
-    from pye.interfaces.ui.keymap import Bound, parse_keys
+    from kelpye.interfaces.ui.keymap import Bound, parse_keys
 
     async with picker_core(tmp_path) as (api, d, client, root):
         await d.press("SPC b b")
@@ -279,7 +279,7 @@ async def test_picker_keys_are_bound_on_the_prompt_view_only_while_open(tmp_path
 async def test_a_session_that_fails_to_open_leaves_nothing_behind(tmp_path: Path) -> None:
     from unittest import mock
 
-    from pye_core_plugins.findandpick.implementations import session
+    from kelpye_core_plugins.findandpick.implementations import session
 
     made: list[Any] = []
 
@@ -298,8 +298,8 @@ async def test_a_session_that_fails_to_open_leaves_nothing_behind(tmp_path: Path
 
 @async_test
 async def test_configuring_an_open_picker_rebuilds_its_keys(tmp_path: Path) -> None:
-    from pye.interfaces.ui.keymap import Bound, parse_keys
-    from pye_core_plugins import BuffersPicker
+    from kelpye.interfaces.ui.keymap import Bound, parse_keys
+    from kelpye_core_plugins import BuffersPicker
 
     async with picker_core(tmp_path) as (api, d, client, root):
         scratch = api.buffers.create("doomed")
@@ -398,7 +398,7 @@ async def test_wide_screens_put_the_preview_beside_and_ctrl_v_opens_beside(tmp_p
 @needs_rg
 @async_test
 async def test_preview_opens_buffers_closes_the_ones_not_picked(tmp_path: Path) -> None:
-    from pye_core_plugins import FindAndPickPlugin
+    from kelpye_core_plugins import FindAndPickPlugin
 
     async with picker_core(tmp_path, lambda api: api.enable(FindAndPickPlugin, preview_opens_buffers=True)) as (
             api, d, client, root):

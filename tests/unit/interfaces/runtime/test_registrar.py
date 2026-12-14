@@ -13,12 +13,12 @@ from typing import Any, ClassVar
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER, Provenance
-from pye.interfaces.config.settings import Setting
+from kelpye.interfaces.config.scope import DEFAULT, USER, Provenance
+from kelpye.interfaces.config.settings import Setting
 from pathlib import PurePosixPath
 
-from pye.interfaces.hosts.location import LOCAL, Location
-from pye.interfaces.runtime.events import (
+from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.runtime.events import (
     BufferEvent,
     BufferSaved,
     CommandCompleted,
@@ -29,11 +29,11 @@ from pye.interfaces.runtime.events import (
     SettingChanged,
     ViewFocused,
 )
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.runtime.service import ServiceUnavailable
-from pye.interfaces.text.buffer import Buffer, BufferId
-from pye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
-from pye.interfaces.ui.view import ViewId
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.runtime.service import ServiceUnavailable
+from kelpye.interfaces.text.buffer import Buffer, BufferId
+from kelpye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
+from kelpye.interfaces.ui.view import ViewId
 from tests.unit.interfaces.harness import async_test, core, logged, register
 
 GLOBAL = (USER, DEFAULT)

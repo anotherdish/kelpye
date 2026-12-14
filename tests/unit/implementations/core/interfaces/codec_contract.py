@@ -6,8 +6,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pye.implementations.core.interfaces.codec import Codec
-from pye.interfaces.text.codec import CodecInfo, Newline
+from kelpye.implementations.core.interfaces.codec import Codec
+from kelpye.interfaces.text.codec import CodecInfo, Newline
 from tests.unit.interfaces.text.text_contract import CONTRACT
 
 BOM = b"\xef\xbb\xbf"

@@ -13,14 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from pye.implementations.wire import server as wire_server
-from pye.implementations.wire import unix
-from pye.implementations.wire.framing import frame, read_message
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.text.text import Position, Range, TextEdit
-from pye.interfaces.ui import client as contract
-from pye.interfaces.ui.client import Exit, Frame, ProtocolMismatch, Server, connect, serve, start_core
-from pye.v1 import editor_pb2 as pb
+from kelpye.implementations.wire import server as wire_server
+from kelpye.implementations.wire import unix
+from kelpye.implementations.wire.framing import frame, read_message
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui import client as contract
+from kelpye.interfaces.ui.client import Exit, Frame, ProtocolMismatch, Server, connect, serve, start_core
+from kelpye.v1 import editor_pb2 as pb
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, editing
 from tests.unit.interfaces.ui.test_session import busy_command
 from tests.unit.interfaces.ui.ui_helpers import client as active, start_prompt
@@ -38,7 +38,7 @@ async def served(setup: Callable[[UserApi], None] | None = None) -> AsyncIterato
         if setup is not None:
             setup(api)
 
-    d = Path(tempfile.mkdtemp(prefix="pye-", dir="/tmp"))
+    d = Path(tempfile.mkdtemp(prefix="kelpye-", dir="/tmp"))
     core = await start_core(config_dir=None, init=init)
     server = await serve(core, d / "core.sock")
     try:
@@ -208,7 +208,7 @@ async def test_server_close_detaches_clients_and_keeps_the_core() -> None:
 
 @async_test
 async def test_closing_the_core_ends_the_clients_output() -> None:
-    d = Path(tempfile.mkdtemp(prefix="pye-", dir="/tmp"))
+    d = Path(tempfile.mkdtemp(prefix="kelpye-", dir="/tmp"))
     core = await start_core(config_dir=None)
     server = await serve(core, d / "core.sock")
     try:
@@ -311,7 +311,7 @@ async def test_wire_work_is_timed_as_core_spans() -> None:
         encodes = [r for root in api.profile.turns(limit=10**6) for r in api.profile.tree(root.id)
                    if r.name == "wire.encode"]
         assert encodes and all(r.parent is None for r in encodes)  # roots, shown while connected
-        assert {"Frame"} <= {dict(r.attrs)["pye.message"] for r in encodes}
+        assert {"Frame"} <= {dict(r.attrs)["kelpye.message"] for r in encodes}
         assert all(isinstance(dict(r.attrs)["bytes"], int) for r in encodes)
 
 

@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.agent import AgentChannel
-from pye.interfaces.ui.prompt import ANYONE, USER, Candidate, PromptCancelled
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.agent import AgentChannel
+from kelpye.interfaces.ui.prompt import ANYONE, USER, Candidate, PromptCancelled
 from tests.unit.interfaces.harness import (
     Driver,
     agent,

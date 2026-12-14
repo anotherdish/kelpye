@@ -12,15 +12,15 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.plugins.evil import EMACS, INSERT, NORMAL, VISUAL, Evil, RegisterValue
-from pye.interfaces.ui.client import Mouse, MouseKind, WindowFocus
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.text.selection import SelectionSet
-from pye.interfaces.text.text import Position, Range, TextEdit
-from pye_core_plugins import EvilPlugin, WhichKeyPlugin
-from pye.interfaces.ui.prompt import USER
-from pye.interfaces.ui.keymap import KeyState
-from pye.interfaces.ui.view import View
+from kelpye.interfaces.plugins.evil import EMACS, INSERT, NORMAL, VISUAL, Evil, RegisterValue
+from kelpye.interfaces.ui.client import Mouse, MouseKind, WindowFocus
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye_core_plugins import EvilPlugin, WhichKeyPlugin
+from kelpye.interfaces.ui.prompt import USER
+from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import Driver, async_test, core, file, run, view
 
 
@@ -553,7 +553,7 @@ async def test_secret_prompt_normal_state_keeps_input_out_of_registers() -> None
 
 @async_test
 async def test_prompt_select_and_toggle_mark_commands() -> None:
-    from pye.interfaces.ui.prompt import Candidate
+    from kelpye.interfaces.ui.prompt import Candidate
     from tests.unit.interfaces.ui.ui_helpers import start_prompt
 
     async with evil("abc") as (api, d, v):
@@ -572,7 +572,7 @@ async def test_prompt_select_and_toggle_mark_commands() -> None:
 
 @async_test
 async def test_evil_service_lists_and_deletes_marks() -> None:
-    from pye.interfaces.plugins.evil import Mark
+    from kelpye.interfaces.plugins.evil import Mark
 
     async with evil("one\ntwo") as (api, d, v):
         await d.press("m a j l m B")
@@ -593,7 +593,7 @@ async def test_evil_service_lists_and_deletes_marks() -> None:
 
 @async_test
 async def test_a_mark_set_before_an_edits_event_arrives_is_not_shifted_by_it() -> None:
-    from pye.interfaces.plugins.evil import Mark
+    from kelpye.interfaces.plugins.evil import Mark
     from tests.unit.interfaces.harness import register
 
     async with evil("one\ntwo") as (api, d, v):

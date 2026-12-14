@@ -12,8 +12,8 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.client import (
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.client import (
     Frame,
     Hello,
     Line,
@@ -23,7 +23,7 @@ from pye.interfaces.ui.client import (
     ViewFrame,
     WindowFocus,
 )
-from pye.interfaces.ui.embed import EmbedKind
+from kelpye.interfaces.ui.embed import EmbedKind
 from tests.unit.interfaces.harness import HELLO, Driver, Setup, clients_core, core
 
 ALL_KINDS = frozenset(EmbedKind)

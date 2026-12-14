@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from pye_core_plugins.findandpick.implementations.search import (
+from kelpye_core_plugins.findandpick.implementations.search import (
     GIT_ENV,
     Hit,
     SearchError,
@@ -114,7 +114,7 @@ def test_git_fallback_skips_tracked_symlinks_unless_following(tmp_path: Path) ->
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run([*git, "add", "a.txt", "link.txt"], check=True)
 
-    from pye_core_plugins.findandpick.implementations.search import _regex_grep
+    from kelpye_core_plugins.findandpick.implementations.search import _regex_grep
 
     async def go(follow: bool) -> list[str]:
         opts = SearchOptions(trusted=True, follow_symlinks=follow)

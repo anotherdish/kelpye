@@ -12,11 +12,11 @@ from typing import ClassVar
 
 import pytest
 
-from pye.interfaces.runtime.agent import AgentAttached
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui import agent as ui_agent
-from pye.interfaces.ui.agent import MAX_SESSIONS, AgentChannel, AgentHello, AgentRefused, Peer
-from pye.interfaces.ui.client import PROTOCOL_VERSION
+from kelpye.interfaces.runtime.agent import AgentAttached
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui import agent as ui_agent
+from kelpye.interfaces.ui.agent import MAX_SESSIONS, AgentChannel, AgentHello, AgentRefused, Peer
+from kelpye.interfaces.ui.client import PROTOCOL_VERSION
 from tests.unit.interfaces.harness import (
     AGENT_HELLO,
     APPROVAL_DELAY,

@@ -4,7 +4,7 @@ driven through a core started with ``start_core(init=...)``.
 
 from __future__ import annotations
 
-from pye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.keymap import KeyBind
 
 import asyncio
 from collections.abc import Callable
@@ -12,7 +12,7 @@ from typing import Annotated, Any, ClassVar
 
 import pytest
 
-from pye.interfaces.runtime.command import (
+from kelpye.interfaces.runtime.command import (
     Ask,
     CommandContext,
     NoClient,
@@ -20,19 +20,19 @@ from pye.interfaces.runtime.command import (
     Unattended,
     command,
 )
-from pye.interfaces.runtime.events import (
+from kelpye.interfaces.runtime.events import (
     BufferChanged,
     CommandCompleted,
     CommandFailed,
     CommandInvoked,
 )
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.text.buffer import Buffer
-from pye.interfaces.text.text import Position
-from pye.interfaces.ui.prompt import PromptCancelled
-from pye.interfaces.ui.view import View
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.prompt import PromptCancelled
+from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import async_test, core, edit, editing, logged, register, view
-from pye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import KeyState
 
 NORMAL = KeyState("normal")
 
@@ -557,7 +557,7 @@ async def test_ctx_keys_text_and_binding_provenance() -> None:
 
     async with core(setup) as (api, d):
         assert d is not None
-        from pye.interfaces.ui.keymap import parse_keys
+        from kelpye.interfaces.ui.keymap import parse_keys
 
         await d.press("C-c l")
         view(api).set_key_state(NORMAL)

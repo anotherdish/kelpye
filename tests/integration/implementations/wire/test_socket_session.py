@@ -1,4 +1,4 @@
-"""A Client over a real Unix socket, whatever ``PYE_WIRE`` says: typing,
+"""A Client over a real Unix socket, whatever ``KELPYE_WIRE`` says: typing,
 committed text, a Prompt answered with keys and cancelled with C-g, fed
 keys, a clipboard read, and an Embed's asset download (ui/client.py
 ``serve`` and ``connect``).
@@ -6,7 +6,7 @@ keys, a clipboard read, and an Embed's asset download (ui/client.py
 
 from __future__ import annotations
 
-from pye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.keymap import KeyBind
 
 import asyncio
 import hashlib
@@ -16,10 +16,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from pye.interfaces.runtime.command import CommandContext, command
-from pye.interfaces.runtime.events import CommandFailed, CommandInvoked
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.client import (
+from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.events import CommandFailed, CommandInvoked
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.client import (
     AssetChunk,
     AssetRequest,
     ClipboardRead,
@@ -31,7 +31,7 @@ from pye.interfaces.ui.client import (
     serve,
     start_core,
 )
-from pye.interfaces.ui.embed import Asset, Page
+from kelpye.interfaces.ui.embed import Asset, Page
 from tests.unit.implementations.core.presentation_helpers import HELLO_EMBEDS, Recorder
 from tests.unit.interfaces.harness import async_test, editing
 from tests.unit.interfaces.ui.ui_helpers import client, start_prompt
@@ -45,7 +45,7 @@ async def over_socket() -> AsyncIterator[tuple[UserApi, Recorder]]:
         holder["api"] = api
         editing(api)
 
-    d = Path(tempfile.mkdtemp(prefix="pye-", dir="/tmp"))
+    d = Path(tempfile.mkdtemp(prefix="kelpye-", dir="/tmp"))
     core = await start_core(config_dir=None, init=init)
     server = await serve(core, d / "core.sock")
     remote = await connect(server.socket)
@@ -66,7 +66,7 @@ async def test_typing() -> None:
     async with over_socket() as (api, d):
         await d.type("hello world")
         assert d.lines(client(api).view.id)[0] == "hello world"
-        assert type(d.session).__module__ == "pye.implementations.wire.client"
+        assert type(d.session).__module__ == "kelpye.implementations.wire.client"
 
 
 @async_test

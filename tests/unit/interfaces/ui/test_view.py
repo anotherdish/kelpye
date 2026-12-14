@@ -6,14 +6,14 @@ from __future__ import annotations
 
 import pytest
 
-from pye.interfaces.config.scope import ScopeKind, ScopeRef
-from pye.interfaces.runtime.events import KeyStateChanged, SelectionChanged, ViewCreated, ViewFocused
-from pye.interfaces.text.selection import Selection, SelectionSet
-from pye.interfaces.text.text import Position
-from pye.interfaces.ui.embed import Asset, Page
+from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
+from kelpye.interfaces.runtime.events import KeyStateChanged, SelectionChanged, ViewCreated, ViewFocused
+from kelpye.interfaces.text.selection import Selection, SelectionSet
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.embed import Asset, Page
 from tests.unit.interfaces.harness import async_test, core, edit, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt
-from pye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import KeyState
 
 INSERT = KeyState("insert")
 NORMAL = KeyState("normal")

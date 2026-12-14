@@ -4,12 +4,12 @@ each key and what it did, with names and numbers but never a chord or text.
 
 from __future__ import annotations
 
-from pye.interfaces.ui.keymap import KeyState
-from pye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import KeyBind
 
 from typing import Any
 
-from pye.interfaces.ui.client import TextInput
+from kelpye.interfaces.ui.client import TextInput
 from tests.unit.interfaces.harness import async_test, core, register
 
 
@@ -40,14 +40,14 @@ async def test_each_layer_and_result_is_recorded() -> None:
         await d.press("t")
         await d.press("C-g")
         got = dispatches(api)
-        seen = [(a["pye.key.layer"], a["pye.key.result"]) for a in got]
+        seen = [(a["kelpye.key.layer"], a["kelpye.key.result"]) for a in got]
         assert seen == [
             ("keymap", "prefix"), ("keymap", "run"), ("default", "run"), ("keymap", "unbound"),
             ("text-default", "run"), ("state", "run"), ("transient", "run"), ("quit", "consumed"),
         ]
-        assert got[1]["pye.key.length"] == 2 and got[1]["pye.key.owner"] == "user"
-        assert got[1]["pye.key.scope"] == "user" and got[5]["pye.key.state"] == "normal"
-        assert not any(a["pye.key.fed"] for a in got)
+        assert got[1]["kelpye.key.length"] == 2 and got[1]["kelpye.key.owner"] == "user"
+        assert got[1]["kelpye.key.scope"] == "user" and got[5]["kelpye.key.state"] == "normal"
+        assert not any(a["kelpye.key.fed"] for a in got)
 
 
 @async_test

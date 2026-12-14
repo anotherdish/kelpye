@@ -14,14 +14,14 @@ from typing import Any, ClassVar
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER
-from pye.interfaces.config.settings import Setting
-from pye.interfaces.runtime.events import CommandInvoked, Event
-from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from pye.interfaces.ui.client import Frame
-from pye.interfaces.ui.embed import Image
-from pye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
-from pye.interfaces.ui.view import AtCorner, Corner
+from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.runtime.events import CommandInvoked, Event
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.ui.client import Frame
+from kelpye.interfaces.ui.embed import Image
+from kelpye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
+from kelpye.interfaces.ui.view import AtCorner, Corner
 from tests.unit.interfaces.harness import (
     Driver,
     async_test,

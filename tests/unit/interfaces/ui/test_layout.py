@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from pye.interfaces.runtime.events import ViewClosed, ViewCreated, ViewFocused
-from pye.interfaces.text.selection import Selection, SelectionSet
-from pye.interfaces.text.text import Position
-from pye.interfaces.ui.view import (
+from kelpye.interfaces.runtime.events import ViewClosed, ViewCreated, ViewFocused
+from kelpye.interfaces.text.selection import Selection, SelectionSet
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.view import (
     AtCenter,
     AtCorner,
     Cells,
@@ -19,7 +19,7 @@ from pye.interfaces.ui.view import (
     Share,
     ViewId,
 )
-from pye.interfaces.ui.client import Rect
+from kelpye.interfaces.ui.client import Rect
 from tests.unit.interfaces.harness import async_test, core, edit, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt
 

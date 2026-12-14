@@ -12,15 +12,15 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pye.implementations.wire import convert
-from pye.implementations.wire.convert import Welcome, decode_client, decode_server, encode_client, encode_server
-from pye.implementations.wire.framing import ProtocolError
-from pye.interfaces.ui import agent as a
-from pye.interfaces.ui import client as c
-from pye.interfaces.ui.embed import BrowserAction, BrowserState, EmbedId, EmbedKind, Pointer, PointerKind
-from pye.interfaces.ui.keymap import Key, KeyChord, Mod
-from pye.interfaces.ui.view import ViewId
-from pye.v1 import editor_pb2 as pb
+from kelpye.implementations.wire import convert
+from kelpye.implementations.wire.convert import Welcome, decode_client, decode_server, encode_client, encode_server
+from kelpye.implementations.wire.framing import ProtocolError
+from kelpye.interfaces.ui import agent as a
+from kelpye.interfaces.ui import client as c
+from kelpye.interfaces.ui.embed import BrowserAction, BrowserState, EmbedId, EmbedKind, Pointer, PointerKind
+from kelpye.interfaces.ui.keymap import Key, KeyChord, Mod
+from kelpye.interfaces.ui.view import ViewId
+from kelpye.v1 import editor_pb2 as pb
 
 u32 = st.integers(0, 2**32 - 1)
 u64 = st.integers(0, 2**64 - 1)

@@ -14,9 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from pye.desktop.implementations.launcher import open_log
-from pye.desktop.interfaces.launcher import CoreUnavailable, new_launcher
-from pye.interfaces.ui.client import PROTOCOL_VERSION, CloseRequested, Exit, Frame, Hello
+from kelpye.desktop.implementations.launcher import open_log
+from kelpye.desktop.interfaces.launcher import CoreUnavailable, new_launcher
+from kelpye.interfaces.ui.client import PROTOCOL_VERSION, CloseRequested, Exit, Frame, Hello
 
 HELLO = Hello(PROTOCOL_VERSION, "test", 80, 24, 8.0, 16.0)
 
@@ -25,7 +25,7 @@ HELLO = Hello(PROTOCOL_VERSION, "test", 80, 24, 8.0, 16.0)
 def socket(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))  # a started core writes a starter init.py
-    directory = tempfile.mkdtemp(prefix="pye-", dir="/tmp")  # short, for sun_path
+    directory = tempfile.mkdtemp(prefix="kelpye-", dir="/tmp")  # short, for sun_path
     try:
         yield Path(directory) / "core.sock"
     finally:
@@ -61,7 +61,7 @@ def test_a_started_core_gets_a_clean_environment_and_runs_from_root(
 ) -> None:
     monkeypatch.setenv("PYTHONPATH", "/hostile")
     monkeypatch.setenv("LD_PRELOAD", "hostile.so")
-    monkeypatch.setenv("PYE_TEST_KEPT", "yes")
+    monkeypatch.setenv("KELPYE_TEST_KEPT", "yes")
     out = tmp_path / "env.json"
     launcher = new_launcher(socket, argv=recorder(out))
     with pytest.raises(CoreUnavailable) as e:  # the recorder exits without serving
@@ -69,26 +69,26 @@ def test_a_started_core_gets_a_clean_environment_and_runs_from_root(
     assert e.value.log == launcher.log and "status 1" in str(e.value)
     env, cwd = json.loads(out.read_text())
     assert cwd == "/"
-    assert "PYTHONPATH" not in env and "LD_PRELOAD" not in env and env["PYE_TEST_KEPT"] == "yes"
+    assert "PYTHONPATH" not in env and "LD_PRELOAD" not in env and env["KELPYE_TEST_KEPT"] == "yes"
     assert launcher.log.stat().st_mode & 0o777 == 0o600
     assert launcher.log.parent.stat().st_mode & 0o777 == 0o700
 
 
 @pytest.mark.security
 def test_the_log_refuses_a_symlink(tmp_path: Path) -> None:
-    (tmp_path / "pye").mkdir(mode=0o700)
-    (tmp_path / "pye" / "core.log").symlink_to(tmp_path / "elsewhere")
+    (tmp_path / "kelpye").mkdir(mode=0o700)
+    (tmp_path / "kelpye" / "core.log").symlink_to(tmp_path / "elsewhere")
     with pytest.raises(OSError):
-        open_log(tmp_path / "pye" / "core.log")
+        open_log(tmp_path / "kelpye" / "core.log")
     assert not (tmp_path / "elsewhere").exists()
 
 
 @pytest.mark.security
 def test_the_log_refuses_a_shared_directory(tmp_path: Path) -> None:
-    (tmp_path / "pye").mkdir(mode=0o755)
-    (tmp_path / "pye").chmod(0o755)
+    (tmp_path / "kelpye").mkdir(mode=0o755)
+    (tmp_path / "kelpye").chmod(0o755)
     with pytest.raises(PermissionError):
-        open_log(tmp_path / "pye" / "core.log")
+        open_log(tmp_path / "kelpye" / "core.log")
 
 
 def test_starts_a_real_core_that_exits_with_its_last_window(socket: Path) -> None:
@@ -100,7 +100,7 @@ def test_starts_a_real_core_that_exits_with_its_last_window(socket: Path) -> Non
             outputs.append(out)
             if isinstance(out, Frame) and len(outputs) == 1:
                 await session.send(CloseRequested())
-        assert isinstance(outputs[0], Frame) and outputs[-1] == Exit("pye exited")
+        assert isinstance(outputs[0], Frame) and outputs[-1] == Exit("kelpye exited")
         await session.close()
 
     asyncio.run(body())

@@ -5,7 +5,7 @@ Prompt, safely. The test acts as the Client. Runs over the wire too.
 
 from __future__ import annotations
 
-from pye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.keymap import KeyBind
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -13,14 +13,14 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from pye.implementations.core import browser_asks
-from pye.interfaces.runtime.command import CommandContext
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui import client as contract
-from pye.interfaces.ui.client import BrowserAnswer, BrowserAsk, BrowserAskKind, EmbedGone
-from pye.interfaces.ui.embed import Browser, BrowserEmbed
-from pye.interfaces.ui.prompt import ActivePrompt
-from pye.interfaces.ui.view import View
+from kelpye.implementations.core import browser_asks
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui import client as contract
+from kelpye.interfaces.ui.client import BrowserAnswer, BrowserAsk, BrowserAskKind, EmbedGone
+from kelpye.interfaces.ui.embed import Browser, BrowserEmbed
+from kelpye.interfaces.ui.prompt import ActivePrompt
+from kelpye.interfaces.ui.view import View
 from tests.unit.implementations.core.presentation_helpers import Recorder, attach, bar_texts, client
 from tests.unit.interfaces.harness import async_test, editing, register, view
 

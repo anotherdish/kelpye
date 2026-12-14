@@ -8,8 +8,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from pye.desktop.interfaces.screen import Damage, Decode, new_screen
-from pye.interfaces.ui.client import (
+from kelpye.desktop.interfaces.screen import Damage, Decode, new_screen
+from kelpye.interfaces.ui.client import (
     MAX_COLS,
     MAX_ROWS,
     AssetChunk,
@@ -27,7 +27,7 @@ from pye.interfaces.ui.client import (
     Run,
     ViewFrame,
 )
-from pye.interfaces.ui.embed import MAX_ASSET_BYTES, EmbedId
+from kelpye.interfaces.ui.embed import MAX_ASSET_BYTES, EmbedId
 from tests.helpers import V1, V2, frame, image, png
 
 E = EmbedId("e1")

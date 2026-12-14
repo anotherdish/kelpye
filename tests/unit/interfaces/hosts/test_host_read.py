@@ -12,8 +12,8 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from pye.interfaces.hosts.host import FileKind, FileTooLarge, HostError
-from pye.interfaces.hosts.location import LOCAL
+from kelpye.interfaces.hosts.host import FileKind, FileTooLarge, HostError
+from kelpye.interfaces.hosts.location import LOCAL
 from tests.unit.interfaces.harness import async_test, core
 
 

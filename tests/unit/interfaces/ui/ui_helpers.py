@@ -6,11 +6,11 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from pye.interfaces.config.scope import ScopeKind, ScopeRef
-from pye.interfaces.runtime.command import ClientContext, CommandContext, command
-from pye.interfaces.runtime.extension import ChildRegistrar, Registrar
-from pye.interfaces.runtime.plugin import PluginApi
-from pye.interfaces.ui.view import View
+from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
+from kelpye.interfaces.runtime.command import ClientContext, CommandContext, command
+from kelpye.interfaces.runtime.extension import ChildRegistrar, Registrar
+from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.ui.view import View
 
 
 async def until(pred: Callable[[], bool], *, timeout: float = 5.0) -> None:

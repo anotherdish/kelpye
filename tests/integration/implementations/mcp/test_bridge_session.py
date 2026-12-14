@@ -26,12 +26,12 @@ from mcp.client.session import ClientSession, IncomingMessage
 from mcp.shared.exceptions import MCPError
 from mcp.shared.memory import create_client_server_memory_streams
 
-from pye.implementations.mcp.bridge import WAITING, Ended, serve
-from pye.interfaces.runtime.agent import STOP_COMMAND, AgentAttached, AgentDetached, AgentTool, ToolContext
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.agent import JsonObject, ToolResult
-from pye.interfaces.ui.client import Core, connect, start_core
-from pye.interfaces.ui.client import serve as serve_core
+from kelpye.implementations.mcp.bridge import WAITING, Ended, serve
+from kelpye.interfaces.runtime.agent import STOP_COMMAND, AgentAttached, AgentDetached, AgentTool, ToolContext
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.agent import JsonObject, ToolResult
+from kelpye.interfaces.ui.client import Core, connect, start_core
+from kelpye.interfaces.ui.client import serve as serve_core
 from tests.unit.interfaces.harness import (
     APPROVAL_DELAY,
     HELLO,
@@ -63,7 +63,7 @@ class SlowTool(AgentTool):
 
 
 @dataclass
-class Pye:
+class Kelpye:
     core: Core
     api: UserApi
     driver: Driver
@@ -71,7 +71,7 @@ class Pye:
 
 
 @asynccontextmanager
-async def pye() -> AsyncIterator[Pye]:
+async def kelpye() -> AsyncIterator[Kelpye]:
     apis: list[UserApi] = []
 
     async def init(api: UserApi) -> None:
@@ -81,13 +81,13 @@ async def pye() -> AsyncIterator[Pye]:
         api.register_extension(SlowTool)
 
     core = await start_core(config_dir=None, init=init)
-    directory = Path(tempfile.mkdtemp(prefix="pye-", dir="/tmp"))  # short, for sun_path
+    directory = Path(tempfile.mkdtemp(prefix="kelpye-", dir="/tmp"))  # short, for sun_path
     try:
         server = await serve_core(core, directory / "core.sock")
         remote = await connect(server.socket)
         driver = Driver(await remote.attach(HELLO))
         try:
-            yield Pye(core, apis[0], driver, server.socket)
+            yield Kelpye(core, apis[0], driver, server.socket)
         finally:
             await driver.close()
             await remote.close()
@@ -142,7 +142,7 @@ def text(result: types.CallToolResult) -> str:
 
 @async_test
 async def test_tools_appear_on_approval_and_calls_reach_the_core() -> None:
-    async with pye() as p, bridged(p.socket) as b:
+    async with kelpye() as p, bridged(p.socket) as b:
         assert (await b.session.list_tools()).tools == []
         waiting = await b.session.call_tool("agent-t-echo", {"text": "x"})
         assert waiting.is_error and text(waiting) == WAITING
@@ -173,7 +173,7 @@ async def test_tools_appear_on_approval_and_calls_reach_the_core() -> None:
 @async_test
 async def test_cancelling_an_mcp_request_cancels_the_tool_call() -> None:
     SLOW.clear()
-    async with pye() as p, bridged(p.socket) as b:
+    async with kelpye() as p, bridged(p.socket) as b:
         await b.session.list_tools()
         await until_asked(p.api)
         await approve(p.driver)
@@ -191,32 +191,32 @@ async def test_cancelling_an_mcp_request_cancels_the_tool_call() -> None:
 
 @async_test
 async def test_a_refused_attach_ends_the_bridge_with_the_reason() -> None:
-    async with pye() as p, bridged(p.socket) as b:
+    async with kelpye() as p, bridged(p.socket) as b:
         await b.session.list_tools()
         await until_asked(p.api)
         await asyncio.sleep(APPROVAL_DELAY)
         await p.driver.press("RET")  # "no" is selected first
         ended = await asyncio.wait_for(b.bridge, 5)
-        assert ended is not None and ended.error and ended.reason.startswith("pye refused the attach")
+        assert ended is not None and ended.error and ended.reason.startswith("kelpye refused the attach")
         assert b.changes == []
 
 
 @async_test
 async def test_an_unreachable_core_ends_the_bridge() -> None:
-    directory = Path(tempfile.mkdtemp(prefix="pye-", dir="/tmp"))
+    directory = Path(tempfile.mkdtemp(prefix="kelpye-", dir="/tmp"))
     try:
         async with bridged(directory / "core.sock") as b:
             with contextlib.suppress(MCPError):  # the bridge may end before it answers
                 await b.session.list_tools()
             ended = await asyncio.wait_for(b.bridge, 5)
-            assert ended is not None and ended.error and "can't attach to pye" in ended.reason
+            assert ended is not None and ended.error and "can't attach to kelpye" in ended.reason
     finally:
         shutil.rmtree(directory, ignore_errors=True)
 
 
 @async_test
 async def test_agent_stop_ends_the_bridge() -> None:
-    async with pye() as p, bridged(p.socket) as b:
+    async with kelpye() as p, bridged(p.socket) as b:
         await b.session.list_tools()
         await until_asked(p.api)
         await approve(p.driver)
@@ -227,4 +227,4 @@ async def test_agent_stop_ends_the_bridge() -> None:
             await p.driver.press("RET")  # the only session
         await asyncio.wait_for(stop, 5)
         ended = await asyncio.wait_for(b.bridge, 5)
-        assert ended is not None and ended.reason.startswith("pye ended the session")
+        assert ended is not None and ended.reason.startswith("kelpye ended the session")

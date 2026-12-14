@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.runtime.trace import SpanId, SpanRecord
-from pye.interfaces.ui.client import Session
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.runtime.trace import SpanId, SpanRecord
+from kelpye.interfaces.ui.client import Session
 from tests.unit.interfaces.harness import HELLO, Setup, run
 from tests.unit.interfaces.harness import core as _core
 

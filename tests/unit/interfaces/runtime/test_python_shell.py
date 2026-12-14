@@ -19,10 +19,10 @@ from pathlib import Path
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER
-from pye.interfaces.runtime.events import Event, EventRecord
-from pye.interfaces.runtime.plugin import PluginApi
-from pye.interfaces.runtime.python import (
+from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.runtime.events import Event, EventRecord
+from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.runtime.python import (
     INTERRUPT_SIGNAL,
     NAMESPACE,
     Display,
@@ -53,8 +53,8 @@ ESCAPE = re.compile(r"\x1b")
 
 EMIT = """
 from dataclasses import dataclass
-from pye.interfaces.config.scope import DEFAULT, USER
-from pye.interfaces.runtime.events import Event, EventRecord
+from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.runtime.events import Event, EventRecord
 
 @dataclass(frozen=True, kw_only=True)
 class TPing(Event):
@@ -448,7 +448,7 @@ async def test_the_namespace_is_shared_between_evaluations() -> None:
 @async_test
 async def test_what_a_cell_registers_through_api_belongs_to_the_evaluations_actor() -> None:
     code = (
-        "from pye.interfaces.runtime.command import command\n"
+        "from kelpye.interfaces.runtime.command import command\n"
         "@command('t-from-cell')\n"
         "def t_from_cell():\n"
         "    return 7\n"
@@ -594,7 +594,7 @@ async def test_api_is_bound_again_after_a_reload(monkeypatch: pytest.MonkeyPatch
         await shell(api).evaluate("1")
         await api.commands.run("reload-config")
         code = (
-            "from pye.interfaces.runtime.command import command\n"
+            "from kelpye.interfaces.runtime.command import command\n"
             "api.register_command(command('t-after-reload')(lambda: 5))\n"
         )
         assert (await shell(api).evaluate(code)).status == "ok"
@@ -633,7 +633,7 @@ async def test_history_is_console_code_newest_first() -> None:
 async def test_history_is_kept_across_restarts_in_a_file_only_the_user_can_read(state: Path) -> None:
     async with core(editing) as (api, _):
         await shell(api).evaluate("'t-remembered'", console=True)
-    path = state / "pye" / "python-history"
+    path = state / "kelpye" / "python-history"
     assert path.is_file()
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     async with core(editing) as (api, _):

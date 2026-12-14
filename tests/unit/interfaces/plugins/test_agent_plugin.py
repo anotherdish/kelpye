@@ -11,15 +11,15 @@ from typing import Annotated, Any
 
 import pytest
 
-from pye.implementations.core.params import command_params
-from pye.interfaces.config.scope import USER, Provenance
-from pye.interfaces.plugins.agent import BUILTIN_TOOLS, MAX_READ_LINES, command_schema
-from pye.interfaces.runtime.agent import AgentToolCalled
-from pye.interfaces.runtime.command import Ask, CommandContext, CommandSpec, PendingArg
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.text.buffer import Buffer
-from pye.interfaces.ui.agent import AgentChannel, Peer, TextContent, ToolResult, check_schema
-from pye.interfaces.ui.view import View
+from kelpye.implementations.core.params import command_params
+from kelpye.interfaces.config.scope import USER, Provenance
+from kelpye.interfaces.plugins.agent import BUILTIN_TOOLS, MAX_READ_LINES, command_schema
+from kelpye.interfaces.runtime.agent import AgentToolCalled
+from kelpye.interfaces.runtime.command import Ask, CommandContext, CommandSpec, PendingArg
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.ui.agent import AgentChannel, Peer, TextContent, ToolResult, check_schema
+from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import (
     AGENT_HELLO,
     Driver,
@@ -135,7 +135,7 @@ def setup(api: UserApi) -> None:
 def register_with_local_annotations(api: UserApi) -> None:
     # LocalAsk resolves only while this function runs, as for a Plugin
     # that imports its types inside activate.
-    from pye.interfaces.runtime.command import Ask as LocalAsk
+    from kelpye.interfaces.runtime.command import Ask as LocalAsk
 
     def t_local(path: Annotated[str, LocalAsk("Path: ")]) -> None: ...
 

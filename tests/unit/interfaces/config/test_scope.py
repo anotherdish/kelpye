@@ -1,8 +1,8 @@
-"""ScopeKind and ScopeRef (pye.interfaces.config.scope)."""
+"""ScopeKind and ScopeRef (kelpye.interfaces.config.scope)."""
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeKind, ScopeRef
 
 
 def test_kind_order_most_specific_lowest() -> None:

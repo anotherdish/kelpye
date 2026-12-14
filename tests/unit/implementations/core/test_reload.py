@@ -6,7 +6,7 @@ import os
 import types
 from pathlib import Path
 
-from pye.implementations.core.reload import (
+from kelpye.implementations.core.reload import (
     EXTENSION_SUFFIXES,
     Fingerprints,
     InitReport,
@@ -27,8 +27,8 @@ def module(name: str, file: str | None = None) -> types.ModuleType:
     return m
 
 
-CONFIG = Path("/home/u/.config/pye")
-RULE = PurgeRule(frozenset({"plug", "pye"}), CONFIG)
+CONFIG = Path("/home/u/.config/kelpye")
+RULE = PurgeRule(frozenset({"plug", "kelpye"}), CONFIG)
 
 
 def test_purge_rule_takes_plugin_packages_and_config_modules_only() -> None:
@@ -36,10 +36,10 @@ def test_purge_rule_takes_plugin_packages_and_config_modules_only() -> None:
     assert RULE.matches("plug.sub.deep", module("plug.sub.deep", "/site/plug/sub/deep.py"))
     assert RULE.matches("mine", module("mine", f"{CONFIG}/mine.py"))
     assert not RULE.matches("plugin", module("plugin", "/site/plugin.py"))  # a prefix isn't the package
-    assert not RULE.matches("other", module("other", "/home/u/.config/pye-other/x.py"))
-    # Never pye itself, even as a Plugin package, the standard library or __main__.
-    assert not RULE.matches("pye", module("pye", "/site/pye/__init__.py"))
-    assert not RULE.matches("pye.interfaces", module("pye.interfaces"))
+    assert not RULE.matches("other", module("other", "/home/u/.config/kelpye-other/x.py"))
+    # Never kelpye itself, even as a Plugin package, the standard library or __main__.
+    assert not RULE.matches("kelpye", module("kelpye", "/site/kelpye/__init__.py"))
+    assert not RULE.matches("kelpye.interfaces", module("kelpye.interfaces"))
     assert not RULE.matches("json", module("json", f"{CONFIG}/json.py"))
     assert not RULE.matches("__main__", module("__main__", f"{CONFIG}/run.py"))
 
@@ -119,7 +119,7 @@ def test_report_renders_every_section() -> None:
     )
     text = report.render()
     assert not report.ok
-    for part in ("pye reload: failed; rolled back", "Asked by user:agent, approved by user", "Plugins enabled: p",
+    for part in ("kelpye reload: failed; rolled back", "Asked by user:agent, approved by user", "Plugins enabled: p",
                  "/c/init.py", "ValueError: x", "run reload-config", "may be harmless", "module m",
                  "/site/lib.py", "p._fast"):
         assert part in text, part

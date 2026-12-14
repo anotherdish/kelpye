@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from pye.implementations.core.core import Core, start_core
-from pye.interfaces.runtime.command import Unattended
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.text.text import Position
-from pye.interfaces.ui.client import CloseRequested, Exit
-from pye.interfaces.ui.keymap import Key, parse_keys
+from kelpye.implementations.core.core import Core, start_core
+from kelpye.interfaces.runtime.command import Unattended
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.client import CloseRequested, Exit
+from kelpye.interfaces.ui.keymap import Key, parse_keys
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, edit, editing, file
 
 Setup = Callable[[UserApi], None]
@@ -49,7 +49,7 @@ async def test_closing_the_last_window_exits_the_core() -> None:
     async with served() as (core, _):
         d = Driver(await core.attach(HELLO))
         await d.session.send(CloseRequested())
-        assert await exits(d) == [Exit("pye exited")]
+        assert await exits(d) == [Exit("kelpye exited")]
         assert core.exit_requested.is_set()
 
 
@@ -113,17 +113,17 @@ async def test_an_unattended_exit_with_modified_buffers_never_exits(tmp_path: Pa
         await modified(api, tmp_path)
         d = Driver(await core.attach(HELLO))
         with pytest.raises(Unattended):
-            await api.commands.run("exit-pye", unattended=True)
+            await api.commands.run("exit-kelpye", unattended=True)
         assert not core.exit_requested.is_set()
         await d.close()
 
 
 @async_test
-async def test_exit_pye_with_nothing_modified_exits_every_client() -> None:
+async def test_exit_kelpye_with_nothing_modified_exits_every_client() -> None:
     async with served(exit_with_last_client=False) as (core, api):
         first = Driver(await core.attach(HELLO))
         second = Driver(await core.attach(HELLO))
-        await api.commands.run("exit-pye")
-        assert await exits(first) == [Exit("pye exited")]
-        assert await exits(second) == [Exit("pye exited")]
+        await api.commands.run("exit-kelpye")
+        assert await exits(first) == [Exit("kelpye exited")]
+        assert await exits(second) == [Exit("kelpye exited")]
         assert core.exit_requested.is_set()

@@ -6,11 +6,11 @@ from __future__ import annotations
 
 import pytest
 
-from pye.interfaces.text.text import Position as P
-from pye.interfaces.text.text import Range, TextEdit
-from pye.interfaces.ui.decoration import EmbedBlock, GutterMark, Span, VirtualText
-from pye.interfaces.ui.embed import Image
-from pye.interfaces.ui.style import StyledRun
+from kelpye.interfaces.text.text import Position as P
+from kelpye.interfaces.text.text import Range, TextEdit
+from kelpye.interfaces.ui.decoration import EmbedBlock, GutterMark, Span, VirtualText
+from kelpye.interfaces.ui.embed import Image
+from kelpye.interfaces.ui.style import StyledRun
 from tests.unit.implementations.core.presentation_helpers import client, line_at, png, view_frame
 from tests.unit.interfaces.harness import async_test, core, view
 

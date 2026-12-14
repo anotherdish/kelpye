@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.ui.prompt import Candidate
-from pye_core_plugins.completion import render, runs
-from pye_core_plugins.completion.implementations import fuzzy
-from pye_core_plugins.completion.implementations.fuzzy import Kind, Ranker, parse, rank, score
+from kelpye.interfaces.ui.prompt import Candidate
+from kelpye_core_plugins.completion import render, runs
+from kelpye_core_plugins.completion.implementations import fuzzy
+from kelpye_core_plugins.completion.implementations.fuzzy import Kind, Ranker, parse, rank, score
 
 
 def cands(*labels: str) -> list[Candidate[Any]]:
@@ -213,7 +213,7 @@ def test_ten_thousand_candidates_rank_quickly() -> None:
     """A generous bound; on a laptop the slowest one-character query over
     10k path-like labels (about 50 characters) takes ~20ms."""
     rng = random.Random(1)
-    words = ["src", "tests", "pye", "core", "plugins", "completion", "fuzzy", "view", "buffer", "Layout",
+    words = ["src", "tests", "kelpye", "core", "plugins", "completion", "fuzzy", "view", "buffer", "Layout",
              "__init__", "keymap", "evil", "editing", "README", "docs", "adr", "proto", "native", "desktop"]
     pool = cands(*("/".join(rng.choice(words) for _ in range(rng.randint(2, 6))) + rng.choice([".py", ".md", ".rs"])
                    for _ in range(10_000)))

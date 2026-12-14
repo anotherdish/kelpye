@@ -16,6 +16,6 @@ plugins:
   - local: .tools/bin/protoc-gen-prost
     out: native/src/gen
     opt:
-      - type_attribute=.pye.v1.Position=#[derive(pyo3::FromPyObject)]
-      - type_attribute=.pye.v1.Range=#[derive(pyo3::FromPyObject)]
-      - type_attribute=.pye.v1.TextEdit=#[derive(pyo3::FromPyObject)]
+      - type_attribute=.kelpye.v1.Position=#[derive(pyo3::FromPyObject)]
+      - type_attribute=.kelpye.v1.Range=#[derive(pyo3::FromPyObject)]
+      - type_attribute=.kelpye.v1.TextEdit=#[derive(pyo3::FromPyObject)]

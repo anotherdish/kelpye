@@ -1,9 +1,9 @@
 """Agent Sessions over the Wire (ui/client.py ``serve``/``connect``,
-proto/pye/v1/editor.proto rpc ``Agent``). Always served on a socket,
-whatever ``PYE_WIRE`` says.
+proto/kelpye/v1/editor.proto rpc ``Agent``). Always served on a socket,
+whatever ``KELPYE_WIRE`` says.
 
 Protocol errors that ``connect`` never makes are sent as raw frames, written
-with the framing proto/pye/v1/editor.proto documents (a varint length of at
+with the framing proto/kelpye/v1/editor.proto documents (a varint length of at
 most 4 bytes, then the message).
 """
 
@@ -20,11 +20,11 @@ from pathlib import Path
 import pytest
 from google.protobuf.message import Message
 
-from pye.interfaces.runtime.agent import tool_spec
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.agent import AgentChannel, AgentRefused, ToolResult
-from pye.interfaces.ui.client import MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Core, Server, connect, serve, start_core
-from pye.v1 import editor_pb2 as pb
+from kelpye.interfaces.runtime.agent import tool_spec
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.agent import AgentChannel, AgentRefused, ToolResult
+from kelpye.interfaces.ui.client import MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Core, Server, connect, serve, start_core
+from kelpye.v1 import editor_pb2 as pb
 from tests.unit.interfaces.harness import (
     AGENT_HELLO,
     Driver,
@@ -53,7 +53,7 @@ async def served(*, attach: bool = True) -> AsyncIterator[tuple[UserApi, Server,
         tooled(api)
         allow_agents(api)
 
-    directory = Path(tempfile.mkdtemp(prefix="pye-", dir="/tmp"))
+    directory = Path(tempfile.mkdtemp(prefix="kelpye-", dir="/tmp"))
     c = await start_core(config_dir=None, init=init)
     try:
         server = await serve(c, directory / "core.sock")

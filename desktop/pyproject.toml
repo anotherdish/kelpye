@@ -1,28 +1,28 @@
 [project]
-name = "pye-desktop"
+name = "kelpye-desktop"
 version = "0.1.0"
-description = "The desktop Client for pye (ADR 0014)"
+description = "The desktop Client for kelpye (ADR 0014)"
 requires-python = ">=3.13"
 dependencies = [
-    # Exact: the Client and the core share cell widths (pye.interfaces.ui.cells).
-    "pye==0.1.0",
+    # Exact: the Client and the core share cell widths (kelpye.interfaces.ui.cells).
+    "kelpye==0.1.0",
     # QtCore, QtGui and QtWidgets only; web-engine Embeds will need the full PySide6.
     "PySide6-Essentials>=6.9,<7",
 ]
 
 [project.scripts]
-pye = "pye.desktop.implementations.cli:main"
+kelpye = "kelpye.desktop.implementations.cli:main"
 
 [tool.uv.sources]
-pye = { workspace = true }
+kelpye = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-# A namespace portion: the wheel holds pye/desktop and no pye/__init__.py.
-module-name = "pye.desktop"
+# A namespace portion: the wheel holds kelpye/desktop and no kelpye/__init__.py.
+module-name = "kelpye.desktop"
 
 [dependency-groups]
 dev = [

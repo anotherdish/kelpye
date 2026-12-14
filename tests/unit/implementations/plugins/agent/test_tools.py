@@ -10,13 +10,13 @@ import json
 import os
 from typing import Annotated, Any
 
-from pye.interfaces.plugins.agent import command_schema
-from pye.interfaces.runtime.command import Ask
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.agent import AgentChannel, ImageContent, Peer, TextContent, ToolResult
-from pye.interfaces.ui.embed import EmbedKind, Image
-from pye.interfaces.ui.keymap import KeyBind
-from pye.interfaces.ui.prompt import PromptCancelled
+from kelpye.interfaces.plugins.agent import command_schema
+from kelpye.interfaces.runtime.command import Ask
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.agent import AgentChannel, ImageContent, Peer, TextContent, ToolResult
+from kelpye.interfaces.ui.embed import EmbedKind, Image
+from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.prompt import PromptCancelled
 from tests.unit.interfaces.harness import Driver, HELLO, WIRE, agent, allow_agents, async_test, core, register, view
 from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import until

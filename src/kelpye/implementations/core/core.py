@@ -1,0 +1,266 @@
+"""The composition root: ``Core`` and ``start_core`` (WP1, runtime kernel).
+
+Services are plain attributes (ADR 0006). Every component keeps only
+``self.core`` and looks its siblings up at each use, so replacing or
+wrapping ``core.buffers`` (or patching a method) takes effect everywhere.
+Agent Sessions are the core's (``agents``), so they outlive a Reload.
+
+``publish`` is the only path to the bus and ``spawn`` the only way the
+core starts a task on someone's behalf.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import inspect
+import logging
+from collections.abc import Awaitable, Callable, Coroutine
+from pathlib import Path
+from typing import Any
+
+from kelpye.implementations.core import builtins
+from kelpye.implementations.core.agent_scopes import AgentScopesImpl
+from kelpye.implementations.core.agents import AgentManager, AgentSession
+from kelpye.implementations.core.browser_asks import BrowserAsks
+from kelpye.implementations.core.buffer_types import BufferTypesImpl
+from kelpye.implementations.core.buffers import Buffers
+from kelpye.implementations.core.clients import ClientRegistry
+from kelpye.implementations.core.commands import CommandRegistry
+from kelpye.implementations.core.decorations import DecorationRegistry
+from kelpye.implementations.core.embeds import EmbedRegistry
+from kelpye.implementations.core.extensions import ExtensionManager
+from kelpye.implementations.core.frame import FrameBuilder
+from kelpye.implementations.core.hosts import HostManager
+from kelpye.implementations.core.implementations.bus.queued import QueuedEventBus
+from kelpye.implementations.core.implementations.codec.utf8 import Utf8Codec
+from kelpye.implementations.core.implementations.history.tree import TreeHistory
+from kelpye.implementations.core.implementations.storage.lines import LinesStorage
+from kelpye.implementations.core.implementations.trace.otel import OtelTracer
+from kelpye.implementations.core.keys import KeyRegistry
+from kelpye.implementations.core.owners import Owner, actor, actor_name, command_body, run_as, secret_input
+from kelpye.implementations.core.plugins import PluginManager
+from kelpye.implementations.core.python_shell import PythonShellImpl
+from kelpye.implementations.core.scopes import ScopeTargets
+from kelpye.implementations.core.services import Services
+from kelpye.implementations.core.settings import SettingsStore
+from kelpye.implementations.core.tunnels import TunnelManager
+from kelpye.implementations.core.workspaces import WorkspacesImpl
+from kelpye.interfaces import core_settings
+from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.runtime.events import Event, EventId, PromptChanged
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.agent import AgentHello, AgentRefused, Peer
+from kelpye.interfaces.ui.client import PROTOCOL_VERSION, Hello, ProtocolMismatch, Session
+
+log = logging.getLogger("kelpye.core")
+
+GLOBAL = (USER, DEFAULT)
+EVENT_LOG_SIZE = 10_000
+
+
+class Core:
+    """Implements ``kelpye.interfaces.ui.client.Core``."""
+
+    def __init__(self, *, config_dir: Path | None, exit_with_last_client: bool = False) -> None:
+        self.config_dir = config_dir
+        self.exit_with_last_client = exit_with_last_client
+        """Closing the last Client's window exits kelpye (``builtins.close-window``).
+        Set by whoever serves the core (``kelpye-core serve --exit-with-last-client``)."""
+        self.exit_requested = asyncio.Event()
+        """Set by ``request_exit``; whoever serves the core closes it then."""
+        self.owner = Owner("core")
+        """Owns the core's own Commands (``builtins``)."""
+        self.disk = self.owner.child("disk")
+        """The actor of Edit Groups that take in a changed file (``Buffers.sync``)."""
+        self._tasks: set[asyncio.Task[Any]] = set()
+        self.closed = False
+        """Set once ``close`` starts: teardown doesn't choose Buffer Types again."""
+
+        self.codec = Utf8Codec()
+        self.new_storage: Callable[..., Any] = LinesStorage
+        self.new_history: Callable[[], Any] = TreeHistory
+        self.scopes = ScopeTargets(lambda name: self.buffer_types.lineage(name))
+        self.settings = SettingsStore(self)
+        self.tracer = OtelTracer(
+            max_spans=lambda: self.settings.get(core_settings.PROFILE_MAX_SPANS, GLOBAL),
+            running_owner=actor_name,
+            # Any Client's secret Prompt: the wire's spans aren't tied to one Client's input.
+            suppressed=lambda: secret_input.get() or self.clients.secret_active(),
+        )
+        self.bus = QueuedEventBus(
+            max_depth=core_settings.EVENTS_MAX_DEPTH.default,
+            max_failures=core_settings.EVENTS_MAX_FAILURES.default,
+            log_size=EVENT_LOG_SIZE,
+            path_of=self.scopes.path_of,
+            tracer=self.tracer,
+            run_as=run_as,
+            spawn=self._spawn_callback,
+            on_dropped=self._dropped,
+        )
+        self.agents = AgentManager(self)
+        self.agent_scopes = AgentScopesImpl(self)
+        self.services = Services(self)
+        self.commands = CommandRegistry(self)
+        self.keys = KeyRegistry(self)
+        self.buffer_types = BufferTypesImpl(self)
+        self.buffers = Buffers(self)
+        self.workspaces = WorkspacesImpl(self)
+        self.hosts = HostManager(self)
+        self.extensions = ExtensionManager(self)
+        self.plugins = PluginManager(self)
+        self.clients = ClientRegistry(self)
+        self.decorations = DecorationRegistry(self)
+        self.embeds = EmbedRegistry(self)
+        self.browser_asks = BrowserAsks(self)
+        self.tunnels = TunnelManager(self)
+        self.frames = FrameBuilder(self)
+        self.python = PythonShellImpl(self)
+        """The Python Shell; IPython itself is created on first use."""
+
+        for setting in _core_settings():
+            self.settings.declare(setting, None)
+        self.buffer_types.install_core_values()
+        builtins.register(self)
+
+    # --- the user Plugin -------------------------------------------------------
+
+    @property
+    def user(self) -> Owner:
+        return self.plugins.user
+
+    # --- choke points ------------------------------------------------------------
+
+    def publish(
+        self,
+        event: Event | Callable[[EventId], Event],
+        *,
+        source: str | None = None,
+        cause: EventId | None = None,
+    ) -> EventId | None:
+        """Queue an Event. ``source`` defaults to the actor. While a secret
+        prompt's input is handled, only ``PromptChanged`` is published.
+        """
+        if secret_input.get() and not (isinstance(event, PromptChanged)):
+            return None
+        id = self.bus.publish(event, source=source if source is not None else actor_name(), cause=cause)
+        if self.agents.sessions:
+            self.agents.published(id)
+        self.invalidate()
+        return id
+
+    def spawn(self, coro: Awaitable[Any], *, owner: Owner | None, name: str) -> asyncio.Task[Any]:
+        """Start ``coro`` as ``owner``'s task, in a copy of the current
+        context. It is cancelled when the owner goes away and awaited by
+        ``close``; a failure is logged against the owner. The actor at the
+        time of the call stays the task's actor, so work started inside
+        ``acting()`` or a command run is still attributed to whoever asked.
+        """
+        who = actor()
+
+        async def body() -> Any:
+            with command_body(owner, who):
+                return await coro
+
+        task = asyncio.get_running_loop().create_task(body(), name=name)
+        self._track_task(task, owner)
+        if inspect.iscoroutine(coro):
+            # Cancelled before it started: close it, so it isn't reported as never awaited.
+            task.add_done_callback(lambda _: coro.close() if inspect.getcoroutinestate(coro) == "CORO_CREATED" else None)
+        return task
+
+    def spawn_detached(self, coro: Coroutine[Any, Any, Any], *, name: str) -> asyncio.Task[Any]:
+        """A long-lived core task (input loop, Frame task, watchers). It runs
+        in a fresh context, so it never inherits an actor, a cause or a span.
+        """
+        task = asyncio.get_running_loop().create_task(coro, name=name, context=contextvars.Context())
+        self._track_task(task, None)
+        return task
+
+    def _track_task(self, task: asyncio.Task[Any], owner: Owner | None) -> None:
+        self._tasks.add(task)
+        untrack = owner.track(task.cancel) if owner is not None else None
+        owner_name = owner.name if owner is not None else "core"
+
+        def done(t: asyncio.Task[Any]) -> None:
+            self._tasks.discard(t)
+            if untrack is not None:
+                untrack()
+            if not t.cancelled() and t.exception() is not None:
+                log.warning("task %r of %s failed", t.get_name(), owner_name, exc_info=t.exception())
+
+        task.add_done_callback(done)
+
+    def _spawn_callback(self, owner: Owner, coro: Coroutine[Any, Any, None]) -> None:
+        # Called by the bus inside the delivery, so the task inherits the
+        # delivery's cause and span; ``spawn`` re-enters ``run_as(owner)``.
+        self.spawn(coro, owner=owner, name=f"event callback of {owner}")
+
+    def _dropped(self, owner: Owner, failures: int) -> None:
+        client = self.clients.active()
+        if client is not None:
+            client.context.message(f"{owner}: event callbacks failed {failures} times in a row and were unsubscribed")
+
+    def invalidate(self) -> None:
+        """Schedule a new Frame for every Client."""
+        self.clients.invalidate()
+
+    def request_exit(self, reason: str) -> None:
+        """Detach every Client with ``Exit(reason)`` and set ``exit_requested``."""
+        for client in self.clients.all():
+            client.context.detach(reason)
+        self.exit_requested.set()
+
+    # --- ui.client.Core ------------------------------------------------------------
+
+    async def attach(self, hello: Hello) -> Session:
+        if hello.protocol_version != PROTOCOL_VERSION:
+            raise ProtocolMismatch(f"protocol {hello.protocol_version} isn't {PROTOCOL_VERSION}")
+        if self.closed:
+            raise RuntimeError("the core is closed")
+        return await self.clients.attach(hello)
+
+    async def attach_agent(self, hello: AgentHello, *, peer: Peer | None = None) -> AgentSession:
+        if hello.protocol_version != PROTOCOL_VERSION:
+            raise ProtocolMismatch(f"protocol {hello.protocol_version} isn't {PROTOCOL_VERSION}")
+        if self.closed:
+            raise AgentRefused("the core is closed")
+        return await self.agents.attach(hello, peer)
+
+    async def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        await self.clients.close_all()
+        self.agents.close_all()
+        self.plugins.close()
+        while self._tasks:
+            tasks = list(self._tasks)
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            self._tasks.difference_update(tasks)
+        await self.tunnels.close()
+        await self.hosts.close()
+        self.python.close()
+
+
+def _core_settings() -> list[Any]:
+    from kelpye.interfaces.config.settings import Setting
+
+    return [v for v in vars(core_settings).values() if isinstance(v, Setting)]
+
+
+async def start_core(
+    *,
+    config_dir: Path | None,
+    init: Callable[[UserApi], None | Awaitable[None]] | None = None,
+    exit_with_last_client: bool = False,
+) -> Core:
+    """See ``kelpye.interfaces.ui.client.start_core``. ``exit_with_last_client``
+    is for whoever serves the core (``Core.exit_with_last_client``).
+    """
+    core = Core(config_dir=config_dir, exit_with_last_client=exit_with_last_client)
+    await core.plugins.run_init(init, config_dir)
+    await core.bus.drain()
+    return core

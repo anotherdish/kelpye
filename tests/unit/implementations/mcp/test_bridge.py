@@ -10,8 +10,8 @@ import base64
 
 import mcp_types as types
 
-from pye.implementations.mcp.bridge import agent_name, agent_version, hello_from, to_result, to_tool
-from pye.interfaces.ui.agent import AgentHello, ImageContent, TextContent, ToolResult, ToolSpec
+from kelpye.implementations.mcp.bridge import agent_name, agent_version, hello_from, to_result, to_tool
+from kelpye.interfaces.ui.agent import AgentHello, ImageContent, TextContent, ToolResult, ToolSpec
 
 SCHEMA = {"type": "object", "properties": {"x": {"type": "string"}}, "additionalProperties": False}
 

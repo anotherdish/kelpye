@@ -12,13 +12,13 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.embed import MAX_EMBED_BYTES, EmbedKind
-from pye.interfaces.plugins.image import IMAGE
-from pye.interfaces.text.buffer_type import SPECIAL
-from pye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
-from pye.interfaces.ui.view import Direction, View
-from pye_core_plugins import ImagePlugin
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.embed import MAX_EMBED_BYTES, EmbedKind
+from kelpye.interfaces.plugins.image import IMAGE
+from kelpye.interfaces.text.buffer_type import SPECIAL
+from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
+from kelpye.interfaces.ui.view import Direction, View
+from kelpye_core_plugins import ImagePlugin
 from tests.unit.interfaces.harness import HELLO, async_test, core, isolate_state
 from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -163,7 +163,7 @@ async def test_a_file_over_the_embed_limit_is_refused_without_opening_anything(t
 
 
 def test_invalid_setting_values_are_rejected() -> None:
-    from pye_core_plugins.image import SIDE, WHERE
+    from kelpye_core_plugins.image import SIDE, WHERE
 
     assert WHERE.validate is not None and SIDE.validate is not None
     with pytest.raises(ValueError):

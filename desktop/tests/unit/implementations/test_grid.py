@@ -7,10 +7,10 @@ from PySide6.QtCore import QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QColor, QImage, QInputMethodEvent, QWheelEvent
 from pytestqt.qtbot import QtBot
 
-from pye.desktop.implementations.fonts import MAX_POINTS, MIN_POINTS, metrics
-from pye.desktop.implementations.grid import GridWidget
-from pye.interfaces.ui.client import ClientInput, Cursor, Mouse, MouseKind, Rect, TextInput
-from pye.interfaces.ui.keymap import Key, KeyChord, Mod
+from kelpye.desktop.implementations.fonts import MAX_POINTS, MIN_POINTS, metrics
+from kelpye.desktop.implementations.grid import GridWidget
+from kelpye.interfaces.ui.client import ClientInput, Cursor, Mouse, MouseKind, Rect, TextInput
+from kelpye.interfaces.ui.keymap import Key, KeyChord, Mod
 from tests.helpers import frame
 
 

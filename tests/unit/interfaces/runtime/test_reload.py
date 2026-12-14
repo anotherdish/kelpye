@@ -2,7 +2,7 @@
 (runtime/plugin.py ``UserApi``/``Plugin``, implementations/core/builtins.py).
 
 A Plugin here is a package in a temporary directory on ``sys.path`` with a
-``pye.plugins`` entry point (``importlib.metadata.entry_points`` is
+``kelpye.plugins`` entry point (``importlib.metadata.entry_points`` is
 replaced to list only it), enabled by an ``init.py`` in a temporary config
 directory, as an installed Plugin is.
 """
@@ -21,14 +21,14 @@ from typing import Any
 
 import pytest
 
-from pye.interfaces.config.scope import DEFAULT, USER
-from pye.interfaces.config.settings import ConfigurationRefused
-from pye.interfaces.core_settings import TAB_WIDTH
-from pye.interfaces.runtime.command import command
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.client import Core, start_core
-from pye.interfaces.ui.keymap import Key, KeyBind, Unbound, parse_keys
-from pye_core_plugins import EvilPlugin
+from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.settings import ConfigurationRefused
+from kelpye.interfaces.core_settings import TAB_WIDTH
+from kelpye.interfaces.runtime.command import command
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.client import Core, start_core
+from kelpye.interfaces.ui.keymap import Key, KeyBind, Unbound, parse_keys
+from kelpye_core_plugins import EvilPlugin
 from tests.unit.interfaces.harness import (
     HELLO,
     Driver,
@@ -48,10 +48,10 @@ PLUGIN = '''
 from dataclasses import dataclass
 from typing import ClassVar
 
-from pye.interfaces.config.scope import ScopeKind
-from pye.interfaces.runtime.command import command
-from pye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
-from pye.interfaces.runtime.plugin import Plugin, PluginApi
+from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.runtime.command import command
+from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from tplug.helper import VERSION
 {imports}
 
@@ -84,7 +84,7 @@ class TPlugin(Plugin):
 '''
 
 INIT = '''
-from pye.interfaces.core_settings import TAB_WIDTH
+from kelpye.interfaces.core_settings import TAB_WIDTH
 from tplug import TPlugin
 
 
@@ -123,11 +123,11 @@ class Setup:
 def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
     s = Setup(tmp_path)
     monkeypatch.syspath_prepend(str(s.site))
-    ep = importlib.metadata.EntryPoint(name="tplug", value="tplug:TPlugin", group="pye.plugins")
+    ep = importlib.metadata.EntryPoint(name="tplug", value="tplug:TPlugin", group="kelpye.plugins")
     real = importlib.metadata.entry_points
 
     def entry_points(**kw: Any) -> Any:
-        return importlib.metadata.EntryPoints([ep]) if kw.get("group") == "pye.plugins" else real(**kw)
+        return importlib.metadata.EntryPoints([ep]) if kw.get("group") == "kelpye.plugins" else real(**kw)
 
     monkeypatch.setattr(importlib.metadata, "entry_points", entry_points)
     try:
@@ -143,7 +143,7 @@ def no_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
     real = importlib.metadata.entry_points
 
     def entry_points(**kw: Any) -> Any:
-        return importlib.metadata.EntryPoints([]) if kw.get("group") == "pye.plugins" else real(**kw)
+        return importlib.metadata.EntryPoints([]) if kw.get("group") == "kelpye.plugins" else real(**kw)
 
     monkeypatch.setattr(importlib.metadata, "entry_points", entry_points)
 
@@ -312,8 +312,8 @@ async def test_an_agent_reloads_once_the_user_allows_it(no_plugins: None) -> Non
         report = api.core.plugins.report
         assert (report.asked_by, report.approved_by, report.outcome) == ("user:agent", "user", "ok")
         [span] = named(api, "reload")
-        assert dict(span.attrs)["pye.reload.asked_by"] == "user:agent"
-        assert dict(span.attrs)["pye.reload.approved_by"] == "user"
+        assert dict(span.attrs)["kelpye.reload.asked_by"] == "user:agent"
+        assert dict(span.attrs)["kelpye.reload.approved_by"] == "user"
 
 
 @pytest.mark.security
@@ -480,7 +480,7 @@ async def test_a_reload_shows_the_report_rewritten_in_place_and_c_g_closes_it(no
         before = str(report.text)
         await api.commands.run("reload-config")
         assert api.core.plugins.report_buffer is report and str(report.text) != before
-        assert "pye reload: loaded" in str(report.text)
+        assert "kelpye reload: loaded" in str(report.text)
         assert not report.undo()
         assert client.view.buffer is report
         await driver.press("C-g")
@@ -495,4 +495,4 @@ async def test_the_reload_spans(no_plugins: None) -> None:
         [root] = named(api, "reload")
         children = {r.name for r in api.profile.tree(root.id)}
         assert {"reload.load", "reload.teardown", "reload.activate"} <= children
-        assert dict(root.attrs)["pye.reload.asked_by"] == "user"
+        assert dict(root.attrs)["kelpye.reload.asked_by"] == "user"

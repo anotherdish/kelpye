@@ -10,8 +10,8 @@ from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QImage, QImageWriter
 from pytestqt.qtbot import QtBot
 
-from pye.desktop.implementations.images import MAX_SIDE, Decoder, Pixmaps, decode, install_limits
-from pye.desktop.interfaces.screen import Decode
+from kelpye.desktop.implementations.images import MAX_SIDE, Decoder, Pixmaps, decode, install_limits
+from kelpye.desktop.interfaces.screen import Decode
 from tests.helpers import png
 
 

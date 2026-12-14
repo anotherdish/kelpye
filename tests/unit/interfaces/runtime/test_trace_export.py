@@ -13,8 +13,8 @@ import pytest
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from pye.interfaces.runtime.command import Ask, command
-from pye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.runtime.command import Ask, command
+from kelpye.interfaces.runtime.plugin import UserApi
 
 from tests.unit.interfaces.runtime.trace_harness import core, records, run
 
@@ -42,16 +42,16 @@ def test_exported_spans_match_the_profile() -> None:
 
             ours = {r.id: r for r in records(api)}
             spans = exporter.get_finished_spans()
-            assert {s.attributes["pye.span_id"] for s in spans} == set(ours)
-            by_otel_id = {s.context.span_id: s.attributes["pye.span_id"] for s in spans}
+            assert {s.attributes["kelpye.span_id"] for s in spans} == set(ours)
+            by_otel_id = {s.context.span_id: s.attributes["kelpye.span_id"] for s in spans}
             for span in spans:
-                record = ours[span.attributes["pye.span_id"]]
+                record = ours[span.attributes["kelpye.span_id"]]
                 assert span.name == record.name
-                assert span.attributes["pye.owner"] == record.owner
+                assert span.attributes["kelpye.owner"] == record.owner
                 parent = by_otel_id.get(span.parent.span_id) if span.parent else None
                 assert parent == record.parent
                 if record.event is not None:
-                    assert span.attributes["pye.event"] == record.event
+                    assert span.attributes["kelpye.event"] == record.event
 
     run(go())
 

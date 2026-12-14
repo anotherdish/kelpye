@@ -6,11 +6,11 @@ from __future__ import annotations
 
 import pytest
 
-from pye.interfaces.config.scope import USER, ScopeKind, ScopeRef
-from pye.interfaces.config.settings import ConfigurationRefused
-from pye.interfaces.runtime.events import CommandInvoked, KeyPending
-from pye.interfaces.runtime.plugin import UserApi
-from pye.interfaces.ui.keymap import (
+from kelpye.interfaces.config.scope import USER, ScopeKind, ScopeRef
+from kelpye.interfaces.config.settings import ConfigurationRefused
+from kelpye.interfaces.runtime.events import CommandInvoked, KeyPending
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.keymap import (
     MAX_BINDING_ARGS,
     MAX_KEY_NAME,
     MAX_KEY_TEXT,
@@ -27,7 +27,7 @@ from pye.interfaces.ui.keymap import (
 )
 from tests.unit.interfaces.harness import allow_agents, async_test, core, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, at_view, client, recorder
-from pye.interfaces.ui.keymap import MAX_KEY_STATE, KeyState
+from kelpye.interfaces.ui.keymap import MAX_KEY_STATE, KeyState
 
 INSERT = KeyState("insert")
 NORMAL = KeyState("normal")
@@ -567,7 +567,7 @@ async def test_labelled_keymap_applies_like_any_other():
 
 
 def test_keybind_parses_and_checks_itself():
-    from pye.interfaces.runtime.command import command
+    from kelpye.interfaces.runtime.command import command
 
     @command()
     def toggle_thing() -> None:
@@ -616,7 +616,7 @@ async def test_a_prefix_name_is_not_a_binding_and_replaces_one():
 
 @async_test
 async def test_bound_carries_the_commands_label_and_first_doc_line():
-    from pye.interfaces.runtime.command import command
+    from kelpye.interfaces.runtime.command import command
 
     @command("t-find", label="find")
     def t_find() -> None:
@@ -646,7 +646,7 @@ async def test_bound_carries_the_commands_label_and_first_doc_line():
 
 
 def test_a_command_label_is_checked():
-    from pye.interfaces.runtime.command import command
+    from kelpye.interfaces.runtime.command import command
 
     for bad in ("x" * 33, "a\nb", ""):
         with pytest.raises(ValueError):
@@ -657,7 +657,7 @@ def test_a_command_label_is_checked():
 
 
 def _binder(name: str, command: str):
-    from pye.interfaces.runtime.plugin import Plugin, PluginApi
+    from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 
     class P(Plugin):
         def activate(self, api: PluginApi) -> None:
@@ -742,7 +742,7 @@ def test_a_key_state_is_its_name_and_not_a_string():
 
 @async_test
 async def test_keymaps_lists_every_state_at_one_scope_stateless_first():
-    from pye.interfaces.ui.keymap import KeymapInfo
+    from kelpye.interfaces.ui.keymap import KeymapInfo
 
     async with core() as (api, _):
         insert = KeyState("insert")
@@ -764,7 +764,7 @@ async def test_keymaps_lists_every_state_at_one_scope_stateless_first():
 
 @async_test
 async def test_keymaps_at_a_type_include_what_waits_for_it():
-    from pye.interfaces.text.buffer_type import TEXT, BufferType
+    from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 
     later = BufferType("later", "Later", parent=TEXT)
     async with core() as (api, _):

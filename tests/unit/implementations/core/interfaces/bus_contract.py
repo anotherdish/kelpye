@@ -1,5 +1,5 @@
 """The contract of ``EventBus`` (core-internal). The delivery rules it pins
-down are documented in ``pye.interfaces.runtime.events``.
+down are documented in ``kelpye.interfaces.runtime.events``.
 """
 
 import asyncio
@@ -11,10 +11,10 @@ from typing import Any
 
 import pytest
 
-from pye.implementations.core.interfaces.bus import EventBus
-from pye.interfaces.config.scope import DEFAULT, USER, ScopeKind, ScopePath, ScopeRef
-from pye.interfaces.config.settings import Setting
-from pye.interfaces.runtime.events import Event, EventId, EventRecord, SettingChanged
+from kelpye.implementations.core.interfaces.bus import EventBus
+from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeKind, ScopePath, ScopeRef
+from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.runtime.events import Event, EventId, EventRecord, SettingChanged
 
 security = pytest.mark.security
 
@@ -291,10 +291,10 @@ class EventBusContract(ABC):
 
         bus.subscribe(Ping, cb, owner="loop", within=USER)
         bus.publish(Ping(scope=GLOBAL, n=1), source="core")
-        with caplog.at_level(logging.WARNING, logger="pye.events"):
+        with caplog.at_level(logging.WARNING, logger="kelpye.events"):
             run(bus.drain())
         assert seen == [1, 2, 3]
-        assert any(r.name == "pye.events" and "loop" in r.getMessage() for r in caplog.records)
+        assert any(r.name == "kelpye.events" and "loop" in r.getMessage() for r in caplog.records)
 
     def test_dropped_event_not_logged_but_gets_fresh_id(self) -> None:
         bus = self.make(max_depth=1)
