@@ -22,6 +22,7 @@ import asyncio
 import importlib
 import importlib.metadata
 import inspect
+import itertools
 import logging
 import os
 import sys
@@ -81,6 +82,7 @@ Later settings win, and describe-setting shows which file set a value.
 
 from __future__ import annotations
 
+from pye.interfaces.plugins.evil import NORMAL  # noqa: F401 - for the binding below
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.ui.keymap import KeyBind  # noqa: F401 - for the binding below
 from pye_core_plugins import EvilPlugin, WhichKeyPlugin
@@ -93,7 +95,7 @@ def activate(api: UserApi) -> None:
     # api.enable(EvilPlugin, escape_keys="jj")  # leave insert state with jj
     # api.enable(EvilPlugin, clipboard="none")  # keep yanks out of the system clipboard
     # api.disable(WhichKeyPlugin)
-    # api.state_keymap("normal").bind(KeyBind("SPC f r", "revert-buffer"))
+    # api.state_keymap(NORMAL).bind(KeyBind("SPC f r", "revert-buffer"))
 '''
 
 
@@ -128,6 +130,8 @@ class PluginManager:
         self.idle.set()
         self._entry_points: dict[str, importlib.metadata.EntryPoint] = {}
         self._enabled: dict[str, tuple[type[Plugin], Owner]] = {}  # activation order
+        self._enable_seq: dict[str, int] = {}  # each Plugin's latest activation, for ``rank``
+        self._seq = itertools.count(1)
         self._activating: set[str] = set()
         self._patches: list[Patch] = []
         self._init: Init | None = None
@@ -153,6 +157,16 @@ class PluginManager:
 
     def enabled(self) -> Sequence[str]:
         return list(self._enabled)
+
+    def rank(self, plugin: str) -> tuple[int, int]:
+        """Owner order between Plugins, lowest first: the ``user`` Plugin,
+        then Plugins by activation, the latest first, then the core. Fixed
+        for an owner's life (Keymaps sort by it once)."""
+        if plugin == "user":
+            return (0, 0)
+        if plugin == "core":
+            return (2, 0)
+        return (1, -self._enable_seq.get(plugin, 0))
 
     def describe(self, name: str) -> str:
         """Where a Plugin comes from: its class if enabled, else its entry point."""
@@ -226,7 +240,8 @@ class PluginManager:
                 span.set_core("pye.reload.asked_by", asked_by)
                 if approved_by is not None:
                     span.set_core("pye.reload.approved_by", approved_by)
-                report = await self._reload(asked_by, approved_by)
+                with self.core.buffer_types.held():  # choose once, with the new Configuration in place
+                    report = await self._reload(asked_by, approved_by)
             self._publish(report, client=client, show=True)
             self.core.python.reloaded()
             await self.core.bus.drain()
@@ -486,6 +501,7 @@ class PluginManager:
             for req in plugin.requires:
                 self.enable(req, {})
             owner = Owner(name)
+            self._enable_seq[name] = next(self._seq)
             api = PluginApiImpl(self.core, owner, USER)
             try:
                 with run_as(owner), self.core.tracer.span("plugin.activate", owner=name):

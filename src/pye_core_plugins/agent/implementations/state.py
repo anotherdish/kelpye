@@ -54,7 +54,7 @@ def embed_kind(embed: Embed[Any]) -> str:
 
 def view(v: View) -> Json:
     out: dict[str, Json] = {
-        "id": v.id, "buffer": v.buffer.id, "buffer_name": safe_text(v.buffer.name), "key_state": v.key_state,
+        "id": v.id, "buffer": v.buffer.id, "buffer_name": safe_text(v.buffer.name), "key_state": v.key_state.name if v.key_state else None,
         "selections": selections(v.selections),
         "scroll": {"top_line": v.top_line + 1, "left_col": v.left_col, "height": v.height, "width": v.width},
     }
@@ -111,7 +111,7 @@ def client(c: ClientContext, active: bool) -> Json:
 
 def buffer(b: Buffer) -> Json:
     return {"id": b.id, "name": safe_text(b.name), "location": safe_text(b.location.uri()) if b.location else None,
-            "modified": b.modified, "read_only": b.read_only, "lines": b.text.line_count}
+            "type": b.type.name, "modified": b.modified, "read_only": b.read_only, "lines": b.text.line_count}
 
 
 def session(s: AgentSessionInfo, own: bool) -> Json:

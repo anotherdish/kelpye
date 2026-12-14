@@ -31,6 +31,10 @@ from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from pye.interfaces.text.text import Position
 from pye.interfaces.ui.keymap import Bound, parse_keys
 from tests.unit.interfaces.harness import async_test, core, edit, file, view
+from pye.interfaces.ui.keymap import KeyState
+
+INSERT = KeyState("insert")
+NORMAL = KeyState("normal")
 
 GLOBAL = (USER, DEFAULT)
 
@@ -117,13 +121,13 @@ async def test_attach_binds_keys_as_findandpick_action() -> None:
         v = view(api)
         attachment = api.attach(FruitPicker, v)
         assert isinstance(attachment.extension, FruitPicker)
-        dd = api.keys.resolve(parse_keys("d d"), v.scope, "normal")
+        dd = api.keys.resolve(parse_keys("d d"), v.scope, NORMAL)
         assert isinstance(dd, Bound) and (dd.command, dd.args) == ("findandpick-action", (("action", "peel"),))
         assert dd.owner == "fruit/findandpick-fruit"
-        for state in (None, "insert", "normal"):  # "*" is every state
+        for state in (None, INSERT, NORMAL):  # "*" is every state
             bound = api.keys.resolve(parse_keys("C-o"), v.scope, state)
             assert isinstance(bound, Bound) and bound.args == (("action", "default"),)
-        [d] = [c for c in api.keys.describe((), v.scope, "normal") if c.chord == parse_keys("d")[0]]
+        [d] = [c for c in api.keys.describe((), v.scope, NORMAL) if c.chord == parse_keys("d")[0]]
         assert d.label is None and d.under == 1  # bindings carry no labels of their own (ADR 0019)
         attachment.close()
         assert api.keys.resolve(parse_keys("C-o"), v.scope, None) != bound

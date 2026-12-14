@@ -20,6 +20,9 @@ from pye.interfaces.ui.client import start_core
 from pye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
 from pye_core_plugins import EditingPlugin, WhichKeyPlugin
 from tests.unit.interfaces.harness import async_test, core
+from pye.interfaces.ui.keymap import KeyState
+
+NORMAL = KeyState("normal")
 
 GLOBAL = (USER, DEFAULT)
 BUNDLED = {"editing", "evil", "which-key", "completion", "findandpick", "image"}
@@ -38,13 +41,13 @@ async def test_bundled_plugins_are_installed_but_not_enabled() -> None:
 @async_test
 async def test_system_init_enables_bundled_plugins_and_binds_the_leader() -> None:
     async with core(lambda api: api.system_init(), attach=False) as (api, _):
-        bound = api.keys.resolve(parse_keys("SPC f F"), GLOBAL, "normal")
+        bound = api.keys.resolve(parse_keys("SPC f F"), GLOBAL, NORMAL)
         assert isinstance(bound, Bound)
         assert (bound.command, bound.owner, bound.file) == ("find-file", "user", "system-init.py")
-        bound = api.keys.resolve(parse_keys("SPC f f"), GLOBAL, "normal")
+        bound = api.keys.resolve(parse_keys("SPC f f"), GLOBAL, NORMAL)
         assert isinstance(bound, Bound)
         assert (bound.command, bound.args) == ("findandpick-files", ())
-        [f] = [c for c in api.keys.describe(parse_keys("SPC"), GLOBAL, "normal") if c.chord == parse_keys("f")[0]]
+        [f] = [c for c in api.keys.describe(parse_keys("SPC"), GLOBAL, NORMAL) if c.chord == parse_keys("f")[0]]
         assert f.label == "file"
         assert api.core.plugins.system_init_ran
         assert BUNDLED <= set(api.core.plugins.enabled())
@@ -55,12 +58,12 @@ async def test_init_wins_over_system_init_and_provenance_names_the_file() -> Non
     def setup(api: UserApi) -> None:
         api.system_init()
         api.values.set(TAB_WIDTH, 2)
-        api.state_keymap("normal").bind(KeyBind("SPC f F", "save-buffer"))
+        api.state_keymap(NORMAL).bind(KeyBind("SPC f F", "save-buffer"))
 
     async with core(setup, attach=False) as (api, _):
         r = api.settings.resolve(TAB_WIDTH, GLOBAL)
         assert (r.value, r.provenance.file) == (2, "init.py")
-        bound = api.keys.resolve(parse_keys("SPC f F"), GLOBAL, "normal")
+        bound = api.keys.resolve(parse_keys("SPC f F"), GLOBAL, NORMAL)
         assert isinstance(bound, Bound) and (bound.command, bound.file) == ("save-buffer", "init.py")
 
 

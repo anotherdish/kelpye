@@ -18,6 +18,11 @@
   config files changed since the last load. Returns the report's text.
 - ``close-init-report``: closes the Init Report's Floating View (``q`` and
   C-g in that View).
+- ``set-buffer-type``: gives this View's Buffer a registered file type by
+  name until set again (``Buffers.set_type``), or, with ``auto``, goes back
+  to choosing it by rules. It asks which type when none is given. Owned
+  types are refused, as ``set_type`` refuses them. Runtime, so Agent
+  Sessions may run it under their Agent Scopes.
 - ``agent-stop`` and ``show-agent-log``: end an Agent Session and show its
   Agent Log (runtime/agent.py). Each takes the session's label, and asks
   which one only when there is more than one to choose from.
@@ -49,6 +54,8 @@ DESCRIBE_PLUGINS = "describe-plugins"
 PLUGINS_BUFFER = "*plugins*"
 RELOAD_CONFIG = "reload-config"
 CLOSE_INIT_REPORT = "close-init-report"
+SET_BUFFER_TYPE = "set-buffer-type"
+AUTO_TYPE = "auto"
 
 _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
 
@@ -134,6 +141,24 @@ def register(core: Core) -> None:
         if client is not None:
             core.plugins.close_report(client)
 
+    @command(SET_BUFFER_TYPE)
+    async def set_buffer_type(ctx: CommandContext, name: str | None = None) -> str:
+        """Give this Buffer the file type ``name`` until set again, or
+        ``auto`` to let rules choose it. Returns the type's name."""
+        buffer = ctx.view.buffer
+        if name is None:
+            names = [t.name for t in core.buffer_types.all() if not t.owned]
+            name = await ctx.prompt.choose(f"Buffer Type ({buffer.type.name}): ",
+                                           [Candidate(n, n) for n in (AUTO_TYPE, *names)])
+        if name == AUTO_TYPE:
+            core.buffers.set_type(buffer, None)
+        else:
+            t = core.buffer_types.get(name)
+            if t is None:
+                raise ValueError(f"no Buffer Type {name!r:.40}")
+            core.buffers.set_type(buffer, t)
+        return buffer.type.name
+
     @command(STOP_COMMAND)
     async def agent_stop(ctx: CommandContext, session: str | None = None) -> str:
         """End an Agent Session, chosen from those attached by its label. An
@@ -160,7 +185,7 @@ def register(core: Core) -> None:
         ctx.view.show(logs[label].open())
 
     for fn in (close_window, exit_pye, visit_files, describe_plugins, reload_config, close_init_report,
-               agent_stop, show_agent_log):
+               set_buffer_type, agent_stop, show_agent_log):
         core.commands.register(fn, core.owner)
 
 

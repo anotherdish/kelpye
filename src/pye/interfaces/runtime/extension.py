@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol, overload
 
 from pye.interfaces.text.buffer import Buffer
+from pye.interfaces.text.buffer_type import BufferType
 from pye.interfaces.ui.decoration import DecorationLayer, ViewDecorator
 from pye.interfaces.ui.embed import (
     Browser,
@@ -52,7 +53,7 @@ from pye.interfaces.ui.embed import (
 )
 from pye.interfaces.runtime.events import Callback, Event, Subscription
 from pye.interfaces.runtime.trace import Span, SpanValue
-from pye.interfaces.ui.keymap import Keymap
+from pye.interfaces.ui.keymap import Keymap, KeyState
 from pye.interfaces.hosts.location import HostId
 from pye.interfaces.config.scope import Provenance, ScopeKind, ScopePath, ScopeRef
 from pye.interfaces.config.settings import Settings, SettingValues
@@ -74,9 +75,10 @@ class Registrar(Protocol):
         """This owner's stateless Keymap at ``scope``."""
         ...
 
-    def state_keymap(self, state: str) -> Keymap:
+    def state_keymap(self, state: KeyState) -> Keymap:
         """This owner's Keymap at ``scope`` for the Key State ``state``
-        (see ``View.key_state``). Raises ValueError for an invalid state name.
+        (see ``View.key_state``). Raises TypeError unless ``state`` is a
+        ``KeyState``.
         """
         ...
 
@@ -186,11 +188,19 @@ class Registrar(Protocol):
         """
         ...
 
-    def at(self, scope: ScopeRef) -> Registrar:
+    def at(self, scope: ScopeRef | BufferType) -> Registrar:
         """A Registrar for the same owner at another Scope, e.g. to give a
-        popup View its own Keymap. What it registers goes away with the
-        owner, or when the Scope's target closes. It keeps the owner's
-        Owner Label. Raises ValueError if the target isn't open.
+        popup View its own Keymap, or at a Buffer Type for every Buffer of
+        that type. What it registers goes away with the owner, or when the
+        Scope's target closes. It keeps the owner's Owner Label.
+
+        A Buffer Type needn't be registered yet: what is contributed at an
+        unregistered type waits, applies once a Plugin registers it, and is
+        listed meanwhile (``describe-buffer-type``), so config that names
+        a disabled Plugin's type doesn't fail. Raises ValueError for a
+        VIEW, BUFFER, WORKSPACE or HOST target that isn't open, and for a
+        ``ScopeRef`` of kind TYPE: name a type by its value, so
+        find-references sees every use.
         """
         ...
 
@@ -398,6 +408,21 @@ class ActivationRule:
             return location is not None and any(
                 fnmatch.fnmatchcase(location.path.name, glob) for glob in globs
             )
+
+        return cls(name, extension, ScopeKind.BUFFER, when)
+
+    @classmethod
+    def types(cls, name: str, extension: type[Extension], *types: BufferType) -> ActivationRule:
+        """Match BUFFER targets whose type is any of ``types`` or descends
+        from one (``BufferType.is_a``). Re-checked when a Buffer's type
+        changes. Raises ValueError if no types are given.
+        """
+        if not types:
+            raise ValueError("need at least one Buffer Type")
+
+        def when(target: ScopeTarget) -> bool:
+            buffer_type = getattr(target, "type", None)
+            return isinstance(buffer_type, BufferType) and any(buffer_type.is_a(t) for t in types)
 
         return cls(name, extension, ScopeKind.BUFFER, when)
 

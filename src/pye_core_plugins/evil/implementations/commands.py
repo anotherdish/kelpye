@@ -17,10 +17,11 @@ from pye_core_plugins.evil.implementations.state import (
     actor,
 )
 from pye.interfaces.plugins.editing import CannotMove
-from pye.interfaces.plugins.evil import STATES, MotionKind, RegisterValue
+from pye.interfaces.plugins.evil import INSERT, NORMAL, OPERATOR_PENDING, STATES, VISUAL, MotionKind, RegisterValue
 from pye.interfaces.runtime.command import CommandContext, PendingArg, Region, command
 from pye.interfaces.text.selection import Selection, SelectionSet, map_position
 from pye.interfaces.text.text import Position, Range, TextEdit
+from pye.interfaces.ui.keymap import KeyState
 from pye.interfaces.ui.view import View
 
 if TYPE_CHECKING:
@@ -62,14 +63,15 @@ def register(api: PluginApi, ev: EvilState) -> None:
     @command("evil-set-state", label="set state")
     def evil_set_state(view: View, state: str) -> None:
         """Put the View in a Key State: normal, insert, visual, operator-pending or emacs."""
-        if state not in STATES:
+        key_state = KeyState(state)
+        if key_state not in STATES:
             raise ValueError(f"not an evil state: {state!r}")
-        if state == "insert":
+        if key_state == INSERT:
             ev.start_session(view)
-        elif state == "visual":
+        elif key_state == VISUAL:
             enter_visual(view, "char")
         else:
-            ev.set_state(view, state)
+            ev.set_state(view, key_state)
 
     @command("evil-normal-state", label="normal state")
     async def evil_normal_state(view: View) -> None:
@@ -90,11 +92,11 @@ def register(api: PluginApi, ev: EvilState) -> None:
         pending = dict(ctx.pending)
         count = pending.get("count")
         if digit == 0 and not isinstance(count, int):
-            if view.key_state == "operator-pending":
+            if view.key_state == OPERATOR_PENDING:
                 await run_operator(ctx, view, pending.get("operator"), motion="line-start", count=None,
                                    operator_count=pending.get("operator_count"), register=pending.get("register"))
             else:
-                await move_selections(ctx, view, "line-start", None, None, view.key_state == "visual")
+                await move_selections(ctx, view, "line-start", None, None, view.key_state == VISUAL)
             return
         pending["count"] = (count if isinstance(count, int) else 0) * 10 + digit
         if pending["count"] > 999_999:
@@ -178,7 +180,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         vertical = motion in ("down", "up")
         goals = ev.ed.goals(view) if vertical else None
         tab = ev.tab(view)
-        visual = view.key_state == "visual"
+        visual = view.key_state == VISUAL
         kind, vims = ev.vim_selections(view) if visual else ("char", [])
         heads = [v.head for v in vims] if visual else [s.head for s in view.selections.selections]
         new: list[Position] = []
@@ -195,7 +197,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                 p = head
             if motion in ("line-end",) and count is None:
                 goal = 1 << 30  # $ sticks to line ends on j/k
-            new.append(p if visual or view.key_state == "insert" else m.clamp_normal(text, p))
+            new.append(p if visual or view.key_state == INSERT else m.clamp_normal(text, p))
             kept.append(goal)
         if not moved:
             raise CannotMove("can't move")
@@ -229,7 +231,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             args["operator_count"] = count
         if register is not None:
             args["register"] = register
-        ev.set_state(view, "operator-pending")
+        ev.set_state(view, OPERATOR_PENDING)
         ctx.keyboard.pend(**args)
 
     @command("evil-operator", label="operator")
@@ -247,15 +249,15 @@ def register(api: PluginApi, ev: EvilState) -> None:
                            object: str | None = None, inner: bool = False, char: str | None = None,
                            count: Any = None, operator_count: Any = None, register: Any = None) -> None:
         if operator not in OPERATORS:
-            ev.set_state(view, "normal")
+            ev.set_state(view, NORMAL)
             raise ValueError("no operator is pending")
         if (motion is None) == (object is None):
             raise ValueError("give exactly one of motion and object")
         if view.buffer.read_only and operator != "yank":
-            ev.set_state(view, "normal")
+            ev.set_state(view, NORMAL)
             raise ValueError(f"{view.buffer.name} is read-only")
         if operator in CASE_OPERATORS and ev.secret(view):
-            ev.set_state(view, "normal")
+            ev.set_state(view, NORMAL)
             raise ValueError(SECRET_CASE)
         n = (count or 1) * (operator_count or 1) if (count or operator_count) else None
         if motion is not None and motion not in ("line", "selection", "selection-lines"):
@@ -265,7 +267,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         if object is not None and object not in m.OBJECTS:
             raise ValueError(f"unknown text object {object!r}")
         text = view.buffer.text
-        was_visual = view.key_state == "visual"
+        was_visual = view.key_state == VISUAL
         ranges: list[m.OpRange] = []
         if motion in ("selection", "selection-lines"):
             kind = ev.visual.get(view.id, Visual("char")).kind if was_visual else "char"
@@ -279,7 +281,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                 if r is not None:
                     ranges.append(r)
         if not ranges:
-            ev.set_state(view, "normal")
+            ev.set_state(view, NORMAL)
             raise CannotMove("nothing to operate on")
         with api.span("evil.operator", selections=len(ranges)):
             if operator == "change":
@@ -302,7 +304,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                 ev.put_mark(view.buffer, ">", r0.end)
                 ev.last_visual[view.buffer.id] = (view.selections, visual.kind)
             apply_operator(view, operator, ranges, register)
-        view.set_key_state("normal")
+        view.set_key_state(NORMAL)
         ev.clamp(view)
 
     async def operator_range(ctx: CommandContext, view: View, cur: Position, operator: str, motion: str | None,
@@ -362,7 +364,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             ev.put_mark(buffer, "[", lo)
             ev.put_mark(buffer, "]", ordered[-1].range.end)
             heads = [s.head for s in view.selections.selections]
-            if view.key_state == "visual" or len(heads) != len(ordered):
+            if view.key_state == VISUAL or len(heads) != len(ordered):
                 ev.cursors(view, [r.range.start for r in ordered])
                 return
             cursors = []
@@ -460,21 +462,21 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     def enter_visual(view: View, kind: str) -> None:
         text = view.buffer.text
-        if view.key_state == "insert":
+        if view.key_state == INSERT:
             ev.end_session(view)
         heads = [m.clamp_normal(text, s.head) for s in view.selections.selections]
-        view.set_key_state("visual")
+        view.set_key_state(VISUAL)
         ev.show_visual(view, kind, [m.VimSel(h, h) for h in heads])
 
     @command("evil-visual", label="visual")
     def evil_visual(view: View, kind: Literal["char", "line"] = "char") -> None:
         """Start visual state (``v``/``V``); the same key again leaves it, the other switches kind."""
-        if view.key_state != "visual":
+        if view.key_state != VISUAL:
             enter_visual(view, kind)
             return
         current, vims = ev.vim_selections(view)
         if current == kind:
-            ev.set_state(view, "normal")
+            ev.set_state(view, NORMAL)
         else:
             ev.show_visual(view, kind, vims)
 
@@ -488,7 +490,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         text = view.buffer.text
         clamped = SelectionSet.of([Selection(text.clamp(s.anchor), text.clamp(s.head)) for s in sels.selections],
                                   sels.primary)
-        view.set_key_state("visual")
+        view.set_key_state(VISUAL)
         view.select(clamped)
         ev.visual[view.id] = Visual(kind)
 
@@ -521,7 +523,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         sels = view.selections.selections
         positions = [s.range.start if at == "start" else s.range.end for s in sels]
         ev.visual.pop(view.id, None)
-        view.set_key_state("normal")
+        view.set_key_state(NORMAL)
         ev.cursors(view, positions)
         ev.start_session(view)
 
@@ -590,7 +592,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             raise ValueError("not in insert state")
         session.hold.split()
         session.one_command = ctx.invocation
-        view.set_key_state("normal")
+        view.set_key_state(NORMAL)
 
     @command("evil-insert-register", label="insert register")
     async def evil_insert_register(ctx: CommandContext, view: View, name: str | None = None) -> None:
@@ -631,13 +633,13 @@ def register(api: PluginApi, ev: EvilState) -> None:
             char = await read_char(ctx)
         n = count or 1
         text = view.buffer.text
-        if view.key_state == "visual":
+        if view.key_state == VISUAL:
             edits = []
             for s in view.selections.selections:
                 piece = text.slice(s.range)
                 edits.append(TextEdit(s.range, "".join(c if c == "\n" else char for c in piece)))
             view.buffer.apply(merge(edits))
-            ev.set_state(view, "normal")
+            ev.set_state(view, NORMAL)
             return
         edits, cursors = [], []
         for s in view.selections.selections:
@@ -681,12 +683,12 @@ def register(api: PluginApi, ev: EvilState) -> None:
     @command("evil-join", label="join lines")
     async def evil_join(view: View, spaces: bool = True, count: Count = None) -> None:
         """Join lines (``J``, ``gJ``)."""
-        if view.key_state != "visual":
+        if view.key_state != VISUAL:
             ev.record(view, "evil-join", {"spaces": spaces, "count": count})
         await api.commands.run("join-lines", view=view, count=count, spaces=spaces)
-        if view.key_state == "visual":
+        if view.key_state == VISUAL:
             ev.visual.pop(view.id, None)
-            view.set_key_state("normal")
+            view.set_key_state(NORMAL)
         ev.clamp(view)
 
     @command("evil-paste", label="paste")
@@ -703,7 +705,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         text = view.buffer.text
         sels = view.selections.selections
         per = len(value.texts) == len(sels)
-        visual = view.key_state == "visual"
+        visual = view.key_state == VISUAL
         if not visual:
             ev.record(view, "evil-paste", {"after": after, "count": count, "register": register})
         edits, firsts = [], []
@@ -760,7 +762,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                 cursors.append(m.char_before(new, end) if end.col > 0 else end)
         if visual:
             ev.visual.pop(view.id, None)
-            view.set_key_state("normal")
+            view.set_key_state(NORMAL)
             if replaced is not None and name == '"':
                 store(view, replaced, None, "delete")
         ev.cursors(view, [m.clamp_normal(new, p) for p in cursors])
@@ -780,7 +782,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             ev.replaying = True
             try:
                 await api.commands.run(rec.command, view=view, chosen=True, **args)  # a dispatcher
-                if view.key_state == "insert":
+                if view.key_state == INSERT:
                     session = ev.sessions.get(view.id)
                     await ev.replay_runs(view, rec.runs)
                     if session is not None:
@@ -887,7 +889,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             if not top <= head.line <= bottom:
                 line = top if head.line < top else min(bottom, text.line_count - 1)
                 p = Position(line, min(head.col, len(text.line(line))))
-                ev.cursors(view, [m.clamp_normal(text, p) if view.key_state == "normal" else p], 0)
+                ev.cursors(view, [m.clamp_normal(text, p) if view.key_state == NORMAL else p], 0)
             return
         if ctx.layout.active is not view:
             ctx.layout.focus(view)
@@ -896,17 +898,17 @@ def register(api: PluginApi, ev: EvilState) -> None:
         pos = target_.pos
         text = view.buffer.text
         state = view.key_state
-        modal = state in ("normal", "visual", "operator-pending")
+        modal = state in (NORMAL, VISUAL, OPERATOR_PENDING)
         if action == "click":
-            if state == "visual":
-                ev.set_state(view, "normal")
+            if state == VISUAL:
+                ev.set_state(view, NORMAL)
             ev.cursors(view, [m.clamp_normal(text, pos) if modal else pos], 0)
             return
         if action == "drag":
             if modal:
-                if state != "visual":
+                if state != VISUAL:
                     anchor = m.clamp_normal(text, view.selections.main.head)
-                    view.set_key_state("visual")
+                    view.set_key_state(VISUAL)
                     ev.visual[view.id] = Visual("char")
                 else:
                     _, vims = ev.vim_selections(view)
@@ -922,7 +924,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         if modal:
             if r.empty:
                 return
-            view.set_key_state("visual")
+            view.set_key_state(VISUAL)
             kind = "line" if action == "line" else "char"
             ev.show_visual(view, kind, [m.VimSel(r.start, m.char_before(text, r.end) if kind == "char" else r.start)], 0)
         else:

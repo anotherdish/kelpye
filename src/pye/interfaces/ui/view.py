@@ -15,6 +15,7 @@ from pye.interfaces.ui.style import Face
 
 if TYPE_CHECKING:
     from pye.interfaces.ui.embed import Embed
+    from pye.interfaces.ui.keymap import KeyState
 
 ViewId = NewType("ViewId", str)
 
@@ -38,7 +39,7 @@ class View(Protocol):
     @property
     def prompt(self) -> bool:
         """True for a Client's prompt View, which lives for as long as the
-        Client does. Activation Rules use it to bind keys only in prompts.
+        Client does. Its Buffer's type is ``PROMPT``.
         """
         ...
 
@@ -121,17 +122,21 @@ class View(Protocol):
         ...
 
     @property
-    def key_state(self) -> str | None:
-        """The View's Key State, chosen by Plugins (e.g. ``"normal"``,
-        ``"insert"``). Keymaps bound for it are checked before stateless
-        ones at each Scope (``KeyResolver.resolve``). None by default.
+    def key_state(self) -> KeyState | None:
+        """The View's Key State. Keymaps bound for it are checked before
+        stateless ones at each Scope (``KeyResolver.resolve``).
+
+        The core sets it to ``keys.initial_state`` at the View's Scope path
+        when the View is created, shows another Buffer, or its Buffer's
+        type changes. The prompt View is the exception: it takes it when a
+        prompt opens and has None between prompts. Plugins change it from
+        there (evil's ``ESC``).
         """
         ...
 
-    def set_key_state(self, state: str | None) -> None:
-        """Set the Key State: ``[a-z0-9]+(-[a-z0-9]+)*``, at most
-        ``keymap.MAX_KEY_STATE`` characters (ValueError otherwise). If it
-        changes, publishes ``KeyStateChanged`` and clears this View's Pending
+    def set_key_state(self, state: KeyState | None) -> None:
+        """Set the Key State; TypeError for anything but a ``KeyState`` or
+        None. If it changes, publishes ``KeyStateChanged`` and clears this View's Pending
         input, so a command that changes state and pends arguments does it
         in that order. It is runtime, not configuration, so agents may set it.
         """

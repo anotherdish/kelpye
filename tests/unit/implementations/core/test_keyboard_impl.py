@@ -4,6 +4,7 @@ each key and what it did, with names and numbers but never a chord or text.
 
 from __future__ import annotations
 
+from pye.interfaces.ui.keymap import KeyState
 from pye.interfaces.ui.keymap import KeyBind
 
 from typing import Any
@@ -25,7 +26,7 @@ async def test_each_layer_and_result_is_recorded() -> None:
         register(api, lambda: None, "t-noop")
         api.keymap.bind(KeyBind("C-c a", "t-noop"))
         api.keymap.set_default("t-noop")
-        api.state_keymap("normal").bind(KeyBind("j", "t-noop"))
+        api.state_keymap(KeyState("normal")).bind(KeyBind("j", "t-noop"))
         api.profile.start()
         await d.press("C-c a")
         await d.press("x")
@@ -33,7 +34,7 @@ async def test_each_layer_and_result_is_recorded() -> None:
         await d.send(TextInput("日本"))
         client = api.active_client()
         assert client is not None
-        client.view.set_key_state("normal")
+        client.view.set_key_state(KeyState("normal"))
         await d.press("j")
         client.keyboard.transient(KeyBind("t", "t-noop"))
         await d.press("t")

@@ -11,15 +11,19 @@ from enum import IntEnum
 class ScopeKind(IntEnum):
     """Scope levels. Lower values are more specific and win a lookup.
 
-    Order: view > buffer > workspace > host > user > default.
+    Order: view > buffer > workspace > host > type > user > default.
+    TYPE sits below WORKSPACE and HOST so a project's config beats a
+    Buffer Type's defaults, and above USER so a type's keys beat global
+    ones.
     """
 
     VIEW = 0
     BUFFER = 1
     WORKSPACE = 2
     HOST = 3
-    USER = 4
-    DEFAULT = 5
+    TYPE = 4
+    USER = 5
+    DEFAULT = 6
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +34,7 @@ class ScopeRef:
     - BUFFER: the BufferId.
     - WORKSPACE: the Workspace root's ``Location.uri()``.
     - HOST: the HostId.
+    - TYPE: the Buffer Type's name (``BufferType.scope``).
     - USER and DEFAULT: ``""``.
 
     ``key`` is ``""`` exactly for USER and DEFAULT (ValueError otherwise).
@@ -49,9 +54,11 @@ DEFAULT = ScopeRef(ScopeKind.DEFAULT)
 type ScopePath = tuple[ScopeRef, ...]
 """Scopes from most to least specific. It always ends with ``(USER, DEFAULT)``.
 
-Kinds strictly increase along the path. Levels may be skipped (a Buffer
-outside any Workspace has no WORKSPACE entry) but never repeated. The core
-computes paths (``View.scope``, ``Buffer.scope``). Plugins never build them.
+Kinds never decrease along the path. Levels may be skipped (a Buffer
+outside any Workspace has no WORKSPACE entry). Only TYPE repeats: a
+Buffer's type, then its parent, and so on (``BufferType.lineage``). The
+core computes paths (``View.scope``, ``Buffer.scope``). Plugins never
+build them.
 """
 
 

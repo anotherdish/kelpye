@@ -17,12 +17,13 @@ from typing import TYPE_CHECKING, Any
 
 from pye.implementations.core.edits import PendingGroup, current_edit_scope, edit_scope
 from pye.implementations.core.owners import Owner, actor_name, running
-from pye.interfaces.config.scope import DEFAULT, USER, ScopeKind, ScopePath, ScopeRef
+from pye.interfaces.config.scope import DEFAULT, USER, Provenance, ScopeKind, ScopePath, ScopeRef
 from pye.interfaces.hosts.host import ChangeKind, FileStat
 from pye.interfaces.hosts.location import Location
 from pye.interfaces.hosts.workspace import Workspace
 from pye.interfaces.runtime.events import BufferChanged
 from pye.interfaces.text.buffer import BufferId, ReadOnlyError
+from pye.interfaces.text.buffer_type import TEXT, BufferType
 from pye.interfaces.text.codec import CodecInfo
 from pye.interfaces.text.text import Position, Range, Text, TextEdit
 from pye.interfaces.text.undo import Batch, EditGroup
@@ -113,8 +114,15 @@ class BufferImpl:
         history: bool = True,
         codec: CodecInfo | None = None,
         disk_stat: FileStat | None = None,
+        type: BufferType = TEXT,
+        type_provenance: Provenance | None = None,
     ) -> None:
         self.core = core
+        self.type_ = type
+        self.type_provenance = type_provenance
+        """Why it has its type (``BufferTypes.chosen``)."""
+        self.type_explicit = False
+        """Its type was given (``create(type=)``, ``open(type=)``, ``set_type``), so rules don't choose it."""
         self._id = id
         self.name_ = name
         self.owner_ = owner
@@ -179,6 +187,12 @@ class BufferImpl:
         return self.core.workspaces.containing(self.location_)
 
     @property
+    def type(self) -> BufferType:
+        """The registered value of its type's name; the value it was given
+        while nothing of that name is registered."""
+        return self.core.buffer_types.get(self.type_.name) or self.type_
+
+    @property
     def scope(self) -> ScopePath:
         path: list[ScopeRef] = [self.ref]
         if self.location_ is not None:
@@ -186,6 +200,7 @@ class BufferImpl:
             if ws is not None:
                 path.append(ScopeRef(ScopeKind.WORKSPACE, ws.root.uri()))
             path.append(ScopeRef(ScopeKind.HOST, self.location_.host))
+        path.extend(t.scope for t in self.type.lineage)
         return (*path, USER, DEFAULT)
 
     def __repr__(self) -> str:

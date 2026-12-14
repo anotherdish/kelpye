@@ -26,8 +26,10 @@ from pye.interfaces.plugins.repl import (
     EVAL_EXPRESSION,
     EVAL_LINE,
     EVAL_REGION,
+    IPYTHON,
     OPEN_CONSOLE,
     PLUGIN,
+    REPL,
 )
 from pye.interfaces.runtime.agent import AgentTool
 from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
@@ -56,6 +58,7 @@ from tests.unit.interfaces.harness import (
 )
 from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import client, until
+from pye.interfaces.plugins.evil import NORMAL
 
 EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind))
 
@@ -150,8 +153,23 @@ async def test_system_init_binds_bindings_under_the_leader(repl: type[Plugin]) -
     async with core(lambda api: api.system_init()) as (api, _):
         v = view(api)
         for keys, command in BINDINGS.items():
-            got = api.keys.resolve(parse_keys(keys), v.scope, "normal")
+            got = api.keys.resolve(parse_keys(keys), v.scope, NORMAL)
             assert isinstance(got, Bound) and got.command == command, keys
+
+
+@async_test
+async def test_the_console_is_a_plain_ipython_repl_with_evil_enabled(repl: type[Plugin]) -> None:
+    async with core(lambda api: api.system_init()) as (api, d):
+        assert d is not None
+        v = await open_console(api)
+        assert v.buffer.type == REPL and v.key_state == IPYTHON
+        await d.type("jk = 1")  # evil's escape keys and normal state don't apply
+        assert v.key_state == IPYTHON
+        assert str(v.buffer.text).endswith("jk = 1")
+        await d.press("DEL")
+        assert str(v.buffer.text).endswith("jk = ")
+        execute = api.keys.resolve(parse_keys("M-x"), v.scope, v.key_state)  # stateless USER keys still reach it
+        assert isinstance(execute, Bound) and execute.command == "execute-command"
 
 
 @async_test
@@ -168,7 +186,8 @@ async def test_the_console_binds_console_keys(repl: type[Plugin]) -> None:
 async def test_repl_binds_no_keys_outside_the_console(repl: type[Plugin]) -> None:
     async with core(with_repl(repl)) as (api, _):
         v = view(api)
-        ours = {t if isinstance(t, str) else t[0] for t in CONSOLE_KEYS.values()} | set(BINDINGS.values())
+        commands = {t if isinstance(t, str) else t[0] for t in CONSOLE_KEYS.values()} | set(BINDINGS.values())
+        ours = {c for c in commands if c.startswith(("console-", "eval-", "open-python"))}  # not editing's
         for keys in (*CONSOLE_KEYS, *BINDINGS):
             got = api.keys.resolve(parse_keys(keys), v.scope, v.key_state)
             assert not (isinstance(got, Bound) and got.command in ours), keys

@@ -20,7 +20,8 @@ from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.ui.client import Hello
 from pye.interfaces.ui.prompt import ActivePrompt
 from pye.interfaces.ui.view import View
-from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, workspace
+from pye.interfaces.plugins.evil import INSERT, NORMAL
+from tests.unit.interfaces.harness import HELLO, Driver, allow_agents, async_test, core, workspace
 from tests.unit.interfaces.ui.ui_helpers import until
 
 needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
@@ -30,6 +31,11 @@ FILES = {
     "src/beta.py": "beta = 2\nalpha_too = 3\n",
     "README.md": "# demo\nsee alpha and beta\n",
 }
+
+
+def FILE_PICKERS(api: UserApi) -> None:  # noqa: N802 - a setup, like the others
+    """system-init leaves the pickers that read files to prompt; these tests are about the pickers."""
+    allow_agents(api, "findandpick-files", "findandpick-live-grep", "findandpick-grep-word")
 
 
 @asynccontextmanager
@@ -81,7 +87,7 @@ async def test_spc_f_f_lists_files_previews_and_opens(tmp_path: Path) -> None:
         await d.press("SPC f f")
         await settled(client, lambda: len(labels(client)) == 3)
         assert active(client).label == "files: "
-        assert active(client).view.key_state == "insert"
+        assert active(client).view.key_state == INSERT
         shown = floats(client)
         assert set(shown) == {"*findandpick*", "*findandpick preview*"}  # completion's list is hidden
         # 80 columns is narrow: the preview goes below the results.
@@ -188,7 +194,7 @@ async def test_resume_reopens_the_last_picker_as_it_was(tmp_path: Path) -> None:
         a = active(client)
         assert a.label == "live-grep: " and str(a.view.buffer.text) == "alpha"
         assert a.selected is not None and a.candidates[a.selected].label == selected
-        assert a.view.key_state == "normal"
+        assert a.view.key_state == NORMAL
         await d.press("ESC")
 
 
@@ -232,7 +238,7 @@ async def test_buffers_dd_kills_and_keeps_the_picker_open(tmp_path: Path) -> Non
         await d.type("doomed")
         await settled(client, lambda: labels(client) == ["doomed"])
         await d.press("ESC")
-        assert active(client).view.key_state == "normal"
+        assert active(client).view.key_state == NORMAL
         await d.press("d d")
         await settled(client, lambda: "doomed" not in labels(client))
         assert api.buffers.get(scratch.id) is None
@@ -260,13 +266,13 @@ async def test_picker_keys_are_bound_on_the_prompt_view_only_while_open(tmp_path
         await d.press("SPC b b")
         await settled(client, lambda: len(labels(client)) >= 1)
         view = active(client).view
-        bound = api.keys.resolve(parse_keys("d d"), view.scope, "normal")
+        bound = api.keys.resolve(parse_keys("d d"), view.scope, NORMAL)
         assert isinstance(bound, Bound) and (bound.command, bound.args) == ("findandpick-action", (("action", "kill"),))
         assert bound.owner == "findandpick/findandpick-buffers"
-        tab = api.keys.resolve(parse_keys("TAB"), view.scope, "insert")
+        tab = api.keys.resolve(parse_keys("TAB"), view.scope, INSERT)
         assert isinstance(tab, Bound) and tab.args == (("action", "mark"),)
         await d.press("C-g")
-        assert api.keys.resolve(parse_keys("TAB"), view.scope, "insert") != tab
+        assert api.keys.resolve(parse_keys("TAB"), view.scope, INSERT) != tab
 
 
 @async_test
@@ -301,10 +307,10 @@ async def test_configuring_an_open_picker_rebuilds_its_keys(tmp_path: Path) -> N
         await settled(client, lambda: "doomed" in labels(client))
         view = active(client).view
         api.configure(BuffersPicker, keys={"normal": {"x x": "kill"}})
-        xx = api.keys.resolve(parse_keys("x x"), view.scope, "normal")
+        xx = api.keys.resolve(parse_keys("x x"), view.scope, NORMAL)
         assert isinstance(xx, Bound) and xx.args == (("action", "kill"),)
         assert xx.owner == "findandpick/findandpick-buffers"
-        dd = api.keys.resolve(parse_keys("d d"), view.scope, "normal")
+        dd = api.keys.resolve(parse_keys("d d"), view.scope, NORMAL)
         assert not (isinstance(dd, Bound) and dd.command == "findandpick-action")
         # The picker keeps working with the rebuilt instance.
         await d.type("doomed")
@@ -313,9 +319,9 @@ async def test_configuring_an_open_picker_rebuilds_its_keys(tmp_path: Path) -> N
         await settled(client, lambda: "doomed" not in labels(client))
         assert api.buffers.get(scratch.id) is None
         assert active(client).label == "buffers: "
-        again = api.keys.resolve(parse_keys("x x"), active(client).view.scope, "normal")
+        again = api.keys.resolve(parse_keys("x x"), active(client).view.scope, NORMAL)
         assert isinstance(again, Bound) and again.args == (("action", "kill"),)
-        nav = api.keys.resolve(parse_keys("C-n"), active(client).view.scope, "insert")
+        nav = api.keys.resolve(parse_keys("C-n"), active(client).view.scope, INSERT)
         assert isinstance(nav, Bound) and nav.args == (("action", "next"),)  # shared keys stay
         await d.press("ESC")
         assert client.prompt.active is None
@@ -324,7 +330,7 @@ async def test_configuring_an_open_picker_rebuilds_its_keys(tmp_path: Path) -> N
 @needs_rg
 @async_test
 async def test_an_agent_runs_a_picker_unattended(tmp_path: Path) -> None:
-    async with picker_core(tmp_path) as (api, d, client, root):
+    async with picker_core(tmp_path, FILE_PICKERS) as (api, d, client, root):
         agent = api.child("agent", label="Agent", agent_session=True)
         with agent.acting():
             names = await api.commands.run("findandpick", unattended=True)
@@ -345,7 +351,11 @@ async def test_an_agent_runs_a_picker_with_no_client_attached(tmp_path: Path) ->
     for name, text in FILES.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text)
-    async with core(lambda api: api.system_init(), attach=False) as (api, _):
+    def init(api: UserApi) -> None:
+        api.system_init()
+        FILE_PICKERS(api)
+
+    async with core(init, attach=False) as (api, _):
         assert api.active_client() is None
         agent = api.child("agent", label="Agent", agent_session=True)
         with agent.acting():

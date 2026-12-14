@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated, Any
 
+from pye.interfaces.config.scope import DEFAULT, USER, Provenance, ScopeKind, ScopePath, ScopeRef
+from pye.interfaces.core_settings import INITIAL_KEY_STATE
 from pye.interfaces.runtime.command import Ask, CommandContext, command
 from pye.interfaces.text.text import Position, Range, TextEdit
 from pye.interfaces.ui.keymap import Bound, KeySequence, Prefix, format_keys, parse_keys
@@ -22,16 +24,24 @@ def _summary(doc: str) -> str:
     return doc.strip().split("\n", 1)[0] if doc else ""
 
 
+def scope_name(ref: ScopeRef) -> str:
+    """``user scope``, or ``python type`` for a Buffer Type's Scope."""
+    return f"{ref.key} type" if ref.kind is ScopeKind.TYPE else f"{ref.kind.name.lower()} scope"
+
+
+def origin(p: Provenance) -> str:
+    """Who supplied a value, and where: ``user (init.py) at python type``."""
+    where = p.source + (f" ({p.file})" if p.file else "")
+    return f"{where} at {scope_name(p.scope)}" + (f", rule {p.rule}" if p.rule else "")
+
+
 def describe_bound(bound: Bound) -> str:
     """What a binding runs, where it came from, then what the command says it
     does, e.g. ``evil-delete() — evil, user scope, normal state: Delete …``."""
     parts = [bound.owner or "?"]
-    if bound.scope is not None:
-        parts.append(f"{bound.scope.kind.name.lower()} scope")
-    else:
-        parts.append("transient keymap")
+    parts.append(scope_name(bound.scope) if bound.scope is not None else "transient keymap")
     if bound.state is not None:
-        parts.append(f"{bound.state} state")
+        parts.append(f"{bound.state.name} state")
     if bound.layer == "default":
         parts.append("keymap default")
     if bound.file is not None:
@@ -136,11 +146,6 @@ def register(api: PluginApi) -> None:
         if setting is None:
             raise ValueError(f"no setting {name!r}")
         r = api.settings.resolve(setting, ctx.view.scope)
-
-        def origin(p: Any) -> str:
-            where = f"{p.source}" + (f" ({p.file})" if getattr(p, "file", None) else "")
-            return f"{where} at {p.scope.kind.name.lower()} scope"
-
         lines = [name, "", f"Value: {r.value!r}", f"Set by: {origin(r.provenance)}"]
         if r.keys:  # a Mapping merged entry by entry (SettingValues.update)
             lines += ["Keys:", *(f"  {k!r}: {r.value[k]!r} from {origin(p)}"  # type: ignore[index]
@@ -152,5 +157,58 @@ def register(api: PluginApi) -> None:
         show_help(ctx, body)
         return body
 
-    for fn in (execute_command, describe_key, describe_command, describe_setting):
+    async def choose_buffer_type(ctx: CommandContext, label: str) -> str:
+        here = ctx.view.buffer.type
+        types = sorted(api.buffer_types.all(), key=lambda t: (t != here, t.name))
+        return await ctx.prompt.choose(label, [Candidate(t.name, t.name, t.label) for t in types])
+
+    @command("describe-buffer-type", label="describe buffer type")
+    def describe_buffer_type(
+        ctx: CommandContext, name: Annotated[str, Ask("Describe buffer type: ", using=choose_buffer_type)]
+    ) -> str:
+        """Show a Buffer Type: what it is, its parents, who registered it, why the
+        current Buffer has its type, and the keys and Settings set at it. A
+        name no Plugin has registered shows what config set for it, waiting."""
+        t = api.buffer_types.get(name)
+        scope = t.scope if t is not None else ScopeRef(ScopeKind.TYPE, name)
+        path: ScopePath = (scope, USER, DEFAULT)
+        if t is None:
+            lines = [f"{name}: not registered by any Plugin", "", "Waiting for it to be registered:"]
+        else:
+            registered = api.buffer_types.provenance(t)
+            family = "owned" if t.owned else "file"
+            lines = [f"{t.name} ({t.label})", "", t.doc or "Not documented.", "",
+                     "Lineage: " + " → ".join(x.name for x in t.lineage) + f" ({family} type)"]
+            if registered is not None:
+                lines.append(f"Registered by: {registered.source}"
+                             + (f" ({registered.file})" if registered.file else ""))
+            buffer = ctx.view.buffer
+            if buffer.type.is_a(t):
+                chosen = api.buffer_types.chosen(buffer)
+                why = origin(chosen) if chosen is not None else "nothing chose another type"
+                lines.append(f"{buffer.name} is {buffer.type.name}: {why}")
+            path = (*(x.scope for x in t.lineage), USER, DEFAULT)
+            initial = api.settings.get(INITIAL_KEY_STATE, path)
+            lines += ["", f"Key State a View starts in: {initial.name if initial else 'none'}"]
+        lines += ["", "Keys:"]
+        infos = api.keys.keymaps(scope)
+        for info in infos:
+            where = f"{info.state.name} state" if info.state is not None else "any state"
+            lines.append(f"  {where}, bound by {info.owner}:")
+            lines += [f"    {format_keys(kb.keys)}  {kb.command}" + (f" {dict(kb.args)}" if kb.args else "")
+                      + (f"  ({file})" if file else "") for kb, file in info.bindings]
+            lines += [f"    {format_keys(p.keys)}  +{p.label}" for p in info.prefixes]
+            if info.default is not None:
+                lines.append(f"    other printable keys  {info.default}")
+        if not infos:
+            lines.append("  none")
+        lines += ["", "Settings:"]
+        values = [(setting.name, r) for setting in sorted(api.settings.declared(), key=lambda x: x.name)
+                  if (r := api.settings.resolve(setting, path)).provenance.scope == scope]
+        lines += [f"  {n} = {r.value!r}  from {origin(r.provenance)}" for n, r in values] or ["  none"]
+        body = "\n".join([*lines, ""])
+        show_help(ctx, body)
+        return body
+
+    for fn in (execute_command, describe_key, describe_command, describe_setting, describe_buffer_type):
         api.register_command(fn)

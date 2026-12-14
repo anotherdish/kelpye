@@ -101,7 +101,7 @@ A temporary keymap that one Client checks before its Scope chain. Commands like 
 _Avoid_: key capture, overriding map, mode
 
 **Key State**:
-A name a View carries, such as `normal` or `insert`, chosen by Plugins. Keymaps bound for a View's Key State are checked before its stateless Keymaps at each Scope.
+The input scheme a View is using, such as evil's `normal` or the repl's `ipython`. A View takes the `keys.initial_state` Setting at its Scope path when it is created, shows another Buffer or its Buffer's type changes; Plugins change it from there. Keymaps bound for a View's Key State are checked before its stateless Keymaps at each Scope, so a Key State no other Plugin binds keeps their state Keymaps out.
 _Avoid_: mode, evil state, editing mode
 
 **Pending Arguments**:
@@ -127,8 +127,12 @@ _Avoid_: transport (that is a Host's byte stream), RPC, gRPC
 ### Scopes and behaviour
 
 **Scope**:
-A level at which configuration and behaviour can be attached: view, buffer, workspace, host, user or default. Lookups go from the most specific scope to the least.
+A level at which configuration and behaviour can be attached: view, buffer, workspace, host, Buffer Type, user or default. Lookups go from the most specific scope to the least; a Buffer Type's Scope is followed by its parent's.
 _Avoid_: context, level, locality
+
+**Buffer Type**:
+What a Buffer is, such as `python`, `repl` or `prompt`, as a Scope between host and user. Every Buffer has exactly one; it may have one parent, whose Scope follows it. A Plugin declares one as a value and binds keys, sets Settings and writes Activation Rules for it. File types descend from `text`; types whose content and keys a Plugin owns descend from `special` or `prompt`.
+_Avoid_: major mode, filetype, buffer kind, mode
 
 **Setting**:
 A named, typed value declared by the core or a plugin. Its effective value comes from the most specific Scope that sets it.

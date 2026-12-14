@@ -40,7 +40,7 @@ from pye.interfaces.config.scope import DEFAULT, USER, ScopePath
 from pye.interfaces.hosts.location import Location
 from pye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
 from pye.interfaces.text.text import Range
-from pye.interfaces.ui.keymap import C_G, KeyBind, check_key_state, parse_keys
+from pye.interfaces.ui.keymap import C_G, KeyBind, KeyState, parse_keys
 from pye.interfaces.ui.prompt import ANYONE, Answerer
 
 if TYPE_CHECKING:
@@ -91,7 +91,7 @@ def check_keys(value: Any) -> KeyTable:
     out: dict[str, Mapping[str, str]] = {}
     for state, table in value.items():
         if state != ANY_STATE:
-            check_key_state(state)
+            KeyState(state)
         if not isinstance(table, Mapping):
             raise ValueError(f"keys.{state} must be a table of {{key: action}}")  # noqa: TRY004
         if len(table) > MAX_KEYS:
@@ -122,13 +122,12 @@ def keys_field(default: Mapping[str, Mapping[str, str]] | None = None) -> Any:
 
 
 def bind_keys(at: Registrar, keys: KeyTable, command: str = ACTION_COMMAND) -> None:
-    """Bind ``keys`` at ``at``'s Scope as ``command action=<action>``."""
+    """Bind ``keys`` at ``at``'s Scope as ``command action=<action>``,
+    state ``'*'`` in the stateless Keymap. At a prompt View's Scope that
+    beats every Keymap at ``PROMPT`` and wider, whatever the Key State."""
     for state, table in keys.items():
-        keymaps = ([at.keymap, at.state_keymap("insert"), at.state_keymap("normal")] if state == ANY_STATE
-                   else [at.state_keymap(state)])
-        binds = [KeyBind(spec, command, {"action": action}) for spec, action in table.items()]
-        for keymap in keymaps:
-            keymap.bind(*binds)
+        keymap = at.keymap if state == ANY_STATE else at.state_keymap(KeyState(state))
+        keymap.bind(*(KeyBind(spec, command, {"action": action}) for spec, action in table.items()))
 
 
 @dataclass(frozen=True)

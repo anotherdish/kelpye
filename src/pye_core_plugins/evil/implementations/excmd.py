@@ -26,7 +26,7 @@ from pye_core_plugins.evil.implementations.state import (
     view_of_scope,
 )
 from pye.interfaces.plugins.editing import CannotMove
-from pye.interfaces.plugins.evil import MacroRecording, RegisterValue
+from pye.interfaces.plugins.evil import NORMAL, VISUAL, MacroRecording, RegisterValue
 from pye.interfaces.runtime.command import CommandContext, PendingArg, command
 from pye.interfaces.runtime.events import KeyInput
 from pye.interfaces.text.text import Position, Range, TextEdit
@@ -274,8 +274,8 @@ def register(api: PluginApi, ev: EvilState) -> None:
     @command("evil-ex", label="ex command")
     async def evil_ex(ctx: CommandContext, view: View, line: str | None = None, range: str | None = None) -> None:
         """Run an ex command line (``:``), e.g. ``%s/foo/bar/g``, ``w``, ``q!`` or any command name."""
-        if view.key_state == "visual":
-            ev.set_state(view, "normal")
+        if view.key_state == VISUAL:
+            ev.set_state(view, NORMAL)
         if line is None:
             line = await ex_complete(ctx, ":", range or "")
         line = line.strip()

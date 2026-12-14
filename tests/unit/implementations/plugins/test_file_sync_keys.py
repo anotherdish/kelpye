@@ -12,6 +12,7 @@ from pye.interfaces.plugins.file_sync import REVIEW_KEYS
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.text.text import Position
 from pye.interfaces.ui.keymap import Bound, parse_keys
+from pye.interfaces.plugins.evil import NORMAL
 from tests.unit.interfaces.harness import async_test, core, edit, file
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
@@ -40,8 +41,8 @@ async def test_review_keys_win_over_evil(tmp_path: Path) -> None:
         await until(lambda: any(f.buffer.name.startswith("*disk changes:") for f in client(api).layout.floats()))
         review = next(f for f in client(api).layout.floats() if f.buffer.name.startswith("*disk changes:"))
         for keys, command in REVIEW_KEYS:
-            for state in ("normal", None):
+            for state in (NORMAL, None):
                 got = api.keys.resolve(parse_keys(keys), review.scope, state)
                 assert isinstance(got, Bound) and got.command == command, (keys, state, got)
-        leader = api.keys.resolve(parse_keys("SPC f d"), client(api).view.scope, "normal")
+        leader = api.keys.resolve(parse_keys("SPC f d"), client(api).view.scope, NORMAL)
         assert isinstance(leader, Bound) and leader.command == "file-sync-review"

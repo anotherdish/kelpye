@@ -18,7 +18,7 @@ from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from pye.interfaces.plugins.repl import CONSOLE, CONSOLE_KEYS
+from pye.interfaces.plugins.repl import CONSOLE, REPL
 from pye.interfaces.runtime.agent import AgentScopeChanged
 from pye.interfaces.runtime.command import Invocation, Next
 from pye.interfaces.runtime.events import EventRecord
@@ -29,7 +29,6 @@ from pye.interfaces.text.selection import Selection, SelectionSet
 from pye.interfaces.text.text import Position, Range, Text, TextEdit
 from pye.interfaces.ui.decoration import DecorationLayer, EmbedBlock
 from pye.interfaces.ui.embed import EmbedId, Image
-from pye.interfaces.ui.keymap import KeyBind
 from pye.interfaces.ui.view import View
 
 PYTHON_SCOPES = "agent-python-"
@@ -58,17 +57,9 @@ def end_of(text: Text) -> Position:
     return Position(last, len(text.line(last)))
 
 
-def console_keys() -> list[KeyBind]:
-    return [KeyBind(keys, target) if isinstance(target, str) else KeyBind(keys, target[0], target[1])
-            for keys, target in CONSOLE_KEYS.items()]
-
-
 class Console:
     def __init__(self, api: PluginApi) -> None:
         self.api = api
-        # Binds the Console's keys, acting as itself: the Console may be
-        # opened by an Agent Session's run, which can't bind keys.
-        self.keymap_owner = api.child("console")
         self.entries: list[Entry] = []
         self.numbered: dict[int, Entry] = {}
         self.embeds: dict[tuple[int, int], Any] = {}  # (number, output index) -> Embed
@@ -102,11 +93,9 @@ class Console:
         if b is not None:
             return b
         text = "".join(e.text for e in self.entries)
-        b = self._buffer = self.api.buffers.create(CONSOLE, text=text, read_only=True)
+        b = self._buffer = self.api.buffers.create(CONSOLE, type=REPL, text=text, read_only=True)
         self.transcript_len = len(text)
         self._layer = self.api.decoration_layer(b, "console")
-        with self.keymap_owner.acting():
-            self.keymap_owner.at(b.scope[0]).keymap.bind(*console_keys())
         self._place()
         return b
 

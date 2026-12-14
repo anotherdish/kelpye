@@ -14,7 +14,9 @@ import pytest
 
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.ui.embed import MAX_EMBED_BYTES, EmbedKind
-from pye.interfaces.ui.keymap import Bound, parse_keys
+from pye.interfaces.plugins.image import IMAGE
+from pye.interfaces.text.buffer_type import SPECIAL
+from pye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
 from pye.interfaces.ui.view import Direction, View
 from pye_core_plugins import ImagePlugin
 from tests.unit.interfaces.harness import HELLO, async_test, core, isolate_state
@@ -38,6 +40,7 @@ def png(tmp_path: Path, name: str = "plot.png", data: bytes = PNG) -> str:
 def enable(**config: str) -> Callable[[UserApi], None]:
     def init(api: UserApi) -> None:
         api.enable(ImagePlugin, **config)
+        api.at(SPECIAL).keymap.bind(KeyBind("q", "close-view"))  # the Plugin binds no keys; config does
 
     return init
 
@@ -91,8 +94,9 @@ async def test_q_closes_the_view_its_buffer_and_embed(tmp_path: Path) -> None:
         await api.commands.run("show-image", path=path)
         f: View = client(api).layout.floats()[-1]
         buf = f.buffer
-        bound = api.keys.resolve(parse_keys("q"), f.scope, "normal")
-        assert isinstance(bound, Bound) and bound.command == "close-view"  # wins over evil's q
+        assert f.buffer.type == IMAGE and f.key_state is None  # an owned type: no evil
+        bound = api.keys.resolve(parse_keys("q"), f.scope, f.key_state)
+        assert isinstance(bound, Bound) and bound.command == "close-view"
         await d.press("q")
         await until(lambda: not client(api).layout.floats())
         await until(lambda: api.buffers.get(buf.id) is None)

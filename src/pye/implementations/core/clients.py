@@ -19,6 +19,7 @@ from pye.implementations.core.layout import LayoutImpl
 from pye.implementations.core.owners import actor
 from pye.implementations.core.prompt import PromptImpl
 from pye.interfaces.hosts.location import HostId
+from pye.interfaces.text.buffer_type import PROMPT
 from pye.interfaces.ui import client as ui_client
 from pye.interfaces.ui.client import (
     MAX_CLIPBOARD_BYTES,
@@ -73,7 +74,8 @@ class ClientState:
         self.keyboard = KeyboardImpl(core, self)
         self.prompt = PromptImpl(core, self)
         self.context = ClientContextImpl(self)
-        self.prompt_buffer: BufferImpl = core.buffers.create_unowned("*prompt*", listed=False, silent=True)
+        self.prompt_buffer: BufferImpl = core.buffers.create_unowned("*prompt*", listed=False, silent=True,
+                                                                         type=PROMPT)
 
     # --- messages -------------------------------------------------------------------
 

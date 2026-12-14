@@ -146,9 +146,10 @@ class Prompt(Protocol):
     The input is one line: a newline that gets into it (a paste, say)
     reads as a space.
 
-    While a prompt is active, the prompt View's Key State is the value of
-    ``core_settings.PROMPT_KEY_STATE`` at the prompt View's Scope (None by
-    default); it goes back to None when the prompt ends.
+    The prompt Buffer's type is ``PROMPT``. When a prompt opens, the
+    prompt View takes ``keys.initial_state`` at its Scope (None unless a
+    Plugin sets it at ``PROMPT``); it goes back to None when the prompt
+    ends.
     """
 
     async def read_text(

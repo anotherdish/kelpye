@@ -21,7 +21,7 @@ from pye.interfaces.plugins.file_sync import (
     REJECT,
     REJECT_ALL,
     REVIEW,
-    REVIEW_KEYS,
+    REVIEW_BUFFER,
 )
 from pye.interfaces.runtime.command import CommandContext, Invocation, command
 from pye.interfaces.runtime.events import (
@@ -39,7 +39,6 @@ from pye.interfaces.text.buffer import Buffer, BufferId, DiskFile
 from pye.interfaces.text.selection import SelectionSet
 from pye.interfaces.text.text import Position, Range, TextEdit
 from pye.interfaces.ui.decoration import Span
-from pye.interfaces.ui.keymap import KeyBind
 from pye.interfaces.ui.prompt import Candidate, PromptCancelled
 from pye.interfaces.ui.view import AtCenter, View
 from pye_core_plugins.file_sync.implementations.merge import HUNKS, Kind, merge3, resolve
@@ -172,10 +171,8 @@ class FileSync:
             self.say(f"{r.buffer.name} changed on disk: {n} change{'' if n == 1 else 's'} to review ({REVIEW})")
             return
         r.deferred = False
-        r.diff = self.api.buffers.create(f"*disk changes: {r.buffer.name}*", listed=False, read_only=True)
-        keymap = self.api.at(r.diff.scope[0]).keymap
-        for keys, name in REVIEW_KEYS:
-            keymap.bind(KeyBind(keys, name))
+        r.diff = self.api.buffers.create(f"*disk changes: {r.buffer.name}*", type=REVIEW_BUFFER, listed=False,
+                                         read_only=True)
         self.render(r)
         r.client = client
         r.view = client.layout.float(r.diff, AtCenter(), width=0.8, height=0.7, focus=True)

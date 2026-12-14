@@ -13,6 +13,8 @@ import dataclasses
 
 import pytest
 
+from pye.interfaces.text.buffer_type import PROMPT
+from pye.interfaces.ui.keymap import KeyState
 from pye.interfaces import core_settings
 from pye.interfaces.runtime.command import CommandContext, Unattended, command
 from pye.interfaces.runtime.events import (
@@ -746,26 +748,28 @@ async def test_a_mark_carries_over_to_an_equal_candidate_from_a_rerun():
 
 
 @async_test
-async def test_prompt_view_takes_the_prompt_key_state_while_active():
+async def test_prompt_view_takes_the_initial_state_at_prompt_while_active():
     async with core(editing) as (api, _):
-        api.values.set(core_settings.PROMPT_KEY_STATE, "insert")
+        api.values.set(core_settings.INITIAL_KEY_STATE, KeyState("normal"))
+        api.at(PROMPT).values.set(core_settings.INITIAL_KEY_STATE, KeyState("insert"))
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Q: "))
         view = active(api).view
-        assert view.key_state == "insert"
+        assert view.key_state == KeyState("insert") and view.buffer.type == PROMPT
         client(api).prompt.accept()
         await finish(task)
         assert view.key_state is None
 
 
 @async_test
-async def test_prompt_key_state_defaults_to_none():
+async def test_prompt_key_state_defaults_to_none_whatever_user_sets():
     async with core(editing) as (api, _):
+        api.values.set(core_settings.INITIAL_KEY_STATE, KeyState("normal"))
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Q: "))
         assert active(api).view.key_state is None
         client(api).prompt.cancel()
         await finish(task)
 
 
-def test_prompt_key_state_rejects_an_invalid_state_name():
+def test_initial_key_state_takes_only_a_key_state_value():
     with pytest.raises(ValueError):
-        core_settings.PROMPT_KEY_STATE.validate("Not A State")  # type: ignore[misc]
+        core_settings.INITIAL_KEY_STATE.validate("insert")  # type: ignore[misc]

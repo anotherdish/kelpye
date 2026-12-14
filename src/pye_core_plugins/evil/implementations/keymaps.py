@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pye.interfaces.plugins.evil import EMACS, NORMAL
 from pye.interfaces.ui.keymap import KeyBind
 
 type Table = dict[str, tuple[str, dict[str, Any]]]
@@ -100,7 +101,7 @@ def normal() -> Table:
         "z b": ("recenter", {"where": "bottom"}),
         "Z Z": ("evil-ex", {"line": "x"}), "Z Q": ("evil-ex", {"line": "q!"}),
         "ESC": ("evil-normal-escape", {}),
-        "C-z": ("evil-set-state", {"state": "emacs"}),
+        "C-z": ("evil-set-state", {"state": EMACS.name}),
         "C-w v": ("split-view", {"side": "right"}), "C-w s": ("split-view", {"side": "down"}),
         "C-w c": ("close-view", {}), "C-w q": ("close-view", {}), "C-w o": ("close-other-views", {}),
         "C-w h": ("focus-view", {"direction": "left"}), "C-w j": ("focus-view", {"direction": "down"}),
@@ -134,12 +135,12 @@ def visual() -> Table:
         "p": ("evil-paste", {"after": True}), "P": ("evil-paste", {"after": False}),
         "o": ("evil-visual-exchange", {}), "O": ("evil-visual-exchange", {}),
         "v": ("evil-visual", {"kind": "char"}), "V": ("evil-visual", {"kind": "line"}),
-        "ESC": ("evil-set-state", {"state": "normal"}),
+        "ESC": ("evil-set-state", {"state": NORMAL.name}),
         ":": ("evil-ex", {"range": "'<,'>"}),
         "I": ("evil-visual-insert", {"at": "start"}), "A": ("evil-visual-insert", {"at": "end"}),
         "*": ("evil-search-selection", {"backward": False}), "#": ("evil-search-selection", {"backward": True}),
         "r": ("evil-replace-char", {}),
-        "C-z": ("evil-set-state", {"state": "emacs"}),
+        "C-z": ("evil-set-state", {"state": EMACS.name}),
     })
     t.update(MOUSE_NORMAL)
     return t
@@ -159,7 +160,7 @@ def operator_pending() -> Table:
             t[f"{prefix} {keys}"] = ("evil-operator", args)
     for keys in ("d", "y", "c", ">", "<", "~", "u", "U", "g ~", "g u", "g U"):
         t[keys] = ("evil-operator", {"motion": "line"})
-    t["ESC"] = ("evil-set-state", {"state": "normal"})
+    t["ESC"] = ("evil-set-state", {"state": NORMAL.name})
     return t
 
 
@@ -178,7 +179,7 @@ def insert(escape_keys: str) -> Table:
         "<up>": ("move", {"unit": "line", "count": -1}), "<down>": ("move", {"unit": "line", "count": 1}),
         "<home>": ("move", {"unit": "line-start"}), "<end>": ("move", {"unit": "line-end"}),
         "C-n": ("move", {"unit": "line", "count": 1}), "C-p": ("move", {"unit": "line", "count": -1}),
-        "C-z": ("evil-set-state", {"state": "emacs"}),
+        "C-z": ("evil-set-state", {"state": EMACS.name}),
     }
     if len(escape_keys) == 2:
         t[escape_keys[1]] = ("evil-escape-key", {"key": escape_keys[1]})
@@ -211,7 +212,7 @@ def emacs() -> Table:
         "C-x 0": ("close-view", {}), "C-x 1": ("close-other-views", {}),
         "C-x o": ("focus-view", {"direction": "right"}),
         "C-u": ("universal-argument", {}),
-        "C-z": ("evil-set-state", {"state": "normal"}),
+        "C-z": ("evil-set-state", {"state": NORMAL.name}),
     }
     for n in range(10):
         t[f"M-{n}"] = ("digit-argument", {"digit": n})

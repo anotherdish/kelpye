@@ -18,7 +18,7 @@ from pye_core_plugins.evil.implementations.state import (
     EvilState,
 )
 from pye.interfaces.plugins.editing import CannotMove
-from pye.interfaces.plugins.evil import SearchChanged
+from pye.interfaces.plugins.evil import NORMAL, VISUAL, SearchChanged
 from pye.interfaces.runtime.command import CommandContext, PendingArg, command
 from pye.interfaces.runtime.events import BufferChanged
 from pye.interfaces.text.text import Position
@@ -164,7 +164,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     async def move_to(view: View, p: Position) -> None:
         text = view.buffer.text
-        if view.key_state == "visual":
+        if view.key_state == VISUAL:
             kind, vims = ev.vim_selections(view)
             ev.show_visual(view, kind, [m.VimSel(vims[0].anchor, p)], 0)
         else:
@@ -180,7 +180,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         if not pattern:
             raise CannotMove("nothing selected")
         ev.last_search = (pattern, backward)
-        ev.set_state(view, "normal")
+        ev.set_state(view, NORMAL)
         p = await find(ev, ctx, view, pattern, r.start, backward=backward, count=1)
         ev.cursors(view, [p], 0)
         view.reveal(p)

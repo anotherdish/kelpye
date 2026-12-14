@@ -44,6 +44,7 @@ from pye.interfaces.config.scope import ScopePath, ScopeRef
 from pye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
+    from pye.interfaces.text.buffer_type import BufferType
     from pye.interfaces.ui.embed import EmbedInstance
 
 
@@ -153,14 +154,23 @@ def check_text(text: str, limit: int) -> None:
         raise ValueError("control character in text")
 
 
-def check_key_state(state: str) -> str:
-    """Returns ``state`` if it is a valid Key State name:
-    ``[a-z0-9]+(-[a-z0-9]+)*``, at most ``MAX_KEY_STATE`` characters.
-    Raises ValueError otherwise.
+@dataclass(frozen=True, slots=True)
+class KeyState:
+    """A Key State: the input scheme a View is using, such as evil's
+    ``normal`` or the repl's ``ipython`` (CONTEXT.md). A module-level value
+    in the owning Plugin's ``interfaces`` module, so find-references lists
+    every Keymap bound for it. Not registered: equal values are the same
+    state. Names appear only in config files, the wire and displays.
+
+    Raises ValueError for a name that isn't ``[a-z0-9]+(-[a-z0-9]+)*`` or
+    is longer than ``MAX_KEY_STATE``.
     """
-    if not isinstance(state, str) or len(state) > MAX_KEY_STATE or not _NAMED_KEY.fullmatch(state):
-        raise ValueError(f"invalid Key State: {state!r:.40}")
-    return state
+
+    name: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or len(self.name) > MAX_KEY_STATE or not _NAMED_KEY.fullmatch(self.name):
+            raise ValueError(f"invalid Key State: {self.name!r:.40}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -375,7 +385,7 @@ class Keymap(Protocol):
     """
 
     @property
-    def state(self) -> str | None:
+    def state(self) -> KeyState | None:
         """The Key State this Keymap applies in, or None for every state."""
         ...
 
@@ -427,7 +437,7 @@ class Bound:
     doc: str = ""
     owner: str = ""  # the owner of the Keymap or Transient Keymap
     scope: ScopeRef | None = None  # None for a Transient Keymap
-    state: str | None = None  # the Keymap's Key State, None if stateless
+    state: KeyState | None = None  # the Keymap's Key State, None if stateless
     layer: BindingLayer = "keymap"
     file: str | None = None  # the user config file that bound it: "system-init.py" or "init.py"
 
@@ -460,17 +470,41 @@ class KeyChoice:
     label: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class KeymapInfo:
+    """One owner's Keymap at one Scope, as bound: what ``describe-*``
+    commands list. ``file`` names the user config file of each binding,
+    as ``Bound.file`` does."""
+
+    owner: str
+    state: KeyState | None
+    bindings: tuple[tuple[KeyBind, str | None], ...]
+    prefixes: tuple[KeyPrefix, ...]
+    default: str | None
+
+
 class KeyResolver(Protocol):
-    def resolve(self, seq: KeySequence, at: ScopePath, state: str | None = None) -> KeyResolution:
+    def resolve(self, seq: KeySequence, at: ScopePath, state: KeyState | None = None) -> KeyResolution:
         """Check layers from most specific to least: for each Scope in
         ``at``, its Keymaps for ``state`` (when ``state`` is set), then its
         stateless Keymaps.
 
-        In each layer, the newest Keymap that has ``seq`` as an exact
-        binding or as a proper prefix of one decides it (Bound or Prefix).
-        Failing that, for a single printable chord, the newest Keymap with a
-        default in that layer gives ``Bound(layer="default")``. The first
-        layer that decides wins.
+        Each TYPE Scope in ``at`` is its own layer, a type's before its
+        parent's, so a type overrides what it inherits.
+
+        In each layer, the first Keymap in owner order that has ``seq`` as
+        an exact binding or as a proper prefix of one decides it (Bound or
+        Prefix). Failing that, for a single printable chord, the first
+        Keymap in owner order with a default gives
+        ``Bound(layer="default")``. The first layer that decides wins.
+
+        Owner order between Plugins is fixed, never the order Keymaps
+        happened to be made: the ``user`` Plugin's first, then each
+        Plugin's, the Plugin enabled last first, then the core's. Within
+        one Plugin, ``user`` included, its sub-owners' Keymaps
+        (``Registrar.child``, Extension instances) come before its own,
+        the newest first. Within one owner, a later ``bind`` replaces an
+        earlier one.
 
         For a key, the core passes the active View's Scope and Key State.
         For a mouse key it passes those of the View under the pointer, so a
@@ -478,13 +512,13 @@ class KeyResolver(Protocol):
         """
         ...
 
-    def default(self, at: ScopePath, state: str | None = None) -> Bound | None:
+    def default(self, at: ScopePath, state: KeyState | None = None) -> Bound | None:
         """The default of the first layer, in the order above, that has one:
         what committed text runs.
         """
         ...
 
-    def describe(self, prefix: KeySequence, at: ScopePath, state: str | None = None) -> Sequence[KeyChoice]:
+    def describe(self, prefix: KeySequence, at: ScopePath, state: KeyState | None = None) -> Sequence[KeyChoice]:
         """Every chord that can follow ``prefix`` and how the sequence
         resolves, in layer order, leaving out what is shadowed. Empty when
         ``prefix`` isn't itself a prefix here. Takes time in proportion to
@@ -492,8 +526,26 @@ class KeyResolver(Protocol):
         """
         ...
 
-    def where_is(self, command: str, at: ScopePath, state: str | None = None) -> Sequence[KeySequence]:
+    def where_is(self, command: str, at: ScopePath, state: KeyState | None = None) -> Sequence[KeySequence]:
         """Sequences that resolve to ``command`` here (for describe-command)."""
+        ...
+
+    def keymaps(self, scope: ScopeRef | BufferType) -> Sequence[KeymapInfo]:
+        """Every Keymap at the one Scope ``scope`` that binds, names or
+        defaults anything, for every Key State: stateless ones first, then
+        each state's by name, each group in owner order (see ``resolve``).
+        For a Buffer Type that includes what waits for it to be registered
+        (``Registrar.at``). Takes time in proportion to what it lists.
+        """
+        ...
+
+    def bindings(self, seq: KeySequence, at: ScopePath, state: KeyState | None = None) -> Sequence[Bound]:
+        """Every exact binding of ``seq`` along ``at``, Transient Keymaps
+        left out, in the order ``resolve`` checks them. The first runs
+        unless ``resolve`` decides earlier, as a prefix or by a default;
+        the rest are shadowed. For describe-key and which-key to show what
+        a binding hides. Empty when nothing binds ``seq``.
+        """
         ...
 
 
@@ -545,7 +597,7 @@ class KeyDescription:
     """
 
     view: ViewId
-    state: str | None
+    state: KeyState | None
     pending: Pending
     transients: tuple[TransientInfo, ...]  # newest first
     passing_through: EmbedInstance | None

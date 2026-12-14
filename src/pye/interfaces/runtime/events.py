@@ -54,10 +54,11 @@ from dataclasses import dataclass
 from typing import Any, NewType, Protocol
 
 from pye.interfaces.text.buffer import BufferId
+from pye.interfaces.text.buffer_type import BufferType
 from pye.interfaces.hosts.host import FsChange
-from pye.interfaces.ui.keymap import ArgValue, Bound, KeyChord
+from pye.interfaces.ui.keymap import ArgValue, Bound, KeyChord, KeyState
 from pye.interfaces.hosts.location import HostId, Location
-from pye.interfaces.config.scope import ScopePath, ScopeRef
+from pye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
 from pye.interfaces.text.selection import SelectionSet
 from pye.interfaces.config.settings import Setting
 from pye.interfaces.text.undo import Batch
@@ -222,6 +223,19 @@ class FileChangedOnDisk(BufferEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class BufferTypeChanged(BufferEvent):
+    """A Buffer's type changed to one with another name: ``set_type``,
+    or a rule input changing (see ``text/buffer_type.py``). ``scope`` is
+    the new path, so a Subscription at the previous type doesn't get it;
+    Extensions attached for that type are detached. ``provenance`` is why
+    the Buffer has ``type`` (``BufferTypes.chosen``)."""
+
+    type: BufferType
+    previous: BufferType
+    provenance: Provenance | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class BufferClosed(BufferEvent):
     pass
 
@@ -255,8 +269,8 @@ class SelectionChanged(ViewEvent):
 class KeyStateChanged(ViewEvent):
     """A View's Key State changed (``View.set_key_state``)."""
 
-    state: str | None
-    previous: str | None
+    state: KeyState | None
+    previous: KeyState | None
 
 
 @dataclass(frozen=True, kw_only=True)

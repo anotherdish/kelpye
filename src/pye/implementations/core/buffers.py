@@ -2,7 +2,7 @@
 text). ``UserApi.patch`` docs cite ``Buffers.save`` by this path.
 
 Status: create/create_unowned/get/find/all/close/touch, ``open`` (read,
-decode, Workspace discovery, Activation Rules) and a basic ``save`` are
+decode, Workspace discovery, the Buffer Type, Activation Rules), ``set_type`` and a basic ``save`` are
 implemented, the file of every open Buffer is watched for
 ``FileChangedOnDisk``, and ``sync`` (and ``revert``, built on it) applies the
 file as a line diff (``difflib``). Full save-transform semantics (dropping a transform's edits
@@ -19,14 +19,21 @@ from itertools import count
 from typing import TYPE_CHECKING
 
 from pye.implementations.core.buffer import BufferImpl
-from pye.implementations.core.owners import Owner, acting, actor, run_as, running
+from pye.implementations.core.owners import Owner, acting, actor, actor_name, run_as, running
 from pye.interfaces import core_settings
-from pye.interfaces.config.scope import ScopeKind, ScopeRef
+from pye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
 from pye.interfaces.hosts.host import ChangeKind, FileKind, FileStat, FsChange, Host
 from pye.interfaces.hosts.location import Location
 from pye.interfaces.runtime.command import SaveTransform
-from pye.interfaces.runtime.events import BufferClosed, BufferCreated, BufferSaved, FileChangedOnDisk
+from pye.interfaces.runtime.events import (
+    BufferClosed,
+    BufferCreated,
+    BufferSaved,
+    BufferTypeChanged,
+    FileChangedOnDisk,
+)
 from pye.interfaces.text.buffer import Buffer, BufferId, DiskFile
+from pye.interfaces.text.buffer_type import TEXT, BufferType
 from pye.interfaces.text.codec import CodecInfo, Newline
 from pye.interfaces.text.text import Position, Range, Text, TextEdit
 
@@ -81,9 +88,15 @@ class Buffers:
     def _new_id(self) -> BufferId:
         return BufferId(f"b{next(self._ids)}")
 
-    def create(self, name: str, *, text: str = "", listed: bool = True, read_only: bool = False) -> BufferImpl:
-        b = BufferImpl(self.core, self._new_id(), self._unique(name), owner=running(), text=text,
-                       listed=listed, read_only=read_only)
+    def create(self, name: str, *, type: BufferType = TEXT, text: str = "", listed: bool = True,
+               read_only: bool = False) -> BufferImpl:
+        owner = running()
+        t = self.core.buffer_types.given(type, creator=owner, creating=True)
+        b = BufferImpl(self.core, self._new_id(), self._unique(name), owner=owner, text=text,
+                       listed=listed, read_only=read_only, type=t)
+        if t != TEXT:  # TEXT is the fallback: a created Buffer saved under a file name takes that file's type
+            b.type_explicit = True
+            b.type_provenance = Provenance(actor_name(), b.ref)
         return self._add(b)
 
     def create_unowned(
@@ -96,25 +109,32 @@ class Buffers:
         masked: bool = False,
         history: bool = True,
         silent: bool = False,
+        type: BufferType = TEXT,
     ) -> BufferImpl:
-        """A Buffer with owner None (``*scratch*``, prompt input, ``*init-error*``).
-        ``silent`` skips ``BufferCreated`` and Activation Rules.
+        """A Buffer with owner None (``*scratch*``, prompt input, ``*init-error*``),
+        of a core ``type``. ``silent`` skips ``BufferCreated`` and Activation Rules.
         """
         b = BufferImpl(self.core, self._new_id(), self._unique(name), owner=None, text=text, listed=listed,
-                       read_only=read_only, masked=masked, history=history)
+                       read_only=read_only, masked=masked, history=history, type=type)
+        b.type_explicit = type != TEXT
+        b.type_provenance = Provenance("core", b.ref) if b.type_explicit else None
         return self._add(b, silent=silent)
 
-    async def open(self, location: Location, *, force_large: bool = False) -> BufferImpl:
+    async def open(self, location: Location, *, type: BufferType | None = None,
+                   force_large: bool = False) -> BufferImpl:
+        given = self.core.buffer_types.given(type) if type is not None else None  # raises before loading
         existing = self.find(location)
-        if existing is not None:
-            return existing
         pending = self._opening.get(location)
-        if pending is not None:
-            return await asyncio.shield(pending)
+        if existing is None and pending is not None:
+            existing = await asyncio.shield(pending)
+        if existing is not None:
+            if given is not None:
+                self.set_type(existing, given)
+            return existing
         future: asyncio.Future[BufferImpl] = asyncio.get_running_loop().create_future()
         self._opening[location] = future
         try:
-            buffer = await self._load(location, force_large)
+            buffer = await self._load(location, force_large, given)
             future.set_result(buffer)
             return buffer
         except BaseException as e:
@@ -124,7 +144,7 @@ class Buffers:
         finally:
             del self._opening[location]
 
-    async def _load(self, location: Location, force_large: bool) -> BufferImpl:
+    async def _load(self, location: Location, force_large: bool, type: BufferType | None) -> BufferImpl:
         host = await self.core.hosts.get(location.host)
         limit = None if force_large else self.core.settings.get(core_settings.FILES_MAX_SIZE, (ScopeRef(ScopeKind.USER), ScopeRef(ScopeKind.DEFAULT)))
         try:
@@ -142,6 +162,10 @@ class Buffers:
             codec = None if decoded.read_only else decoded.info
         b = BufferImpl(self.core, self._new_id(), self._unique(location.path.name or "/"), owner=None, text=text,
                        location=location, read_only=read_only, codec=codec, disk_stat=stat)
+        if type is not None:  # before Activation Rules, so the chosen type's Extensions never attach
+            b.type_, b.type_explicit, b.type_provenance = type, True, Provenance(actor_name(), b.ref)
+        else:
+            b.type_, b.type_provenance = self.core.buffer_types.choose(b)
         if data is not None:
             b.disk_text_ = b.text
         with run_as(None):
@@ -188,6 +212,8 @@ class Buffers:
             b.codec_ = b.codec_ or NEW_FILE_CODEC
             self.core.scopes.open(b.ref, lambda: b.scope)
             self.watch(b)
+            if not b.type_explicit:
+                self.retype(b, *self.core.buffer_types.choose(b))
         b.disk_text_ = b.text
         b.disk_changed_ = None
         b.mark_saved()
@@ -237,6 +263,41 @@ class Buffers:
             else:
                 b.mark_unsaved()
             self.core.invalidate()
+
+    # --- Buffer Types ------------------------------------------------------------------
+
+    def set_type(self, buffer: Buffer, type: BufferType | None) -> None:
+        b = self._impl(buffer)
+        who = actor()
+        if b.owner_ is not None and (who is None or who.plugin != b.owner_.plugin):
+            raise PermissionError(f"{b.name} was made by {b.owner_.plugin}, which types it")
+        if b.type.owned:
+            raise PermissionError(f"{b.name} is of the owned type {b.type.name!r}, given only at creation")
+        if type is None:
+            b.type_explicit = False
+            self.retype(b, *self.core.buffer_types.choose(b))
+            return
+        t = self.core.buffer_types.given(type)
+        b.type_explicit = True
+        self.retype(b, t, Provenance(actor_name(), b.ref))
+
+    def retype(self, b: BufferImpl, type: BufferType, provenance: Provenance | None) -> None:
+        """Give ``b`` the registered ``type``. If its name changes: Activation
+        Rules, then each View's Key State, then ``BufferTypeChanged``."""
+        previous = b.type
+        b.type_, b.type_provenance = type, provenance
+        if previous == type:
+            return
+        with self.core.tracer.span("buffers.retype"):
+            self.core.extensions.reconcile(b)
+            views = self.core.clients.views_showing(b)
+            for view in views:
+                self.core.extensions.reconcile(view)
+            for view in views:
+                if not view.is_prompt:
+                    view.take_initial_state()
+            self.core.publish(BufferTypeChanged(scope=b.scope, buffer=b.id, type=b.type, previous=previous,
+                                                provenance=provenance))
 
     # --- watching -------------------------------------------------------------------
 
@@ -309,6 +370,10 @@ class Buffers:
 
     def all(self) -> Sequence[BufferImpl]:
         return [b for b in self._mru if b.listed]
+
+    def open_buffers(self) -> list[BufferImpl]:
+        """Every open Buffer, unlisted ones included."""
+        return list(self._buffers.values())
 
     def touch(self, buffer: BufferImpl) -> None:
         """Mark ``buffer`` most recently shown."""

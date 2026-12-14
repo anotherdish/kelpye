@@ -5,6 +5,7 @@ faces.py). Driven through a Client reading Frames.
 
 from __future__ import annotations
 
+from pye.interfaces.ui.keymap import KeyState
 from pye.interfaces.ui.keymap import KeyBind
 
 import pytest
@@ -142,10 +143,10 @@ async def test_cursor_shape_follows_the_active_views_key_state() -> None:
 
     async with client(setup) as (api, d):
         v = view(api)
-        v.set_key_state("insert")
+        v.set_key_state(KeyState("insert"))
         frame = await d.refresh()
         assert frame.cursor is not None and frame.cursor.shape is CursorShape.BAR
-        v.set_key_state("normal")
+        v.set_key_state(KeyState("normal"))
         frame = await d.refresh()
         assert frame.cursor is not None and frame.cursor.shape is CursorShape.BLOCK
 
@@ -157,7 +158,7 @@ async def test_block_within_draws_the_block_on_the_last_selected_character() -> 
 
     async with client(setup) as (api, d):
         v, vf = await showing(api, d, "abcdef")
-        v.set_key_state("visual")
+        v.set_key_state(KeyState("visual"))
         v.select(SelectionSet((Selection(P(0, 1), P(0, 4)),)))
         frame = await d.refresh()
         assert frame.cursor is not None and frame.cursor.shape is CursorShape.BLOCK
@@ -171,10 +172,10 @@ async def test_block_within_draws_the_block_on_the_last_selected_character() -> 
 async def test_default_mode_line_shows_the_key_state() -> None:
     async with client() as (api, d):
         v, _ = await showing(api, d, "")
-        v.set_key_state("normal")
+        v.set_key_state(KeyState("normal"))
         frame = await d.refresh()
         ml = view_frame(frame, v.id).mode_line
-        assert ml is not None and "".join(r.text for r in ml).strip() == "<normal> t"
+        assert ml is not None and "".join(r.text for r in ml).strip() == "<normal> t  (Text)"
 
 
 @async_test
@@ -346,7 +347,6 @@ async def test_a_failing_view_decorator_is_removed() -> None:
 async def test_default_mode_line_names_the_buffer() -> None:
     async with client() as (api, d):
         v, b = await showing(api, d, "")
-        api.values.set(cs.MODE_NAME, "Text", at=b.scope[0])
         frame = await d.refresh()
         ml = view_frame(frame, v.id).mode_line
         assert ml is not None and "".join(r.text for r in ml).strip() == "t  (Text)"

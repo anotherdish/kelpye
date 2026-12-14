@@ -89,7 +89,7 @@ async def test_get_state_describes_clients_views_buffers_targets_and_its_own_pee
         assert c["active"] is True and c["focus"] == v.id and c["layout"] == {"view": v.id}
         shown = next(x for x in c["views"] if x["id"] == v.id)
         assert shown["buffer"] == b.id and shown["selections"]["selections"] == [{"anchor": [1, 1], "head": [1, 1]}]
-        assert {"id": b.id, "name": "t-state", "location": None, "modified": False, "read_only": False,
+        assert {"id": b.id, "name": "t-state", "location": None, "type": "text", "modified": False, "read_only": False,
                 "lines": 2} in got["buffers"]
         [me] = got["agent_sessions"]
         assert me["you"] is True and me["label"] == channel.label and me["peer"]["cwd"] == cwd

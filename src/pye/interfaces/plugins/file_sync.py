@@ -18,7 +18,7 @@ can't be decoded always reloads. A file over ``file-sync.max_diff_bytes``
 isn't diffed: an unmodified Buffer reloads, a modified one asks
 "reload / keep mine".
 
-The review is a Floating View of a read-only diff Buffer
+The review is a Floating View of a read-only diff Buffer (``REVIEW_BUFFER``)
 (``*disk changes: <name>*``): ``-`` lines are the Buffer's, ``+`` lines the
 file's. Each hunk is accepted (take the file's lines) or rejected (keep the
 Buffer's). Once no hunk is undecided the result is applied as one Edit
@@ -43,8 +43,11 @@ from __future__ import annotations
 from typing import Any
 
 from pye.interfaces.config.settings import Setting
+from pye.interfaces.text.buffer_type import SPECIAL, BufferType
 
 PLUGIN = "file-sync"
+REVIEW_BUFFER = BufferType("file-sync-review", "Disk changes", parent=SPECIAL,
+                           doc="A review of a file's changes on disk, hunk by hunk.")
 
 PROMPTS = ("on-conflict", "always", "never")
 
@@ -95,4 +98,4 @@ REVIEW_KEYS: tuple[tuple[str, str], ...] = (
     ("RET", GOTO),
     ("q", DEFER),
 )
-"""The keys bound in a review Buffer, as ``(keys, command)``."""
+"""The keys bound at ``REVIEW_BUFFER``, with no Key State, as ``(keys, command)``."""

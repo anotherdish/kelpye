@@ -32,6 +32,9 @@ from pye.interfaces.text.text import Position
 from pye.interfaces.ui.prompt import PromptCancelled
 from pye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import async_test, core, edit, editing, logged, register, view
+from pye.interfaces.ui.keymap import KeyState
+
+NORMAL = KeyState("normal")
 
 ORIGIN = Position(0, 0)
 
@@ -550,21 +553,21 @@ async def test_ctx_keys_text_and_binding_provenance() -> None:
 
         register(api, look, "t-look")
         api.keymap.bind(KeyBind("C-c l", "t-look", {"mode": "x"}))
-        api.state_keymap("normal").bind(KeyBind("l", "t-look"))
+        api.state_keymap(NORMAL).bind(KeyBind("l", "t-look"))
 
     async with core(setup) as (api, d):
         assert d is not None
         from pye.interfaces.ui.keymap import parse_keys
 
         await d.press("C-c l")
-        view(api).set_key_state("normal")
+        view(api).set_key_state(NORMAL)
         await d.press("l")
         assert seen == [(parse_keys("C-c l"), "l"), (parse_keys("l"), "l")]
         first, second = [r.event for r in logged(api, CommandInvoked) if r.event.command == "t-look"]
         assert first.keys == parse_keys("C-c l") and first.binding is not None
         assert (first.binding.owner, first.binding.state, first.binding.layer) == ("user", None, "keymap")
         assert first.binding.args == (("mode", "x"),)
-        assert second.binding is not None and second.binding.state == "normal"
+        assert second.binding is not None and second.binding.state == NORMAL
 
 @async_test
 async def test_source_is_the_acting_child() -> None:

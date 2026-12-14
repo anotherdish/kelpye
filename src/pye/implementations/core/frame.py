@@ -27,7 +27,7 @@ For each showing View, from ``top_line``/``top_row`` down (``geometry.walk``):
   is over ``embeds.max_web_views``, or the Client reported it gone, its
   ``alt`` text fills the rows.
 - Header rows (see ``geometry``) and the mode line (``ui.mode_line``, or
-  the Buffer's name, modified and read-only flags and ``ui.mode_name``),
+  the Buffer's name, modified and read-only flags and its Buffer Type's label),
   which starts with the Owner Labels of whoever opened the View, made its
   Buffer or made its Embed.
 - The Echo Area: a message, or the active prompt, each prefixed with the
@@ -288,7 +288,7 @@ class _Build:
         settings = self.core.settings
         state = view.key_state
         by_state = settings.get(core_settings.CURSOR_SHAPE_BY_STATE, view.scope) if state else None
-        shape = by_state.get(state) if by_state and state else None
+        shape = by_state.get(state.name) if by_state and state else None
         return shape or settings.get(core_settings.CURSOR_SHAPE, view.scope)
 
     def _pass_through(self) -> PassThrough | None:
@@ -843,9 +843,8 @@ def _disk_flag(buffer: Any) -> str:
 def _default_mode_line(view: ViewImpl) -> tuple[StyledRun, ...]:
     buffer = view.buffer
     flags = (" *" if buffer.modified else "") + (" [read-only]" if buffer.read_only else "") + _disk_flag(buffer)
-    mode = view.core.settings.get(core_settings.MODE_NAME, view.scope)
-    state = f" <{view.key_state}>" if view.key_state else ""
-    return (StyledRun(f"{state} {buffer.name}{flags}" + (f"  ({mode})" if mode else "") + " "),)
+    state = f" <{view.key_state.name}>" if view.key_state else ""
+    return (StyledRun(f"{state} {buffer.name}{flags}  ({buffer.type.label}) "),)
 
 
 def _drawn_head(sel: Selection, text: Any) -> Position:

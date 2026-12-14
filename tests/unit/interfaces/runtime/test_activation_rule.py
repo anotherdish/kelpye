@@ -9,6 +9,7 @@ import pytest
 from pye.interfaces.config.scope import ScopeKind
 from pye.interfaces.hosts.location import LOCAL, Location
 from pye.interfaces.runtime.extension import ActivationRule, Extension
+from pye.interfaces.text.buffer_type import SPECIAL, TEXT, BufferType
 
 
 class Py(Extension):
@@ -65,3 +66,32 @@ def test_files_false_without_location() -> None:
 def test_files_rejects_no_globs_or_slash(globs: tuple[str, ...]) -> None:
     with pytest.raises(ValueError):
         ActivationRule.files("python", Py, *globs)
+
+
+PYTHON = BufferType("python", "Python", parent=TEXT)
+DJANGO = BufferType("django", "Django", parent=PYTHON)
+
+
+@dataclass
+class TypedBuffer:
+    type: BufferType
+
+
+def test_types_scope_is_buffer() -> None:
+    assert ActivationRule.types("lsp", Py, PYTHON).scope == ScopeKind.BUFFER
+
+
+def test_types_matches_the_type_and_its_descendants() -> None:
+    rule = ActivationRule.types("lsp", Py, PYTHON)
+    assert rule.when(TypedBuffer(PYTHON)) and rule.when(TypedBuffer(DJANGO))
+    assert not rule.when(TypedBuffer(TEXT)) and not rule.when(TypedBuffer(SPECIAL))
+
+
+def test_types_matches_any_of_several() -> None:
+    rule = ActivationRule.types("r", Py, PYTHON, SPECIAL)
+    assert rule.when(TypedBuffer(SPECIAL)) and rule.when(TypedBuffer(DJANGO))
+
+
+def test_types_rejects_no_types() -> None:
+    with pytest.raises(ValueError):
+        ActivationRule.types("r", Py)

@@ -19,6 +19,7 @@ from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.text.selection import SelectionSet
 from pye.interfaces.text.text import Position
 from pye.interfaces.ui.prompt import USER
+from pye.interfaces.plugins.evil import NORMAL
 from pye_core_plugins import (
     AgentScopesPicker,
     BuffersPicker,
@@ -120,7 +121,7 @@ async def test_lines_skips_blank_lines_and_moves_the_cursor(tmp_path: Path) -> N
 @async_test
 async def test_commands_keymaps_and_settings_show_provenance(tmp_path: Path) -> None:
     async with ready(tmp_path) as (api, d, ctx):
-        ctx.view.set_key_state("normal")
+        ctx.view.set_key_state(NORMAL)
         commands = {e.value: e for e in await found(make(CommandsPicker), ctx)}
         assert "findandpick" in commands
         assert commands["find-file"].detail.endswith("[SPC f F]")

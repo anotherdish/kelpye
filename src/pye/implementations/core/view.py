@@ -14,13 +14,14 @@ from typing import TYPE_CHECKING, Any
 
 from pye.implementations.core.edits import current_edit_scope
 from pye.implementations.core.owners import Owner
+from pye.interfaces import core_settings
 from pye.interfaces.config.scope import ScopeKind, ScopePath, ScopeRef
 from pye.interfaces.runtime.events import KeyStateChanged, SelectionChanged
 from pye.interfaces.text.buffer import BufferId
 from pye.interfaces.text.selection import Selection, SelectionSet, map_position
 from pye.interfaces.text.text import Position
 from pye.interfaces.text.undo import Batch
-from pye.interfaces.ui.keymap import check_key_state
+from pye.interfaces.ui.keymap import KeyState
 from pye.interfaces.ui.view import Anchor, Extent, ViewId
 
 if TYPE_CHECKING:
@@ -106,9 +107,9 @@ class ViewImpl:
         self._top_row = 0
         self._left_col = 0
         self._embed: EmbedImpl | None = None
-        self._key_state: str | None = None
         self.gutter_width = 0  # what its GutterMarks want, from the latest Frame (see geometry)
         self._unlisten = buffer.add_listener(self._edited)
+        self._key_state: KeyState | None = None if prompt else self._initial_state()
 
     # --- identity ------------------------------------------------------------------
 
@@ -252,6 +253,8 @@ class ViewImpl:
         if not self.is_prompt:
             self.core.buffers.touch(buffer)
         self.core.extensions.reconcile(self)
+        if not self.is_prompt:
+            self.take_initial_state()
         self.core.invalidate()
 
     @property
@@ -274,12 +277,19 @@ class ViewImpl:
     # --- Key State ---------------------------------------------------------------------
 
     @property
-    def key_state(self) -> str | None:
+    def key_state(self) -> KeyState | None:
         return self._key_state
 
-    def set_key_state(self, state: str | None) -> None:
-        if state is not None:
-            check_key_state(state)
+    def _initial_state(self) -> KeyState | None:
+        return self.core.settings.get(core_settings.INITIAL_KEY_STATE, self.scope)
+
+    def take_initial_state(self) -> None:
+        """Set the Key State to ``keys.initial_state`` at this View's path."""
+        self.set_key_state(self._initial_state())
+
+    def set_key_state(self, state: KeyState | None) -> None:
+        if state is not None and not isinstance(state, KeyState):
+            raise TypeError(f"a Key State is a KeyState value, not {type(state).__name__}")
         if state == self._key_state or self.closed:
             return
         previous, self._key_state = self._key_state, state

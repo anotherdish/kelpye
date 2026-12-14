@@ -77,8 +77,8 @@ class GetState(AgentTool):
         "Describe pye now. Returns clients (id, name, size, focus: the active View id, layout: the tree of "
         "Containers and Views, floats, views with their buffer, key_state, selections as 1-based [line, col] "
         "anchor/head, scroll and embed, the active prompt with label, candidates, selected and input unless "
-        "secret, echo: the Echo Area text, pass_through), buffers (id, name, location, modified, read_only, "
-        "lines), agent_sessions (you: true marks this session), and client/view: the targets resolved for this "
+        "secret, echo: the Echo Area text, pass_through), buffers (id, name, location, type: its Buffer Type, "
+        "modified, read_only, lines), agent_sessions (you: true marks this session), and client/view: the targets resolved for this "
         "call.")
     read_only: ClassVar[bool] = True
 
@@ -112,7 +112,7 @@ class GetScreen(AgentTool):
         for vf in (*frame.views, *frame.floats, frame.echo):
             v = ctx.api.view(vf.view)
             if v is not None:
-                infos[vf.view] = ViewInfo(v.buffer.id, v.buffer.name, v.key_state, v.selections)
+                infos[vf.view] = ViewInfo(v.buffer.id, v.buffer.name, v.key_state.name if v.key_state else None, v.selections)
         screen = render_screen(frame, infos)
         out: dict[str, Json] = {"client": client.client_id, "screen": screen}
         images: list[ImageContent] = []

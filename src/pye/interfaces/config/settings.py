@@ -112,7 +112,8 @@ class SettingValues(Protocol):
 
         Publishes ``SettingChanged`` if the effective value changes anywhere.
         Raises KeyError if ``setting`` isn't declared; ValueError if
-        validation fails, if ``at`` names a target that isn't open, or if
+        validation fails, if ``at`` names a target that isn't open or is a
+        TYPE Scope (set values for a type through ``Registrar.at(T)``), or if
         the caller is an Extension instance setting its own Config Settings
         (see ``Extension``). Raises ConfigurationRefused when the actor is
         an Agent Session (ADR 0009): Setting values are configuration.

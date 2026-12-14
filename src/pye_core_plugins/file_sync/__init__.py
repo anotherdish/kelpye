@@ -1,7 +1,8 @@
 """The ``file-sync`` Plugin (``plugins/file_sync.py``): keeps open Buffers in
 step with files changed outside pye, asking only when the change overlaps
 unsaved edits (by default). Its review keys are ``REVIEW_KEYS``, bound only
-in the review Buffer; ``system-init.py`` binds ``file-sync-review``.
+at ``REVIEW_BUFFER``, the review's Buffer Type; ``system-init.py`` binds
+``file-sync-review``.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ class FileSyncPlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from pye.interfaces import core_settings
-        from pye.interfaces.plugins.file_sync import MAX_DIFF_BYTES, PROMPT
+        from pye.interfaces.plugins.file_sync import MAX_DIFF_BYTES, PROMPT, REVIEW_BUFFER, REVIEW_KEYS
         from pye.interfaces.runtime.events import (
             BufferChanged,
             BufferClosed,
@@ -27,6 +28,7 @@ class FileSyncPlugin(Plugin):
             ViewClosed,
             ViewFocused,
         )
+        from pye.interfaces.ui.keymap import KeyBind
         from pye.interfaces.ui.style import Style
         from pye_core_plugins.file_sync.implementations import review
         from pye_core_plugins.file_sync.implementations.controller import FileSync
@@ -40,6 +42,8 @@ class FileSyncPlugin(Plugin):
             (review.CONFLICT, Style(fg="#e5c07b", bold=True), "The header of a hunk that overlaps unsaved edits."),
         ):
             api.declare_setting(core_settings.face(name, style, doc))
+        api.register_buffer_type(REVIEW_BUFFER)
+        api.at(REVIEW_BUFFER).keymap.bind(*(KeyBind(keys, name) for keys, name in REVIEW_KEYS))
         sync = FileSync(api)
         for fn in sync.commands():
             api.register_command(fn)

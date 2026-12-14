@@ -20,6 +20,10 @@ from pye.interfaces.ui.keymap import MAX_FEED, MAX_TRANSIENT_DEPTH, Key, KeyBind
 from pye.interfaces.ui.view import ViewId
 from tests.unit.interfaces.harness import HELLO, allow_agents, async_test, core, editing, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, recorder, start_prompt, until
+from pye.interfaces.ui.keymap import KeyState
+
+INSERT = KeyState("insert")
+NORMAL = KeyState("normal")
 
 
 def png_1x1() -> bytes:
@@ -413,7 +417,7 @@ async def test_pending_is_cleared_by_a_key_state_change_and_a_prompt():
         api.keymap.bind(KeyBind("C-c a", "x"))
         kb = client(api).keyboard
         await d.press("C-c")
-        view(api).set_key_state("normal")
+        view(api).set_key_state(NORMAL)
         assert kb.pending == Pending()
         kb.pend(count=3)
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Name: "))
@@ -641,13 +645,13 @@ async def test_describe_merges_transients_state_and_the_pending_prefix():
     async with core() as (api, d):
         api.keymap.bind(KeyBind("C-c a", "c-a"))
         api.keymap.set_default("insert")
-        api.state_keymap("normal").bind(KeyBind("j", "down"))
+        api.state_keymap(NORMAL).bind(KeyBind("j", "down"))
         kb = client(api).keyboard
         v = view(api)
-        v.set_key_state("normal")
+        v.set_key_state(NORMAL)
         kb.transient(KeyBind("q", "quit-it"), label="isearch")
         desc = kb.describe()
-        assert desc.view == v.id and desc.state == "normal"
+        assert desc.view == v.id and desc.state == NORMAL
         assert [t.label for t in desc.transients] == ["isearch"]
         assert {c.chord: (c.bound.command if c.bound else None) for c in desc.choices} == {
             chord("q"): "quit-it", chord("j"): "down", chord("C-c"): None}

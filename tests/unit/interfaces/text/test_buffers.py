@@ -175,6 +175,7 @@ async def test_scope_includes_host_and_workspace(tmp_path: Path) -> None:
             ScopeKind.BUFFER,
             ScopeKind.WORKSPACE,
             ScopeKind.HOST,
+            ScopeKind.TYPE,
             ScopeKind.USER,
             ScopeKind.DEFAULT,
         ]
@@ -186,7 +187,7 @@ async def test_scope_includes_host_and_workspace(tmp_path: Path) -> None:
 async def test_created_buffer_scope_has_no_host() -> None:
     async with core() as (api, _):
         b = api.buffers.create("b")
-        assert [ref.kind for ref in b.scope] == [ScopeKind.BUFFER, ScopeKind.USER, ScopeKind.DEFAULT]
+        assert [ref.kind for ref in b.scope] == [ScopeKind.BUFFER, ScopeKind.TYPE, ScopeKind.USER, ScopeKind.DEFAULT]
 
 
 class Marker(Extension):

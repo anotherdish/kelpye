@@ -7,6 +7,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NewType, Protocol
 
+from pye.interfaces.text.buffer_type import TEXT, BufferType
 from pye.interfaces.text.codec import CodecInfo
 from pye.interfaces.hosts.host import ChangeKind, FileStat
 from pye.interfaces.hosts.location import Location
@@ -108,8 +109,15 @@ class Buffer(Protocol):
         ...
 
     @property
+    def type(self) -> BufferType:
+        """Its Buffer Type (``text/buffer_type.py`` says how it is chosen)."""
+        ...
+
+    @property
     def scope(self) -> ScopePath:
-        """``(buffer, [workspace], [host], USER, DEFAULT)``. HOST is present whenever ``location`` is set."""
+        """``(buffer, [workspace], [host], *type lineage, USER, DEFAULT)``.
+        HOST is present whenever ``location`` is set; the type Scopes are
+        ``type.lineage``'s."""
         ...
 
     @property
@@ -254,10 +262,14 @@ class Buffers(Protocol):
     """The registry of open Buffers."""
 
     def create(
-        self, name: str, *, text: str = "", listed: bool = True, read_only: bool = False
+        self, name: str, *, type: BufferType = TEXT, text: str = "", listed: bool = True,
+        read_only: bool = False,
     ) -> Buffer:
-        """Create a Buffer with no Location. If the name is taken, a suffix
-        like ``<2>`` is added.
+        """Create a Buffer of ``type`` with no Location. If the name is
+        taken, a suffix like ``<2>`` is added. Raises ValueError if ``type``
+        isn't registered, and PermissionError for an owned type
+        (``BufferType.owned``) that neither the running owner's Plugin nor
+        the core registered.
 
         An unlisted Buffer is left out of ``all()``; use it for popup and
         panel content. Use ``read_only`` for generated content such as a
@@ -267,9 +279,15 @@ class Buffers(Protocol):
         """
         ...
 
-    async def open(self, location: Location, *, force_large: bool = False) -> Buffer:
+    async def open(
+        self, location: Location, *, type: BufferType | None = None, force_large: bool = False
+    ) -> Buffer:
         """Return the open Buffer for ``location``, or load it through its
         Host. Concurrent calls for the same Location return the same Buffer.
+        A ``type`` is set as by ``set_type``, raising as it does, before
+        Activation Rules run, so "open as" never attaches the Extensions of
+        the type rules would have chosen. For a Buffer already open it is
+        ``set_type`` on it.
 
         - A missing file gives an empty Buffer with ``disk_stat=None``.
         - Raises IsADirectoryError for a directory.
@@ -278,7 +296,8 @@ class Buffers(Protocol):
         - Undecodable content opens read-only with ``codec=None``, its bytes
           decoded with U+FFFD for each invalid sequence. Such a Buffer can't
           be saved in place (see ``save``), so the file is never mangled.
-        - Workspace discovery and Activation Rules run before ``open`` returns.
+        - Workspace discovery, choosing the Buffer Type and Activation Rules
+          run before ``open`` returns.
         """
         ...
 
@@ -297,7 +316,8 @@ class Buffers(Protocol):
            with no check if ``force`` is set.
 
         ``to`` saves under a new Location ("write file"). The Buffer moves
-        there and Activation Rules run again.
+        there, its Buffer Type is chosen again unless it was set explicitly,
+        and Activation Rules run again.
 
         Raises WriteConflict; ValueError if there is no Location, if
         ``codec`` is None and ``to`` isn't given (undecodable content), or
@@ -346,6 +366,20 @@ class Buffers(Protocol):
 
     def all(self) -> Sequence[Buffer]:
         """Listed Buffers, most recently shown first."""
+        ...
+
+    def set_type(self, buffer: Buffer, type: BufferType | None) -> None:
+        """Give ``buffer`` the registered file type ``type`` until set
+        again, so rules no longer choose it; None goes back to choosing by
+        rules. Runtime, not configuration, so agents may call it
+        (``set-buffer-type``).
+
+        Raises ValueError if ``type`` isn't registered. Raises
+        PermissionError if ``type`` or ``buffer``'s current type is owned
+        (``BufferType.owned``), since an owned type is given only at
+        creation, or if ``buffer`` was created by another Plugin
+        (``Buffer.owner``): a Plugin's generated Buffer is typed by it.
+        """
         ...
 
     def close(self, buffer: Buffer) -> None:

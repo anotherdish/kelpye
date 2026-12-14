@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from pye.interfaces.text.buffer import Buffers
+from pye.interfaces.text.buffer_type import BufferType, BufferTypes
 from pye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
 from pye.interfaces.runtime.events import EventLog
 from pye.interfaces.runtime.extension import ActivationRule, Extension, Registrar
@@ -64,6 +65,34 @@ class PluginApi(Registrar, Protocol):
         ...
 
     def add_rule(self, rule: ActivationRule) -> None: ...
+
+    def register_buffer_type(self, type: BufferType) -> None:
+        """Register ``type``, owned by this Plugin (see
+        ``text/buffer_type.py``). Contributions waiting at it apply now.
+        The same Plugin registering the name again (a Reload) replaces the
+        value: its label, doc and parent, within the same family. Buffers
+        of the type then show the new value.
+
+        Raises ValueError if ``type.parent`` is None or isn't registered,
+        if another Plugin registered the name, if the name is a core
+        type's, or if the name was a type of the other family before.
+        Raises PermissionError for a type descending from another Plugin's
+        owned type.
+        """
+        ...
+
+    def buffer_type_files(self, type: BufferType, *globs: str) -> None:
+        """File Buffers whose file name matches any of ``globs`` take the
+        file type ``type``, matched as ``ActivationRule.files`` matches.
+        ``type`` needn't be registered yet; the rule is skipped until it
+        is; one that turns out to be owned is never chosen. Raises
+        ValueError like ``ActivationRule.files``, and for a type registered
+        as owned.
+        """
+        ...
+
+    @property
+    def buffer_types(self) -> BufferTypes: ...
 
     def add_middleware(self, middleware: Middleware) -> None: ...
 

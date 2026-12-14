@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from pye.implementations.core.implementations.trace.otel import check_attr
 from pye.implementations.core.owners import Owner, acting
-from pye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
+from pye.interfaces.config.scope import Provenance, ScopeKind, ScopePath, ScopeRef
 from pye.interfaces.config.settings import Setting, Settings, SettingValues
 from pye.interfaces.runtime import agent as _agent
 from pye.interfaces.runtime import events as _events
@@ -29,9 +29,11 @@ from pye.interfaces.runtime.plugin import Patch, Plugin
 from pye.interfaces.runtime.service import interface_name
 from pye.interfaces.runtime.trace import Cost, Span, SpanId, SpanRecord, SpanValue
 from pye.interfaces.text.buffer import Buffer, Buffers
+from pye.interfaces.text.buffer_type import BufferTypes
 from pye.interfaces.ui.decoration import DecorationLayer, ViewDecorator
 from pye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
-from pye.interfaces.ui.keymap import Keymap, KeyResolver, check_key_state
+from pye.interfaces.text.buffer_type import BufferType
+from pye.interfaces.ui.keymap import Keymap, KeyResolver, KeyState
 from pye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
@@ -86,8 +88,10 @@ class RegistrarImpl:
     def keymap(self) -> Keymap:
         return self._core.keys.keymap(self._owner, self._scope)
 
-    def state_keymap(self, state: str) -> Keymap:
-        return self._core.keys.keymap(self._owner, self._scope, check_key_state(state))
+    def state_keymap(self, state: KeyState) -> Keymap:
+        if not isinstance(state, KeyState):
+            raise TypeError(f"state_keymap takes a KeyState, not {type(state).__name__}")
+        return self._core.keys.keymap(self._owner, self._scope, state)
 
     @property
     def settings(self) -> Settings:
@@ -136,7 +140,13 @@ class RegistrarImpl:
         path = at if at is not None else self._core.scopes.path_of(self._scope)
         return self._core.services.provider(interface, path)
 
-    def at(self, scope: ScopeRef) -> RegistrarImpl:
+    def at(self, scope: ScopeRef | BufferType) -> RegistrarImpl:
+        if isinstance(scope, BufferType):
+            return RegistrarImpl(self._core, self._owner, scope.scope)  # registered or not: it waits
+        if not isinstance(scope, ScopeRef):
+            raise TypeError(f"at takes a ScopeRef or a BufferType, not {type(scope).__name__}")
+        if scope.kind is ScopeKind.TYPE:
+            raise ValueError("name a Buffer Type by its value: at(T), not at(ScopeRef(TYPE, ...))")
         if not self._core.scopes.is_open(scope):
             raise ValueError(f"{scope} isn't open")
         return RegistrarImpl(self._core, self._owner, scope)
@@ -236,6 +246,16 @@ class PluginApiImpl(RegistrarImpl):
 
     def add_rule(self, rule: ActivationRule) -> None:
         self._core.extensions.add_rule(rule, self._owner)
+
+    def register_buffer_type(self, type: BufferType) -> None:
+        self._core.buffer_types.register(type, self._owner)
+
+    def buffer_type_files(self, type: BufferType, *globs: str) -> None:
+        self._core.buffer_types.add_files(type, globs, self._owner)
+
+    @property
+    def buffer_types(self) -> BufferTypes:
+        return self._core.buffer_types
 
     def add_middleware(self, middleware: Middleware) -> None:
         self._core.commands.add_middleware(middleware, self._owner)

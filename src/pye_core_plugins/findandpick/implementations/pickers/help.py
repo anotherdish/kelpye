@@ -6,9 +6,9 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any, ClassVar
 
-from pye.interfaces.config.scope import Provenance
+from pye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
 from pye.interfaces.plugins.findandpick import SOURCE, Entry, FindContext, Picker, Preview
-from pye.interfaces.ui.keymap import MAX_SEQUENCE, ArgValue, Bound, KeySequence, format_keys
+from pye.interfaces.ui.keymap import MAX_SEQUENCE, ArgValue, Bound, KeySequence, KeyState, format_keys
 from pye.interfaces.ui.prompt import Answerer
 from pye_core_plugins.findandpick.implementations.search import clean
 
@@ -20,17 +20,22 @@ def _summary(doc: str) -> str:
     return doc.strip().split("\n", 1)[0] if doc else ""
 
 
+def scope_name(ref: ScopeRef) -> str:
+    """``user scope``, or ``python type`` for a Buffer Type's Scope."""
+    return f"{ref.key} type" if ref.kind is ScopeKind.TYPE else f"{ref.kind.name.lower()} scope"
+
+
 def _origin(p: Provenance) -> str:
     where = p.source + (f" ({p.file})" if p.file else "")
-    return f"{where}, {p.scope.kind.name.lower()} scope" + (f", rule {p.rule}" if p.rule else "")
+    return f"{where}, {scope_name(p.scope)}" + (f", rule {p.rule}" if p.rule else "")
 
 
 def describe_binding(bound: Bound) -> str:
     """Where a binding came from: owner, Scope, Key State and config file."""
     parts = [bound.owner or "?",
-             f"{bound.scope.kind.name.lower()} scope" if bound.scope is not None else "transient keymap"]
+             scope_name(bound.scope) if bound.scope is not None else "transient keymap"]
     if bound.state is not None:
-        parts.append(f"{bound.state} state")
+        parts.append(f"{bound.state.name} state")
     if bound.file is not None:
         parts.append(bound.file)
     return ", ".join(parts)
@@ -40,7 +45,7 @@ def _call(command: str, args: Sequence[tuple[str, ArgValue]]) -> str:
     return command + "".join(f" {k}={v}" for k, v in args)
 
 
-def _key_state(ctx: FindContext) -> str | None:
+def _key_state(ctx: FindContext) -> KeyState | None:
     return ctx.view.key_state if ctx.view is not None else None
 
 

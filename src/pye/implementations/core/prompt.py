@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any
 from pye.implementations.core.owners import Owner, actor, check_may_ask, run_as, running
 from pye.interfaces import core_settings
 from pye.interfaces.runtime.events import PromptChanged
+from pye.interfaces.text.buffer_type import PROMPT
 from pye.interfaces.ui.prompt import ANYONE, USER, ActivePrompt, Answerer, Candidate, Candidates, Pick, PromptCancelled
 
 if TYPE_CHECKING:
@@ -213,7 +214,8 @@ class PromptImpl:
         view = self.client.layout.prompt_view
         assert view is not None
         if secret:
-            buffer = self.core.buffers.create_unowned("*secret*", listed=False, masked=True, history=False, silent=True)
+            buffer = self.core.buffers.create_unowned("*secret*", listed=False, masked=True, history=False, silent=True,
+                                                      type=PROMPT)
         else:
             buffer = self.client.prompt_buffer
             buffer.reset_text("")
@@ -223,7 +225,7 @@ class PromptImpl:
         state.unlisten = buffer.add_listener(lambda batch: self._input_changed())
         buffer.edit_guard = lambda: self._guard(state)
         # Before the prompt shows, so the first key typed already meets this Key State.
-        view.set_key_state(self.core.settings.get(core_settings.PROMPT_KEY_STATE, view.scope))
+        view.set_key_state(self.core.settings.get(core_settings.INITIAL_KEY_STATE, view.scope))
         self._run_source(state)
         before = self.client.layout.focus_prompt()
         self._changed()

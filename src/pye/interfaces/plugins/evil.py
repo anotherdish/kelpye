@@ -27,9 +27,20 @@ from typing import Literal
 from pye.interfaces.runtime.events import Event, ViewEvent
 from pye.interfaces.text.buffer import BufferId
 from pye.interfaces.text.text import Position
+from pye.interfaces.ui.keymap import KeyState
 
-STATES = ("normal", "insert", "visual", "operator-pending", "emacs")
-"""evil's Key States."""
+NORMAL = KeyState("normal")
+INSERT = KeyState("insert")
+VISUAL = KeyState("visual")
+OPERATOR_PENDING = KeyState("operator-pending")
+EMACS = KeyState("emacs")
+STATES = (NORMAL, INSERT, VISUAL, OPERATOR_PENDING, EMACS)
+"""evil's Key States. evil sets ``keys.initial_state`` to ``NORMAL`` at
+USER and to ``INSERT`` at ``PROMPT``; the core's None at ``SPECIAL``
+keeps evil out of owned types such as the repl's Console. evil binds Keymaps only for these
+states and acts only on Views whose Key State is one of them: its
+Middleware and Subscriptions leave every other View alone, so a View in
+another Plugin's state (the repl's ``IPYTHON``) or none is untouched."""
 
 
 class MotionKind(StrEnum):

@@ -17,6 +17,9 @@ from pye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from pye.interfaces.ui.client import start_core
 from pye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
 from tests.unit.interfaces.harness import HELLO, async_test, core, register, view
+from pye.interfaces.ui.keymap import KeyState
+
+NORMAL = KeyState("normal")
 
 GLOBAL = (USER, DEFAULT)
 
@@ -93,7 +96,7 @@ async def test_failed_init_after_system_init_still_ends_with_the_defaults() -> N
     async with core(setup) as (api, _):
         assert view(api).buffer.name == "*init*"
         assert api.commands.get("evil-operator") is not None
-        assert api.keys.resolve(parse_keys("SPC f f"), GLOBAL, "normal") != Unbound()
+        assert api.keys.resolve(parse_keys("SPC f f"), GLOBAL, NORMAL) != Unbound()
 
 
 @async_test

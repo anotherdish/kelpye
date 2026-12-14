@@ -47,7 +47,7 @@ from pye.interfaces.runtime.events import EventRecord, KeyStateChanged, PromptCh
 from pye.interfaces.runtime.extension import Attachment, ChildRegistrar
 from pye.interfaces.runtime.plugin import PluginApi
 from pye.interfaces.text.text import Position, Range, TextEdit
-from pye.interfaces.ui.keymap import MAX_LABEL
+from pye.interfaces.ui.keymap import MAX_LABEL, KeyState
 from pye.interfaces.ui.prompt import ActivePrompt, Candidate, Pick
 from pye.interfaces.ui.view import View
 from pye_core_plugins.findandpick.implementations import settings as S
@@ -96,7 +96,7 @@ class State:
     selected: AnyEntry | None = None
     marked: tuple[AnyEntry, ...] = ()
     refine: Refine | None = None
-    key_state: str | None = None
+    key_state: KeyState | None = None
 
 
 class Session:

@@ -12,7 +12,7 @@ from typing import Any
 
 from pye.interfaces.text.buffer import Buffer
 from pye.interfaces.ui.style import Style, StyledRun
-from pye.interfaces.ui.keymap import check_key_state
+from pye.interfaces.ui.keymap import KeyState
 from pye.interfaces.ui.prompt import Candidate
 from pye.interfaces.config.settings import Setting
 from pye.interfaces.runtime.agent_scopes import Policy
@@ -57,6 +57,23 @@ def _shapes_by_state(value: Any) -> dict[str, str]:
             raise ValueError(f"invalid Key State: {state!r}")
         _one_of(shape, ("block", "bar", "underline", "block-within"))
     return dict(value)
+
+
+def _key_state_or_none(value: Any) -> KeyState | None:
+    if value is not None and not isinstance(value, KeyState):
+        raise ValueError("expected a KeyState or None")
+    return value
+
+
+def _type_files(value: Any) -> Mapping[str, str]:
+    if not isinstance(value, Mapping) or len(value) > 256:
+        raise ValueError("expected a table of at most 256 {glob = type name} entries")
+    for glob, name in value.items():
+        if not isinstance(glob, str) or not glob or "/" in glob or len(glob) > 256:
+            raise ValueError(f"invalid file-name glob: {glob!r:.60}")
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"invalid Buffer Type name for {glob!r:.60}")
+    return MappingProxyType(dict(value))
 
 
 def _int_in(value: Any, low: int, high: int) -> int:
@@ -137,19 +154,24 @@ VIEW_TITLE: Setting[ViewTitle | None] = Setting(
 MODE_LINE: Setting[ModeLine | None] = Setting(
     "ui.mode_line", object, None, "Draws a View's mode line.", code_only=True
 )
-MODE_NAME: Setting[str] = Setting(
-    "ui.mode_name", str, "", "Short label for the mode line, e.g. 'Python'.", workspace="always"
-)
 INDENT_FUNCTION: Setting[IndentFunction | None] = Setting(
     "editing.indent_function", object, None, "Computes indentation for a line.", code_only=True
 )
 PROMPT_RANK: Setting[Ranker | None] = Setting(
     "prompt.rank", object, None, "Filters and orders prompt candidates. None: exact prefix match.", code_only=True
 )
-PROMPT_KEY_STATE: Setting[str | None] = Setting(
-    "prompt.key_state", object, None,
-    "The Key State the prompt View takes when a prompt opens (e.g. 'insert'); None: no Key State.",
-    code_only=True, validate=lambda v: v if v is None else check_key_state(v),
+TYPE_FILES: Setting[Mapping[str, str]] = Setting(
+    "buffers.type_files", object, MappingProxyType({}),
+    "File-name glob to file type name, e.g. {'*.tpl' = 'html'}, tried before Plugins' rules. Tables merge "
+    "along a file Buffer's Scope path: globs of the most specific Scope first, each table in its own order. "
+    "Names that aren't registered file types are skipped.",
+    validate=_type_files,
+)
+INITIAL_KEY_STATE: Setting[KeyState | None] = Setting(
+    "keys.initial_state", object, None,
+    "The Key State a View takes, read at its Scope path, when it is created, shows another Buffer "
+    "or its Buffer's type changes. None: no Key State.",
+    code_only=True, validate=lambda v: _key_state_or_none(v),
 )
 PROMPT_MAX_CANDIDATES: Setting[int] = Setting(
     "prompt.max_candidates", int, 200, "The most candidates a prompt keeps after ranking.", workspace="never"

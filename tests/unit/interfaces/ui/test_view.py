@@ -13,6 +13,11 @@ from pye.interfaces.text.text import Position
 from pye.interfaces.ui.embed import Asset, Page
 from tests.unit.interfaces.harness import async_test, core, edit, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt
+from pye.interfaces.ui.keymap import KeyState
+
+INSERT = KeyState("insert")
+NORMAL = KeyState("normal")
+OPERATOR_PENDING = KeyState("operator-pending")
 
 
 def P(line: int, col: int) -> Position:
@@ -261,22 +266,22 @@ async def test_set_key_state_publishes_once_per_change():
     async with core() as (api, _):
         v = view(api)
         assert v.key_state is None
-        v.set_key_state("normal")
-        v.set_key_state("normal")
-        v.set_key_state("operator-pending")
+        v.set_key_state(NORMAL)
+        v.set_key_state(NORMAL)
+        v.set_key_state(OPERATOR_PENDING)
         v.set_key_state(None)
         assert v.key_state is None
         changes = [(r.event.previous, r.event.state) for r in logged(api, KeyStateChanged)]
-        assert changes == [(None, "normal"), ("normal", "operator-pending"), ("operator-pending", None)]
+        assert changes == [(None, NORMAL), (NORMAL, OPERATOR_PENDING), (OPERATOR_PENDING, None)]
         assert all(r.event.view == v.id for r in logged(api, KeyStateChanged))
 
 
 @async_test
-async def test_invalid_key_states_are_refused():
+async def test_a_key_state_is_a_value_not_a_name():
     async with core() as (api, _):
         v = view(api)
-        for bad in ("", "Normal", "a_b", "-a", "x" * 33, 3):
-            with pytest.raises(ValueError):
+        for bad in ("normal", 3):
+            with pytest.raises(TypeError):
                 v.set_key_state(bad)  # type: ignore[arg-type]
         assert v.key_state is None
 
@@ -286,6 +291,6 @@ async def test_an_agent_may_set_a_key_state():
     async with core() as (api, _):
         session = api.child("session-1", label="Agent", agent_session=True)
         with session.acting():
-            view(api).set_key_state("insert")
+            view(api).set_key_state(INSERT)
         [rec] = logged(api, KeyStateChanged)
         assert rec.source == "user:session-1"

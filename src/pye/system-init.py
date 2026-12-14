@@ -12,8 +12,10 @@ one, set it again in init.py, e.g. ``api.enable(EvilPlugin, escape_keys="jj")``.
 from __future__ import annotations
 
 from pye.interfaces.core_settings import AGENT_SCOPES
+from pye.interfaces.plugins.evil import NORMAL, VISUAL
 from pye.interfaces.plugins.repl import BINDINGS as REPL_BINDINGS
 from pye.interfaces.runtime.plugin import UserApi
+from pye.interfaces.text.buffer_type import SPECIAL
 from pye.interfaces.ui.keymap import KeyBind, KeyPrefix
 from pye_core_plugins import (
     AgentScopesPicker,
@@ -50,7 +52,7 @@ def activate(api: UserApi) -> None:
     )
     api.enable(
         EvilPlugin,
-        initial_state="normal",          # normal, insert, emacs, or "" for none
+        # evil sets keys.initial_state to normal; override with api.values.set(INITIAL_KEY_STATE, ...)
         escape_keys="jk",                # two quick keys that leave insert state; "" for none
         escape_delay=0.2,                # seconds within which the second escape key must follow
         clipboard="unnamedplus",         # unnamedplus: the unnamed register is the clipboard; or none
@@ -115,8 +117,8 @@ def activate(api: UserApi) -> None:
     api.configure(AgentScopesPicker, keys={})
     # Keys of a Buffer of exported results (C-q).
     api.configure(ExportKeys, keys={"*": {"RET": "goto"}, "normal": {"g f": "goto"}})
-    # The Python Console (*python*) and eval commands; its own keys (RET, TAB, M-p, M-n, C-c C-c)
-    # are bound in the Console only.
+    # The Python Console (*python*) and eval commands. The Console is a repl Buffer in the
+    # ipython Key State, with its own keys (RET, TAB, arrows, C-a/C-e, ...); evil's don't apply.
     api.enable(
         ReplPlugin,
         max_output=20_000,               # characters of printed text an agent-python-eval result keeps
@@ -258,8 +260,8 @@ def activate(api: UserApi) -> None:
         "evil-visual-object": "allow",
         "evil-visual-restore": "allow",
         # findandpick: the pickers. files, live-grep and grep-word read files under the project
-        # root, so they are left to "*" (prompt); findandpick picker=<name> runs the picker's
-        # own command, so the same policy applies. registers can show your clipboard.
+        # root, and registers can show your clipboard, so they are left to "*" (prompt);
+        # findandpick picker=<name> runs the picker's own command, so the same policy applies.
         "findandpick": "allow",
         "findandpick-action": "allow",
         "findandpick-agent-scopes": "allow",     # only your typing picks in it
@@ -270,7 +272,6 @@ def activate(api: UserApi) -> None:
         "findandpick-marks": "allow",
         "findandpick-next-result": "allow",
         "findandpick-previous-result": "allow",
-        "findandpick-registers": "allow",
         "findandpick-results": "allow",
         "findandpick-resume": "allow",
         "findandpick-settings": "allow",
@@ -338,5 +339,8 @@ def activate(api: UserApi) -> None:
         KeyBind("[ q", "findandpick-previous-result"),
         *(KeyBind(keys, command) for keys, command in REPL_BINDINGS.items()),  # SPC e e/r/b/l, SPC o p
     )
-    for state in ("normal", "visual"):
+    for state in (NORMAL, VISUAL):
         api.state_keymap(state).bind(*leader)
+    # Buffers whose content and keys a Plugin owns (image, disk-change review, the Console ...)
+    # start with no Key State, so the leader above doesn't reach them.
+    api.at(SPECIAL).keymap.bind(KeyBind("q", "close-view"))

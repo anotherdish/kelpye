@@ -11,9 +11,11 @@ Console (``CONSOLE``, a Buffer the Plugin owns):
   An agent's Evaluation shows its Owner Label after ``In [n]``. A queued
   one shows ``(queued)`` until it runs.
 - Below it, an editable input region; only that region can be edited,
-  and opening the Console puts the cursor at its end. ``CONSOLE_KEYS`` are
-  bound with no Key State at the Console Buffer's Scope, so they win over
-  any key bound at a wider Scope. History recall replaces the region.
+  and opening the Console puts the cursor at its end. The Console is a
+  ``REPL`` Buffer, and ``keys.initial_state`` at ``REPL`` is ``IPYTHON``,
+  the Console's own input scheme, shown in the mode line; no other Plugin
+  binds it, so evil's Keymaps don't apply there. ``CONSOLE_KEYS`` are bound for ``IPYTHON`` at
+  ``REPL``; keys bound with no Key State at USER (``M-x``) still reach it. History recall replaces the region.
   ``console-submit`` runs it with ``console=True`` when
   ``PythonShell.check`` says it is complete, else inserts a newline and
   the indent ``check`` gives; ``invalid`` runs it too, to show the error.
@@ -56,8 +58,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from pye.interfaces.text.buffer_type import SPECIAL, BufferType
+from pye.interfaces.ui.keymap import KeyState
+
 PLUGIN = "repl"
 CONSOLE = "*python*"
+REPL = BufferType("repl", "IPython", parent=SPECIAL, doc="The Python Console: a transcript and an input region.")
+IPYTHON = KeyState("ipython")
 
 EVAL_EXPRESSION = "eval-expression"
 EVAL_REGION = "eval-region"
@@ -76,12 +83,26 @@ BINDINGS = {  # system-init.py, under the SPC leader
     "SPC e l": EVAL_LINE,
     "SPC o p": OPEN_CONSOLE,
 }
-CONSOLE_KEYS = {  # the Console's own Keymap
+CONSOLE_KEYS = {  # bound for IPYTHON at REPL; typed text inserts (the Keymap's default)
     "RET": CONSOLE_SUBMIT,
     "C-c C-c": CONSOLE_CANCEL,
-    "M-p": (CONSOLE_HISTORY, {"delta": -1}),
-    "M-n": (CONSOLE_HISTORY, {"delta": 1}),
     "TAB": CONSOLE_COMPLETE,
+    "<up>": (CONSOLE_HISTORY, {"delta": -1}), "C-p": (CONSOLE_HISTORY, {"delta": -1}),
+    "M-p": (CONSOLE_HISTORY, {"delta": -1}),
+    "<down>": (CONSOLE_HISTORY, {"delta": 1}), "C-n": (CONSOLE_HISTORY, {"delta": 1}),
+    "M-n": (CONSOLE_HISTORY, {"delta": 1}),
+    # IPython's line editing, through the editing Plugin's commands
+    "<left>": ("move", {"unit": "char", "count": -1}), "C-b": ("move", {"unit": "char", "count": -1}),
+    "<right>": ("move", {"unit": "char"}), "C-f": ("move", {"unit": "char"}),
+    "M-b": ("move", {"unit": "word-start", "count": -1}), "M-f": ("move", {"unit": "word-end"}),
+    "<home>": ("move", {"unit": "line-start"}), "C-a": ("move", {"unit": "line-start"}),
+    "<end>": ("move", {"unit": "line-end"}), "C-e": ("move", {"unit": "line-end"}),
+    "DEL": ("delete", {"unit": "char", "count": -1}), "C-h": ("delete", {"unit": "char", "count": -1}),
+    "<delete>": ("delete", {"unit": "char"}), "C-d": ("delete", {"unit": "char"}),
+    "C-w": ("delete", {"unit": "word-start", "count": -1}), "M-DEL": ("delete", {"unit": "word-start", "count": -1}),
+    "M-d": ("delete", {"unit": "word-end"}),
+    "C-k": ("delete", {"unit": "line-end"}), "C-u": ("delete", {"unit": "line-start"}),
+    "C-/": "undo", "C-_": "undo",
 }
 
 
@@ -94,6 +115,6 @@ class ReplConfig:
 
 __all__ = [
     "BINDINGS", "CONSOLE", "CONSOLE_CANCEL", "CONSOLE_COMPLETE", "CONSOLE_HISTORY", "CONSOLE_KEYS",
-    "CONSOLE_SUBMIT", "EVAL_BUFFER", "EVAL_EXPRESSION", "EVAL_LINE", "EVAL_REGION",
-    "OPEN_CONSOLE", "PLUGIN", "ReplConfig",
+    "CONSOLE_SUBMIT", "EVAL_BUFFER", "EVAL_EXPRESSION", "EVAL_LINE", "EVAL_REGION", "IPYTHON",
+    "OPEN_CONSOLE", "PLUGIN", "REPL", "ReplConfig",
 ]

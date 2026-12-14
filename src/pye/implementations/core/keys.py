@@ -1,16 +1,20 @@
 """Keymaps and key resolution (ADR 0015): layers by Scope and Key State,
 each Keymap with a prefix index so ``resolve`` and ``describe`` never scan
-every binding.
+every binding. Each layer's Keymaps are kept in owner order
+(``KeyResolver.resolve``), fixed when a Keymap is made: an owner's Plugin
+rank never changes while the owner lives.
 """
 
 from __future__ import annotations
 
+from bisect import insort
 from collections.abc import Callable, Iterator, Sequence
 from itertools import count
 from typing import TYPE_CHECKING
 
 from pye.implementations.core.owners import Owner, check_configuration_write, config_file
 from pye.interfaces.config.scope import ScopePath, ScopeRef
+from pye.interfaces.text.buffer_type import BufferType
 from pye.interfaces.ui.keymap import (
     MAX_ARG_TEXT,
     ArgValue,
@@ -22,6 +26,8 @@ from pye.interfaces.ui.keymap import (
     KeyPrefix,
     KeyResolution,
     KeySequence,
+    KeyState,
+    KeymapInfo,
     Prefix,
     Unbound,
     command_name,
@@ -39,7 +45,7 @@ type CommandLookup = Callable[[str], CommandSpec | None]
 
 
 def bound_to(lookup: CommandLookup, command: str, args: tuple[tuple[str, ArgValue], ...] = (), *, owner: str, layer: BindingLayer,
-             scope: ScopeRef | None = None, state: str | None = None, file: str | None = None) -> Bound:
+             scope: ScopeRef | None = None, state: KeyState | None = None, file: str | None = None) -> Bound:
     """A ``Bound`` for ``command``, with the label and the first doc line of
     the command registered under that name now (ADR 0019)."""
     spec = lookup(command)
@@ -55,12 +61,16 @@ class KeymapImpl:
     up to date by bind and unbind.
     """
 
-    def __init__(self, owner: Owner, scope: ScopeRef, state: str | None, lookup: CommandLookup) -> None:
+    def __init__(self, owner: Owner, scope: ScopeRef, state: KeyState | None, lookup: CommandLookup,
+                 rank: tuple[int, ...]) -> None:
         self.owner = owner
         self.scope = scope
         self._state = state
         self._lookup = lookup
         self.order = next(_order)
+        self.rank = (*rank, 0 if owner.parent is not None else 1, -self.order)
+        """Where it sits in a layer (``KeyResolver.resolve``'s owner order): its
+        Plugin's rank, then sub-owners before the Plugin's own, newest first."""
         self.bindings: dict[KeySequence, tuple[KeyBind, str | None]] = {}  # with the config file that bound it
         self.labels: dict[KeySequence, str] = {}
         self.default: str | None = None
@@ -68,7 +78,7 @@ class KeymapImpl:
         self._next: dict[KeySequence, set[KeyChord]] = {}
 
     @property
-    def state(self) -> str | None:
+    def state(self) -> KeyState | None:
         return self._state
 
     def bind(self, *items: KeyBind | KeyPrefix) -> None:
@@ -96,7 +106,7 @@ class KeymapImpl:
             under = self._under.get(seq, 0) - sum(1 for r in removed if len(r) > len(seq) and r[: len(seq)] == seq)
             if under or seq in new_prefixes:
                 raise ValueError(f"{format_keys(seq)} is a prefix of a longer binding")
-        file = config_file.get()
+        file = config_file.get() if self.owner.plugin == "user" else None  # only the user's config files bind as the user
         for seq in removed:
             self._remove(seq)
         self.labels.update(labels)
@@ -164,39 +174,51 @@ class KeyRegistry:
 
     def __init__(self, core: Core) -> None:
         self.core = core
-        self._maps: dict[tuple[ScopeRef, str | None], list[KeymapImpl]] = {}
-        self._by_owner: dict[tuple[int, ScopeRef, str | None], KeymapImpl] = {}
+        self._maps: dict[tuple[ScopeRef, KeyState | None], list[KeymapImpl]] = {}  # each in owner order
+        self._by_owner: dict[tuple[int, ScopeRef, KeyState | None], KeymapImpl] = {}
+        self._states: dict[ScopeRef, set[KeyState | None]] = {}  # the states with Keymaps at each Scope
 
-    def keymap(self, owner: Owner, scope: ScopeRef, state: str | None = None) -> KeymapImpl:
+    def keymap(self, owner: Owner, scope: ScopeRef, state: KeyState | None = None) -> KeymapImpl:
         """Get or create ``owner``'s Keymap at ``scope`` for ``state``; removed with either."""
+        if state is not None and not isinstance(state, KeyState):
+            raise TypeError(f"a Key State is a KeyState value, not {type(state).__name__}")
         key = (id(owner), scope, state)
         existing = self._by_owner.get(key)
         if existing is not None and existing.owner is owner:
             return existing
-        km = KeymapImpl(owner, scope, state, lambda name: self.core.commands.get(name))
+        km = KeymapImpl(owner, scope, state, lambda name: self.core.commands.get(name),
+                        self.core.plugins.rank(owner.plugin))
         maps = self._maps.setdefault((scope, state), [])
-        maps.append(km)
+        insort(maps, km, key=lambda m: m.rank)
         self._by_owner[key] = km
+        self._states.setdefault(scope, set()).add(state)
 
         def release() -> None:
             if km in maps:
                 maps.remove(km)
+            if not maps and self._maps.get((scope, state)) is maps:
+                del self._maps[(scope, state)]
+                states = self._states.get(scope)
+                if states is not None:
+                    states.discard(state)
+                    if not states:
+                        del self._states[scope]
             if self._by_owner.get(key) is km:
                 del self._by_owner[key]
 
         self.core.scopes.own(owner, scope, release)
         return km
 
-    def _layers(self, at: ScopePath, state: str | None) -> Iterator[list[KeymapImpl]]:
-        """Each layer's Keymaps, newest first, most specific layer first."""
+    def _layers(self, at: ScopePath, state: KeyState | None) -> Iterator[list[KeymapImpl]]:
+        """Each layer's Keymaps in owner order, most specific layer first."""
         states = (state, None) if state is not None else (None,)
         for ref in at:
             for st in states:
                 maps = self._maps.get((ref, st))
                 if maps:
-                    yield maps[::-1]
+                    yield maps
 
-    def resolve(self, seq: KeySequence, at: ScopePath, state: str | None = None) -> KeyResolution:
+    def resolve(self, seq: KeySequence, at: ScopePath, state: KeyState | None = None) -> KeyResolution:
         seq = tuple(seq)
         single = len(seq) == 1 and seq[0].printable
         for maps in self._layers(at, state):
@@ -213,7 +235,7 @@ class KeyRegistry:
                         return d
         return Unbound()
 
-    def default(self, at: ScopePath, state: str | None = None) -> Bound | None:
+    def default(self, at: ScopePath, state: KeyState | None = None) -> Bound | None:
         for maps in self._layers(at, state):
             for km in maps:
                 d = km.default_bound()
@@ -221,7 +243,7 @@ class KeyRegistry:
                     return d
         return None
 
-    def describe(self, prefix: KeySequence, at: ScopePath, state: str | None = None) -> Sequence[KeyChoice]:
+    def describe(self, prefix: KeySequence, at: ScopePath, state: KeyState | None = None) -> Sequence[KeyChoice]:
         prefix = tuple(prefix)
         if prefix and not isinstance(self.resolve(prefix, at, state), Prefix):
             return ()
@@ -243,7 +265,7 @@ class KeyRegistry:
                 defaulted = True
         return tuple(out.values())
 
-    def where_is(self, command: str, at: ScopePath, state: str | None = None) -> Sequence[KeySequence]:
+    def where_is(self, command: str, at: ScopePath, state: KeyState | None = None) -> Sequence[KeySequence]:
         seen: set[KeySequence] = set()
         out: list[KeySequence] = []
         for maps in self._layers(at, state):
@@ -257,5 +279,19 @@ class KeyRegistry:
                         out.append(seq)
         return out
 
-    def _reachable(self, seq: KeySequence, at: ScopePath, state: str | None) -> bool:
+    def keymaps(self, scope: ScopeRef | BufferType) -> Sequence[KeymapInfo]:
+        ref = scope.scope if isinstance(scope, BufferType) else scope
+        states = sorted(self._states.get(ref, ()), key=lambda st: "" if st is None else "\0" + st.name)
+        return [
+            KeymapInfo(km.owner.name, km.state, tuple(km.bindings.values()),
+                       tuple(KeyPrefix(seq, label) for seq, label in km.labels.items()), km.default)
+            for st in states for km in self._maps.get((ref, st), ())
+            if km.bindings or km.labels or km.default is not None
+        ]
+
+    def bindings(self, seq: KeySequence, at: ScopePath, state: KeyState | None = None) -> Sequence[Bound]:
+        seq = tuple(seq)
+        return [b for maps in self._layers(at, state) for km in maps if (b := km.bound(seq)) is not None]
+
+    def _reachable(self, seq: KeySequence, at: ScopePath, state: KeyState | None) -> bool:
         return all(isinstance(self.resolve(seq[:i], at, state), Prefix) for i in range(1, len(seq)))

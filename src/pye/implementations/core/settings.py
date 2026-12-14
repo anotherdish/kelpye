@@ -219,7 +219,7 @@ class SettingsStore:
             base = setting.default
             keys = dict.fromkeys(base, self._default_provenance(decl))
         merged = validate(setting, {**base, **value})
-        here = Provenance(owner.name, at, file=config_file.get())
+        here = Provenance(owner.name, at, file=config_file.get() if owner.plugin == "user" else None)
         keys.update(dict.fromkeys(value, here))
         self._put(owner, setting, merged, at, {k: keys[k] for k in merged if k in keys})
 
@@ -310,6 +310,8 @@ class SettingsStore:
                 self.core.extensions.setting_changed(setting, at, id)
         if setting.name == core_settings.AGENT_SCOPES.name:
             self.core.agents.tools_changed()  # a denied Agent Tool leaves the tool list
+        if setting.name == core_settings.TYPE_FILES.name:
+            self.core.buffer_types.rechoose()
 
 
 class _Watch:
@@ -374,11 +376,18 @@ class SettingValuesImpl:
     def __init__(self, store: SettingsStore, owner: Owner, scope: ScopeRef) -> None:
         self._store, self._owner, self._scope = store, owner, scope
 
+    def _at(self, at: ScopeRef | None) -> ScopeRef:
+        if at is None:
+            return self._scope
+        if isinstance(at, ScopeRef) and at.kind is ScopeKind.TYPE:
+            raise ValueError("set values for a Buffer Type through Registrar.at(T), not at=")
+        return at
+
     def set(self, setting: Setting[Any], value: Any, *, at: ScopeRef | None = None) -> None:
-        self._store.set_value(self._owner, setting, value, at if at is not None else self._scope)
+        self._store.set_value(self._owner, setting, value, self._at(at))
 
     def update(self, setting: Setting[Any], value: Any, *, at: ScopeRef | None = None) -> None:
-        self._store.update_value(self._owner, setting, value, at if at is not None else self._scope)
+        self._store.update_value(self._owner, setting, value, self._at(at))
 
     def unset(self, setting: Setting[Any], *, at: ScopeRef | None = None) -> None:
-        self._store.unset_value(self._owner, setting, at if at is not None else self._scope)
+        self._store.unset_value(self._owner, setting, self._at(at))

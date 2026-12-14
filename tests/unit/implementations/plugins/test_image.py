@@ -11,6 +11,7 @@ from typing import Any
 
 from pye.interfaces.runtime.plugin import UserApi
 from pye.interfaces.ui.agent import TextContent, ToolResult
+from pye.interfaces.text.buffer_type import SPECIAL
 from pye.interfaces.ui.keymap import Bound, parse_keys
 from tests.unit.interfaces.harness import agent, allow_agents, async_test, core
 from tests.unit.interfaces.ui.test_read_embed import PNG
@@ -47,5 +48,5 @@ async def test_an_agent_sees_and_passes_show_image_arguments() -> None:
         state = payload(await channel.call("agent-get-state", {}))
         assert "Agent Session" not in (state["clients"][0].get("echo") or "")
         image = next(v for v in api.clients()[0].layout.floats() if v.buffer.name == "*image: t.png*")
-        q = api.keys.resolve(parse_keys("q"), image.scope, "normal")
-        assert isinstance(q, Bound) and (q.command, q.owner) == ("close-view", "image:keys")
+        q = api.keys.resolve(parse_keys("q"), image.scope, image.key_state)
+        assert isinstance(q, Bound) and (q.command, q.scope) == ("close-view", SPECIAL.scope)

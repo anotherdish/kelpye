@@ -364,7 +364,7 @@ class KeyboardImpl:
                     if bound.scope is not None:
                         attrs["pye.key.scope"] = bound.scope.kind.name.lower()
                     if bound.state is not None:
-                        attrs["pye.key.state"] = bound.state
+                        attrs["pye.key.state"] = bound.state.name
                 for k, v in attrs.items():
                     span.set_core(k, v)
         return result, self._started

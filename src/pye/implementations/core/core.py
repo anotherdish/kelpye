@@ -23,6 +23,7 @@ from pye.implementations.core import builtins
 from pye.implementations.core.agent_scopes import AgentScopesImpl
 from pye.implementations.core.agents import AgentManager, AgentSession
 from pye.implementations.core.browser_asks import BrowserAsks
+from pye.implementations.core.buffer_types import BufferTypesImpl
 from pye.implementations.core.buffers import Buffers
 from pye.implementations.core.clients import ClientRegistry
 from pye.implementations.core.commands import CommandRegistry
@@ -73,12 +74,13 @@ class Core:
         self.disk = self.owner.child("disk")
         """The actor of Edit Groups that take in a changed file (``Buffers.sync``)."""
         self._tasks: set[asyncio.Task[Any]] = set()
-        self._closed = False
+        self.closed = False
+        """Set once ``close`` starts: teardown doesn't choose Buffer Types again."""
 
         self.codec = Utf8Codec()
         self.new_storage: Callable[..., Any] = LinesStorage
         self.new_history: Callable[[], Any] = TreeHistory
-        self.scopes = ScopeTargets()
+        self.scopes = ScopeTargets(lambda name: self.buffer_types.lineage(name))
         self.settings = SettingsStore(self)
         self.tracer = OtelTracer(
             max_spans=lambda: self.settings.get(core_settings.PROFILE_MAX_SPANS, GLOBAL),
@@ -101,6 +103,7 @@ class Core:
         self.services = Services(self)
         self.commands = CommandRegistry(self)
         self.keys = KeyRegistry(self)
+        self.buffer_types = BufferTypesImpl(self)
         self.buffers = Buffers(self)
         self.workspaces = WorkspacesImpl(self)
         self.hosts = HostManager(self)
@@ -117,6 +120,7 @@ class Core:
 
         for setting in _core_settings():
             self.settings.declare(setting, None)
+        self.buffer_types.install_core_values()
         builtins.register(self)
 
     # --- the user Plugin -------------------------------------------------------
@@ -212,21 +216,21 @@ class Core:
     async def attach(self, hello: Hello) -> Session:
         if hello.protocol_version != PROTOCOL_VERSION:
             raise ProtocolMismatch(f"protocol {hello.protocol_version} isn't {PROTOCOL_VERSION}")
-        if self._closed:
+        if self.closed:
             raise RuntimeError("the core is closed")
         return await self.clients.attach(hello)
 
     async def attach_agent(self, hello: AgentHello, *, peer: Peer | None = None) -> AgentSession:
         if hello.protocol_version != PROTOCOL_VERSION:
             raise ProtocolMismatch(f"protocol {hello.protocol_version} isn't {PROTOCOL_VERSION}")
-        if self._closed:
+        if self.closed:
             raise AgentRefused("the core is closed")
         return await self.agents.attach(hello, peer)
 
     async def close(self) -> None:
-        if self._closed:
+        if self.closed:
             return
-        self._closed = True
+        self.closed = True
         await self.clients.close_all()
         self.agents.close_all()
         self.plugins.close()
