@@ -27,10 +27,11 @@ started in and follows the directory the program reports (OSC 7, through
 ``Buffers.set_directory``, on the same Host only), for the title, search
 roots and ``BufferDirectoryChanged``. What the program reports is
 untrusted, so the Plugin's Settings (``SETTINGS``: ``shell``, ``env``,
-clipboard policy ...) are resolved once, at the directory the shell
-started in (``at=Location``), and are not read again when the reported
-directory moves; ``r`` restarts with them resolved at the directory it
-starts in.
+clipboard policy ...) read at ``"directory"`` are resolved once, at the
+directory the shell started in (``at=Location``), and are not read again
+when the reported directory moves; ``r`` restarts with them resolved at the
+directory it starts in. ``open_file_in`` is read at the View, when a link
+opens.
 
 Key States (``keys.initial_state`` at ``TERMINAL_TYPE`` is ``TERMINAL``):
 
@@ -54,8 +55,8 @@ last directory the shell reported.
 What the program sends is untrusted. Clipboard writes and reads use the
 Client's clipboard, at most ``MAX_CLIPBOARD_BYTES``, and follow
 ``terminal.clipboard_write`` and ``terminal.clipboard_read`` (a prompt names
-the Host; cancelling it refuses); hyperlinks open only by a user command, showing the target first;
-titles are sanitized and cut to ``MAX_TITLE``; only replies to harmless
+the Host; cancelling it refuses); links open only by a user command (see
+"Links" below); titles are sanitized and cut to ``MAX_TITLE``; only replies to harmless
 queries (device attributes, cursor position, mode and colour queries) are
 sent back. A question a program causes (a clipboard read or write under
 "prompt") appears whenever the program chooses, so "no" is selected first
@@ -63,6 +64,30 @@ and the user must choose "allow". In a terminal an Agent Session started or
 sent input to (any of the ways below), clipboard reads also follow that
 Agent Permission ``agent-read-clipboard``, whichever is stricter, since what
 the agent ran could hand the clipboard back to it.
+
+Links: ``C-<mouse-1>`` or ``s-<mouse-1>`` (Qt on macOS swaps Cmd and Ctrl,
+so binding both covers both platforms), in either Key State, or ``RET`` in
+copy mode, runs ``terminal-open-link`` on what is under it. These keys are
+bound, so they are resolved before ``terminal-mouse`` and never reach a
+program that asked for the mouse. A link is an OSC 8 hyperlink, else the
+token of plain text under the cell, read as ``resolve_link`` reads it
+(``terminal/interfaces/links.py``):
+
+- http and https open in a Browser to the right of the View after a
+  confirmation showing the target; other schemes are refused.
+- A file opens as a Buffer on the terminal's Host, at ``path:line:col``
+  if given, placed by ``terminal.open_file_in``, or the View already
+  showing it in this Layout is focused. A missing file or a directory
+  opens nothing (FileNotFoundError, IsADirectoryError); no Buffer is made.
+- A relative plain path resolves against the directory the shell last
+  reported (OSC 7), else the one it started in. ``file://`` links naming
+  another machine are refused, and so is every file link while the
+  reported directory names one (a host other than empty, ``localhost`` or
+  this Host's own name): its paths aren't on this Host.
+- Plain paths and OSC 8 file links whose text names their target (a
+  path-component suffix of it) open without a question, the target shown
+  in the Echo Area. Any other OSC 8 file link is confirmed first,
+  answered by the user only.
 
 Pasting (``terminal-paste``) sends the Client's clipboard, newlines as
 ``\r``, bracketed if the program asked; a multi-line paste into a program
@@ -129,7 +154,26 @@ TERMINAL_MOUSE = "terminal-mouse"  # to the program if it asked for the mouse, e
 TERMINAL_COPY_MODE = "terminal-copy-mode"
 TERMINAL_MODE = "terminal-mode"  # back from copy mode, scrolled to the bottom
 TERMINAL_RESTART = "terminal-restart"  # refused while the shell runs
-TERMINAL_OPEN_LINK = "terminal-open-link"  # the hyperlink at point, after showing its target
+TERMINAL_OPEN_LINK = "terminal-open-link"
+"""``(row: int | None = None, col: int | None = None, terminal: str | None = None) -> str``:
+open the link at a cell (see "Links" above) and return its target: the URL,
+or the file's ``Location.uri()``; "" if the user declined.
+
+- Which terminal: ``terminal`` (a terminal Buffer's name), else the clicked
+  View's for a mouse key (``ctx.mouse.view``, focused or not), else the
+  run's View.
+- Which cell: ``row`` and ``col`` (both or neither) are a cell of the live
+  screen, 0-based, as ``agent-terminal-read-screen`` counts ``cursor``
+  (row 0 is the screen's top, not scrollback). Without them it is the cell
+  clicked (on the live screen in the ``TERMINAL`` Key State, on the text in
+  copy mode), else point in copy mode; in the ``TERMINAL`` Key State
+  without a click it raises ValueError, since there is no point.
+- Copy mode reads the screen as of when it started: plain text resolves
+  from that text whatever the program drew since, but an OSC 8 link there
+  raises ValueError when the screen has changed on that row.
+- A soft-wrapped token (``TerminalEngine.wrapped``) is read whole.
+- Refusals raise ValueError; nothing opens and no Buffer is made.
+"""
 TERMINAL_READ_ONLY = "terminal-read-only"  # says copy mode is read-only
 
 AGENT_RUN = "agent-terminal-run"
@@ -146,6 +190,7 @@ BINDINGS = {"SPC o t": TERMINAL_NEW}  # system-init.py, under the SPC leader
 
 _MOUSE = (*(f"<mouse-{b}{s}>" for b in (1, 2, 3) for s in ("", "-release", "-drag")),
           "<double-mouse-1>", "<triple-mouse-1>", "<wheel-up>", "<wheel-down>", "<wheel-left>", "<wheel-right>")
+_LINK_CLICKS = ("C-<mouse-1>", "s-<mouse-1>")  # Ctrl-click; Cmd-click (Qt on macOS swaps the two)
 
 TERMINAL_KEYS: Mapping[str, str | tuple[str, Mapping[str, str]]] = {  # for TERMINAL at TERMINAL_TYPE
     "C-\\ C-n": TERMINAL_COPY_MODE,
@@ -153,6 +198,7 @@ TERMINAL_KEYS: Mapping[str, str | tuple[str, Mapping[str, str]]] = {  # for TERM
     "C-\\ g": (TERMINAL_SEND_KEY, {"keys": "C-g"}),  # C-g itself can't be bound, even after a prefix
     "s-v": TERMINAL_PASTE,
     **{k: TERMINAL_MOUSE for k in _MOUSE},
+    **{k: TERMINAL_OPEN_LINK for k in _LINK_CLICKS},
 }
 
 COPY_MODE_KEYS: Mapping[str, str] = {  # for evil's NORMAL at TERMINAL_TYPE
@@ -163,6 +209,7 @@ COPY_MODE_KEYS: Mapping[str, str] = {  # for evil's NORMAL at TERMINAL_TYPE
     **{k: TERMINAL_READ_ONLY for k in ("v", "V", "C-v", "d", "c", "x", "X", "D", "C", "s", "S", "R",
                                        "~", "J", "u", "C-r", ".")},
     **{k: TERMINAL_MOUSE for k in _MOUSE},
+    **{k: TERMINAL_OPEN_LINK for k in _LINK_CLICKS},
 }
 
 
@@ -188,11 +235,19 @@ class CommandRecord:
 
 
 type Permission = Literal["allow", "prompt", "deny"]
+type Placement = Literal["tab", "replace", "right", "below", "left", "above"]
+PLACEMENTS: tuple[Placement, ...] = ("tab", "replace", "right", "below", "left", "above")
 
 
 def _permission(value: object) -> Permission:
     if value not in ("allow", "prompt", "deny"):
         raise ValueError(f"must be allow, prompt or deny, not {value!r}")
+    return value  # type: ignore[return-value]
+
+
+def _placement(value: object) -> Placement:
+    if value not in PLACEMENTS:
+        raise ValueError(f"must be one of {', '.join(PLACEMENTS)}, not {value!r}")
     return value  # type: ignore[return-value]
 
 
@@ -221,11 +276,12 @@ def _bounded(lo: int, hi: int):  # noqa: ANN202
     return check
 
 
-# Every Setting is the user's alone (user_only: no config file sets it) and is
-# read once, at the directory a shell starts in (see the module docstring), so
-# it may be set per Host or start directory with ``api.at(directory(host,
-# path))``; a nearer value replaces a wider one, mappings included. A
-# directory the program reports later (OSC 7) never changes them.
+# Every Setting is the user's alone (user_only: no config file sets it). Those
+# read at "directory" are read once, at the directory a shell starts in (see
+# the module docstring), so they may be set per Host or start directory with
+# ``api.at(directory(host, path))``; a nearer value replaces a wider one,
+# mappings included. A directory the program reports later (OSC 7) never
+# changes them.
 SHELL: Setting[tuple[str, ...]] = Setting(
     f"{PLUGIN}.shell", tuple, (), "The shell's argv; empty for the Host's login shell.",
     read_at="directory", user_only=True, validate=_argv)
@@ -248,5 +304,12 @@ SCROLLBACK_LINES: Setting[int] = Setting(
 AGENT_OUTPUT_MAX: Setting[int] = Setting(
     f"{PLUGIN}.agent_output_max", int, 20_000, "Characters of output agent-terminal-run returns.",
     read_at="directory", user_only=True, validate=_bounded(1, 1_000_000))
+OPEN_FILE_IN: Setting[Placement] = Setting(
+    f"{PLUGIN}.open_file_in", str, "tab",
+    "Where terminal-open-link opens a file, relative to the terminal's View: tab (a new tab of a TABBED "
+    "Container around that View, not a bufferline tab), replace (in that View), or a new View right, below, "
+    "left or above. The new View is focused. A file already shown in this Layout is focused there instead.",
+    read_at="view", user_only=True, validate=_placement)
 
-SETTINGS = (SHELL, ENV, SHELL_INTEGRATION, CLIPBOARD_WRITE, CLIPBOARD_READ, SCROLLBACK_LINES, AGENT_OUTPUT_MAX)
+SETTINGS = (SHELL, ENV, SHELL_INTEGRATION, CLIPBOARD_WRITE, CLIPBOARD_READ, SCROLLBACK_LINES, AGENT_OUTPUT_MAX,
+            OPEN_FILE_IN)

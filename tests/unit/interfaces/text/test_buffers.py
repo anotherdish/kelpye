@@ -137,6 +137,44 @@ async def test_open_missing_file_gives_empty_buffer(tmp_path: Path) -> None:
 
 
 @async_test
+async def test_open_without_create_raises_for_a_missing_file_and_leaves_no_buffer(tmp_path: Path) -> None:
+    loc = Location.parse((tmp_path / "missing.txt").as_uri())
+    async with core() as (api, _):
+        before = [b.id for b in api.buffers.all()]
+        created = len(logged(api, BufferCreated))
+        with pytest.raises(FileNotFoundError):
+            await api.buffers.open(loc, create=False)
+        assert api.buffers.find(loc) is None
+        assert [b.id for b in api.buffers.all()] == before
+        assert len(logged(api, BufferCreated)) == created
+        assert not (tmp_path / "missing.txt").exists()
+
+
+@async_test
+async def test_open_without_create_loads_an_existing_file(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "one\n")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc, create=False)
+        assert text(b) == "one\n" and b.location == loc
+
+
+@async_test
+async def test_open_without_create_returns_a_buffer_already_open_whatever_is_on_disk(tmp_path: Path) -> None:
+    loc = Location.parse((tmp_path / "new.txt").as_uri())
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)  # a new file, not on disk yet
+        assert (await api.buffers.open(loc, create=False)).id == b.id
+
+
+@async_test
+async def test_open_without_create_still_raises_for_a_directory(tmp_path: Path) -> None:
+    (tmp_path / "d").mkdir()
+    async with core() as (api, _):
+        with pytest.raises(IsADirectoryError):
+            await api.buffers.open(Location.parse((tmp_path / "d").as_uri()), create=False)
+
+
+@async_test
 async def test_open_directory_raises(tmp_path: Path) -> None:
     (tmp_path / "d").mkdir()
     async with core() as (api, _):

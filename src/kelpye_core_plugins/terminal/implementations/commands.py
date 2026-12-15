@@ -6,11 +6,12 @@ import re
 from collections.abc import Awaitable, Callable
 from pathlib import PurePosixPath
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
-from kelpye.interfaces.hosts.location import HostId, Location, host_id
+from kelpye.interfaces.hosts.location import LOCAL, HostId, host_id
 from kelpye.interfaces.plugins.evil import NORMAL
 from kelpye.interfaces.plugins.terminal import (
+    OPEN_FILE_IN,
     TERMINAL,
     TERMINAL_COPY_MODE,
     TERMINAL_INPUT,
@@ -32,15 +33,18 @@ from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.client import MouseKind
 from kelpye.interfaces.ui.embed import Browser, Embed
 from kelpye.interfaces.ui.keymap import Key, Mod, parse_keys
-from kelpye.interfaces.ui.prompt import USER
+from kelpye.interfaces.ui.prompt import USER, PromptCancelled
 from kelpye.interfaces.ui.view import Direction, View, ViewId
 from kelpye_core_plugins.terminal.implementations import policy
 from kelpye_core_plugins.terminal.implementations.session import AGENT, Session
+from kelpye_core_plugins.terminal.implementations.links import resolve_link
 from kelpye_core_plugins.terminal.implementations.terminals import Terminals
+from kelpye_core_plugins.terminal.interfaces.links import FileLink, UrlLink
 
 WHEEL_LINES = 3
 _MOUSE = re.compile(r"(double-|triple-)?mouse-([0-9]+)(-release|-drag)?|wheel-(up|down|left|right)")
 _WORD = re.compile(r"\S+")
+_SIDES = {"right": Direction.RIGHT, "left": Direction.LEFT, "below": Direction.DOWN, "above": Direction.UP}
 
 # Commands that start a terminal or send its program input: run for an Agent Session, they set
 # ``session.AGENT`` to its label.
@@ -162,37 +166,98 @@ def register(api: PluginApi, terms: Terminals) -> None:
         ctx.message("Copy mode is read-only: i goes back to the terminal")
 
     @command(TERMINAL_OPEN_LINK, label="open link")
-    async def terminal_open_link(ctx: CommandContext, view: View) -> None:
-        """Open the hyperlink at point (copy mode), after showing its target:
-        http and https in a Browser beside this View, file links as a Buffer
-        on the terminal's Host."""
-        s = of_view(view)
-        target = s.link_at(view.selections.main.head)
-        if target is None:
-            raise ValueError("no link here")
+    async def terminal_open_link(ctx: CommandContext, row: int | None = None, col: int | None = None,
+                                 terminal: str | None = None) -> str:
+        """Open the link at a terminal cell and return its target ("" if
+        declined): ``row``/``col`` on the live screen as
+        ``agent-terminal-read-screen`` counts them, else the cell clicked,
+        else point in copy mode. http(s) opens in a Browser after a
+        confirmation; a file opens as a Buffer on the terminal's Host, placed
+        by ``terminal.open_file_in``."""
+        if (row is None) != (col is None):
+            raise ValueError("give both row and col, or neither")
+        m = ctx.mouse if terminal is None else None
+        view = m.view if m is not None else ctx.view
+        s = terms.named(terminal) if terminal is not None else of_view(view)
+        at: tuple[int, int] | Position
+        if row is not None and col is not None:
+            at = (row, col)
+        elif m is not None and view.key_state == TERMINAL:
+            if m.region not in (Region.EMBED, Region.TEXT):
+                raise ValueError("no link here")
+            at = (m.row, m.col)
+        elif m is not None:
+            if m.pos is None:
+                raise ValueError("no link here")
+            at = m.pos
+        elif view.buffer is s.buffer and view.key_state != TERMINAL:
+            at = view.selections.main.head
+        else:
+            raise ValueError("give row and col: there is no point outside copy mode")
+        with api.span("terminal.open-link", live=not isinstance(at, Position), local=s.host_id == LOCAL) as span:
+            link = resolve_link(*s.link_input(at), s.link_base())
+            if link is None:
+                raise ValueError("no link here")
+            span.set("url", isinstance(link, UrlLink))
+            span.set("osc8", isinstance(link, FileLink) and link.source == "osc8")
+            if isinstance(link, UrlLink):
+                return await _open_url(ctx, view, link.url)
+            return await _open_file(ctx, view, s, link)
+
+    async def _open_url(ctx: CommandContext, view: View, target: str) -> str:
         url = urlsplit(target)
-        if url.scheme in ("http", "https") and not _plain_host(url.netloc):
+        if not _plain_host(url.netloc):
             # Userinfo (https://good.example<padding>@evil.example) or a host with characters the
             # prompt can't show would let the shown target name a different site than the one opened.
             raise ValueError("can't open a link whose host isn't plain ASCII without user info")
-        shown = policy.display(target, MAX_SHOWN_LINK)
-        if shown != target:
-            shown += " [...]"
-        if not await ctx.prompt.confirm(f"Open {shown} ? ", answerer=USER):
-            return
-        if url.scheme in ("http", "https"):
-            embed = api.embed(Browser(target, alt=shown))
-            buf = api.buffers.create(f"*browser: {policy.display(url.netloc, 64)}*", type=SPECIAL, text=shown,
-                                     listed=False, read_only=True)
-            opened = ctx.layout.open(buf, beside=view, side=Direction.RIGHT, focus=True)
-            opened.set_embed(embed)
-            browsers[opened.id] = (buf, embed)
-        elif url.scheme == "file":
-            path = unquote(url.path)
-            b = await api.buffers.open(Location(s.host_id, PurePosixPath(path)))
-            view.show(b)
+        shown = _shown(target)
+        if not await _confirm(ctx, f"Open {shown} ? "):
+            return ""
+        embed = api.embed(Browser(target, alt=shown))
+        buf = api.buffers.create(f"*browser: {policy.display(url.netloc, 64)}*", type=SPECIAL, text=shown,
+                                 listed=False, read_only=True)
+        opened = ctx.layout.open(buf, beside=view, side=Direction.RIGHT, focus=True)
+        opened.set_embed(embed)
+        browsers[opened.id] = (buf, embed)
+        return target
+
+    async def _open_file(ctx: CommandContext, view: View, s: Session, link: FileLink) -> str:
+        if s.cwd_elsewhere:
+            raise ValueError(f"the shell's directory is on {policy.display(s.cwd_host, 64)}, not {s.host_id}: "
+                             "its files can't be opened from here yet")
+        loc = link.location
+        shown = _shown(f"{loc.host}:{loc.path}")
+        if not link.text_matches and not await _confirm(ctx, f"Open {shown} ? "):
+            return ""
+        name, where = policy.display(loc.path.name or "/", 255), policy.display(str(loc.path.parent), 255)
+        try:
+            b = await api.buffers.open(loc, create=False)
+        except FileNotFoundError:
+            raise FileNotFoundError(f"{name} doesn't exist (in {where})") from None
+        except IsADirectoryError:
+            raise IsADirectoryError(f"{name} is a directory (in {where})") from None
+        layout = ctx.layout
+        opened = next((v for v in layout.views() if v.buffer is b), None)
+        if opened is not None:
+            layout.focus(opened)
         else:
-            raise ValueError(f"can't open {policy.display(url.scheme, 32)} links")
+            placement = api.settings.get(OPEN_FILE_IN, view)
+            if placement == "replace":
+                view.show(b)
+                opened = view
+                if layout.active is not view:
+                    layout.focus(view)
+            elif placement == "tab":
+                opened = layout.open_tab(b, beside=view)
+            else:
+                opened = layout.open(b, beside=view, side=_SIDES[placement])
+        if link.line is not None:
+            text = b.text
+            pos = text.clamp(Position(min(link.line, text.line_count) - 1, (link.col or 1) - 1))
+            opened.select(SelectionSet.cursor(pos))
+            opened.reveal(pos)
+        ctx.message(f"Opened {shown}")
+        return loc.uri()
 
     @command(TERMINAL_MOUSE, label="mouse")
     def terminal_mouse(ctx: CommandContext) -> None:
@@ -262,6 +327,19 @@ def register(api: PluginApi, terms: Terminals) -> None:
 
 
 MAX_SHOWN_LINK = 512
+
+
+async def _confirm(ctx: CommandContext, label: str) -> bool:
+    """Ask the user; cancelling declines."""
+    try:
+        return await ctx.prompt.confirm(label, answerer=USER)
+    except PromptCancelled:
+        return False
+
+
+def _shown(target: str) -> str:
+    shown = policy.display(target, MAX_SHOWN_LINK)
+    return shown if shown == target else shown + " [...]"
 
 
 def _plain_host(netloc: str) -> bool:

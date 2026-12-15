@@ -180,6 +180,102 @@ async def test_split_without_focus_keeps_the_active_view():
         assert layout.active.id == v.id
 
 
+# --- open_tab ---------------------------------------------------------------------
+
+
+@async_test
+async def test_open_tab_wraps_a_view_that_is_the_whole_tree_in_a_tabbed_container():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        new = layout.open_tab(api.buffers.create("b"), beside=v)
+        assert shape(layout.root) == (Mode.TABBED, (v.id, new.id))
+        assert new.buffer.name == "b"
+
+
+@async_test
+async def test_open_tab_joins_a_tabbed_parent_right_after_beside():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.open(api.buffers.create("b"), beside=v)
+        layout.set_mode(b, Mode.TABBED)
+        new = layout.open_tab(api.buffers.create("c"), beside=v)
+        assert shape(layout.root) == (Mode.TABBED, (v.id, new.id, b.id))
+
+
+@async_test
+async def test_open_tab_wraps_only_beside_inside_a_split_keeping_its_size_and_siblings():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.open(api.buffers.create("b"), beside=v, side=Direction.RIGHT)
+        c = layout.open(api.buffers.create("c"), beside=b, side=Direction.RIGHT)
+        layout.resize(v, Cells(30))
+        before = layout.root
+        assert isinstance(before, Container)
+        new = layout.open_tab(api.buffers.create("d"), beside=b)
+        after = layout.root
+        assert isinstance(after, Container)
+        assert shape(after) == (Mode.SPLIT_H, (v.id, (Mode.TABBED, (b.id, new.id)), c.id))
+        assert after.sizes == before.sizes
+
+
+@async_test
+async def test_closing_the_new_tab_collapses_back():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.open(api.buffers.create("b"), beside=v, side=Direction.RIGHT)
+        new = layout.open_tab(api.buffers.create("c"), beside=v)
+        layout.close(new)
+        assert shape(layout.root) == (Mode.SPLIT_H, (v.id, b.id))
+
+
+@async_test
+async def test_open_tab_focuses_and_shows_the_new_tab_by_default():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        new = layout.open_tab(api.buffers.create("b"), beside=v)
+        assert layout.active.id == new.id
+        root = layout.root
+        assert isinstance(root, Container) and root.children[root.focused] == Leaf(new.id)
+
+
+@async_test
+async def test_open_tab_without_focus_keeps_the_active_view_and_shown_tab():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.open_tab(api.buffers.create("b"), beside=v, focus=False)
+        assert layout.active.id == v.id
+        root = layout.root
+        assert isinstance(root, Container) and root.children[root.focused] == Leaf(v.id)
+
+
+@async_test
+async def test_open_tab_publishes_view_created():
+    async with core() as (api, _):
+        new = client(api).layout.open_tab(api.buffers.create("b"), beside=view(api))
+        assert new.id in [r.event.view for r in logged(api, ViewCreated)]
+
+
+@async_test
+async def test_open_tab_beside_a_float_raises():
+    async with core() as (api, _):
+        layout = client(api).layout
+        f = layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=10, max_height=5)
+        with pytest.raises(ValueError):
+            layout.open_tab(api.buffers.create("b"), beside=f)
+
+
+@async_test
+async def test_open_tab_beside_a_view_not_in_this_layout_raises():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        gone = layout.split(v)
+        layout.close(gone)
+        before = shape(layout.root)
+        with pytest.raises(ValueError):
+            layout.open_tab(api.buffers.create("b"), beside=gone)
+        assert shape(layout.root) == before
+
+
 # --- set_mode / resize ----------------------------------------------------------
 
 

@@ -132,7 +132,7 @@ class Buffers:
         return self._add(b, silent=silent)
 
     async def open(self, location: Location, *, type: BufferType | None = None,
-                   force_large: bool = False) -> BufferImpl:
+                   force_large: bool = False, create: bool = True) -> BufferImpl:
         given = self.core.buffer_types.given(type) if type is not None else None  # raises before loading
         existing = self.find(location)
         pending = self._opening.get(location)
@@ -145,7 +145,7 @@ class Buffers:
         future: asyncio.Future[BufferImpl] = asyncio.get_running_loop().create_future()
         self._opening[location] = future
         try:
-            buffer = await self._load(location, force_large, given)
+            buffer = await self._load(location, force_large, given, create)
             future.set_result(buffer)
             return buffer
         except BaseException as e:
@@ -155,12 +155,15 @@ class Buffers:
         finally:
             del self._opening[location]
 
-    async def _load(self, location: Location, force_large: bool, type: BufferType | None) -> BufferImpl:
+    async def _load(self, location: Location, force_large: bool, type: BufferType | None,
+                    create: bool) -> BufferImpl:
         host = await self.core.hosts.get(location.host)
         limit = None if force_large else self.core.settings.get(core_settings.FILES_MAX_SIZE)
         try:
             data, stat = await host.read(location.path, max_bytes=limit)
         except FileNotFoundError:
+            if not create:
+                raise
             data, stat = None, None
         if stat is not None and stat.kind is FileKind.DIRECTORY:
             raise IsADirectoryError(str(location.path))

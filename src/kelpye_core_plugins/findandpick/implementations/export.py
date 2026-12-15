@@ -117,13 +117,13 @@ class Exports:
         view = ctx.view
         if view.buffer.id in self._exports or view.prompt:
             others = [v for v in ctx.layout.views() if v.buffer.id not in self._exports]
-            buffer = await self.api.buffers.open(entry.location)
+            buffer = await self.api.buffers.open(entry.location, create=False)
             if others:
                 view = others[0]
                 view.show(buffer)
             else:
                 view = ctx.layout.open(buffer, beside=ctx.view, side=Direction.UP)
         else:
-            view.show(await self.api.buffers.open(entry.location))
+            view.show(await self.api.buffers.open(entry.location, create=False))
         go_to(view, entry.line, entry.col)
         return view

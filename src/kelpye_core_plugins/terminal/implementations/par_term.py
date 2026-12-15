@@ -391,6 +391,9 @@ class ParTermEngine:
             return None
         return self._term.get_hyperlink(col, row) or None
 
+    def wrapped(self, row: int) -> bool:
+        return 0 <= row < self._rows and bool(self._term.is_line_wrapped(row))
+
     @property
     def modes(self) -> Modes:
         t = self._term

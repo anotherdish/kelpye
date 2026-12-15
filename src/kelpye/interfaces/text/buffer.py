@@ -306,7 +306,8 @@ class Buffers(Protocol):
         ...
 
     async def open(
-        self, location: Location, *, type: BufferType | None = None, force_large: bool = False
+        self, location: Location, *, type: BufferType | None = None, force_large: bool = False,
+        create: bool = True,
     ) -> Buffer:
         """Return the open Buffer for ``location``, or load it through its
         Host. Concurrent calls for the same Location return the same Buffer.
@@ -315,7 +316,10 @@ class Buffers(Protocol):
         the type rules would have chosen. For a Buffer already open it is
         ``set_type`` on it.
 
-        - A missing file gives an empty Buffer with ``disk_stat=None``.
+        - A missing file gives an empty Buffer with ``disk_stat=None``, or
+          with ``create=False`` raises FileNotFoundError, leaving no Buffer
+          (nothing is created or published). A Buffer already open for
+          ``location`` is returned whatever is on disk.
         - Raises IsADirectoryError for a directory.
         - A file larger than ``files.max_size`` raises FileTooLarge unless
           ``force_large`` is set.

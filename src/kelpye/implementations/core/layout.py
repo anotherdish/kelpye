@@ -151,30 +151,47 @@ class LayoutImpl:
         size: Size | None = None,
         focus: bool = True,
     ) -> ViewImpl:
+        return self._open(buffer, beside, side, size or Share(), focus=focus)
+
+    def open_tab(self, buffer: Any, *, beside: Any, focus: bool = True) -> ViewImpl:
+        if beside is None:
+            raise ValueError("beside must be a View in this Layout's tree")
+        return self._open(buffer, beside, Direction.RIGHT, Share(), focus=focus, tab=True)
+
+    def _open(self, buffer: Any, beside: Any, side: Direction, size: Size, *, focus: bool,
+              tab: bool = False) -> ViewImpl:
         b = self._check_buffer(buffer)
         if beside is not None and (beside not in self._leaf or beside.closed):
             raise ValueError("beside must be a View in this Layout's tree")
         view = self._new_view(b)
-        self._insert(view, beside, side, size or Share())
+        self._insert(view, beside, side, size, tab=tab)
         if focus and view.focusable:
             self._set_active(view)
         self.core.invalidate()
         return view
 
-    def _insert(self, view: ViewImpl, beside: ViewImpl | None, side: Direction, size: Size) -> None:
+    def _insert(self, view: ViewImpl, beside: ViewImpl | None, side: Direction, size: Size,
+                *, tab: bool = False) -> None:
+        """Put ``view``'s leaf on ``side`` of ``beside`` (the whole tree if
+        None): into ``beside``'s Container if it runs along that axis, else
+        in a new Container wrapping ``beside`` alone. With ``tab`` the
+        Container is TABBED and the leaf goes right after ``beside``.
+        """
         assert self._root is not None
         leaf = _Node(view=view)
         self._leaf[view] = leaf
-        after = side in (Direction.RIGHT, Direction.DOWN)
+        after = tab or side in (Direction.RIGHT, Direction.DOWN)
         target = self._leaf[beside] if beside is not None else self._root
         parent = target.parent
-        if parent is not None and parent.mode in _AXIS[side]:
+        if parent is not None and (parent.mode == Mode.TABBED if tab else parent.mode in _AXIS[side]):
             i = parent.children.index(target) + (1 if after else 0)
             parent.children.insert(i, leaf)
             parent.sizes.insert(i, size)
+            if parent.focused >= i:
+                parent.focused += 1  # the shown child stays shown
             leaf.parent = parent
             return
-        mode = _AXIS[side][0]
+        mode = Mode.TABBED if tab else _AXIS[side][0]
         wrapper = _Node(mode=mode, parent=parent)
         if parent is not None:
             parent.children[parent.children.index(target)] = wrapper

@@ -390,7 +390,8 @@ class SessionImpl:
         under the input's root span.
         """
         client = self.client
-        client.message_runs = ()
+        if not (isinstance(item.input, Mouse) and item.input.kind is MouseKind.RELEASE):  # the click's own end
+            client.message_runs = ()
         self.core.clients.mark_active(client)
         token = secret_input.set(client.secret_active)
         try:

@@ -217,8 +217,8 @@ class ClientContext(Protocol):
 
     def message(self, text: str | Sequence[StyledRun]) -> None:
         """Show ``text`` in the Echo Area. It's cleared by the Client's next
-        input. For a labelled actor the text is prefixed with its Owner
-        Label (see ``Registrar.child``).
+        input, other than a mouse button's release. For a labelled actor the
+        text is prefixed with its Owner Label (see ``Registrar.child``).
         """
         ...
 

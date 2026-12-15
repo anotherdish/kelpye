@@ -168,6 +168,34 @@ def test_pending_wrap_cursor_shows_at_the_last_column(new: New):
     assert s.cursor == (1, 1)
 
 
+def test_a_line_that_ran_past_the_last_column_is_wrapped(new: New):
+    e = new(10, 4)
+    e.feed(b"abcdefghijklmnopqrstuvwxy")  # 25 cells: rows 0 and 1 continue onto the next
+    assert [e.wrapped(r) for r in range(4)] == [True, True, False, False]
+
+
+@pytest.mark.parametrize("data", [b"abc\r\ndef", b"abcdefghij\r\nk", b"abcdefghij\x1b[2;1Hk"])
+def test_a_line_the_program_ended_isnt_wrapped(new: New, data: bytes):
+    e = new(10, 3)
+    e.feed(data)
+    assert [e.wrapped(r) for r in range(3)] == [False, False, False]
+
+
+@pytest.mark.parametrize("row", [-1, 3, 100])
+def test_a_row_outside_the_screen_isnt_wrapped(new: New, row: int):
+    e = new(10, 3)
+    e.feed(b"abcdefghijklmnopqrstuvwxyz0123456789")
+    assert e.wrapped(row) is False
+
+
+def test_after_a_resize_a_line_that_now_fits_isnt_wrapped(new: New):
+    e = new(10, 3)
+    e.feed(b"abcdefghijklmno")
+    assert e.wrapped(0)
+    e.resize(20, 3)
+    assert [e.wrapped(r) for r in range(3)] == [False, False, False]
+
+
 def test_hidden_cursor_is_none(new: New):
     e = new(10, 3)
     e.feed(b"\x1b[?25l")

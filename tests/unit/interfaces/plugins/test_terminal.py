@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import sys
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
@@ -42,6 +43,7 @@ from kelpye.interfaces.plugins.terminal import (
     ENV,
     MAX_CLIPBOARD_BYTES,
     MAX_TITLE,
+    OPEN_FILE_IN,
     PLUGIN,
     SCROLLBACK_LINES,
     SETTINGS,
@@ -65,10 +67,10 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import AgentChannel, TextContent, ToolResult
-from kelpye.interfaces.ui.client import Clipboard
+from kelpye.interfaces.ui.client import Clipboard, Mouse, MouseKind
 from kelpye.interfaces.ui.embed import Terminal
-from kelpye.interfaces.ui.keymap import Bound, parse_keys
-from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.keymap import Bound, Mod, parse_keys
+from kelpye.interfaces.ui.view import Direction, Leaf, Mode, View
 from tests.unit.interfaces.harness import (
     HELLO,
     Driver,
@@ -1051,9 +1053,10 @@ async def test_a_single_line_paste_without_bracketed_paste_is_sent(tmp_path: Pat
 # --- Settings -----------------------------------------------------------------------------------
 
 
-def test_every_setting_is_the_users_alone_and_read_at_a_directory() -> None:
+def test_every_setting_is_the_users_alone_and_read_at_a_directory_but_open_file_in_at_the_view() -> None:
     for s in SETTINGS:
-        assert s.user_only and s.read_at == "directory", s.name
+        assert s.user_only, s.name
+        assert s.read_at == ("view" if s is OPEN_FILE_IN else "directory"), s.name
         assert s.name.startswith(f"{PLUGIN}."), s.name
 
 
@@ -1064,6 +1067,7 @@ BAD_VALUES: list[tuple[Any, Any]] = [
     (CLIPBOARD_WRITE, "ask"), (CLIPBOARD_READ, True),
     (SCROLLBACK_LINES, -1), (SCROLLBACK_LINES, 1_000_001), (SCROLLBACK_LINES, True), (SCROLLBACK_LINES, 1.0),
     (AGENT_OUTPUT_MAX, 0), (AGENT_OUTPUT_MAX, 1_000_001),
+    (OPEN_FILE_IN, "split"), (OPEN_FILE_IN, "Tab"), (OPEN_FILE_IN, 1),
 ]
 
 
@@ -1526,3 +1530,443 @@ async def test_shell_integration_makes_its_directories_private_whatever_existed(
         assert directory.stat().st_mode & 0o777 == 0o700, directory
     for f in (base / "kelpye.bash", base / "zsh/.zshenv"):
         assert f.stat().st_mode & 0o777 == 0o600, f
+
+
+# --- links: Ctrl/Cmd-click and terminal-open-link ------------------------------------------------
+#
+# Files to open live in ``tmp_path / "w"`` (``files``), apart from the probe's own. Most tests set
+# ``open_file_in = "right"`` so the terminal's View stays drawn after a file opens.
+
+LINK_MODS = [pytest.param(Mod.CTRL, id="ctrl"), pytest.param(Mod.SUPER, id="cmd")]
+RIGHT = {"open_file_in": "right"}
+ELSEWHERE = "t-elsewhere.example"  # a host that is neither empty, localhost nor this machine
+
+
+def files(tmp_path: Path, *names: str, under: str = "w") -> Path:
+    """``tmp_path / under`` with each name a 3-line file, or a directory if it ends in ``/``."""
+    base = tmp_path / under
+    base.mkdir(exist_ok=True)
+    for name in names:
+        if name.endswith("/"):
+            (base / name).mkdir()
+        else:
+            (base / name).write_text(f"{name} one\n{name} two\n{name} three\n", encoding="utf-8")
+    return base
+
+
+def local(path: Path) -> Location:
+    return Location(LOCAL, PurePosixPath(str(path)))
+
+
+def osc8(target: str, text: str) -> bytes:
+    return f"\x1b]8;;{target}\x1b\\{text}\x1b]8;;\x1b\\".encode()
+
+
+def cell_of(d: Driver, v: View, text: str) -> tuple[int, int]:
+    """Where the View draws ``text``, from the top-left of its text area. In
+    the TERMINAL Key State that is the screen's cell, as
+    ``agent-terminal-read-screen`` counts it."""
+    for row, line in enumerate(lines(d, v)):
+        if text in line:
+            return row, line.index(text)
+    raise AssertionError(f"{text!r} isn't drawn in {lines(d, v)}")
+
+
+async def click_on(d: Driver, v: View, text: str, mods: Mod = Mod.CTRL) -> None:
+    """Press and release mouse 1 with ``mods`` on the second character of ``text`` as drawn."""
+    vf = d.view_frame(v.id)
+    assert vf is not None
+    row, col = cell_of(d, v, text)
+    at = (vf.area.top + row, vf.area.left + vf.gutter_width + col + 1)
+    await d.send(Mouse(MouseKind.PRESS, *at, button=1, mods=mods))
+    await d.send(Mouse(MouseKind.RELEASE, *at, button=1, mods=mods))
+
+
+async def open_link_at(api: PluginApi, d: Driver, v: View, text: str, **args: Any) -> Any:
+    """Run ``terminal-open-link`` with the screen cell of ``text``'s second character."""
+    row, col = cell_of(d, v, text)
+    return await asyncio.wait_for(api.commands.run(TERMINAL_OPEN_LINK, row=row, col=col, **args), WAIT)
+
+
+async def opened(api: PluginApi, at: Location) -> Buffer:
+    """Wait until a Buffer is open for ``at``."""
+    await until(lambda: api.buffers.find(at) is not None)
+    found = api.buffers.find(at)
+    assert found is not None
+    return found
+
+
+def test_ctrl_and_cmd_click_open_links_in_both_key_states() -> None:
+    for keys in ("C-<mouse-1>", "s-<mouse-1>"):
+        assert TERMINAL_KEYS[keys] == TERMINAL_OPEN_LINK
+        assert COPY_MODE_KEYS[keys] == TERMINAL_OPEN_LINK
+
+
+@pytest.mark.parametrize("mods", LINK_MODS)
+@async_test
+async def test_clicking_a_path_with_ctrl_or_cmd_opens_it_at_its_line_without_asking(
+    tmp_path: Path, mods: Mod
+) -> None:
+    w = files(tmp_path, "t-open.txt")
+    setup, _ = probe(tmp_path, b"see t-open.txt:2 here\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        await click_on(d, v, "t-open.txt", mods)
+        b = await opened(api, local(w / "t-open.txt"))
+        active = client(api).view
+        assert active.buffer is b and active is not v
+        assert active.selections.main.head.line == 1
+        assert client(api).prompt.active is None
+        assert v.key_state == TERMINAL and v.buffer.type == TERMINAL_TYPE
+
+
+@pytest.mark.parametrize("mods", LINK_MODS)
+@async_test
+async def test_clicking_a_path_with_ctrl_or_cmd_in_copy_mode_opens_it(tmp_path: Path, mods: Mod) -> None:
+    w = files(tmp_path, "t-open.txt")
+    setup, _ = probe(tmp_path, b"see t-open.txt:3 here\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        await d.press("C-\\ C-n")
+        assert v.key_state == NORMAL
+        await click_on(d, v, "t-open.txt", mods)
+        b = await opened(api, local(w / "t-open.txt"))
+        assert client(api).view.buffer is b
+        assert client(api).view.selections.main.head.line == 2
+
+
+@pytest.mark.security
+@async_test
+async def test_a_ctrl_click_never_reaches_a_program_that_asked_for_the_mouse(tmp_path: Path) -> None:
+    w = files(tmp_path, "t-open.txt")
+    setup, log = probe(tmp_path, b"\x1b[?1000h\x1b[?1006ht-open.txt\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        await click_on(d, v, "t-open.txt", Mod.CTRL)
+        await opened(api, local(w / "t-open.txt"))
+        await click_on(d, v, "t-ready", Mod.NONE)  # a plain click still reaches it
+        await logged_input(log, b"\x1b[<0;")
+        assert set(re.findall(rb"\x1b\[<(\d+);", log.read_bytes())) == {b"0"}, log.read_bytes()
+
+
+@async_test
+async def test_a_click_in_an_unfocused_terminal_opens_from_that_terminal(tmp_path: Path) -> None:
+    a = files(tmp_path, "t-which.txt", under="a")
+    b = files(tmp_path, "t-which.txt", under="b")
+    setup, _ = probe(tmp_path, b"t-which.txt\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        layout = client(api).layout
+        _, first = await new_terminal(api, cwd=str(a))
+        # Active, and not showing the first terminal: a stale Frame of it would satisfy ``ready`` early.
+        layout.open(api.buffers.create("t-blank"), beside=first)
+        _, second = await new_terminal(api, cwd=str(b))
+        await ready(d, first)
+        await ready(d, second)
+        layout.focus(first)
+        await click_on(d, second, "t-which.txt")
+        await opened(api, local(b / "t-which.txt"))
+        assert api.buffers.find(local(a / "t-which.txt")) is None
+
+
+@pytest.mark.parametrize(("name", "error"), [("t-missing.txt", FileNotFoundError), ("t-dir", IsADirectoryError)])
+@async_test
+async def test_a_missing_file_or_a_directory_raises_and_opens_nothing(
+    tmp_path: Path, name: str, error: type[Exception]
+) -> None:
+    w = files(tmp_path, "t-dir/")
+    setup, _ = probe(tmp_path, f"see {name} here\r\n".encode(), **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        views = len(client(api).layout.views())
+        with pytest.raises(error):
+            await open_link_at(api, d, v, name)
+        assert api.buffers.find(local(w / name)) is None
+        assert len(client(api).layout.views()) == views
+
+
+@async_test
+async def test_clicking_a_missing_file_says_so_in_the_echo_area(tmp_path: Path) -> None:
+    w = files(tmp_path)
+    setup, _ = probe(tmp_path, b"see t-missing.txt here\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        await click_on(d, v, "t-missing.txt")
+        await until(lambda: "t-missing.txt" in d.echo())
+        assert api.buffers.find(local(w / "t-missing.txt")) is None
+        assert client(api).view is v
+
+
+@pytest.mark.parametrize(
+    "host", [pytest.param("", id="no-host"), "localhost", pytest.param(socket.gethostname(), id="own-hostname")])
+@async_test
+async def test_a_relative_path_resolves_against_the_reported_directory(tmp_path: Path, host: str) -> None:
+    start = files(tmp_path, "t-rel.txt", under="start")
+    there = files(tmp_path, "t-rel.txt", under="there")
+    setup, _ = probe(tmp_path, f"\x1b]7;file://{host}{there}\x07t-rel.txt\r\n".encode(), **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(start))
+        await ready(d, v)
+        assert await open_link_at(api, d, v, "t-rel.txt") == local(there / "t-rel.txt").uri()
+        assert api.buffers.find(local(start / "t-rel.txt")) is None
+
+
+@async_test
+async def test_a_relative_path_resolves_against_the_start_directory_when_none_was_reported(tmp_path: Path) -> None:
+    start = files(tmp_path, "t-rel.txt", under="start")
+    setup, _ = probe(tmp_path, b"t-rel.txt\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(start))
+        await ready(d, v)
+        assert await open_link_at(api, d, v, "t-rel.txt") == local(start / "t-rel.txt").uri()
+
+
+@pytest.mark.security
+@async_test
+async def test_plain_paths_are_refused_while_the_reported_directory_is_on_another_machine(tmp_path: Path) -> None:
+    start = files(tmp_path, "t-rel.txt", "t-abs.txt", under="start")
+    out = f"\x1b]7;file://{ELSEWHERE}{start}\x07t-rel.txt {start / 't-abs.txt'}\r\n".encode()
+    setup, _ = probe(tmp_path, out, **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(start))
+        await ready(d, v)
+        for text in ("t-rel.txt", "t-abs.txt"):
+            with pytest.raises(ValueError):
+                await open_link_at(api, d, v, text)
+        assert api.buffers.find(local(start / "t-rel.txt")) is None
+        assert api.buffers.find(local(start / "t-abs.txt")) is None
+
+
+@pytest.mark.security
+@async_test
+async def test_an_osc8_file_link_whose_text_names_its_target_opens_without_asking(tmp_path: Path) -> None:
+    w = files(tmp_path, "t-real.txt")
+    setup, _ = probe(tmp_path, osc8((w / "t-real.txt").as_uri(), "t-real.txt") + b"\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(tmp_path))
+        await ready(d, v)
+        await click_on(d, v, "t-real.txt")
+        await opened(api, local(w / "t-real.txt"))
+        assert client(api).prompt.active is None
+
+
+@pytest.mark.security
+@async_test
+async def test_an_osc8_file_link_whose_text_doesnt_name_it_asks_and_cancelling_opens_nothing(tmp_path: Path) -> None:
+    w = files(tmp_path, "t-real.txt", "t-shown.txt")
+    setup, _ = probe(tmp_path, osc8((w / "t-real.txt").as_uri(), "t-shown.txt") + b"\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        row, col = cell_of(d, v, "t-shown.txt")
+        task = asyncio.create_task(api.commands.run(TERMINAL_OPEN_LINK, row=row, col=col))
+        await prompted(api)
+        assert "t-real.txt" in prompt_text(api)
+        client(api).prompt.cancel()
+        assert await asyncio.wait_for(task, WAIT) == ""
+        assert api.buffers.find(local(w / "t-real.txt")) is None
+        assert api.buffers.find(local(w / "t-shown.txt")) is None
+
+
+@pytest.mark.security
+@async_test
+async def test_an_osc8_file_link_naming_another_host_is_refused(tmp_path: Path) -> None:
+    w = files(tmp_path, "t-real.txt")
+    setup, _ = probe(tmp_path, osc8(f"file://{ELSEWHERE}{w / 't-real.txt'}", "t-real.txt") + b"\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        with pytest.raises(ValueError):
+            await open_link_at(api, d, v, "t-real.txt")
+        assert client(api).prompt.active is None
+        assert api.buffers.find(local(w / "t-real.txt")) is None
+
+
+async def stale_copy_mode(api: PluginApi, d: Driver, w: Path, fmt: str, arg: str, shown: str) -> View:
+    """A ``/bin/sh`` terminal in ``w`` that runs ``printf 'fmt\\n' arg``, drawing the line
+    ``shown``, then clears the screen. Returns its View in copy mode, entered before the
+    clear, with point on that line; the clear has happened since. ``arg`` keeps the typed
+    command line from drawing ``shown`` itself."""
+    name, v = await new_terminal(api, cwd=str(w))
+    other = client(api).layout.split(v, focus=False)
+    line = f"printf '{fmt}\\n' {arg}; sleep 2; printf '\\033[H\\033[2J'; echo t-cle''ared\r"
+    await api.commands.run(TERMINAL_INPUT, text=line, terminal=name)
+    await shows(d, v, f"^{re.escape(shown)}$")
+    await d.press("C-\\ C-n")
+    rows = [r.rstrip() for r in str(v.buffer.text).splitlines()]
+    assert shown in rows, "copy mode started after the clear"
+    v.select(SelectionSet.cursor(Position(rows.index(shown), 1)))
+    await shows(d, other, "^t-cleared$")
+    return v
+
+
+@async_test
+async def test_a_plain_path_in_a_stale_copy_mode_screen_resolves_from_its_text(tmp_path: Path) -> None:
+    w = files(tmp_path, "t-stale.txt")
+    async with core(sh(**RIGHT)) as (api, d):
+        assert d is not None
+        v = await stale_copy_mode(api, d, w, "t-st%s", "ale.txt", "t-stale.txt")
+        got = await asyncio.wait_for(api.commands.run(TERMINAL_OPEN_LINK, view=v), WAIT)
+        assert got == local(w / "t-stale.txt").uri()
+
+
+@pytest.mark.security
+@async_test
+async def test_an_osc8_link_in_a_stale_copy_mode_screen_raises(tmp_path: Path) -> None:
+    w = files(tmp_path, "t-stale.txt")
+    target = (w / "t-stale.txt").as_uri()
+    async with core(sh(**RIGHT)) as (api, d):
+        assert d is not None
+        fmt = f"\\033]8;;{target}\\033\\\\t-li%s\\033]8;;\\033\\\\"  # printf: ESC ] 8 ;; target ST ...
+        v = await stale_copy_mode(api, d, w, fmt, "nk", "t-link")
+        with pytest.raises(ValueError, match="changed"):
+            await api.commands.run(TERMINAL_OPEN_LINK, view=v)
+        assert api.buffers.find(local(w / "t-stale.txt")) is None
+
+
+@async_test
+async def test_row_and_col_name_a_live_screen_cell_and_the_files_uri_is_returned(tmp_path: Path) -> None:
+    w = files(tmp_path, "t-open.txt")
+    setup, _ = probe(tmp_path, b"see t-open.txt:3 here\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        assert v.key_state == TERMINAL
+        assert await open_link_at(api, d, v, "t-open.txt") == local(w / "t-open.txt").uri()
+        assert client(api).view.selections.main.head.line == 2
+
+
+@async_test
+async def test_without_row_and_col_in_the_terminal_key_state_it_raises(tmp_path: Path) -> None:
+    w = files(tmp_path, "t-open.txt")
+    setup, _ = probe(tmp_path, b"t-open.txt\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        with pytest.raises(ValueError):
+            await api.commands.run(TERMINAL_OPEN_LINK, view=v)
+        assert api.buffers.find(local(w / "t-open.txt")) is None
+
+
+@async_test
+async def test_the_terminal_arg_names_the_terminal_from_any_view(tmp_path: Path) -> None:
+    w = files(tmp_path, "t-open.txt")
+    setup, _ = probe(tmp_path, b"t-open.txt\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        name, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        row, col = cell_of(d, v, "t-open.txt")
+        elsewhere = client(api).layout.open(api.buffers.create("t-elsewhere"), beside=v)
+        got = await asyncio.wait_for(
+            api.commands.run(TERMINAL_OPEN_LINK, view=elsewhere, row=row, col=col, terminal=name), WAIT)
+        assert got == local(w / "t-open.txt").uri()
+        assert client(api).view.buffer.location == local(w / "t-open.txt")
+
+
+@pytest.mark.security
+@async_test
+async def test_a_plain_text_url_asks_first_and_declining_returns_nothing(tmp_path: Path) -> None:
+    setup, _ = probe(tmp_path, b"see https://example.com/t-page.\r\n", **RIGHT)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await ready(d, v)
+        views = len(client(api).layout.views())
+        row, col = cell_of(d, v, "https://")
+        task = asyncio.create_task(api.commands.run(TERMINAL_OPEN_LINK, row=row, col=col))
+        await prompted(api)
+        assert "https://example.com/t-page" in prompt_text(api)
+        client(api).prompt.cancel()
+        assert await asyncio.wait_for(task, WAIT) == ""
+        assert len(client(api).layout.views()) == views
+
+
+PLACEMENT_SHAPES: dict[str, Callable[[View, View], Any]] = {
+    "tab": lambda v, new: (Mode.TABBED, (v.id, new.id)),
+    "right": lambda v, new: (Mode.SPLIT_H, (v.id, new.id)),
+    "below": lambda v, new: (Mode.SPLIT_V, (v.id, new.id)),
+    "left": lambda v, new: (Mode.SPLIT_H, (new.id, v.id)),
+    "above": lambda v, new: (Mode.SPLIT_V, (new.id, v.id)),
+}
+
+
+def shape(node: Any) -> Any:
+    """The Layout tree as nested (mode, children) tuples of ViewIds."""
+    if isinstance(node, Leaf):
+        return node.view
+    return (node.mode, tuple(shape(c) for c in node.children))
+
+
+def around(node: Any, *views: str) -> Any:
+    """``shape`` of the smallest Container holding every one of ``views``,
+    keeping only them: system-init's bufferline bar may share it."""
+    while True:
+        inner = next((c for c in node.children if not isinstance(c, Leaf) and set(views) <= set(leaves(c))), None)
+        if inner is None:
+            return (node.mode, tuple(shape(c) for c in node.children if set(leaves(c)) & set(views)))
+        node = inner
+
+
+def leaves(node: Any) -> list[str]:
+    return [node.view] if isinstance(node, Leaf) else [x for c in node.children for x in leaves(c)]
+
+
+def test_open_file_in_defaults_to_tab() -> None:
+    assert OPEN_FILE_IN.default == "tab"
+
+
+@pytest.mark.parametrize("placement", [*PLACEMENT_SHAPES, "replace"])
+@async_test
+async def test_open_file_in_places_the_file_and_focuses_it(tmp_path: Path, placement: str) -> None:
+    w = files(tmp_path, "t-open.txt")
+    setup, _ = probe(tmp_path, b"t-open.txt\r\n", open_file_in=placement)
+    async with core(setup) as (api, d):
+        assert d is not None
+        layout = client(api).layout
+        _, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        views = len(layout.views())
+        await open_link_at(api, d, v, "t-open.txt")
+        new = layout.active
+        assert new.buffer.location == local(w / "t-open.txt")
+        if placement == "replace":
+            assert new is v and len(layout.views()) == views
+        else:
+            assert around(layout.root, v.id, new.id) == PLACEMENT_SHAPES[placement](v, new)
+
+
+@async_test
+async def test_a_file_already_shown_in_the_layout_is_focused_not_opened_again(tmp_path: Path) -> None:
+    w = files(tmp_path, "t-open.txt")
+    setup, _ = probe(tmp_path, b"t-open.txt:2\r\n")
+    async with core(setup) as (api, d):
+        assert d is not None
+        layout = client(api).layout
+        _, v = await new_terminal(api, cwd=str(w))
+        await ready(d, v)
+        b = await api.buffers.open(local(w / "t-open.txt"))
+        shown = layout.open(b, beside=v, side=Direction.DOWN, focus=False)
+        before = shape(layout.root)
+        await open_link_at(api, d, v, "t-open.txt")
+        assert layout.active is shown
+        assert shape(layout.root) == before
+        assert shown.selections.main.head.line == 1

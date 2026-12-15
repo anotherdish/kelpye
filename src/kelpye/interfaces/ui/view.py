@@ -332,6 +332,22 @@ class Layout(Protocol):
         """
         ...
 
+    def open_tab(self, buffer: Buffer, *, beside: View, focus: bool = True) -> View:
+        """Open a new View of ``buffer`` as a tab right after ``beside``.
+
+        - If ``beside``'s Container is TABBED, the new View joins it.
+        - Otherwise ``beside`` alone is wrapped, in its place and with its
+          size, in a new TABBED Container, with the new View after it; its
+          siblings are untouched. Closing either tab collapses the Container
+          back (see ``close``).
+
+        With ``focus`` the new View becomes active and its tab shown, unless
+        it isn't focusable (``ui.focusable``); otherwise the shown tab and
+        the active View don't change. Raises ValueError if ``beside`` is a
+        float or isn't in this Layout.
+        """
+        ...
+
     def split(self, view: View, side: Direction = Direction.RIGHT, *, focus: bool = True) -> View:
         """``open`` the same Buffer beside ``view``, with a copy of its
         Selections. Raises like ``open``.

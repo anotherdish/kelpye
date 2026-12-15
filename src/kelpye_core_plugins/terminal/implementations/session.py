@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import contextvars
 import logging
+import socket
 import time
 from collections import deque
 from collections.abc import Callable, Iterator
@@ -23,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.host import HostUnavailable, PtyProcess, PtySize
-from kelpye.interfaces.hosts.location import HostId, Location
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.plugins.evil import NORMAL
 from kelpye.interfaces.plugins.terminal import (
     CLIPBOARD_READ,
@@ -40,8 +41,8 @@ from kelpye.interfaces.plugins.terminal import (
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
-from kelpye.interfaces.ui.cells import graphemes
-from kelpye.interfaces.ui.embed import Terminal, TerminalEmbed, TerminalHandler, TermScreen
+from kelpye.interfaces.ui.cells import cell_width, graphemes
+from kelpye.interfaces.ui.embed import Terminal, TerminalEmbed, TerminalHandler, TermRow, TermScreen
 from kelpye.interfaces.ui.prompt import USER as ONLY_USER
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import View
@@ -57,6 +58,7 @@ from kelpye_core_plugins.terminal.interfaces.engine import (
     TerminalEngine,
     Title,
 )
+from kelpye_core_plugins.terminal.interfaces.links import MAX_LINK_TOKEN, LinkBase, Osc8
 
 if TYPE_CHECKING:
     from kelpye_core_plugins.terminal.implementations.terminals import Terminals
@@ -121,6 +123,9 @@ class Session:
         self.integrated = False
         self.exit_code: int | None = None
         self.cwd: str | None = None
+        self.cwd_host = ""  # the host of the last directory reported (OSC 7), lower-case
+        # The name the Host goes by in OSC 7 and file:// URLs: this machine's, else the first one reported.
+        self.own_host: str | None = socket.gethostname().lower() if host == LOCAL else None
         self.home: PurePosixPath | None = None
         self.values: dict[str, Any] = {}  # SETTINGS, resolved where the shell last started
         self.title = ""
@@ -130,6 +135,9 @@ class Session:
         self._prompt_at = 0.0  # when it came
         self.snapshot_first = 0  # the Buffer line of the screen's top row, as of the last copy mode
         self.snapshot_screen: tuple[str, ...] = ()
+        self.snapshot_rows: tuple[TermRow, ...] = ()  # as drawn, for which cells were links
+        self.snapshot_wrapped: tuple[bool, ...] = ()
+        self.snapshot_cols = 0
         self.closed = False
         self.frames = 0
         self._next_id = 1
@@ -190,7 +198,7 @@ class Session:
             if cwd is None:
                 cwd = PurePosixPath(self.cwd) if self.cwd else host.home
             start = Location(self.host_id, cwd)
-            self.values = {s.name: api.settings.get(s, start) for s in SETTINGS}
+            self.values = {s.name: api.settings.get(s, start) for s in SETTINGS if s.read_at == "directory"}
             self._move(start)
             configured = self.setting(SHELL)
             kind = shell.shell_kind(configured) if configured else None
@@ -211,7 +219,7 @@ class Session:
             return
         self.engine, self.pty, self.screen = engine, pty, None
         self.shell_kind, self.integrated = kind, launch.integrated
-        self.state, self.exit_code, self.title, self.cwd = "running", None, "", str(cwd)
+        self.state, self.exit_code, self.title, self.cwd, self.cwd_host = "running", None, "", str(cwd), ""
         self.current, self.at_prompt = None, None
         self._prompt.clear()
         self._input.clear()
@@ -275,12 +283,15 @@ class Session:
             self._redraw = True
         elif isinstance(event, Cwd):
             if event.path.startswith("/") and "\0" not in event.path and len(event.path) <= MAX_CWD:
-                self.cwd = event.path
+                self.cwd, self.cwd_host = event.path, event.host.lower()
+                if self.own_host is None and self.cwd_host not in ("", "localhost"):
+                    self.own_host = self.cwd_host
                 self._redraw = True
-                try:
-                    self._move(Location(self.host_id, PurePosixPath(event.path)))
-                except ValueError:  # not a normalized path: shown, but not followed
-                    pass
+                if not self.cwd_elsewhere:
+                    try:
+                        self._move(Location(self.host_id, PurePosixPath(event.path)))
+                    except ValueError:  # not a normalized path: shown, but not followed
+                        pass
         elif isinstance(event, ClipboardWrite):
             self._clipboard_write(event.text)
         elif isinstance(event, ClipboardRead):
@@ -352,6 +363,17 @@ class Session:
                 self.enter_copy(v)
 
     # --- what programs ask for ----------------------------------------------------------------------
+
+    @property
+    def cwd_elsewhere(self) -> bool:
+        """Whether the last directory reported names another machine (a
+        program over ssh, say): its paths aren't on this Host."""
+        return self.cwd_host not in ("", "localhost", self.own_host)
+
+    def link_base(self) -> LinkBase:
+        home = self.home or PurePosixPath("/")
+        return LinkBase(self.host_id, PurePosixPath(self.cwd) if self.cwd else home, home,
+                        frozenset({self.own_host}) if self.own_host else frozenset())
 
     def _move(self, directory: Location) -> None:
         """Follow the shell's directory with the Buffer's ``directory``, for
@@ -503,13 +525,16 @@ class Session:
     def snapshot(self) -> None:
         """The Buffer's text becomes the scrollback and screen."""
         engine = self.engine
-        if engine is None:
+        screen = self.refresh()
+        if engine is None or screen is None:
             return
         text = engine.text(scrollback=True)
         lines = text.split("\n")
-        rows = len(self.screen.rows) if self.screen is not None else self.size[1]
+        rows = len(screen.rows)
         self.snapshot_first = max(0, len(lines) - rows)
         self.snapshot_screen = tuple(lines[self.snapshot_first:])
+        self.snapshot_rows, self.snapshot_cols = screen.rows, screen.cols
+        self.snapshot_wrapped = tuple(engine.wrapped(r) for r in range(rows))
         b = self.buffer
         old = b.text
         last = old.line_count - 1
@@ -534,18 +559,62 @@ class Session:
         view.set_embed(self.embed)
         view.set_key_state(TERMINAL)
 
-    def link_at(self, pos: Position) -> str | None:
-        """The hyperlink at a Buffer position of the last copy mode, if it
-        is on the screen and the screen hasn't changed there since."""
+    def link_input(self, at: tuple[int, int] | Position) -> tuple[str, int, Osc8 | None]:
+        """What ``resolve_link`` reads at ``at``: a (row, col) cell of the live
+        screen, or a Buffer position of the last copy mode. Returns the line,
+        soft-wrapped rows joined, the index in it, and the OSC 8 link there.
+        Raises ValueError for an OSC 8 link in copy mode on a row that has
+        changed since."""
         engine = self.engine
-        row = pos.line - self.snapshot_first
-        if engine is None or not 0 <= row < len(self.snapshot_screen):
-            return None
-        now = engine.text(scrollback=False).split("\n")
-        if row >= len(now) or now[row] != self.snapshot_screen[row]:
-            raise ValueError("the screen has changed since copy mode started; enter copy mode again")
-        line = self.snapshot_screen[row]
-        return engine.link_at(row, cell_col(line, pos.col))
+        if engine is None:
+            raise ValueError(f"{self.buffer.name}: the shell hasn't started")
+        if isinstance(at, Position):
+            row, index = at.line - self.snapshot_first, at.col
+            if not 0 <= row < len(self.snapshot_screen):  # scrollback: plain text, not joined
+                text = self.buffer.text
+                return (text.line(at.line) if 0 <= at.line < text.line_count else ""), index, None
+            rows, pad, flags = self.snapshot_screen, self.snapshot_cols, self.snapshot_wrapped
+            wrapped: Callable[[int], bool] = lambda r: r < len(flags) and flags[r]  # noqa: E731
+            linked = row < len(self.snapshot_rows) and _linked(self.snapshot_rows[row], cell_col(rows[row], index))
+        else:
+            screen = self.refresh()
+            row = at[0]
+            if screen is None or not 0 <= row < len(screen.rows):
+                return "", 0, None
+            rows = tuple("".join(span.text for span in r) for r in screen.rows)
+            wrapped, pad, linked = engine.wrapped, 0, True
+            index = cell_index(rows[row], at[1])
+
+        def text_of(r: int) -> str:  # a wrapped row in copy mode lost its trailing spaces
+            line = rows[r]
+            return line + " " * (pad - cell_width(line)) if pad and wrapped(r) else line
+
+        first = last = row
+        before = after = 0
+        while first > 0 and wrapped(first - 1) and before <= MAX_LINK_TOKEN:
+            first -= 1
+            before += len(text_of(first))
+        while last + 1 < len(rows) and wrapped(last) and after <= MAX_LINK_TOKEN:
+            last += 1
+            after += len(text_of(last))
+        parts = [text_of(r) for r in range(first, last + 1)]
+        line, index = "".join(parts), before + index
+        if not linked or not 0 <= index < len(line):
+            return line, index, None
+        if isinstance(at, Position):
+            now = engine.text(scrollback=False).split("\n")
+            if row >= len(now) or now[row] != self.snapshot_screen[row]:
+                raise ValueError("the screen has changed since copy mode started; enter copy mode again")
+        cells = [(r, c) for r, part in zip(range(first, last + 1), parts, strict=True) for c in _cells(part)]
+        target = engine.link_at(*cells[index])
+        if not target:
+            return line, index, None
+        lo = hi = index
+        while lo > 0 and engine.link_at(*cells[lo - 1]) == target:
+            lo -= 1
+        while hi + 1 < len(cells) and engine.link_at(*cells[hi + 1]) == target:
+            hi += 1
+        return line, index, Osc8(target, line[lo:hi + 1])
 
     # --- agent runs ---------------------------------------------------------------------------------
 
@@ -641,3 +710,23 @@ def cell_col(line: str, index: int) -> int:
         at += width
         i += len(cluster)
     return at
+
+
+def _cells(line: str) -> list[int]:
+    """The screen column of each code point of ``line``."""
+    out: list[int] = []
+    at = 0
+    for cluster, width in graphemes(line):
+        out.extend([at] * len(cluster))
+        at += width
+    return out
+
+
+def _linked(row: TermRow, cell: int) -> bool:
+    """Whether the cell was drawn as a hyperlink."""
+    at = 0
+    for span in row:
+        at += cell_width(span.text)
+        if cell < at:
+            return span.style.link
+    return False

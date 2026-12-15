@@ -144,6 +144,14 @@ class TerminalEngine(Protocol):
         """The OSC 8 hyperlink target at a screen cell. Untrusted."""
         ...
 
+    def wrapped(self, row: int) -> bool:
+        """Whether screen row ``row`` was soft-wrapped: its line ran past the
+        last column and continues on ``row + 1``. False for a line ended by
+        the program (CR LF, a cursor move) and for a row outside the screen.
+        A resize leaves no row wrapped that no longer runs past the edge.
+        """
+        ...
+
     @property
     def modes(self) -> Modes: ...
 
