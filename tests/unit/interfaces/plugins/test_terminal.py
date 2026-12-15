@@ -366,7 +366,7 @@ async def test_terminal_keys_and_copy_mode_keys_are_bound_at_the_terminal_type()
 async def test_every_other_key_in_terminal_state_is_terminal_input() -> None:
     async with core(sh()) as (api, _):
         _, v = await new_terminal(api)
-        for keys in ("a", "M-x", "C-x", "<up>", "TAB", "RET", "<f5>", "SPC"):
+        for keys in ("a", "M-a", "C-x", "<up>", "TAB", "RET", "<f5>", "SPC"):
             got = api.keys.resolve(parse_keys(keys), v, TERMINAL)
             assert isinstance(got, Bound) and got.command == TERMINAL_INPUT, keys
             assert got.layer == "default", keys
@@ -560,7 +560,8 @@ async def test_a_program_title_cant_replace_kelpyes_part_of_the_title(tmp_path: 
 
 @pytest.mark.parametrize(
     ("keys", "sent"),
-    [("C-x", b"\x18"), ("M-x", b"\x1bx"), ("<up>", b"\x1b[A"), ("TAB", b"\t"), ("a", b"a"), ("RET", b"\r")],
+    [("C-x", b"\x18"), ("M-a", b"\x1ba"), ("C-\\ M-x", b"\x1bx"), ("<up>", b"\x1b[A"), ("TAB", b"\t"),
+     ("a", b"a"), ("RET", b"\r")],
 )
 @async_test
 async def test_keys_in_terminal_state_reach_the_program(tmp_path: Path, keys: str, sent: bytes) -> None:
@@ -574,15 +575,15 @@ async def test_keys_in_terminal_state_reach_the_program(tmp_path: Path, keys: st
 
 
 @async_test
-async def test_m_x_doesnt_run_the_users_binding_in_terminal_state(tmp_path: Path) -> None:
+async def test_m_x_opens_the_command_picker_in_terminal_state(tmp_path: Path) -> None:
     setup, log = probe(tmp_path)
     async with core(setup) as (api, d):
         assert d is not None
         _, v = await new_terminal(api)
         await ready(d, v)
         await d.press("M-x")
-        await logged_input(log, b"\x1bx")
-        assert client(api).prompt.active is None
+        await until(lambda: client(api).prompt.active is not None)
+        assert b"\x1bx" not in log.read_bytes()
         assert v.key_state == TERMINAL
 
 

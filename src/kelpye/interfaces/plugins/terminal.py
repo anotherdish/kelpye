@@ -37,7 +37,8 @@ Key States (``keys.initial_state`` at ``TERMINAL_TYPE`` is ``TERMINAL``):
 
 - ``TERMINAL``: every key goes to the program (``terminal-input``, the
   Keymap's default taking every key) except C-g, which stays kelpye's quit,
-  and ``TERMINAL_KEYS``.
+  and ``TERMINAL_KEYS``. Those keep ``M-x`` for kelpye's command picker,
+  as in every other Buffer; ``C-\\ M-x`` sends it to the program.
 - evil's ``NORMAL``: copy mode, over the Buffer, read-only. Moving,
   searching and yanking work as anywhere; ``COPY_MODE_KEYS`` override the
   rest. The program keeps running and its screen keeps updating in other
@@ -196,6 +197,8 @@ TERMINAL_KEYS: Mapping[str, str | tuple[str, Mapping[str, str]]] = {  # for TERM
     "C-\\ C-n": TERMINAL_COPY_MODE,
     "C-\\ C-\\": (TERMINAL_SEND_KEY, {"keys": "C-\\"}),
     "C-\\ g": (TERMINAL_SEND_KEY, {"keys": "C-g"}),  # C-g itself can't be bound, even after a prefix
+    "M-x": "execute-command",  # the command picker, as in every other Buffer
+    "C-\\ M-x": (TERMINAL_SEND_KEY, {"keys": "M-x"}),
     "s-v": TERMINAL_PASTE,
     **{k: TERMINAL_MOUSE for k in _MOUSE},
     **{k: TERMINAL_OPEN_LINK for k in _LINK_CLICKS},
