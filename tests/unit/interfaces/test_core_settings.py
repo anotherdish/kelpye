@@ -1,5 +1,6 @@
-"""Declarations in core_settings.py: validators, code-only flags and the
-WorkspacePolicy of every Setting a hostile repository could abuse.
+"""Declarations in core_settings.py: validators, code-only flags, where
+each Setting is read (``read_at``) and the WorkspacePolicy of every Setting
+a hostile repository could abuse.
 """
 
 from __future__ import annotations
@@ -9,7 +10,6 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces import core_settings as cs
-from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.ui.style import Style
 from tests.unit.interfaces.harness import async_test, core
@@ -104,20 +104,96 @@ def test_callable_settings_are_code_only(setting: Setting[Any]) -> None:
     ],
     ids=lambda s: s.name,
 )
-def test_commands_hosts_and_limits_are_never_set_by_a_workspace(setting: Setting[Any]) -> None:
-    assert setting.workspace == "never"
+def test_commands_hosts_and_limits_are_read_globally(setting: Setting[Any]) -> None:
+    """A globally read Setting is never taken from a directory file."""
+    assert setting.read_at == "global"
 
 
 @pytest.mark.security
-def test_embed_limit_settings_are_never_set_by_a_workspace() -> None:
+def test_limit_settings_are_read_globally() -> None:
     for s in ALL:
-        if s.name.startswith(("embeds.", "files.", "events.", "profile.", "input.")):
-            assert s.workspace == "never", s.name
+        if s.name.startswith(("embeds.", "files.", "events.", "profile.", "input.", "agent", "ui.font")):
+            assert s.read_at == "global", s.name
 
 
 @pytest.mark.security
-def test_owner_label_face_is_never_set_by_a_workspace() -> None:
-    assert cs.FACE_OWNER_LABEL.workspace == "never"
+def test_owner_label_face_is_read_globally() -> None:
+    assert cs.FACE_OWNER_LABEL.read_at == "global"
+
+
+VIEW_READ = {
+    s.name for s in (cs.CURSOR_SHAPE, cs.CURSOR_SHAPE_BY_STATE, cs.VIEW_TITLE, cs.MODE_LINE, cs.INITIAL_KEY_STATE,
+                     cs.PROMPT_RANK, cs.SHOW_MODE_LINE, cs.FOCUSABLE, cs.DEDICATED, cs.COMMANDS_DISABLED, *FACES)
+} - {cs.FACE_OWNER_LABEL.name}
+BUFFER_READ = {s.name for s in (cs.TAB_WIDTH, cs.INDENT_FUNCTION)}
+DIRECTORY_READ = {cs.TYPE_FILES.name}  # read at a file's directory, before its type is known
+
+
+@pytest.mark.parametrize("setting", ALL, ids=lambda s: s.name)
+def test_every_core_setting_declares_read_at(setting: Setting[Any]) -> None:
+    expected = (
+        "view" if setting.name in VIEW_READ
+        else "buffer" if setting.name in BUFFER_READ
+        else "directory" if setting.name in DIRECTORY_READ
+        else "global"
+    )
+    assert setting.read_at == expected
+
+
+def test_face_is_read_per_view() -> None:
+    assert cs.face("t-face", Style()).read_at == "view"
+
+
+@pytest.mark.security
+def test_scope_config_files_is_global() -> None:
+    """``scope.config_files`` limits which ancestors' ``.kelpye/settings.toml``
+    are read: ``"all"`` (every ancestor's, the default) or ``"nearest"``
+    (only the nearest file). A Scope path keeps every ancestor either way."""
+    config_files = cs.SCOPE_CONFIG_FILES
+    assert config_files.name == "scope.config_files"
+    assert config_files.read_at == "global" and config_files.default == "all"
+    assert config_files.validate("nearest") == "nearest"
+    for bad in ("some", "workspaces"):
+        with pytest.raises(ValueError):
+            config_files.validate(bad)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    ("setting", "policy"),
+    [(cs.SHOW_MODE_LINE, "trusted"), (cs.FOCUSABLE, "never"), (cs.DEDICATED, "never"),
+     (cs.COMMANDS_DISABLED, None)],
+    ids=lambda v: getattr(v, "name", str(v)),
+)
+def test_view_settings_workspace_policies(setting: Setting[Any], policy: str | None) -> None:
+    """A repository may hide a mode line once trusted, but never make a
+    View unfocusable or dedicated: that could trap the user's focus or
+    Buffers. Disabling commands needs trust (None means "trusted")."""
+    assert setting.workspace == policy
+
+
+def test_view_settings_defaults() -> None:
+    assert (cs.SHOW_MODE_LINE.default, cs.FOCUSABLE.default, cs.DEDICATED.default) == (True, True, False)
+    assert cs.COMMANDS_DISABLED.default == frozenset()
+    assert cs.MODE_LINE.code_only  # the callable ui.mode_line stays, code-only
+
+
+def test_commands_disabled_and_type_files_merge_along_the_path() -> None:
+    assert cs.COMMANDS_DISABLED.merge and cs.TYPE_FILES.merge
+
+
+def test_commands_disabled_takes_a_list_of_command_names() -> None:
+    assert validate(cs.COMMANDS_DISABLED, ["find-file", "t.x"]) == frozenset({"find-file", "t.x"})
+    assert validate(cs.COMMANDS_DISABLED, frozenset()) == frozenset()
+
+
+@pytest.mark.parametrize(
+    "bad", ["find-file", ["Bad Name"], [1], {"a": 1}, [f"c{i}" for i in range(1025)], None],
+    ids=["str", "bad-name", "int", "table", "too-many", "none"],
+)
+def test_commands_disabled_rejects_anything_else(bad: Any) -> None:
+    with pytest.raises(ValueError):
+        validate(cs.COMMANDS_DISABLED, bad)
 
 
 @pytest.mark.security
@@ -125,7 +201,7 @@ def test_owner_label_face_is_never_set_by_a_workspace() -> None:
     "setting", [f for f in FACES if f is not cs.FACE_OWNER_LABEL], ids=lambda s: s.name
 )
 def test_faces_need_a_trusted_workspace(setting: Setting[Any]) -> None:
-    assert setting.workspace == "trusted"
+    assert setting.workspace in (None, "trusted")  # None means "trusted"
 
 
 @async_test
@@ -133,7 +209,7 @@ async def test_core_declares_every_core_setting() -> None:
     async with core(attach=False) as (api, _):
         for s in ALL:
             assert api.settings.find(s.name) == s, s.name
-            assert api.settings.get(s, (USER, DEFAULT)) == s.default, s.name
+            assert api.settings.get(s) == s.default, s.name
 
 
 @pytest.mark.parametrize("focus", ["keep", "follow"])
@@ -160,5 +236,5 @@ def test_agent_feed_size_rejects_anything_else(size: Any) -> None:
 
 @pytest.mark.security
 @pytest.mark.parametrize("setting", [cs.AGENT_FOCUS, cs.AGENT_FEED_SIZE], ids=lambda s: s.name)
-def test_agent_session_settings_are_never_set_by_a_workspace(setting: Setting[Any]) -> None:
-    assert setting.workspace == "never"
+def test_agent_session_settings_are_read_globally(setting: Setting[Any]) -> None:
+    assert setting.read_at == "global"

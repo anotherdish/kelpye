@@ -1,5 +1,5 @@
 """Extensions, Activation Rules and the Registrar shared by Plugins and
-Extensions (ADR 0002).
+Extensions.
 
 Everything registered through a Registrar (Subscriptions, Keymaps, Setting
 values, Decoration Layers and decorators, Services, tasks, children) is
@@ -57,11 +57,10 @@ from kelpye.interfaces.ui.embed import (
 from kelpye.interfaces.runtime.events import Callback, Event, Subscription
 from kelpye.interfaces.runtime.trace import Span, SpanValue
 from kelpye.interfaces.ui.keymap import Keymap, KeyState
-from kelpye.interfaces.hosts.location import HostId
-from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopePath, ScopeRef
-from kelpye.interfaces.config.settings import Settings, SettingValues
+from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopeRef
+from kelpye.interfaces.config.settings import ReadAt, Settings, SettingValues
+from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.ui.view import View
-from kelpye.interfaces.hosts.workspace import Workspace
 
 
 class Registrar(Protocol):
@@ -90,12 +89,12 @@ class Registrar(Protocol):
 
     @property
     def values(self) -> SettingValues:
-        """Write Setting values, by default at ``scope``."""
+        """Write Setting values at ``scope``."""
         ...
 
     def subscribe[E: Event](self, type: type[E], callback: Callback[E]) -> Subscription:
         """Subscribe to Events whose ``scope`` contains ``self.scope``. At
-        USER Scope, that means every Event.
+        GLOBAL Scope, that means every Event.
         """
         ...
 
@@ -150,7 +149,7 @@ class Registrar(Protocol):
 
     def provide[T](self, interface: type[T], impl: T) -> None:
         """Offer ``impl`` as the Service ``interface`` at ``self.scope``. An
-        Extension attached to a Buffer serves that Buffer; a Plugin at USER
+        Extension attached to a Buffer serves that Buffer; a Plugin at GLOBAL
         Scope serves everything without a closer provider.
 
         ``interface`` is an abstract class (an ABC with abstract methods),
@@ -168,10 +167,12 @@ class Registrar(Protocol):
         """
         ...
 
-    def service[T](self, interface: type[T], at: ScopePath | None = None) -> T:
-        """The provider of ``interface`` closest along ``at`` (default: the
-        path of ``self.scope``). Raises ServiceUnavailable if there is none,
-        and TypeError if ``interface`` isn't a class.
+    def service[T](self, interface: type[T], at: At = None) -> T:
+        """The provider of ``interface`` closest along ``at``'s Scope path
+        (see ``At``; None is GLOBAL alone, whatever this Registrar's Scope).
+        An Extension passes the target it got in ``attach``. Raises
+        ServiceUnavailable if there is none, and TypeError if ``interface``
+        isn't a class.
 
         Look it up each time it is used, not once in ``activate``: the
         provider may not be loaded yet, and an object kept after its
@@ -182,32 +183,35 @@ class Registrar(Protocol):
         ``type-abstract`` unless that error code is disabled.
 
         A call on the result is a plain call, so it runs as the caller's
-        owner: ownership, ``source`` and Cause stay the caller's. It doesn't pass through Command
-        Middleware (see ADR 0011 for what that means for agents).
+        owner: ownership, ``source`` and Cause stay the caller's. It doesn't
+        pass through Command Middleware.
         """
         ...
 
-    def provider(self, interface: type[Any], at: ScopePath | None = None) -> Provenance | None:
+    def provider(self, interface: type[Any], at: At = None) -> Provenance | None:
         """Who ``service`` would return right now, for describe commands
         and provenance views.
         """
         ...
 
-    def at(self, scope: ScopeRef | BufferType) -> Registrar:
+    def at(self, target: View | Buffer | Location | BufferType | ScopeRef) -> Registrar:
         """A Registrar for the same owner at another Scope, e.g. to give a
         popup View its own Keymap, or at a Buffer Type for every Buffer of
-        that type. What it registers goes away with the owner, or when the
+        that type. A View or Buffer gives its own Scope, a Location the
+        DIRECTORY Scope of that directory (``scope.directory``). A
+        ``ScopeRef`` is accepted too, so a describe view can edit the Scope
+        it shows. What it registers goes away with the owner, or when the
         Scope's target closes. It keeps the owner's Owner Label.
 
         A Buffer Type needn't be registered yet: what is contributed at an
         unregistered type waits, applies once a Plugin registers it, and is
         listed meanwhile (``describe-buffer-type``), so config that names
-        a disabled Plugin's type doesn't fail. A configured Host is open
-        whether or not it is connected, so per-Host values can be set
-        before it connects. Raises ValueError for a VIEW, BUFFER or
-        WORKSPACE target that isn't open or a Host that isn't configured, and for a
-        ``ScopeRef`` of kind TYPE: name a type by its value, so
-        find-references sees every use.
+        a disabled Plugin's type doesn't fail. A DIRECTORY Scope is always
+        open, whether or not its Host is connected or the directory exists,
+        so per-Host and per-directory values can be set ahead of time.
+        Raises ValueError for a View or Buffer (or its ``ScopeRef``) that
+        isn't open, and for a ``ScopeRef`` of kind BUFFER_TYPE: name a type
+        by its value, so find-references sees every use.
         """
         ...
 
@@ -255,8 +259,8 @@ class Registrar(Protocol):
 
     def child(self, name: str, *, label: str | None = None, agent_session: bool = False) -> ChildRegistrar:
         """A sub-owner named ``"{owner}:{name}"`` with its own lifetime, for
-        work done on behalf of someone else, such as one Agent Session
-        (ADR 0009). Raises ValueError if the name is in use or isn't
+        work done on behalf of someone else, such as one Agent Session.
+        Raises ValueError if the name is in use or isn't
         ``[a-z0-9-]+``; a name is free again once its child is closed.
 
         ``label`` is the child's Owner Label: ``label=None`` inherits the
@@ -266,8 +270,8 @@ class Registrar(Protocol):
 
         A label is provenance, not a limit: a labelled owner has the same
         powers as any other owner. ``agent_session=True`` marks the child,
-        and everything under it, as an Agent Session (ADR 0009): any
-        configuration write whose actor it is, such as ``Keymap.bind``,
+        and everything under it, as an Agent Session: any
+        Configuration write whose actor it is, such as ``Keymap.bind``,
         raises ``ConfigurationRefused``. The core marks each Agent Session
         this way (``runtime/agent.py``).
 
@@ -303,8 +307,8 @@ class ChildRegistrar(Registrar, Protocol):
         ...
 
 
-type ScopeTarget = View | Buffer | Workspace | HostId
-"""What an Activation Rule matches against at each Scope kind."""
+type ScopeTarget = View | Buffer
+"""What an Extension attaches to: a View (VIEW rules) or a Buffer (BUFFER rules)."""
 
 
 class Attachment[E: Extension](Protocol):
@@ -328,10 +332,12 @@ class Extension(ABC):
     """A configurable bundle of behaviour, attached to one Scope.
 
     ``Config`` is a frozen dataclass. Registering the class declares each
-    field as a Setting named ``"{name}.{field}"``. A field's ``metadata``
-    may give:
+    field as a Setting named ``"{name}.{field}"``, with the class's
+    ``read_at``: ``"view"`` by default, since an instance's Config is
+    resolved at its target's path. Narrow it for an Extension whose Config
+    must not vary per View or Buffer. A field's ``metadata`` may give:
 
-    - ``"workspace"``: its ``WorkspacePolicy``, ``"trusted"`` by default.
+    - ``"workspace"``: its ``WorkspacePolicy`` (see ``Setting.workspace``).
     - ``"doc"``: the Setting's doc, shown by describe commands.
     - ``"validate"``: the Setting's ``validate``. Without it a field typed
       as a container is checked against its type hint, element by element:
@@ -342,8 +348,9 @@ class Extension(ABC):
 
     The default (``default_factory`` for a container) is validated too, so
     a bad default raises ValueError at registration. Registering also
-    declares ``"{name}.enabled"`` (default True), which an untrusted
-    Workspace can only set to False.
+    declares ``"{name}.enabled"`` (default True, the class's ``read_at``),
+    which a directory file whose Workspace is untrusted can only set to
+    False.
 
     ``name`` matches ``[a-z0-9][a-z0-9-]*``; ``register_extension`` raises
     ValueError otherwise or if it is taken. An instance's owner is
@@ -361,6 +368,7 @@ class Extension(ABC):
 
     name: ClassVar[str]
     Config: ClassVar[type]
+    read_at: ClassVar[ReadAt] = "view"
 
     def __init__(self, config: Any) -> None:
         self.config = config
@@ -384,8 +392,9 @@ class ActivationRule:
     Buffer. A ``when`` that raises counts as False and is logged against
     the rule's Plugin.
 
-    ``scope`` must be VIEW, BUFFER, WORKSPACE or HOST; anything else raises
-    ValueError when constructed.
+    ``scope`` must be VIEW or BUFFER; anything else raises ValueError when
+    constructed. To act per directory or Host, match Buffers by their
+    ``directory``.
     """
 
     name: str
@@ -434,4 +443,4 @@ class ActivationRule:
         return cls(name, extension, ScopeKind.BUFFER, when)
 
 
-_RULE_SCOPES = frozenset({ScopeKind.VIEW, ScopeKind.BUFFER, ScopeKind.WORKSPACE, ScopeKind.HOST})
+_RULE_SCOPES = frozenset({ScopeKind.VIEW, ScopeKind.BUFFER})

@@ -54,7 +54,13 @@ from kelpye.implementations.core.owners import Owner, secret_input
 from kelpye.implementations.textsafe import safe_output
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.runtime.command import MouseTarget, Region
-from kelpye.interfaces.runtime.events import AppearanceChanged, WindowFocusChanged
+from kelpye.interfaces.config.scope import GLOBAL_PATH
+from kelpye.interfaces.runtime.events import (
+    AppearanceChanged,
+    ClientDetached,
+    DetachReason,
+    WindowFocusChanged,
+)
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.client import (
     CHUNK_BYTES,
@@ -434,13 +440,14 @@ class SessionImpl:
         if not isinstance(item.input, _Submit) or item.actor is None or not item.actor.agent_session:
             return None
         active = self.client.layout.active
-        return active if self.core.settings.get(core_settings.AGENT_FOCUS, active.scope) == "keep" else None
+        return active if self.core.settings.get(core_settings.AGENT_FOCUS) == "keep" else None
 
     def _return_focus(self, view: ViewImpl) -> None:
         """The run settled: give focus back to ``view`` if the run moved it,
         except to a prompt, which gives it back itself."""
         layout = self.client.layout
-        if layout.active is not view and layout.active is not layout.prompt_view and layout.contains(view):
+        if (layout.active is not view and layout.active is not layout.prompt_view and layout.contains(view)
+                and view.focusable):
             layout.focus(view)
 
     def _dispatch(self, item: _Input) -> tuple[str, asyncio.Task[bool] | None]:
@@ -450,8 +457,8 @@ class SessionImpl:
         who = item.actor if item.actor is not None else self.core.user
         if isinstance(input, _Submit):
             view = input.view if input.view is not None else client.layout.active
-            if (input.view is not None and who.agent_session and client.layout.contains(view)
-                    and self.core.settings.get(core_settings.AGENT_FOCUS, view.scope) == "follow"):
+            if (input.view is not None and who.agent_session and client.layout.contains(view) and view.focusable
+                    and self.core.settings.get(core_settings.AGENT_FOCUS) == "follow"):
                 client.layout.focus(view)
             return client.keyboard.submit(input.command, input.args, view=view, who=who, outcome=input.outcome)
         if isinstance(input, Key):
@@ -471,7 +478,7 @@ class SessionImpl:
             view = client.layout.active
             self.core.publish(WindowFocusChanged(scope=view.scope, view=view.id, focused=input.focused), source="user")
         elif isinstance(input, CloseRequested):
-            name = self.core.settings.get(core_settings.CLOSE_COMMAND, client.layout.active.scope)
+            name = self.core.settings.get(core_settings.CLOSE_COMMAND)
             client.start_run(self.core.commands.run_from_input(
                 name, client=client, view=client.layout.active, actor=who))
         return "other", None
@@ -533,7 +540,7 @@ class SessionImpl:
         self._tunnel_streams.clear()
         self._main.append(Exit("the Client fell too far behind", error=True))
         self._wake.set()
-        self.core.spawn_detached(self.close(), name=f"detach {self.id}")
+        self.core.spawn_detached(self.close("dropped"), name=f"detach {self.id}")
 
     def sending_asset(self, sha256: str) -> bool:
         return any(isinstance(m, _AssetStream) and m.sha256 == sha256 for m in self._bulk)
@@ -585,9 +592,12 @@ class SessionImpl:
             await self._dirty.wait()
             await asyncio.sleep(FRAME_DELAY)
             self._dirty.clear()
+            self.client.layout.recheck_focus()  # e.g. its Buffer's type changed (ui.focusable)
             await self.core.bus.drain()
             if self._closed:
                 return
+            if (self._handling is not None and self._handling.fed) or any(i.fed for i in self._inputs):
+                continue  # a feed (macro) is still running: its last key's ``_handle`` sends the Frame
             token = secret_input.set(self.client.secret_active)
             try:
                 with self.core.tracer.span("frame.build", owner="core"):
@@ -631,7 +641,8 @@ class SessionImpl:
             if isinstance(msg, Exit):
                 return
 
-    async def close(self) -> None:
+    async def close(self, reason: DetachReason = "closed") -> None:
+        """``Session.close``; the core's own callers say why (``ClientDetached``)."""
         if self._closed:
             return
         self._closed = True
@@ -644,6 +655,7 @@ class SessionImpl:
         self.core.embeds.detached(self.client)
         self.core.browser_asks.detached(self.client)
         self.core.clients.detached(self.client)
+        self.core.publish(ClientDetached(scope=GLOBAL_PATH, client=self.client.id, reason=reason))
         self._wake.set()
         self._input_space.set()
         for item in self._inputs:

@@ -156,8 +156,8 @@ class LayoutImpl:
             raise ValueError("beside must be a View in this Layout's tree")
         view = self._new_view(b)
         self._insert(view, beside, side, size or Share())
-        if focus:
-            self.focus(view)
+        if focus and view.focusable:
+            self._set_active(view)
         self.core.invalidate()
         return view
 
@@ -188,8 +188,8 @@ class LayoutImpl:
     def split(self, view: Any, side: Direction = Direction.RIGHT, *, focus: bool = True) -> ViewImpl:
         new = self.open(view.buffer, beside=view, side=side, focus=False)
         new.set_selections_silently(view.selections)
-        if focus:
-            self.focus(new)
+        if focus and new.focusable:
+            self._set_active(new)
         return new
 
     def float(
@@ -215,8 +215,8 @@ class LayoutImpl:
         view.anchor, view.face = anchor, face
         view.fixed_width, view.fixed_height = width, height
         view.max_width, view.max_height = max_width, max_height
-        if focus:
-            self.focus(view)
+        if focus and view.focusable:
+            self._set_active(view)
         self.core.invalidate()
         return view
 
@@ -235,7 +235,19 @@ class LayoutImpl:
     def focus(self, view: Any) -> None:
         if not self.contains(view):
             raise ValueError("not a View of this Layout")
+        if not view.focusable:
+            raise ValueError(f"View {view.id} isn't focusable (ui.focusable)")
         self._set_active(view)
+
+    def recheck_focus(self) -> None:
+        """If the active View has become unfocusable, make the most recently
+        active focusable tree View active (``ui.focusable``)."""
+        active = self._active
+        if active is None or active.closed or active.focusable:
+            return
+        target = self._history_view()
+        if target is not active and target.focusable:
+            self._set_active(target)
 
     def _set_active(self, view: ViewImpl, *, silent: bool = False) -> None:
         if view in self._history:
@@ -268,16 +280,19 @@ class LayoutImpl:
         return before
 
     def restore_focus(self, view: ViewImpl | None) -> None:
-        if view is not None and self.contains(view):
+        if view is not None and self.contains(view) and view.focusable:
             self._set_active(view)
         elif self._active is self.prompt_view:
             self._set_active(self._history_view())
 
     def _history_view(self) -> ViewImpl:
+        """The most recently active focusable tree View; else any focusable
+        one; else the first (Settings made none focusable)."""
         for v in self._history:
-            if v in self._leaf and not v.closed:
+            if v in self._leaf and not v.closed and v.focusable:
                 return v
-        return self.views()[0]
+        views = self.views()
+        return next((v for v in views if v.focusable), views[0])
 
     # --- arranging ----------------------------------------------------------------------
 
@@ -314,6 +329,12 @@ class LayoutImpl:
     def neighbor(self, view: Any, direction: Direction) -> ViewImpl | None:
         if view in self._floats:
             return self._history_view()
+        found = self._next_leaf(view, direction)
+        while found is not None and not found.focusable:
+            found = self._next_leaf(found, direction)
+        return found
+
+    def _next_leaf(self, view: ViewImpl, direction: Direction) -> ViewImpl | None:
         step = 1 if direction in (Direction.RIGHT, Direction.DOWN) else -1
         node = self._tree_leaf(view)
         while node.parent is not None:
@@ -363,9 +384,17 @@ class LayoutImpl:
             raise ValueError("the prompt View can't be closed")
         if not self.contains(view):
             raise ValueError("not a View of this Layout")
-        if view in self._leaf and len(self._leaf) == 1:
-            raise ValueError("the only View in the tree can't be closed")
+        if not self._closable(view):
+            raise ValueError("closing it would leave the tree without a focusable View")
         self._remove(view)
+
+    def _closable(self, view: ViewImpl) -> bool:
+        """Whether removing ``view`` keeps a View in the tree, and a
+        focusable one if it is one."""
+        if view not in self._leaf:
+            return True
+        others = [v for v in self._leaf if v is not view]
+        return bool(others) and (not view.focusable or any(v.focusable for v in others))
 
     def _remove(self, view: ViewImpl) -> None:
         if view in self._floats:
@@ -415,7 +444,7 @@ class LayoutImpl:
         """
         if view.closed:
             return
-        if view in self._leaf and len(self._leaf) == 1:
+        if not self._closable(view):
             self.client.show_other(view, excluding=None)
             return
         self._remove(view)
@@ -424,7 +453,10 @@ class LayoutImpl:
         for f in [f for f in self._floats if f.buffer is buffer]:
             self._remove(f)
         for v in [v for v in self._leaf if v.buffer is buffer]:
-            self.client.show_other(v, excluding=buffer)
+            if v.dedicated and self._closable(v):
+                self._remove(v)
+            else:
+                self.client.show_other(v, excluding=buffer)
 
     def close_all(self) -> None:
         for v in [*self._floats, *self._leaf]:

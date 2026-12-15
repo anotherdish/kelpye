@@ -3,7 +3,7 @@ one in-process IPython, reached as ``PluginApi.python``. Evaluations,
 their outputs, numbering and order, actors and Causes, ``check``,
 ``complete``, ``cancel``, ``watch``, ``history``, the namespace across a
 Reload, and ``INTERRUPT_SIGNAL``. An agent's evaluating is checked as the
-``agent-python-*`` Agent Scopes (``test_agent_scopes.py``, ``test_repl.py``).
+``agent-python-*`` Agent Permissions (``test_agent_permissions.py``, ``test_repl.py``).
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.runtime.events import Event, EventRecord
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.python import (
@@ -47,20 +47,19 @@ from tests.unit.interfaces.harness import (
 from tests.unit.interfaces.runtime.trace_harness import named
 from tests.unit.interfaces.ui.ui_helpers import client
 
-GLOBAL = (USER, DEFAULT)
 
 ESCAPE = re.compile(r"\x1b")
 
 EMIT = """
 from dataclasses import dataclass
-from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.runtime.events import Event, EventRecord
 
 @dataclass(frozen=True, kw_only=True)
 class TPing(Event):
     n: int = 0
 
-api.emit(TPing(scope=(USER, DEFAULT), n=7))
+api.emit(TPing(scope=GLOBAL_PATH, n=7))
 """
 
 
@@ -491,7 +490,7 @@ async def test_evaluation_started_without_a_view_is_global_and_carries_no_code()
     async with core(editing) as (api, _):
         ev = await shell(api).evaluate("'t-secret-code'")
         [started] = [r for r in logged(api, EvaluationStarted) if r.event.number == ev.number]
-        assert started.event.scope == GLOBAL and started.source == ev.actor
+        assert started.event.scope == GLOBAL_PATH and started.source == ev.actor
         assert "t-secret-code" not in repr(started.event)
 
 

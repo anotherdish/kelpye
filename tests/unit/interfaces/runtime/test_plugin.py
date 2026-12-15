@@ -1,5 +1,5 @@
 """Interface contract for Plugins, the ``user`` Plugin and their lifecycle
-(runtime/plugin.py, ui/client.py ``start_core``/``Core``, ADR 0002, ADR 0005).
+(runtime/plugin.py, ui/client.py ``start_core``/``Core``).
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.command import Invocation, Next, command
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
@@ -21,7 +21,6 @@ from kelpye.interfaces.ui.keymap import KeyState
 
 NORMAL = KeyState("normal")
 
-GLOBAL = (USER, DEFAULT)
 
 
 def plugin(
@@ -69,7 +68,7 @@ async def test_init_without_system_init_is_a_bare_core() -> None:
     async with core() as (api, _):
         # Only the core's own Commands (implementations/core/builtins.py).
         assert {c.provenance.source for c in api.commands.all()} == {"core"}
-        assert isinstance(api.keys.resolve(parse_keys("a"), view(api).scope), Unbound)
+        assert isinstance(api.keys.resolve(parse_keys("a"), view(api)), Unbound)
 
 
 @async_test
@@ -96,7 +95,7 @@ async def test_failed_init_after_system_init_still_ends_with_the_defaults() -> N
     async with core(setup) as (api, _):
         assert view(api).buffer.name == "*init*"
         assert api.commands.get("evil-operator") is not None
-        assert api.keys.resolve(parse_keys("SPC f f"), GLOBAL, NORMAL) != Unbound()
+        assert api.keys.resolve(parse_keys("SPC f f"), None, NORMAL) != Unbound()
 
 
 @async_test
@@ -158,11 +157,11 @@ async def test_enable_rejects_a_different_class_with_an_enabled_name() -> None:
 
 @async_test
 async def test_enable_config_sets_user_values() -> None:
-    x = Setting("p.x", int, 0, "")
+    x = Setting("p.x", int, 0, "", read_at="global")
     p = plugin("p", lambda api: api.declare_setting(x))
     async with core(lambda api: api.enable(p, x=3), attach=False) as (api, _):
-        r = api.settings.resolve(x, GLOBAL)
-        assert (r.value, r.provenance.scope) == (3, USER)
+        r = api.settings.resolve(x)
+        assert (r.value, r.provenance.scope) == (3, GLOBAL)
         assert r.provenance.source == "user"
 
 
@@ -178,7 +177,7 @@ async def test_enable_unknown_config_key_raises_keyerror() -> None:
 async def test_failed_activate_removes_everything_it_registered() -> None:
     def activate(api: PluginApi) -> None:
         api.register_command(fn_named("bad-cmd"))
-        api.declare_setting(Setting("bad.x", int, 0, ""))
+        api.declare_setting(Setting("bad.x", int, 0, "", read_at="global"))
         api.keymap.bind(KeyBind("C-c b", "bad-cmd"))
         api.buffers.create("bad-buffer")
         raise RuntimeError("boom")
@@ -192,7 +191,7 @@ async def test_failed_activate_removes_everything_it_registered() -> None:
     async with core(setup, attach=False) as (api, _):
         assert api.commands.get("bad-cmd") is None
         assert api.settings.find("bad.x") is None
-        assert isinstance(api.keys.resolve(parse_keys("C-c b"), GLOBAL), Unbound)
+        assert isinstance(api.keys.resolve(parse_keys("C-c b"), None), Unbound)
         assert all(b.name != "bad-buffer" for b in api.buffers.all())
 
 
@@ -256,7 +255,7 @@ async def test_disable_removes_what_the_plugin_registered() -> None:
         await api.commands.run(name)
         assert seen == []
         assert api.commands.get("p-cmd") is None
-        assert isinstance(api.keys.resolve(parse_keys("C-c p"), GLOBAL), Unbound)
+        assert isinstance(api.keys.resolve(parse_keys("C-c p"), None), Unbound)
 
 
 @async_test

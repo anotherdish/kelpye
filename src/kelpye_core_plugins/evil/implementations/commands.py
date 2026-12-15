@@ -16,6 +16,7 @@ from kelpye_core_plugins.evil.implementations.state import (
     Visual,
     actor,
 )
+from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.plugins.editing import CannotMove
 from kelpye.interfaces.plugins.evil import INSERT, NORMAL, OPERATOR_PENDING, STATES, VISUAL, MotionKind, RegisterValue
 from kelpye.interfaces.runtime.command import CommandContext, PendingArg, Region, command
@@ -393,7 +394,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             return
         if operator in ("shift-right", "shift-left"):
             indent = ev.api.settings.find("editing.indent_unit")
-            unit = ev.api.settings.get(indent, view.scope) if indent is not None else "    "
+            unit = ev.api.settings.get(indent, view) if indent is not None else "    "
             lines: set[int] = set()
             for r in ordered:
                 rr = r.range
@@ -891,7 +892,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                 p = Position(line, min(head.col, len(text.line(line))))
                 ev.cursors(view, [m.clamp_normal(text, p) if view.key_state == NORMAL else p], 0)
             return
-        if ctx.layout.active is not view:
+        if ctx.layout.active is not view and api.settings.get(FOCUSABLE, view):  # a tab bar's click keeps focus
             ctx.layout.focus(view)
         if target_.region is not Region.TEXT or target_.pos is None:
             return

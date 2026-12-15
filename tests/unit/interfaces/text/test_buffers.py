@@ -7,18 +7,26 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from pathlib import Path
-from typing import Any, ClassVar
+from pathlib import Path, PurePosixPath
+from typing import Any, ClassVar, cast
 
 import pytest
 
-from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.config.scope import ScopeKind, directory
 from kelpye.interfaces.core_settings import FILES_MAX_SIZE
 from kelpye.interfaces.hosts.host import ChangeKind, FileTooLarge, WriteConflict
-from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.events import BufferChanged, BufferClosed, BufferCreated, BufferSaved, FileChangedOnDisk
-from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
-from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
+from kelpye.interfaces.runtime.events import (
+    BufferChanged,
+    BufferClosed,
+    BufferCreated,
+    BufferDirectoryChanged,
+    BufferSaved,
+    FileChangedOnDisk,
+)
+from kelpye.interfaces.runtime.extension import ActivationRule, ChildRegistrar, Extension, Registrar, ScopeTarget
+from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.text.codec import Newline
 from kelpye.interfaces.text.selection import SelectionSet
@@ -165,29 +173,202 @@ async def test_undecodable_file_opens_read_only_and_cannot_be_saved_in_place(tmp
 
 
 @async_test
-async def test_scope_includes_host_and_workspace(tmp_path: Path) -> None:
+async def test_scope_holds_the_directory_chain_innermost_first(tmp_path: Path) -> None:
     root = workspace(tmp_path)
     loc = file(root, "src/a.py", "")
     async with core() as (api, _):
         b = await api.buffers.open(loc)
         kinds = [ref.kind for ref in b.scope]
-        assert kinds == [
-            ScopeKind.BUFFER,
-            ScopeKind.WORKSPACE,
-            ScopeKind.HOST,
-            ScopeKind.TYPE,
-            ScopeKind.USER,
-            ScopeKind.DEFAULT,
-        ]
+        assert kinds[0] is ScopeKind.BUFFER and kinds[-1] is ScopeKind.GLOBAL
+        assert kinds == sorted(kinds)  # BUFFER, DIRECTORY..., BUFFER_TYPE..., GLOBAL
+        dirs = [ref for ref in b.scope if ref.kind is ScopeKind.DIRECTORY]
+        assert dirs[0] == directory(loc.host, loc.path.parent)
+        assert dirs[-1] == directory(loc.host)  # the Host root is outermost
+        paths = [Location.parse(ref.key).path for ref in dirs]
+        assert all(outer in inner.parents for inner, outer in zip(paths, paths[1:]))
         assert b.workspace is not None
         assert path_of(b.workspace.root) == root
 
 
 @async_test
-async def test_created_buffer_scope_has_no_host() -> None:
+async def test_file_buffer_directory_is_its_parent(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "")
     async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        assert b.directory == Location(loc.host, loc.path.parent)
+
+
+@async_test
+async def test_created_buffer_directory_defaults_to_local_host_home() -> None:
+    async with core() as (api, _):
+        home = (await api.host(LOCAL)).home
         b = api.buffers.create("b")
-        assert [ref.kind for ref in b.scope] == [ScopeKind.BUFFER, ScopeKind.TYPE, ScopeKind.USER, ScopeKind.DEFAULT]
+        assert b.directory == Location(LOCAL, home)
+        dirs = [ref for ref in b.scope if ref.kind is ScopeKind.DIRECTORY]
+        assert dirs[0] == directory(LOCAL, home) and dirs[-1] == directory(LOCAL)
+
+
+@async_test
+async def test_created_buffer_takes_given_directory(tmp_path: Path) -> None:
+    root = workspace(tmp_path)
+    at = Location(LOCAL, PurePosixPath(str(root)))
+    async with core() as (api, _):
+        await api.workspaces.open(at)
+        b = api.buffers.create("b", directory=at)
+        assert b.directory == at
+        assert next(ref for ref in b.scope if ref.kind is ScopeKind.DIRECTORY) == directory(LOCAL, str(root))
+        assert b.workspace is not None and path_of(b.workspace.root) == root
+
+
+@async_test
+async def test_create_doesnt_discover_a_workspace(tmp_path: Path) -> None:
+    root = workspace(tmp_path)
+    async with core() as (api, _):
+        b = api.buffers.create("b", directory=Location(LOCAL, PurePosixPath(str(root))))
+        assert b.workspace is None and api.workspaces.all() == []
+
+
+@async_test
+async def test_scope_has_every_ancestor_directory_to_the_host_root() -> None:
+    async with core() as (api, _):
+        b = api.buffers.create("b", directory=Location(LOCAL, PurePosixPath("/a/b")))
+        dirs = [ref for ref in b.scope if ref.kind is ScopeKind.DIRECTORY]
+        assert dirs == [directory(LOCAL, "/a/b"), directory(LOCAL, "/a"), directory(LOCAL)]
+
+
+@async_test
+async def test_set_directory_moves_scope_and_settings(tmp_path: Path) -> None:
+    size = Setting("t.size", int, 1, "A test Setting.", read_at="buffer")
+    async with core(lambda api: api.declare_setting(size)) as (api, _):
+        api.at(directory(LOCAL, str(tmp_path))).values.set(size, 2)
+        owner = api.child("t-owner")
+        with owner.acting():
+            b = api.buffers.create("b")
+            assert api.settings.get(size, b) == 1
+            api.buffers.set_directory(b, Location(LOCAL, PurePosixPath(str(tmp_path / "sub"))))
+        assert b.directory.path == PurePosixPath(str(tmp_path / "sub"))
+        assert api.settings.get(size, b) == 2
+
+
+def owned(api: UserApi | PluginApi, name: str = "b") -> tuple[ChildRegistrar, Buffer]:
+    """A Buffer created by a child owner, which may move it."""
+    owner = api.child(f"t-owner-{name}")
+    with owner.acting():
+        return owner, api.buffers.create(name)
+
+
+@async_test
+async def test_set_directory_publishes_buffer_directory_changed_at_the_new_path(tmp_path: Path) -> None:
+    async with core() as (api, _):
+        owner, b = owned(api)
+        old, new = b.directory, Location(LOCAL, PurePosixPath(str(tmp_path)))
+        with owner.acting():
+            api.buffers.set_directory(b, new)
+        await api.commands.run(register(api, lambda: None, "t-noop"))
+        [rec] = [r for r in logged(api, BufferDirectoryChanged) if r.event.buffer == b.id]
+        assert (rec.event.directory, rec.event.previous) == (new, old)
+        assert rec.event.scope == b.scope and directory(LOCAL, str(tmp_path)) in rec.event.scope
+
+
+@async_test
+async def test_set_directory_to_the_current_directory_does_nothing() -> None:
+    async with core() as (api, _):
+        owner, b = owned(api)
+        scope = b.scope
+        with owner.acting():
+            api.buffers.set_directory(b, b.directory)
+        await api.commands.run(register(api, lambda: None, "t-noop"))
+        assert b.scope == scope
+        assert not [r for r in logged(api, BufferDirectoryChanged) if r.event.buffer == b.id]
+
+
+@async_test
+async def test_set_directory_to_another_host_raises_value_error() -> None:
+    async with core() as (api, _):
+        owner, b = owned(api)
+        before = b.directory
+        with owner.acting(), pytest.raises(ValueError):
+            api.buffers.set_directory(b, Location(HostId("t-other"), PurePosixPath("/")))
+        assert b.directory == before
+
+
+class DirExt(Extension):
+    """Attached to Buffers in a ``t-sub`` directory; records its Config."""
+
+    name: ClassVar[str] = "t-dir"
+
+    @dataclasses.dataclass(frozen=True)
+    class Config:
+        size: int = 1
+
+    built: ClassVar[list[int]] = []
+
+    def attach(self, at: Registrar, target: ScopeTarget) -> None:
+        DirExt.built.append(self.config.size)
+
+
+def with_dir_ext(api: UserApi) -> None:
+    DirExt.built = []
+    api.register_extension(DirExt)
+    api.add_rule(ActivationRule(
+        "t-in-sub", DirExt, ScopeKind.BUFFER,
+        lambda t: cast(Buffer, t).directory.path.name == "t-sub",  # BUFFER rules get Buffers
+    ))
+
+
+@async_test
+async def test_set_directory_reruns_rules_and_rebuilds_extensions_whose_config_changed(tmp_path: Path) -> None:
+    sub, deeper = tmp_path / "t-sub", tmp_path / "t-sub" / "t-sub"
+    async with core(with_dir_ext) as (api, _):
+        size = api.settings.find("t-dir.size")
+        assert size is not None
+        api.at(directory(LOCAL, str(deeper))).values.set(size, 5)
+        owner, b = owned(api)
+        with owner.acting():
+            api.buffers.set_directory(b, Location(LOCAL, PurePosixPath(str(sub))))
+        assert DirExt.built == [1]  # the rule matches now
+        with owner.acting():
+            api.buffers.set_directory(b, Location(LOCAL, PurePosixPath(str(deeper))))
+        assert DirExt.built == [1, 5]  # still matches; its Config changed, so it was rebuilt
+        with owner.acting():
+            api.buffers.set_directory(b, Location(LOCAL, PurePosixPath(str(tmp_path))))
+        assert [e for e, _, _ in api.extensions(b)] == []
+
+
+@async_test
+async def test_save_to_another_directory_publishes_buffer_directory_changed(tmp_path: Path) -> None:
+    (tmp_path / "t-sub").mkdir()
+    loc = file(tmp_path, "a.txt", "x")
+    to = Location(LOCAL, PurePosixPath(str(tmp_path / "t-sub" / "a.txt")))
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        await api.buffers.save(b, to=to)
+        assert b.directory == Location(LOCAL, PurePosixPath(str(tmp_path / "t-sub")))
+        await api.commands.run(register(api, lambda: None, "t-noop"))
+        [rec] = [r for r in logged(api, BufferDirectoryChanged) if r.event.buffer == b.id]
+        assert (rec.event.directory, rec.event.previous) == (b.directory, loc.parent)
+        assert rec.event.scope == b.scope
+
+
+@async_test
+async def test_set_directory_on_file_buffer_raises_value_error(tmp_path: Path) -> None:
+    async with core() as (api, _):
+        b = await api.buffers.open(file(tmp_path, "a.txt", ""))
+        with pytest.raises(ValueError):
+            api.buffers.set_directory(b, Location(LOCAL, PurePosixPath("/")))
+
+
+@pytest.mark.security
+@async_test
+async def test_set_directory_by_non_owner_raises_permission_error() -> None:
+    async with core() as (api, _):
+        owner = api.child("t-owner")
+        with owner.acting():
+            b = api.buffers.create("b")
+        before = b.directory
+        with api.child("t-other").acting(), pytest.raises(PermissionError):
+            api.buffers.set_directory(b, Location(LOCAL, PurePosixPath("/tmp")))
+        assert b.directory == before
 
 
 class Marker(Extension):
@@ -649,6 +830,20 @@ async def test_close_switches_tree_views_and_closes_floats() -> None:
         assert api.buffers.get(doomed.id) is None
         assert v.buffer.id == other.id
         assert popup.id not in [f.id for f in client.layout.floats()]
+
+
+@async_test
+async def test_close_switches_to_the_most_recently_shown_listed_buffer() -> None:
+    async with core() as (api, _):
+        v = view(api)
+        listed = api.buffers.create("listed")
+        hidden = api.buffers.create("hidden", listed=False)
+        doomed = api.buffers.create("doomed")
+        v.show(listed)
+        v.show(hidden)
+        v.show(doomed)
+        api.buffers.close(doomed)
+        assert v.buffer.id == listed.id
 
 
 @async_test

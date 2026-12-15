@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import USER, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, ScopeKind
 from kelpye.interfaces.config.settings import ConfigurationRefused, Setting
 from kelpye.interfaces.core_settings import INITIAL_KEY_STATE, TYPE_FILES
 from kelpye.interfaces.runtime.events import BufferChanged, BufferTypeChanged
@@ -32,7 +32,7 @@ REPL = BufferType("repl", "IPython", parent=SPECIAL)
 FORGED_REPL = BufferType("repl", "Not the repl", parent=TEXT)  # equal to REPL: a type is its name
 NORMAL = KeyState("normal")
 IPYTHON = KeyState("ipython")
-NOTE: Setting[str] = Setting("t.note", str, "", "A test Setting.")
+NOTE: Setting[str] = Setting("t.note", str, "", "A test Setting.", read_at="buffer")
 
 
 def plugin(name: str, activate: Callable[[PluginApi], None] = lambda api: None) -> type[Plugin]:
@@ -75,8 +75,8 @@ class Repl:
         api.enable(self.cls)
 
 
-def resolve(api: UserApi, spec: str, scope: Any, state: KeyState | None = None) -> str | None:
-    r = api.keys.resolve(parse_keys(spec), scope, state)
+def resolve(api: UserApi, spec: str, at: Any, state: KeyState | None = None) -> str | None:
+    r = api.keys.resolve(parse_keys(spec), at, state)
     return r.command if isinstance(r, Bound) else None
 
 
@@ -200,13 +200,13 @@ async def test_the_registering_plugin_and_its_sub_owners_create_its_owned_type()
 
 
 @async_test
-async def test_the_path_holds_the_type_lineage_between_buffer_and_user() -> None:
+async def test_the_path_holds_the_type_lineage_between_buffer_and_global() -> None:
     async with core(with_types(PYTHON, DJANGO), attach=False) as (api, _):
         b = api.buffers.create("a", type=DJANGO)
         kinds = [r.kind for r in b.scope]
-        assert b.scope[0].kind == ScopeKind.BUFFER and USER in b.scope
-        assert [r for r in b.scope if r.kind == ScopeKind.TYPE] == [DJANGO.scope, PYTHON.scope, TEXT.scope]
-        assert kinds.index(ScopeKind.TYPE) < kinds.index(ScopeKind.USER)
+        assert b.scope[0].kind == ScopeKind.BUFFER and GLOBAL in b.scope
+        assert [r for r in b.scope if r.kind == ScopeKind.BUFFER_TYPE] == [DJANGO.scope, PYTHON.scope, TEXT.scope]
+        assert kinds.index(ScopeKind.BUFFER_TYPE) < kinds.index(ScopeKind.GLOBAL)
 
 
 @async_test
@@ -306,7 +306,7 @@ async def test_only_a_trusted_workspace_sets_type_files(tmp_path: Path) -> None:
         api.workspaces.trust(b.workspace, True)
         assert b.type == MARKDOWN
         chosen = api.buffer_types.chosen(b)
-        assert chosen is not None and chosen.scope.kind == ScopeKind.WORKSPACE
+        assert chosen is not None and chosen.scope.kind == ScopeKind.DIRECTORY
 
 
 @async_test
@@ -376,7 +376,7 @@ async def test_open_as_a_type_skips_the_rules_and_their_extensions(tmp_path: Pat
     async with core(lsp_for_python, attach=False) as (api, _):
         b = await api.buffers.open(file(tmp_path, "a.py"), type=MARKDOWN)
         assert b.type == MARKDOWN
-        assert not any("t-lsp" in name for name, _, _ in api.extensions(b.scope))
+        assert not any("t-lsp" in name for name, _, _ in api.extensions(b))
 
 
 @pytest.mark.security
@@ -506,16 +506,14 @@ async def test_a_type_scope_ref_is_refused_wherever_a_scope_is_taken() -> None:
         api.declare_setting(NOTE)
         with pytest.raises(ValueError):
             api.at(PYTHON.scope)
-        with pytest.raises(ValueError):
-            api.values.set(NOTE, "x", at=PYTHON.scope)
 
 
 @async_test
 async def test_keys_at_a_type_apply_to_its_buffers_only() -> None:
     async with core(with_types(PYTHON), attach=False) as (api, _):
         api.at(PYTHON).keymap.bind(KeyBind("C-c r", "t-run"))
-        assert resolve(api, "C-c r", api.buffers.create("a", type=PYTHON).scope) == "t-run"
-        assert resolve(api, "C-c r", api.buffers.create("b").scope) is None
+        assert resolve(api, "C-c r", api.buffers.create("a", type=PYTHON)) == "t-run"
+        assert resolve(api, "C-c r", api.buffers.create("b")) is None
 
 
 @async_test
@@ -525,8 +523,8 @@ async def test_layers_are_buffer_then_type_then_parent_then_user() -> None:
         api.keymap.bind(*(KeyBind(f"C-c {k}", "t-user") for k in "abcd"))
         api.at(PYTHON).keymap.bind(*(KeyBind(f"C-c {k}", "t-python") for k in "abc"))
         api.at(DJANGO).keymap.bind(*(KeyBind(f"C-c {k}", "t-django") for k in "ab"))
-        api.at(b.scope[0]).keymap.bind(KeyBind("C-c a", "t-buffer"))
-        got = [resolve(api, f"C-c {k}", b.scope) for k in "abcd"]
+        api.at(b).keymap.bind(KeyBind("C-c a", "t-buffer"))
+        got = [resolve(api, f"C-c {k}", b) for k in "abcd"]
         assert got == ["t-buffer", "t-django", "t-python", "t-user"]
 
 
@@ -536,23 +534,23 @@ async def test_a_state_keymap_at_a_type_beats_the_users_for_that_state() -> None
         b = api.buffers.create("a", type=PYTHON)
         api.state_keymap(NORMAL).bind(KeyBind("x", "t-user"))
         api.at(PYTHON).state_keymap(NORMAL).bind(KeyBind("x", "t-python"))
-        assert resolve(api, "x", b.scope, NORMAL) == "t-python"
+        assert resolve(api, "x", b, NORMAL) == "t-python"
 
 
 @async_test
 async def test_a_state_nobody_else_binds_keeps_their_state_keymaps_out() -> None:
-    """The repl's case: evil's normal-state keys at USER don't reach IPYTHON;
-    stateless USER keys still do."""
+    """The repl's case: evil's normal-state keys at GLOBAL don't reach IPYTHON;
+    stateless GLOBAL keys still do."""
     repl = Repl()
     async with core(repl.setup, attach=False) as (api, _):
         api.state_keymap(NORMAL).bind(KeyBind("d", "t-delete"))
         api.keymap.bind(KeyBind("M-x", "t-execute"))
         api.at(REPL).state_keymap(IPYTHON).bind(KeyBind("RET", "t-submit"))
         assert repl.console is not None
-        scope = repl.console.scope
-        assert resolve(api, "d", scope, IPYTHON) is None
-        assert resolve(api, "M-x", scope, IPYTHON) == "t-execute"
-        assert resolve(api, "RET", scope, IPYTHON) == "t-submit"
+        console = repl.console
+        assert resolve(api, "d", console, IPYTHON) is None
+        assert resolve(api, "M-x", console, IPYTHON) == "t-execute"
+        assert resolve(api, "RET", console, IPYTHON) == "t-submit"
 
 
 @async_test
@@ -560,7 +558,7 @@ async def test_contributions_at_an_unregistered_type_wait_for_it() -> None:
     async with core(attach=False) as (api, _):
         api.at(PYTHON).keymap.bind(KeyBind("C-c r", "t-run"))
         api.enable(types_plugin(PYTHON))
-        assert resolve(api, "C-c r", api.buffers.create("a", type=PYTHON).scope) == "t-run"
+        assert resolve(api, "C-c r", api.buffers.create("a", type=PYTHON)) == "t-run"
 
 
 @async_test
@@ -569,8 +567,8 @@ async def test_setting_values_at_a_type_apply_to_its_buffers() -> None:
         api.declare_setting(NOTE)
         api.values.set(NOTE, "user")
         api.at(PYTHON).values.set(NOTE, "python")
-        assert api.settings.get(NOTE, api.buffers.create("a", type=PYTHON).scope) == "python"
-        assert api.settings.get(NOTE, api.buffers.create("b").scope) == "user"
+        assert api.settings.get(NOTE, api.buffers.create("a", type=PYTHON)) == "python"
+        assert api.settings.get(NOTE, api.buffers.create("b")) == "user"
 
 
 @async_test
@@ -592,9 +590,9 @@ async def test_a_subscription_at_a_type_sees_events_of_its_buffers_only() -> Non
 async def test_a_types_rule_attaches_and_detaches_with_the_type() -> None:
     async with core(lsp_for_python, attach=False) as (api, _):
         b = api.buffers.create("a", type=PYTHON)
-        assert resolve(api, "C-c l", b.scope) == "t-lsp"
+        assert resolve(api, "C-c l", b) == "t-lsp"
         api.buffers.set_type(b, MARKDOWN)
-        assert resolve(api, "C-c l", b.scope) is None
+        assert resolve(api, "C-c l", b) is None
 
 
 # --- the Key State a View takes --------------------------------------------------------------

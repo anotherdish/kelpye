@@ -1,5 +1,5 @@
 """Spans: optional timing of the work behind each input, for profiling and
-provenance (ADR 0012). Recording is off by default; while it is off, a span
+provenance. Recording is off by default; while it is off, a span
 costs one check and records nothing.
 
 The core opens a span wherever it runs someone's code, so every command
@@ -62,9 +62,9 @@ CORE_TEXT_ATTRS = frozenset(
         "kelpye.client",  # ClientId
         "kelpye.input.kind",  # "key", "text", "mouse", "resize", "focus", "close", "visit" or "submit"
         "kelpye.command",  # a Command name
-        "kelpye.agent.scope",  # an Agent Scope's name (runtime/agent_scopes.py)
+        "kelpye.agent.permission",  # an Agent Permission's name (runtime/agent_permissions.py)
         "kelpye.agent.policy",  # "allow", "prompt" or "deny"
-        "kelpye.agent.key",  # the agent.scopes key that decided it
+        "kelpye.agent.key",  # the agent.permissions key that decided it
         "kelpye.agent.file",  # the config file that set that key
         "kelpye.agent.answer",  # "no", "once", "session", "held" or "none"
         "kelpye.event.type",  # an Event class's qualified name
@@ -142,7 +142,8 @@ class Cost:
 class Profile(Protocol):
     """Recording control and the questions asked of what was recorded.
     Starting and stopping from a key or an agent goes through the
-    ``profile-start`` and ``profile-stop`` Commands (ADR 0009).
+    ``profile-start`` and ``profile-stop`` Commands, so an Agent Session's
+    use is checked as their Agent Permissions.
     """
 
     @property

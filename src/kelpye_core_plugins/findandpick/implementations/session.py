@@ -28,7 +28,6 @@ from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.plugins.findandpick import (
     NAVIGATION,
@@ -57,7 +56,6 @@ from kelpye_core_plugins.findandpick.implementations.ui import PickerUI
 
 log = logging.getLogger("kelpye.findandpick")
 
-GLOBAL = (USER, DEFAULT)
 MESSAGES = "*Messages*"
 MAX_MESSAGES = 1000
 DEFAULT_LIMIT = 50
@@ -110,8 +108,8 @@ class Session:
         self.fctx = replace(fctx, command=ctx)
         self.state = state
         self.cls = state.picker
-        # Asked with the run's source as answerer for a dispatcher (Agent Scopes); in the run's body here.
-        self.answerer = self.api.agent_scopes.answerer() if self.cls.answerer == SOURCE else self.cls.answerer
+        # Asked with the run's source as answerer for a dispatcher (Agent Permissions); in the run's body here.
+        self.answerer = self.api.agent_permissions.answerer() if self.cls.answerer == SOURCE else self.cls.answerer
         self.child = child
         self.restore_key_state = state.key_state if resumed else None
         self.ask: ChildRegistrar | None = None  # the current pick's child
@@ -123,7 +121,7 @@ class Session:
         self.previewing: Any = _NOTHING
         self.generation = 0
         self._asks = itertools.count(1)
-        settings, at = self.api.settings, fctx.scope
+        settings, at = self.api.settings, fctx.view
         self.ui = PickerUI(self.api, child, ctx.layout, mode=settings.get(S.LAYOUT, at),
                            width=settings.get(S.WIDTH, at), height=settings.get(S.HEIGHT, at),
                            max_bytes=settings.get(S.PREVIEW_MAX_BYTES, at),
@@ -143,7 +141,7 @@ class Session:
         return f"{short_name(self.cls)}{' (refine)' if self.state.refine is not None else ''}: "
 
     def actions(self) -> frozenset[str]:
-        tables = (self.api.settings.get(S.KEYS, GLOBAL), self.picker.config.keys)
+        tables = (self.api.settings.get(S.KEYS), self.picker.config.keys)
         bound = {action for table in tables for keys in table.values() for action in keys.values()}
         return frozenset((bound | OPEN_ACTIONS | {"export", "refine"}) - NAVIGATION)
 
@@ -178,12 +176,12 @@ class Session:
         self.attached_for = ask
         view = self.prompt_view = active.view
         with ask.acting():
-            at = ask.at(view.scope[0])
+            at = ask.at(view)
             show = self.api.settings.find("completion.show")
             if show is not None:
                 at.values.set(show, False)
             at.values.set(core_settings.PROMPT_RANK, self.rank)
-            bind_keys(at, self.api.settings.get(S.KEYS, GLOBAL))
+            bind_keys(at, self.api.settings.get(S.KEYS))
             try:
                 self.attachment = ask.attach(self.cls, view)
             except (KeyError, ValueError):
@@ -194,7 +192,7 @@ class Session:
 
     def rank(self, text: str, candidates: Sequence[Candidate[Any]], limit: int) -> Sequence[Candidate[Any]]:
         """The global ``prompt.rank``, timed as ``findandpick.rank``."""
-        base = self.api.settings.get(core_settings.PROMPT_RANK, GLOBAL)
+        base = self.api.settings.get(core_settings.PROMPT_RANK)
         with self.api.span(span_name("rank", self.cls), candidates=len(candidates)):
             if base is None:
                 return [c for c in candidates if c.label.startswith(text)][:limit]
@@ -350,31 +348,31 @@ class FindAndPick:
         raise ValueError(f"no picker {name!r}; pickers: {known}")
 
     def build(self, cls: type[AnyPicker]) -> AnyPicker:
-        """An instance with the Picker's Config at USER Scope, for unattended runs."""
+        """An instance with the Picker's Config (read globally), for unattended runs."""
         values: dict[str, Any] = {}
         for f in dataclasses.fields(cls.Config):
             setting = self.api.settings.find(f"{cls.name}.{f.name}")
             if setting is not None:
-                values[f.name] = self.api.settings.get(setting, GLOBAL)
+                values[f.name] = self.api.settings.get(setting)
         return cls(cls.Config(**values))
 
     async def context(self, ctx: CommandContext, cwd: str | None) -> FindContext:
         """Where pickers opened from ``ctx.view`` (or, from a prompt, the first
         View in the tree) run; see ``FindContext``. A run without a Client
         (an agent) has no View: it searches ``cwd``, else the only open
-        Workspace, else home, on the local Host, with Settings at User Scope."""
+        Workspace, else home, on the local Host, with Settings read globally
+        and the search Settings at that root."""
         if not ctx.has_client:
             return await self._headless(cwd)
         view = ctx.view if not ctx.view.prompt else next(iter(ctx.layout.views()), ctx.view)
         buffer = view.buffer
-        location = buffer.location
-        host_id = location.host if location is not None else LOCAL
+        host_id = buffer.directory.host
         host = await self.api.host(host_id)
-        root = resolve_root(host.home, location=location, workspace=buffer.workspace, cwd=cwd or None)
+        root = resolve_root(host.home, directory=buffer.directory.path, workspace=buffer.workspace, cwd=cwd or None)
         ws = self.api.workspaces.containing(Location(host_id, root)) if cwd else buffer.workspace
         trusted = ws is not None and self.api.workspaces.is_trusted(ws)
-        return FindContext(self.api, view, host, root, S.options(self.api.settings, view.scope, trusted=trusted),
-                           scope=view.scope)
+        options = S.options(self.api.settings, Location(host_id, root), trusted=trusted)
+        return FindContext(self.api, view, host, root, options)
 
     async def _headless(self, cwd: str | None) -> FindContext:
         host = await self.api.host(LOCAL)
@@ -383,8 +381,8 @@ class FindAndPick:
         root = resolve_root(host.home, workspace=only, cwd=cwd or None)
         ws = self.api.workspaces.containing(Location(LOCAL, root))
         trusted = ws is not None and self.api.workspaces.is_trusted(ws)
-        return FindContext(self.api, None, host, root, S.options(self.api.settings, GLOBAL, trusted=trusted),
-                           scope=GLOBAL)
+        return FindContext(self.api, None, host, root, S.options(self.api.settings, Location(LOCAL, root),
+                                                                       trusted=trusted))
 
     def report(self, ctx: CommandContext | None, text: str) -> None:
         """Show ``text`` and append it to ``*Messages*``."""
@@ -484,7 +482,7 @@ class FindAndPick:
                     await close()
         if cls.live or not query:
             return [entry_row(e) for e in entries[:limit]]
-        rank = self.api.settings.get(core_settings.PROMPT_RANK, GLOBAL)
+        rank = self.api.settings.get(core_settings.PROMPT_RANK)
         with self.api.span(span_name("rank", cls), candidates=len(entries)):
             cands = [candidate(e) for e in entries]
             ranked = rank(query, cands, limit) if rank is not None else [c for c in cands if c.label.startswith(query)]
@@ -496,7 +494,7 @@ class FindAndPick:
                   dispatch: bool = False) -> Any:
         """What ``findandpick`` does (see its doc). With ``dispatch`` (the
         ``findandpick`` command), a picker with a command of its own is
-        opened by running that command as a chosen run, so its Agent Scope
+        opened by running that command as a chosen run, so its Agent Permission
         is checked as if it had been run by name."""
         api = self.api
         check_query(query)
@@ -525,7 +523,7 @@ class FindAndPick:
             return None
         if not picker:
             choices = [Candidate(short_name(c), c, c.description) for c in await self.available(ctx, cwd or None)]
-            cls = await ctx.prompt.choose("Picker: ", choices, answerer=api.agent_scopes.answerer())
+            cls = await ctx.prompt.choose("Picker: ", choices, answerer=api.agent_permissions.answerer())
             if not isinstance(cls, type):
                 return None
         else:

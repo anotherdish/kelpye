@@ -1,4 +1,4 @@
-"""kelpye's shipped defaults, run by ``api.system_init()`` (ADR 0017).
+"""kelpye's shipped defaults, run by ``api.system_init()``.
 
 Your init.py calls api.system_init() on its first line; delete that line to
 start from a bare core. Anything init.py sets afterwards wins, and
@@ -11,7 +11,8 @@ one, set it again in init.py, e.g. ``api.enable(EvilPlugin, escape_keys="jj")``.
 
 from __future__ import annotations
 
-from kelpye.interfaces.core_settings import AGENT_SCOPES
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
+from kelpye.interfaces.plugins.bufferline import BINDINGS as BUFFERLINE_BINDINGS
 from kelpye.interfaces.plugins.evil import NORMAL, VISUAL
 from kelpye.interfaces.plugins.repl import BINDINGS as REPL_BINDINGS
 from kelpye.interfaces.plugins.terminal import BINDINGS as TERMINAL_BINDINGS
@@ -19,8 +20,9 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer_type import SPECIAL
 from kelpye.interfaces.ui.keymap import KeyBind, KeyPrefix
 from kelpye_core_plugins import (
-    AgentScopesPicker,
+    AgentPermissionsPicker,
     AgentPlugin,
+    BufferlinePlugin,
     BuffersPicker,
     CommandsPicker,
     CompletionPlugin,
@@ -116,7 +118,7 @@ def activate(api: UserApi) -> None:
     api.configure(SettingsPicker, keys={})
     api.configure(MarksPicker, keys={"normal": {"d d": "delete"}})
     api.configure(RegistersPicker, keys={"normal": {"d d": "clear"}})
-    api.configure(AgentScopesPicker, keys={})
+    api.configure(AgentPermissionsPicker, keys={})
     # Keys of a Buffer of exported results (C-q).
     api.configure(ExportKeys, keys={"*": {"RET": "goto"}, "normal": {"g f": "goto"}})
     # The Python Console (*python*) and eval commands. The Console is a repl Buffer in the
@@ -139,7 +141,7 @@ def activate(api: UserApi) -> None:
     )
     # Terminals (SPC o t): every key goes to the program except C-g and C-\ (C-\ C-n: copy mode,
     # evil's normal state over the scrollback; i, a or q: back). Any of these can be set per Host
-    # with api.at(ScopeRef(ScopeKind.HOST, "<host>")).values.set(...).
+    # or directory with api.at(directory("<host>")).values.set(...).
     api.enable(
         TerminalPlugin,
         shell=(),                        # the shell's argv; () for the Host's login shell
@@ -150,24 +152,34 @@ def activate(api: UserApi) -> None:
         scrollback_lines=10_000,         # lines kept above the screen
         agent_output_max=20_000,         # characters of output agent-terminal-run returns
     )
+    # A row of tabs, one per listed Buffer, across the top of each window. next-buffer and
+    # previous-buffer (] b, [ b, SPC b n, SPC b p, :bn) follow its order; click a tab to show it,
+    # middle-click to close it. bufferline-toggle hides it for this window until restart.
+    api.enable(
+        BufferlinePlugin,
+        scope="global",                  # every window shares one order of tabs (the only choice for now)
+        insert="end",                    # a new Buffer's tab: end, or after-current (after the active tab)
+        filter=None,                     # code only: a function of a Buffer, True to give it a tab; None: all listed
+        auto_hide=False,                 # hide the bar while there is at most one tab
+    )
 
-    # What Agent Sessions may do (runtime/agent_scopes.py, findandpick picker=agent-scopes).
-    # Every Command and Agent Tool is a Scope named by its own name. A key is a Scope name, a
+    # What Agent Sessions may do (runtime/agent_permissions.py, findandpick picker=agent-permissions).
+    # Every Command and Agent Tool is a Permission named by its own name. A key is a Permission name, a
     # prefix ending in *, or *; an exact name beats any prefix and the longest prefix wins.
     #   allow:  runs. Listed here: what only changes kelpye's own Buffers, Views, Selections and
     #           prompts, reads kelpye's state, or finds in the project (the pickers). Dispatchers (execute-command, evil-ex, the
     #           commands and keymaps pickers, evil-repeat) are allowed because each Command
-    #           they run is checked as its own Scope: an agent's :w is checked as save-buffer.
+    #           they run is checked as its own Permission: an agent's :w is checked as save-buffer.
     #   prompt: asks you each time: no, once, or for this session. Everything not listed,
     #           including what reaches outside kelpye: files, the clipboard, Python, other
     #           processes, the configuration, exiting.
     #   deny:   refused, and denied Agent Tools aren't offered to agents at all.
-    # Change single entries in init.py, e.g. api.values.update(AGENT_SCOPES, {"save-buffer": "allow"}).
-    api.values.update(AGENT_SCOPES, {
+    # Change single entries in init.py, e.g. api.values.update(AGENT_PERMISSIONS, {"save-buffer": "allow"}).
+    api.values.update(AGENT_PERMISSIONS, {
         "*": "prompt",
         "agent-attach": "prompt",                # an agent attaching asks you yes or no
         # agent: the bundled Agent Tools. Reading kelpye's state, and the two transports, whose
-        # Commands are checked as their own Scopes. agent-read-clipboard reads your system
+        # Commands are checked as their own Permissions. agent-read-clipboard reads your system
         # clipboard: prompt.
         "agent-get-state": "allow",
         "agent-get-screen": "allow",
@@ -279,7 +291,7 @@ def activate(api: UserApi) -> None:
         # findandpick picker=<name> runs the picker's own command, so the same policy applies.
         "findandpick": "allow",
         "findandpick-action": "allow",
-        "findandpick-agent-scopes": "allow",     # only your typing picks in it
+        "findandpick-agent-permissions": "allow",     # only your typing picks in it
         "findandpick-buffers": "allow",
         "findandpick-commands": "allow",         # the Command picked is checked itself
         "findandpick-keymaps": "allow",          # the Command picked is checked itself
@@ -307,6 +319,14 @@ def activate(api: UserApi) -> None:
         "terminal-copy-mode": "allow",
         "terminal-mode": "allow",
         "terminal-read-only": "allow",
+        # bufferline: reading and moving between tabs and hiding the bar only change Views and
+        # the Plugin's order. Prompt: the close commands (by "*"; they can drop unsaved changes).
+        "agent-bufferline-list": "allow",
+        "bufferline-goto": "allow",
+        "bufferline-move-left": "allow",
+        "bufferline-move-right": "allow",
+        "bufferline-pick": "allow",
+        "bufferline-toggle": "allow",
     })
 
     # Which-key shows each command's label or the first line of its doc,
@@ -320,6 +340,8 @@ def activate(api: UserApi) -> None:
         KeyPrefix("SPC q", "quit"),
         KeyPrefix("SPC e", "eval"),
         KeyPrefix("SPC o", "open"),
+        KeyPrefix("]", "next"),
+        KeyPrefix("[", "previous"),
         KeyBind("SPC SPC", "execute-command"),
         KeyBind("SPC :", "execute-command"),
         KeyBind("SPC f f", "findandpick-files"),
@@ -364,6 +386,8 @@ def activate(api: UserApi) -> None:
         KeyBind("[ q", "findandpick-previous-result"),
         *(KeyBind(keys, command) for keys, command in REPL_BINDINGS.items()),  # SPC e e/r/b/l, SPC o p
         *(KeyBind(keys, command) for keys, command in TERMINAL_BINDINGS.items()),  # SPC o t
+        # M-1..M-9 (tab n), ] b / [ b, SPC b j (pick by letter), SPC b < / > (move), SPC b o (close others)
+        *(KeyBind(k, t) if isinstance(t, str) else KeyBind(k, *t) for k, t in BUFFERLINE_BINDINGS.items()),
     )
     for state in (NORMAL, VISUAL):
         api.state_keymap(state).bind(*leader)

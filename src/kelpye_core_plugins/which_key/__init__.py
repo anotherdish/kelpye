@@ -9,11 +9,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any, ClassVar
 
-from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 
-GLOBAL = (USER, DEFAULT)
 
 
 def _positive(value: Any) -> float:
@@ -23,9 +21,9 @@ def _positive(value: Any) -> float:
 
 
 DELAY: Setting[float] = Setting("which-key.delay", float, 0.4, "Seconds of pause in a key sequence before the "
-                                "list of next keys appears.", workspace="always", validate=_positive)
+                                "list of next keys appears.", read_at="global", validate=_positive)
 MAX_HEIGHT: Setting[int] = Setting("which-key.max_height", int, 12, "The most rows the list shows.",
-                                   workspace="always")
+                                   read_at="global")
 
 
 def render(choices: Any, max_rows: int) -> str:
@@ -83,7 +81,7 @@ class WhichKeyPlugin(Plugin):
                 api.buffers.close(b)  # closes its float too
 
         async def show_later(view_id: Any, generation: int) -> None:
-            await asyncio.sleep(api.settings.get(DELAY, GLOBAL))
+            await asyncio.sleep(api.settings.get(DELAY))
             if generation != state["generation"]:
                 return
             view = api.view(view_id)
@@ -93,7 +91,7 @@ class WhichKeyPlugin(Plugin):
             with api.span("which-key.render") as span:
                 desc = client.keyboard.describe()
                 span.set("choices", len(desc.choices))
-                rows = max(api.settings.get(MAX_HEIGHT, GLOBAL), 2)
+                rows = max(api.settings.get(MAX_HEIGHT), 2)
                 body = render(desc.choices, rows)
             if not body:
                 return

@@ -6,17 +6,18 @@ exists.
 
 - The screen is the Client's size (at most ``MAX_COLS`` by ``MAX_ROWS``)
   minus one Echo Area row.
-- A View in the tree has a mode line as its last row. Side-by-side
-  children of a SPLIT_H Container are separated by one-column separators;
-  children above one another are separated by their mode lines.
+- A View in the tree has a mode line as its last row, unless
+  ``ui.show_mode_line`` is off. Side-by-side children of a SPLIT_H
+  Container are separated by one-column separators; children above one
+  another are separated by their mode lines.
 - ``Cells`` sizes come first, then ``Share`` weights; Shares shrink first.
 - A TABBED Container has one row of tabs and a STACKED one a title row per
   child, above the focused child, which is the only one shown.
 - A View showing a Terminal has no gutter: the screen fills its text area.
 - Header rows are drawn by the core at the top of a View, outside its text
-  and Embeds: the owner label of a Floating View, the Pass-through row,
-  and a Browser's address row. (A tree View shows its label at the start
-  of its mode line instead.)
+  and Embeds: the owner label of a View without a mode line, the
+  Pass-through row, and a Browser's address row. (A tree View with a mode
+  line shows its label at the start of it instead.)
 - Floats are as large as their content (gutter and header rows included)
   up to their maxima and the screen, or as large as allowed with an Embed
   set; an axis with a fixed size (cells, or a fraction of the anchor's
@@ -86,7 +87,7 @@ class Geometry:
 
 
 def tab_width(view: ViewImpl) -> int:
-    return view.core.settings.get(core_settings.TAB_WIDTH, view.scope)
+    return view.core.settings.get(core_settings.TAB_WIDTH, view)
 
 
 def joins_emoji(view: ViewImpl) -> bool:
@@ -210,10 +211,15 @@ def label_text(view: ViewImpl) -> str:
     return sanitize(" " + " ".join(labels) + " ") if labels else ""
 
 
+def has_mode_line(view: ViewImpl, *, is_float: bool) -> bool:
+    """Floats never have one; a tree View unless ``ui.show_mode_line`` is off."""
+    return not is_float and view.core.settings.get(core_settings.SHOW_MODE_LINE, view)
+
+
 def headers_of(view: ViewImpl, *, is_float: bool) -> tuple[str, ...]:
     out: list[str] = []
-    if is_float and labels_of(view):
-        out.append(LABEL)
+    if not has_mode_line(view, is_float=is_float) and labels_of(view):
+        out.append(LABEL)  # where else the mode line would show it
     passing = view.client.keyboard.passing_through
     if passing is not None and passing.view == view.id:
         out.append(PASS_THROUGH)
@@ -270,7 +276,7 @@ def clamp_gutter(wanted: int, width: int) -> int:
 
 def _box(view: ViewImpl, area: Rect, *, is_float: bool) -> ViewBox:
     headers = headers_of(view, is_float=is_float)
-    mode_line = not is_float and area.height > 0
+    mode_line = area.height > 0 and has_mode_line(view, is_float=is_float)
     top = min(len(headers), area.height)
     bottom = 1 if mode_line else 0
     text_h = max(area.height - top - bottom, 0)

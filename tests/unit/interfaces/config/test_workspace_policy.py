@@ -1,5 +1,5 @@
 """Interface contract for WorkspacePolicy, code-only Settings and Workspace
-Trust (config/settings.py, hosts/workspace.py, ADR 0005, ADR 0006).
+Trust (config/settings.py, hosts/workspace.py).
 
 A Workspace's ``.kelpye/settings.toml`` is untrusted data from a repository.
 Assumed file format: one dotted Setting name per key, e.g. ``"t.trusted" = 2``.
@@ -13,9 +13,11 @@ from typing import ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.scope import directory
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.runtime.events import SettingChanged, WorkspaceOpened
+from kelpye.interfaces.core_settings import WORKSPACE_MARKERS
+from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.runtime.events import ConfigFileLoaded, SettingChanged
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
@@ -23,12 +25,13 @@ from tests.unit.interfaces.harness import async_test, core, file, logged, worksp
 
 pytestmark = pytest.mark.security
 
-TRUSTED = Setting("t.trusted", int, 1, "Default policy.")
-ALWAYS = Setting("t.always", int, 1, "Harmless.", workspace="always")
-NEVER = Setting("t.never", int, 1, "User only.", workspace="never")
-CODE = Setting("t.code", int, 1, "Code only.", workspace="always", code_only=True)
+TRUSTED = Setting("t.trusted", int, 1, "Default policy.", read_at="buffer")
+ALWAYS = Setting("t.always", int, 1, "Harmless.", read_at="buffer", workspace="always")
+NEVER = Setting("t.never", int, 1, "User only.", read_at="buffer", workspace="never")
+CODE = Setting("t.code", int, 1, "Code only.", read_at="buffer", workspace="always", code_only=True)
+GLOBAL_ONLY = Setting("t.global", int, 1, "Read globally.", read_at="global")
 
-TOML = '"t.trusted" = 2\n"t.always" = 2\n"t.never" = 2\n"t.code" = 2\n'
+TOML = '"t.trusted" = 2\n"t.always" = 2\n"t.never" = 2\n"t.code" = 2\n"t.global" = 2\n'
 
 
 class Ext(Extension):
@@ -43,7 +46,7 @@ class Ext(Extension):
 
 
 def declare(api: UserApi) -> None:
-    for s in (TRUSTED, ALWAYS, NEVER, CODE):
+    for s in (TRUSTED, ALWAYS, NEVER, CODE, GLOBAL_ONLY):
         api.declare_setting(s)
     api.register_extension(Ext)
 
@@ -66,19 +69,19 @@ async def test_untrusted_workspace_values_are_ignored_and_pending(tmp_path: Path
     async with core(declare, attach=False) as (api, _):
         b = await open_in_workspace(api, tmp_path)
         assert not api.workspaces.is_trusted(b.workspace)  # type: ignore[arg-type]
-        r = api.settings.resolve(TRUSTED, b.scope)
+        r = api.settings.resolve(TRUSTED, b)
         assert r.value == 1
         assert [i.value for i in r.ignored] == [2]
-        [opened] = [rec.event for rec in logged(api, WorkspaceOpened)]
-        assert "t.trusted" in opened.pending
-        assert "t.always" not in opened.pending
+        [loaded] = [rec.event for rec in logged(api, ConfigFileLoaded) if rec.event.workspace == b.workspace]
+        assert "t.trusted" in loaded.pending
+        assert "t.always" not in loaded.pending
 
 
 @async_test
 async def test_always_policy_applies_untrusted(tmp_path: Path) -> None:
     async with core(declare, attach=False) as (api, _):
         b = await open_in_workspace(api, tmp_path)
-        assert api.settings.get(ALWAYS, b.scope) == 2
+        assert api.settings.get(ALWAYS, b) == 2
 
 
 @async_test
@@ -88,7 +91,7 @@ async def test_trust_activates_pending_values_and_publishes_setting_changed(tmp_
         assert b.workspace is not None
         api.workspaces.trust(b.workspace, True)
         assert api.workspaces.is_trusted(b.workspace)
-        assert api.settings.get(TRUSTED, b.scope) == 2
+        assert api.settings.get(TRUSTED, b) == 2
         assert any(r.event.setting == TRUSTED for r in logged(api, SettingChanged))
 
 
@@ -99,7 +102,7 @@ async def test_revoking_trust_deactivates_values(tmp_path: Path) -> None:
         assert b.workspace is not None
         api.workspaces.trust(b.workspace, True)
         api.workspaces.trust(b.workspace, False)
-        assert api.settings.get(TRUSTED, b.scope) == 1
+        assert api.settings.get(TRUSTED, b) == 1
 
 
 @async_test
@@ -108,7 +111,7 @@ async def test_never_policy_ignored_even_when_trusted(tmp_path: Path) -> None:
         b = await open_in_workspace(api, tmp_path)
         assert b.workspace is not None
         api.workspaces.trust(b.workspace, True)
-        r = api.settings.resolve(NEVER, b.scope)
+        r = api.settings.resolve(NEVER, b)
         assert r.value == 1
         assert [i.value for i in r.ignored] == [2]
 
@@ -119,7 +122,18 @@ async def test_code_only_never_taken_from_config(tmp_path: Path) -> None:
         b = await open_in_workspace(api, tmp_path)
         assert b.workspace is not None
         api.workspaces.trust(b.workspace, True)
-        r = api.settings.resolve(CODE, b.scope)
+        r = api.settings.resolve(CODE, b)
+        assert r.value == 1
+        assert [i.value for i in r.ignored] == [2]
+
+
+@async_test
+async def test_globally_read_setting_never_taken_from_a_directory_file(tmp_path: Path) -> None:
+    async with core(declare, attach=False) as (api, _):
+        b = await open_in_workspace(api, tmp_path)
+        assert b.workspace is not None
+        api.workspaces.trust(b.workspace, True)
+        r = api.settings.resolve(GLOBAL_ONLY, b)
         assert r.value == 1
         assert [i.value for i in r.ignored] == [2]
 
@@ -128,14 +142,14 @@ async def test_code_only_never_taken_from_config(tmp_path: Path) -> None:
 async def test_code_only_settable_from_python() -> None:
     async with core(declare, attach=False) as (api, _):
         api.values.set(CODE, 3)
-        assert api.settings.get(CODE, (USER, DEFAULT)) == 3
+        assert api.settings.get(CODE) == 3
 
 
 @async_test
 async def test_untrusted_workspace_can_turn_an_extension_off(tmp_path: Path) -> None:
     async with core(declare, attach=False) as (api, _):
         b = await open_in_workspace(api, tmp_path, '"ext.enabled" = false\n')
-        assert api.settings.get(enabled(api), b.scope) is False
+        assert api.settings.get(enabled(api), b) is False
 
 
 @async_test
@@ -143,7 +157,7 @@ async def test_untrusted_workspace_cannot_turn_an_extension_on(tmp_path: Path) -
     async with core(declare, attach=False) as (api, _):
         api.values.set(enabled(api), False)
         b = await open_in_workspace(api, tmp_path, '"ext.enabled" = true\n')
-        r = api.settings.resolve(enabled(api), b.scope)
+        r = api.settings.resolve(enabled(api), b)
         assert r.value is False
         assert [i.value for i in r.ignored] == [True]
 
@@ -152,9 +166,61 @@ async def test_untrusted_workspace_cannot_turn_an_extension_on(tmp_path: Path) -
 async def test_extension_config_fields_follow_trusted_policy(tmp_path: Path) -> None:
     async with core(declare, attach=False) as (api, _):
         level = api.settings.find("ext.level")
-        assert level is not None and level.workspace == "trusted"
+        assert level is not None and (level.workspace, level.read_at) == (None, "view")  # None: "trusted"
         b = await open_in_workspace(api, tmp_path, '"ext.level" = 5\n')
-        assert api.settings.get(level, b.scope) == 0
+        assert api.settings.get(level, b) == 0
+
+
+def git_markers(api: UserApi) -> None:
+    declare(api)
+    api.values.set(WORKSPACE_MARKERS, (".git",))
+
+
+def config_file(directory: Path, toml: str) -> None:
+    (directory / ".kelpye").mkdir(parents=True, exist_ok=True)
+    (directory / ".kelpye" / "settings.toml").write_text(toml, encoding="utf-8")
+
+
+@async_test
+async def test_a_directory_file_takes_the_trust_of_its_nearest_workspace(tmp_path: Path) -> None:
+    """A directory's Workspace is its nearest ancestor holding a marker;
+    that Workspace's trust covers the directory's own config file."""
+    root = workspace(tmp_path)
+    config_file(root / "sub", '"t.trusted" = 3\n')
+    async with core(git_markers, attach=False) as (api, _):
+        b = await api.buffers.open(file(tmp_path, "ws/sub/a.txt"))
+        assert b.workspace is not None and Path(b.workspace.root.path) == root
+        assert api.settings.get(TRUSTED, b) == 1
+        api.workspaces.trust(b.workspace, True)
+        r = api.settings.resolve(TRUSTED, b)
+        assert (r.value, r.provenance.scope) == (3, directory(LOCAL, str(root / "sub")))
+
+
+@async_test
+async def test_a_directory_file_outside_any_workspace_is_untrusted(tmp_path: Path) -> None:
+    config_file(tmp_path / "loose", '"t.trusted" = 3\n"t.always" = 4\n')
+    async with core(git_markers, attach=False) as (api, _):
+        b = await api.buffers.open(file(tmp_path, "loose/a.txt"))
+        assert b.workspace is None
+        r = api.settings.resolve(TRUSTED, b)
+        assert r.value == 1 and [i.value for i in r.ignored] == [3]
+        assert api.settings.get(ALWAYS, b) == 4
+
+
+@async_test
+async def test_an_explicitly_opened_workspace_without_markers_can_be_trusted(tmp_path: Path) -> None:
+    """A directory opened explicitly as a Workspace is its subtree's
+    Workspace even with no marker, so trusting it applies its config."""
+    plain = tmp_path / "plain"
+    config_file(plain, '"t.trusted" = 3\n')
+    async with core(git_markers, attach=False) as (api, _):
+        ws = await api.workspaces.open(Location.parse(plain.as_uri()))
+        b = await api.buffers.open(file(tmp_path, "plain/a.txt"))
+        assert b.workspace == ws
+        assert api.settings.get(TRUSTED, b) == 1
+        api.workspaces.trust(ws, True)
+        r = api.settings.resolve(TRUSTED, b)
+        assert (r.value, r.provenance.scope) == (3, directory(LOCAL, str(plain)))
 
 
 @async_test
@@ -167,4 +233,4 @@ async def test_trust_not_persisted_without_config_dir(tmp_path: Path) -> None:
         b = await open_in_workspace(api, tmp_path)
         assert b.workspace is not None
         assert not api.workspaces.is_trusted(b.workspace)
-        assert api.settings.get(TRUSTED, b.scope) == 1
+        assert api.settings.get(TRUSTED, b) == 1

@@ -36,7 +36,7 @@ def test_rejects_invalid_labels(label: str) -> None:
 
 
 def test_scope_is_a_type_scope_named_after_it() -> None:
-    assert PYTHON.scope == ScopeRef(ScopeKind.TYPE, "python")
+    assert PYTHON.scope == ScopeRef(ScopeKind.BUFFER_TYPE, "python")
 
 
 def test_lineage_is_the_type_then_its_ancestors() -> None:

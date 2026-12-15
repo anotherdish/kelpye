@@ -91,6 +91,11 @@ class Buffer(Protocol):
         ...
 
     @property
+    def listed(self) -> bool:
+        """Whether ``Buffers.all()`` lists it, as given to ``Buffers.create``. Fixed for its life."""
+        ...
+
+    @property
     def owner(self) -> str | None:
         """The owner whose code created it with ``Buffers.create``. None
         for a Buffer loaded by ``Buffers.open``, and for the ``*scratch*``
@@ -105,7 +110,20 @@ class Buffer(Protocol):
 
     @property
     def workspace(self) -> Workspace | None:
-        """The open Workspace with the deepest root containing ``location``."""
+        """The open Workspace with the deepest root containing ``directory``.
+        Only Workspaces already open count: ``Buffers.open`` discovers one,
+        ``Buffers.create`` and ``Buffers.set_directory`` don't.
+        """
+        ...
+
+    @property
+    def directory(self) -> Location:
+        """The directory this Buffer belongs to, which gives its DIRECTORY
+        Scopes and Workspace: ``location``'s parent for a file Buffer;
+        otherwise the ``directory`` given to ``Buffers.create``, else the
+        local Host's ``home``, or whatever ``Buffers.set_directory`` set
+        since.
+        """
         ...
 
     @property
@@ -115,8 +133,9 @@ class Buffer(Protocol):
 
     @property
     def scope(self) -> ScopePath:
-        """``(buffer, [workspace], [host], *type lineage, USER, DEFAULT)``.
-        HOST is present whenever ``location`` is set; the type Scopes are
+        """``(buffer, *directories, *type lineage, GLOBAL)``. The DIRECTORY
+        Scopes are ``directory``'s and every ancestor's, innermost first,
+        ending at its Host's root; the BUFFER_TYPE Scopes are
         ``type.lineage``'s."""
         ...
 
@@ -266,11 +285,15 @@ class Buffers(Protocol):
 
     def create(
         self, name: str, *, type: BufferType = TEXT, text: str = "", listed: bool = True,
-        read_only: bool = False,
+        read_only: bool = False, directory: Location | None = None,
     ) -> Buffer:
-        """Create a Buffer of ``type`` with no Location. If the name is
-        taken, a suffix like ``<2>`` is added. Raises ValueError if ``type``
-        isn't registered, and PermissionError for an owned type
+        """Create a Buffer of ``type`` with no Location, belonging to
+        ``directory`` (default: the local Host's ``home``; see
+        ``Buffer.directory``). No Workspace is discovered and no directory
+        config file is read for it (see ``Buffer.workspace`` and
+        ``hosts/workspace.py``); values already loaded for its directories
+        apply. If the name is taken, a suffix like ``<2>`` is added. Raises
+        ValueError if ``type`` isn't registered, and PermissionError for an owned type
         (``BufferType.owned``) that neither the running owner's Plugin nor
         the core registered.
 
@@ -299,8 +322,9 @@ class Buffers(Protocol):
         - Undecodable content opens read-only with ``codec=None``, its bytes
           decoded with U+FFFD for each invalid sequence. Such a Buffer can't
           be saved in place (see ``save``), so the file is never mangled.
-        - Workspace discovery, choosing the Buffer Type and Activation Rules
-          run before ``open`` returns.
+        - Workspace discovery, reading the directory config files not read
+          yet (``ConfigFileLoaded``), choosing the Buffer Type and
+          Activation Rules run before ``open`` returns.
         """
         ...
 
@@ -320,7 +344,10 @@ class Buffers(Protocol):
 
         ``to`` saves under a new Location ("write file"). The Buffer moves
         there, its Buffer Type is chosen again unless it was set explicitly,
-        and Activation Rules run again.
+        and Activation Rules run again. If that changes its ``directory``,
+        its Scope path and Workspace change with it (a Workspace is
+        discovered and config files read as by ``open``) and
+        ``BufferDirectoryChanged`` is published.
 
         Raises WriteConflict; ValueError if there is no Location, if
         ``codec`` is None and ``to`` isn't given (undecodable content), or
@@ -385,6 +412,23 @@ class Buffers(Protocol):
         """
         ...
 
+    def set_directory(self, buffer: Buffer, directory: Location) -> None:
+        """Move a Buffer without a Location to ``directory``, e.g. a
+        terminal following its shell's cwd. Its Scope path, Workspace (an
+        open one only; see ``Buffer.workspace``) and resolved Settings
+        change, but no config file is read (``hosts/workspace.py``); values
+        already loaded for its directories apply. Activation Rules are
+        checked again, Extensions whose Config changed are rebuilt, and
+        ``BufferDirectoryChanged`` is published.
+        Setting the current directory does nothing.
+
+        Raises ValueError for a Buffer with a Location or a ``directory`` on
+        another Host than the current one (a Buffer never changes Host),
+        and PermissionError unless the caller owns the Buffer
+        (``Buffer.owner``).
+        """
+        ...
+
     def guard_close(self, buffer: Buffer, check: Callable[[Buffer], Awaitable[str | None]]) -> None:
         """Give a reason to ask before ``buffer`` closes: ``check`` returns
         one line for the user ("sleep is running"), or None when closing
@@ -413,8 +457,10 @@ class Buffers(Protocol):
         the calling command's job.
 
         Every View in the tree showing it switches to the most recently
-        shown other Buffer, or to a new ``*scratch*`` Buffer if there is
-        none. Floating Views showing it close. Closing a closed Buffer
+        shown other listed Buffer, or to a new ``*scratch*`` Buffer if
+        there is none, publishing ``ViewSwitched``; a dedicated one
+        (``ui.dedicated``) closes instead, unless it is the last focusable
+        View in its tree. Floating Views showing it close. Closing a closed Buffer
         does nothing.
         """
         ...

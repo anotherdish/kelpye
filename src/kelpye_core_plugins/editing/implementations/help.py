@@ -1,4 +1,4 @@
-"""``M-x`` and the describe commands (ADR 0016): what a key, a command or a
+"""``M-x`` and the describe commands: what a key, a command or a
 Setting does and where it came from, for people and agents alike.
 """
 
@@ -6,13 +6,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated, Any
 
-from kelpye.interfaces.config.scope import DEFAULT, USER, Provenance, ScopeKind, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
+from kelpye.interfaces.config.settings import Resolved
 from kelpye.interfaces.core_settings import INITIAL_KEY_STATE
 from kelpye.interfaces.runtime.command import Ask, CommandContext, command
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.keymap import Bound, KeySequence, Prefix, format_keys, parse_keys
 from kelpye.interfaces.ui.prompt import Candidate
-from kelpye.interfaces.ui.view import Direction
+from kelpye.interfaces.ui.view import Direction, View
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
@@ -24,9 +25,21 @@ def _summary(doc: str) -> str:
     return doc.strip().split("\n", 1)[0] if doc else ""
 
 
-def scope_name(ref: ScopeRef) -> str:
-    """``user scope``, or ``python type`` for a Buffer Type's Scope."""
-    return f"{ref.key} type" if ref.kind is ScopeKind.TYPE else f"{ref.kind.name.lower()} scope"
+def scope_name(ref: ScopeRef | None) -> str:
+    """``global scope``, ``python type`` for a Buffer Type's Scope,
+    ``directory /src`` for a directory's, or ``default`` for a declared default."""
+    if ref is None:
+        return "default"
+    if ref.kind is ScopeKind.BUFFER_TYPE:
+        return f"{ref.key} type"
+    if ref.kind is ScopeKind.DIRECTORY:
+        return f"directory {ref.key}"
+    return f"{ref.kind.name.lower()} scope"
+
+
+def first_at(r: Resolved[Any], scopes: set[ScopeRef]) -> Resolved[Any] | None:
+    """The first of ``r`` and what it shadows set at one of ``scopes``."""
+    return next((x for x in (r, *r.shadowed) if x.provenance.scope in scopes), None)
 
 
 def origin(p: Provenance) -> str:
@@ -51,6 +64,15 @@ def describe_bound(bound: Bound) -> str:
     return f"{bound.command}({args}) — " + ", ".join(parts) + (f": {what}" if what else "")
 
 
+def target_view(ctx: CommandContext) -> View:
+    """The View a dispatcher's Command runs at, and where its availability is
+    judged: the run's View, never the prompt View (runtime/command.py)."""
+    target = ctx.view
+    if target.prompt:
+        target = next(iter(ctx.layout.views()), target)
+    return target
+
+
 def register(api: PluginApi) -> None:
     help_buffer: list[Any] = []
 
@@ -70,15 +92,19 @@ def register(api: PluginApi) -> None:
             return
         ctx.layout.open(b, beside=ctx.view, side=Direction.DOWN, focus=False)
 
-    def command_candidates() -> list[Candidate[str]]:
-        return [Candidate(s.name, s.name, _summary(s.doc)) for s in sorted(api.commands.all(), key=lambda s: s.name)]
+    def command_candidates(at: View | None = None) -> list[Candidate[str]]:
+        """Every Command, or with ``at`` those available there (``Commands.unavailable``)."""
+        return [Candidate(s.name, s.name, _summary(s.doc)) for s in sorted(api.commands.all(), key=lambda s: s.name)
+                if at is None or api.commands.unavailable(s.name, at) is None]
 
     async def choose_command(ctx: CommandContext, label: str) -> str:
         return await ctx.prompt.choose(label, command_candidates())
 
     async def pick_command(ctx: CommandContext, label: str) -> str:
-        """``choose_command`` for a dispatcher: answered only by the run's source (runtime/agent_scopes.py)."""
-        return await ctx.prompt.choose(label, command_candidates(), answerer=api.agent_scopes.answerer())
+        """The Commands available at the run's target View, for a dispatcher: answered
+        only by the run's source (runtime/agent_permissions.py)."""
+        return await ctx.prompt.choose(label, command_candidates(target_view(ctx)),
+                                       answerer=api.agent_permissions.answerer())
 
     async def read_key_sequence(ctx: CommandContext, label: str) -> str:
         ctx.message(label)
@@ -87,7 +113,7 @@ def register(api: PluginApi) -> None:
         while True:
             key = await kb.read_key()
             keys = (*keys, key.chord)
-            r = api.keys.resolve(keys, ctx.view.scope, ctx.view.key_state)
+            r = api.keys.resolve(keys, ctx.view, ctx.view.key_state)
             if not isinstance(r, Prefix) or len(keys) >= 8:
                 return format_keys(keys)
 
@@ -100,10 +126,7 @@ def register(api: PluginApi) -> None:
     @command("execute-command", label="run command")
     async def execute_command(ctx: CommandContext, name: Annotated[str, Ask("M-x ", using=pick_command)]) -> None:
         """Run the command ``name``; its own arguments are asked for as it runs."""
-        target = ctx.view
-        if target.prompt:
-            target = next(iter(ctx.layout.views()), target)
-        await api.commands.run(name, view=target, chosen=True)
+        await api.commands.run(name, view=target_view(ctx), chosen=True)
 
     @command("describe-key", label="describe key")
     def describe_key(ctx: CommandContext, keys: Annotated[str, Ask("Describe key: ", using=read_key_sequence)]) -> str:
@@ -114,7 +137,7 @@ def register(api: PluginApi) -> None:
         if bound is None and len(seq) == 1 and seq[0].printable:
             bound = desc.default
         if bound is None:
-            r = api.keys.resolve(seq, ctx.view.scope, ctx.view.key_state)
+            r = api.keys.resolve(seq, ctx.view, ctx.view.key_state)
             bound = r if isinstance(r, Bound) else None
         if bound is None:
             line = f"{keys} is undefined here"
@@ -134,8 +157,11 @@ def register(api: PluginApi) -> None:
         label = f" ({spec.label})" if spec.label else ""
         where = spec.defined_at
         defined = f"\nDefined at {where}" if where else ""
-        body = (f"{name}{label}\n\nProvided by {spec.provenance.source}.{shadows}{defined}\nKeys here: {keys}\n\n"
-                f"{spec.doc or 'Not documented.'}\n")
+        why = api.commands.unavailable(name, target_view(ctx))
+        applies = (f"\nApplies to: {', '.join(t.name for t in spec.applies_to)}" if spec.applies_to else "")
+        unavailable = f"\nUnavailable here: {why.rule}, from {origin(why.provenance)}" if why is not None else ""
+        body = (f"{name}{label}\n\nProvided by {spec.provenance.source}.{shadows}{defined}{applies}{unavailable}\n"
+                f"Keys here: {keys}\n\n{spec.doc or 'Not documented.'}\n")
         show_help(ctx, body)
         return body
 
@@ -145,7 +171,7 @@ def register(api: PluginApi) -> None:
         setting = api.settings.find(name)
         if setting is None:
             raise ValueError(f"no setting {name!r}")
-        r = api.settings.resolve(setting, ctx.view.scope)
+        r = api.settings.resolve(setting, ctx.view)
         lines = [name, "", f"Value: {r.value!r}", f"Set by: {origin(r.provenance)}"]
         if r.keys:  # a Mapping merged entry by entry (SettingValues.update)
             lines += ["Keys:", *(f"  {k!r}: {r.value[k]!r} from {origin(p)}"  # type: ignore[index]
@@ -170,8 +196,7 @@ def register(api: PluginApi) -> None:
         current Buffer has its type, and the keys and Settings set at it. A
         name no Plugin has registered shows what config set for it, waiting."""
         t = api.buffer_types.get(name)
-        scope = t.scope if t is not None else ScopeRef(ScopeKind.TYPE, name)
-        path: ScopePath = (scope, USER, DEFAULT)
+        scope = t.scope if t is not None else ScopeRef(ScopeKind.BUFFER_TYPE, name)
         if t is None:
             lines = [f"{name}: not registered by any Plugin", "", "Waiting for it to be registered:"]
         else:
@@ -187,8 +212,7 @@ def register(api: PluginApi) -> None:
                 chosen = api.buffer_types.chosen(buffer)
                 why = origin(chosen) if chosen is not None else "nothing chose another type"
                 lines.append(f"{buffer.name} is {buffer.type.name}: {why}")
-            path = (*(x.scope for x in t.lineage), USER, DEFAULT)
-            initial = api.settings.get(INITIAL_KEY_STATE, path)
+            initial = api.settings.get(INITIAL_KEY_STATE, t)  # at the type: its lineage, then GLOBAL
             lines += ["", f"Key State a View starts in: {initial.name if initial else 'none'}"]
         lines += ["", "Keys:"]
         infos = api.keys.keymaps(scope)
@@ -203,8 +227,10 @@ def register(api: PluginApi) -> None:
         if not infos:
             lines.append("  none")
         lines += ["", "Settings:"]
-        values = [(setting.name, r) for setting in sorted(api.settings.declared(), key=lambda x: x.name)
-                  if (r := api.settings.resolve(setting, path)).provenance.scope == scope]
+        values = [] if t is None else [
+            (setting.name, r) for setting in sorted(api.settings.declared(), key=lambda x: x.name)
+            if (r := first_at(api.settings.resolve(setting, t), {scope})) is not None  # type: ignore[assignment]
+        ]
         lines += [f"  {n} = {r.value!r}  from {origin(r.provenance)}" for n, r in values] or ["  none"]
         body = "\n".join([*lines, ""])
         show_help(ctx, body)

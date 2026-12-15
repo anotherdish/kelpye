@@ -1,4 +1,4 @@
-"""Events: typed, immutable records of facts that already happened (ADR 0003).
+"""Events: typed, immutable records of facts that already happened.
 
 Every Event class subclasses ``Event``. Subscribing to a class also delivers
 its subclasses. Plugins define their own Events by subclassing these classes
@@ -39,8 +39,10 @@ Delivery (the core's EventBus implements this):
   then ``CommandCompleted`` or ``CommandFailed``.
 - The queue is fully drained after each Client input is handled, before the
   next input is dispatched.
-- ``Commands.run`` returns only after the Events its run published have
-  been delivered to sync callbacks, unless it was called during a drain.
+- ``Commands.run`` starts a run from code not nested in another only after
+  the Events already queued have been delivered to sync callbacks, and returns
+  only after the Events its run published have been delivered, unless it
+  was called during a drain.
 - While a secret prompt is active on a Client (``Prompt.read_text(secret=True)``),
   that Client's input publishes no Events except ``PromptChanged``.
 - Moving Selections because the text was edited doesn't publish
@@ -51,7 +53,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, NewType, Protocol
+from typing import Any, Literal, NewType, Protocol
 
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.buffer_type import BufferType
@@ -62,6 +64,7 @@ from kelpye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.text.undo import Batch
+from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.view import ViewId
 from kelpye.interfaces.hosts.workspace import Workspace
 
@@ -74,8 +77,8 @@ class Event:
     """The base of all Events. Every field must be immutable.
 
     ``scope`` is the subject's Scope path (e.g. ``view.scope`` or
-    ``buffer.scope``). Host Events use ``(host, USER, DEFAULT)``. Global
-    Events use ``(USER, DEFAULT)``.
+    ``buffer.scope``). Host Events use ``(directory(host), GLOBAL)``.
+    Global Events use ``GLOBAL_PATH``.
     """
 
     scope: ScopePath
@@ -236,6 +239,17 @@ class BufferTypeChanged(BufferEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class BufferDirectoryChanged(BufferEvent):
+    """A Buffer's ``directory`` changed: ``Buffers.set_directory``, or
+    ``Buffers.save(to=)`` into another directory. ``scope`` is the new
+    path, so a Subscription at a DIRECTORY Scope it left doesn't get it.
+    """
+
+    directory: Location
+    previous: Location
+
+
+@dataclass(frozen=True, kw_only=True)
 class BufferClosed(BufferEvent):
     pass
 
@@ -258,6 +272,19 @@ class ViewFocused(ViewEvent):
 @dataclass(frozen=True, kw_only=True)
 class ViewClosed(ViewEvent):
     pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class ViewSwitched(ViewEvent):
+    """A View other than a prompt View now shows ``buffer`` instead of
+    ``previous``: ``View.show``, or the switch when ``previous`` closed
+    (``Buffers.close``). ``scope`` is the View's new path. Not published
+    for showing the Buffer already shown, nor for a View's first Buffer
+    (``ViewCreated``).
+    """
+
+    previous: BufferId
+    buffer: BufferId
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -293,6 +320,46 @@ class AppearanceChanged(ViewEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class ClientEvent(Event):
+    """About one attached Client (``Core.attach``); ``scope`` is
+    ``GLOBAL_PATH``. Agent Sessions aren't Clients and publish none."""
+
+    client: ClientId
+
+
+@dataclass(frozen=True, kw_only=True)
+class ClientAttached(ClientEvent):
+    """A Client attached: published once its Layout has its first View,
+    after that View's ``ViewCreated`` and ``ViewFocused``. Sync
+    subscribers run before the first Frame, so one can add to the Layout
+    (e.g. a tab bar) before anything is drawn. ``name`` is
+    ``Hello.client_name``, self-reported.
+    """
+
+    name: str
+
+
+type DetachReason = Literal["closed", "detached", "dropped", "core-closed"]
+"""Why a Client detached (``ClientDetached``):
+
+- ``"closed"``: the Client closed its Session (``Session.close``; over the
+  Wire, its connection ending).
+- ``"detached"``: ``ClientContext.detach``, e.g. ``close-window`` or
+  exiting the editor.
+- ``"dropped"``: the core detached it for a failure (``Exit.error``): it
+  fell too far behind or broke the Wire contract.
+- ``"core-closed"``: ``Core.close``.
+"""
+
+
+@dataclass(frozen=True, kw_only=True)
+class ClientDetached(ClientEvent):
+    """A Client detached, after its Views closed. ``reason`` says why."""
+
+    reason: DetachReason
+
+
+@dataclass(frozen=True, kw_only=True)
 class HostEvent(Event):
     host: HostId
 
@@ -309,19 +376,44 @@ class HostDisconnected(HostEvent):
 
 @dataclass(frozen=True, kw_only=True)
 class WorkspaceOpened(Event):
-    """``pending`` names the Settings this Workspace's config sets that are
-    inactive until the Workspace is trusted.
-    """
+    """``scope`` is the root directory's path. Its config file's values
+    are reported by ``ConfigFileLoaded``."""
 
     workspace: Workspace
+
+
+@dataclass(frozen=True, kw_only=True)
+class ConfigFileLoaded(Event):
+    """A directory's ``.kelpye/settings.toml`` (``file``) was read, or read
+    again after it changed (``hosts/workspace.py``). Its values are at its
+    directory's Scope (``file.parent.parent``); ``scope`` is that
+    directory's path.
+
+    - ``workspace``: the directory's Workspace, whose trust decides
+      ``pending``; None if it has none (``WorkspacePolicy``).
+    - ``pending``: Settings it sets that are inactive until ``workspace``
+      is trusted, or while there is none.
+    - ``ignored``: declared Settings it sets that never apply from a
+      directory file: values that fail validation, and Settings that are
+      ``workspace="never"``, read only globally, ``code_only`` or
+      ``user_only``.
+    - ``unknown``: how many names it sets that no one declares. They are
+      counted, never named, so no text from the file reaches the Event log
+      or an Agent Session's Event Feed; neither does any value.
+    """
+
+    file: Location
+    workspace: Workspace | None
     pending: tuple[str, ...] = ()
+    ignored: tuple[str, ...] = ()
+    unknown: int = 0
 
 
 @dataclass(frozen=True, kw_only=True)
 class SettingChanged(Event):
-    """``scope`` is the path from ``at`` to DEFAULT. Unlike other Events,
+    """``scope`` is the path from ``at`` to GLOBAL. Unlike other Events,
     this one is also delivered to Subscriptions at Scopes *under* ``at``, so a
-    buffer-scoped Extension hears about USER-level changes to the Settings it reads.
+    buffer-scoped Extension hears about GLOBAL changes to the Settings it reads.
     """
 
     setting: Setting[Any]

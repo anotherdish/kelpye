@@ -13,7 +13,6 @@ from typing import ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.plugins.findandpick import (
     Entry,
@@ -36,7 +35,6 @@ from kelpye.interfaces.ui.keymap import KeyState
 INSERT = KeyState("insert")
 NORMAL = KeyState("normal")
 
-GLOBAL = (USER, DEFAULT)
 
 
 @dataclass(frozen=True)
@@ -96,10 +94,12 @@ def test_keys_field_gives_a_frozen_default_per_picker() -> None:
 
 @pytest.mark.security
 @async_test
-async def test_registering_a_picker_declares_its_keys_setting_user_only() -> None:
+async def test_registering_a_picker_declares_its_keys_setting_read_globally() -> None:
+    """Picker Config is read globally, so no directory file sets a Picker's keys."""
     async with core(lambda api: api.enable(FruitPlugin), attach=False) as (api, _):
         setting = api.settings.find("findandpick-fruit.keys")
-        assert setting is not None and setting.workspace == "never" and setting.doc
+        assert setting is not None and setting.read_at == "global" and setting.doc
+        assert FruitPicker.read_at == "global"
         assert api.extension_types(Picker) == [FruitPicker]
 
 
@@ -112,7 +112,7 @@ async def test_configure_sets_a_pickers_keys_by_class() -> None:
     async with core(setup, attach=False) as (api, _):
         setting = api.settings.find("findandpick-fruit.keys")
         assert setting is not None
-        assert api.settings.get(setting, GLOBAL) == {"insert": {"M-p": "peel"}}
+        assert api.settings.get(setting) == {"insert": {"M-p": "peel"}}
 
 
 @async_test
@@ -121,16 +121,16 @@ async def test_attach_binds_keys_as_findandpick_action() -> None:
         v = view(api)
         attachment = api.attach(FruitPicker, v)
         assert isinstance(attachment.extension, FruitPicker)
-        dd = api.keys.resolve(parse_keys("d d"), v.scope, NORMAL)
+        dd = api.keys.resolve(parse_keys("d d"), v, NORMAL)
         assert isinstance(dd, Bound) and (dd.command, dd.args) == ("findandpick-action", (("action", "peel"),))
         assert dd.owner == "fruit/findandpick-fruit"
         for state in (None, INSERT, NORMAL):  # "*" is every state
-            bound = api.keys.resolve(parse_keys("C-o"), v.scope, state)
+            bound = api.keys.resolve(parse_keys("C-o"), v, state)
             assert isinstance(bound, Bound) and bound.args == (("action", "default"),)
-        [d] = [c for c in api.keys.describe((), v.scope, NORMAL) if c.chord == parse_keys("d")[0]]
-        assert d.label is None and d.under == 1  # bindings carry no labels of their own (ADR 0019)
+        [d] = [c for c in api.keys.describe((), v, NORMAL) if c.chord == parse_keys("d")[0]]
+        assert d.label is None and d.under == 1  # bindings carry no labels of their own
         attachment.close()
-        assert api.keys.resolve(parse_keys("C-o"), v.scope, None) != bound
+        assert api.keys.resolve(parse_keys("C-o"), v, None) != bound
 
 
 # --- values and defaults ---------------------------------------------------------------

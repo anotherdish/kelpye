@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from kelpye.implementations.core.owners import Owner
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import USER, Provenance, ScopeKind, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, ScopeRef
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.text.buffer_type import CORE_TYPES, PROMPT, SPECIAL, TEXT, BufferType
 
@@ -85,19 +85,14 @@ class BufferTypesImpl:
         return b.type_provenance if b is buffer else None
 
     def for_location(self, location: Location) -> tuple[BufferType, Provenance | None]:
-        path: list[ScopeRef] = []
-        ws = self.core.workspaces.containing(location)
-        if ws is not None:
-            path.append(ScopeRef(ScopeKind.WORKSPACE, ws.root.uri()))
-        path.append(ScopeRef(ScopeKind.HOST, location.host))
-        return self._choose(location, (*path, USER, ScopeRef(ScopeKind.DEFAULT)))
+        return self._choose(location)
 
     # --- for the core ---------------------------------------------------------------
 
     def lineage(self, name: str) -> tuple[ScopeRef, ...]:
-        """The TYPE Scopes of the type ``name``, for ``ScopeTargets.path_of``."""
+        """The BUFFER_TYPE Scopes of the type ``name``, for ``ScopeTargets.path_of``."""
         t = self.get(name)
-        return tuple(x.scope for x in t.lineage) if t is not None else (ScopeRef(ScopeKind.TYPE, name),)
+        return tuple(x.scope for x in t.lineage) if t is not None else (ScopeRef(ScopeKind.BUFFER_TYPE, name),)
 
     def given(self, type: BufferType, *, creator: Owner | None = None, creating: bool = False) -> BufferType:
         """The registered value of ``type``, given explicitly to a Buffer.
@@ -151,7 +146,7 @@ class BufferTypesImpl:
                     del self._types[name]
                     self.rechoose()
 
-            self.core.scopes.own(owner, USER, release)
+            self.core.scopes.own(owner, GLOBAL, release)
         self.rechoose()
         self.core.invalidate()
 
@@ -181,7 +176,7 @@ class BufferTypesImpl:
             self._rules.remove(rule)
             self.rechoose()
 
-        self.core.scopes.own(owner, USER, release)
+        self.core.scopes.own(owner, GLOBAL, release)
         self.rechoose()
 
     # --- choosing ------------------------------------------------------------------
@@ -190,27 +185,25 @@ class BufferTypesImpl:
         r = self._types.get(name)
         return r.type if r is not None and not r.type.owned else None
 
-    def _choose(self, location: Location, path: ScopePath) -> tuple[BufferType, Provenance | None]:
-        """Step 2 or 3 of choosing (``text/buffer_type.py``) at ``path``."""
+    def _choose(self, location: Location) -> tuple[BufferType, Provenance | None]:
+        """Step 2 or 3 of choosing (``text/buffer_type.py``) for a file at ``location``."""
         file = location.path.name
-        r = self.core.settings.resolve(core_settings.TYPE_FILES, path)
-        for table in (r, *r.shadowed):
-            for glob, name in table.value.items():
-                if fnmatch.fnmatchcase(file, glob) and (t := self._file_type(name)) is not None:
-                    return t, table.provenance
+        r = self.core.settings.resolve(core_settings.TYPE_FILES, location.parent)  # merged, innermost first
+        for glob, name in r.value.items():
+            if fnmatch.fnmatchcase(file, glob) and (t := self._file_type(name)) is not None:
+                return t, r.keys[glob] if r.keys is not None else r.provenance
         plugins = self.core.plugins
         for rule in sorted(self._rules, key=lambda x: (plugins.rank(x.owner.plugin), -x.seq)):
             glob = next((g for g in rule.globs if fnmatch.fnmatchcase(file, g)), None)
             if glob is not None and (t := self._file_type(rule.type.name)) is not None:
-                return t, Provenance(rule.owner.name, USER, rule=glob)
+                return t, Provenance(rule.owner.name, GLOBAL, rule=glob)
         return TEXT, None
 
     def choose(self, buffer: BufferImpl) -> tuple[BufferType, Provenance | None]:
         """The type rules give ``buffer`` now; TEXT without a Location."""
         if buffer.location is None:
             return TEXT, None
-        path = tuple(ref for ref in buffer.scope if ref.kind is not ScopeKind.TYPE)
-        return self._choose(buffer.location, path)
+        return self._choose(buffer.location)
 
     def rechoose(self) -> None:
         """Choose again for every Buffer whose type rules chose (an input changed)."""

@@ -61,7 +61,8 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.decorations import Block, Source
 from kelpye.implementations.core.embeds import TerminalEmbedImpl
-from kelpye.implementations.core.faces import GLOBAL, StyleTable, plain
+from kelpye.implementations.core.faces import StyleTable, plain
+from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.implementations.core.geometry import (
     BROWSER,
     LABEL,
@@ -214,6 +215,7 @@ class _Build:
         self.cursor: Cursor | None = None
         self.cursor_shape: CursorShape | None = None  # a Terminal's own shape for ``cursor``
         self.active = client.layout.active
+        self.cursor_view = self.active if self.active.focusable else None  # an unfocusable View draws no cursor
         self._prepared: dict[ViewId, _Prepared] = {}
         self.geometry: Geometry = self._layout()
 
@@ -271,8 +273,8 @@ class _Build:
                   for v in layout.floats() if v.id in self.geometry.views]
         echo = self._echo()
         settings = self.core.settings
-        font = Font(settings.get(core_settings.FONT_FAMILY, GLOBAL), settings.get(core_settings.FONT_SIZE, GLOBAL))
-        initial_size = Size(*settings.get(core_settings.INITIAL_SIZE, GLOBAL))
+        font = Font(settings.get(core_settings.FONT_FAMILY), settings.get(core_settings.FONT_SIZE))
+        initial_size = Size(*settings.get(core_settings.INITIAL_SIZE))
         if self.cursor is not None:
             shape = self._shape(self.active)
             self.cursor = Cursor(self.cursor.row, self.cursor.col, self.cursor_shape
@@ -296,9 +298,9 @@ class _Build:
         """The cursor shape name for ``view``'s Key State (``ui.cursor_shape_by_state``)."""
         settings = self.core.settings
         state = view.key_state
-        by_state = settings.get(core_settings.CURSOR_SHAPE_BY_STATE, view.scope) if state else None
+        by_state = settings.get(core_settings.CURSOR_SHAPE_BY_STATE, view) if state else None
         shape = by_state.get(state.name) if by_state and state else None
-        return shape or settings.get(core_settings.CURSOR_SHAPE, view.scope)
+        return shape or settings.get(core_settings.CURSOR_SHAPE, view)
 
     def _pass_through(self) -> PassThrough | None:
         instance = self.client.keyboard.passing_through
@@ -312,7 +314,7 @@ class _Build:
         path = view.scope
         base_face = "default" if tree else view.face
         base = self.table.style((), path, base_face)
-        tab = self.core.settings.get(core_settings.TAB_WIDTH, path)
+        tab = self.core.settings.get_path(core_settings.TAB_WIDTH, path)
         prepared = self._prepared.get(view.id)
         if prepared is None or prepared.height != box.text.height:
             prepared = self._prepare(view, box)
@@ -339,7 +341,7 @@ class _Build:
         # Text rows and blocks
         spans, inline, eol = _by_line(sources, first, last)
         sels = view.selections
-        is_active = view is self.active
+        is_active = view is self.cursor_view
         shown_embed = view.embed is not None and self.core.embeds.shown(self.client, view.embed.id, view.id)
         embeds: list[EmbedPlacement] = []
         if shown_embed and box.text.height > 0 and box.text.width > 0:
@@ -428,7 +430,7 @@ class _Build:
             span.set_core("kelpye.rows", len(lines))
             span.set_core("kelpye.styles", len(memo))
         cursor = screen.cursor
-        if view is self.active and cursor is not None and cursor[0] < height and cursor[1] < width:
+        if view is self.cursor_view and cursor is not None and cursor[0] < height and cursor[1] < width:
             self.cursor = Cursor(box.text.top + cursor[0], box.text.left + cursor[1])
             self.cursor_shape = screen.cursor_shape
         return lines
@@ -683,10 +685,10 @@ class _Build:
 
     def _call(self, setting: Setting[Any], view: ViewImpl, span: str) -> tuple[StyledRun, ...] | None:
         """Call a code-only Setting's function for ``view`` as its setter."""
-        fn = self.core.settings.get(setting, view.scope)
+        fn = self.core.settings.get(setting, view)
         if fn is None:
             return None
-        owner = self.core.settings.setter(setting, view.scope)
+        owner = self.core.settings.setter(setting, view)
         try:
             with run_as(owner), self.core.tracer.span(span, owner=owner.name if owner else "core"):
                 runs = tuple(fn(view))
@@ -703,7 +705,7 @@ class _Build:
 
     def _title(self, title: Title) -> None:
         node = title.node
-        tab = self.table.style((), GLOBAL, "tab")
+        tab = self.table.style((), GLOBAL_PATH, "tab")
         if title.index is None:
             clip = _Clip(0, title.area.width)
             for i, child in enumerate(node.children):
@@ -713,7 +715,7 @@ class _Build:
         face = "tab-active" if title.index == node.focused else "tab"
         clip = _Clip(0, title.area.width)
         self._title_runs(clip, _leaf(node.children[title.index]), face)
-        self.bars.append(Bar(title.area, self.table.style((), GLOBAL, face), clip.result()))
+        self.bars.append(Bar(title.area, self.table.style((), GLOBAL_PATH, face), clip.result()))
 
     def _title_runs(self, clip: _Clip, view: ViewImpl, face: Face) -> None:
         clip.put(label_text(view), self.table.label_style())
@@ -721,7 +723,7 @@ class _Build:
         self._styled(clip, (StyledRun(" "), *runs, StyledRun(" ")), view.scope, face)
 
     def _separators(self) -> None:
-        style = self.table.style((), GLOBAL, "separator")
+        style = self.table.style((), GLOBAL_PATH, "separator")
         for rect in self.geometry.separators:
             for r in range(rect.height):
                 self.bars.append(Bar(Rect(rect.top + r, rect.left, 1, 1), style, (Run(SEPARATOR, style),)))
@@ -760,9 +762,9 @@ class _Build:
         clip.put(owner, self.table.label_style())
         clip.put(label, base)
         runs = list(clip.result())
-        tab = self.core.settings.get(core_settings.TAB_WIDTH, path)
+        tab = self.core.settings.get_path(core_settings.TAB_WIDTH, path)
         sels = view.selections
-        is_active = view is self.active
+        is_active = view is self.cursor_view
         head = sels.main.head.col if is_active and sels.main.head.line == 0 else None
         width = area.width - label_width
         input_clip = _Clip(view.left_col, width)

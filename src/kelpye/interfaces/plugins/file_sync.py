@@ -68,11 +68,11 @@ PROMPT: Setting[str] = Setting(
     f"{PLUGIN}.prompt", str, "on-conflict",
     "When a file changed on disk opens the review: on-conflict (only changes overlapping the Buffer's unsaved "
     "edits), always, or never (the file always wins).",
-    workspace="always", validate=_prompt)
+    read_at="buffer", workspace="always", validate=_prompt)
 MAX_DIFF_BYTES: Setting[int] = Setting(
     f"{PLUGIN}.max_diff_bytes", int, 2 * 1024 * 1024,
     "Files larger than this aren't diffed: a modified Buffer asks whether to reload instead.",
-    workspace="always", validate=_size)
+    read_at="buffer", workspace="always", validate=_size)
 
 REVIEW = "file-sync-review"
 ACCEPT = "file-sync-accept"

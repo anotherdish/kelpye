@@ -1,5 +1,5 @@
 """Interface contract for sub-owners: ``Registrar.child``, ``ChildRegistrar``
-and Owner Labels (runtime/extension.py, ADR 0013).
+and Owner Labels (runtime/extension.py).
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.events import CommandInvoked, Event
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
@@ -30,8 +30,7 @@ from tests.unit.interfaces.harness import (
     register,
 )
 
-GLOBAL = (USER, DEFAULT)
-SIZE = Setting("t.size", int, 1, "A test Setting.")
+SIZE = Setting("t.size", int, 1, "A test Setting.", read_at="view")
 LABEL = "Agent"
 PNG = Image(
     base64.b64decode(
@@ -73,7 +72,7 @@ async def test_child_owner_is_parent_colon_name() -> None:
     async with core(attach=False) as (api, _):
         c = api.child("agent-1")
         assert c.owner == "user:agent-1"
-        assert c.scope == USER
+        assert c.scope == GLOBAL
         assert c.child("tool").owner == "user:agent-1:tool"
 
 
@@ -109,7 +108,7 @@ async def test_acting_makes_child_the_source_and_owner() -> None:
         c = api.child("c")
         name = register(api, lambda: None, "t-noop")
         with c.acting():
-            api.emit(Ping(scope=GLOBAL, n=1))
+            api.emit(Ping(scope=GLOBAL_PATH, n=1))
             b = api.buffers.create("b")
             await api.commands.run(name)
         assert b.owner == "user:c"
@@ -144,7 +143,7 @@ async def test_parent_spawn_task_inside_acting_keeps_the_child_as_source() -> No
 
         async def later() -> None:
             await asyncio.sleep(0)
-            api.emit(Ping(scope=GLOBAL, n=2))
+            api.emit(Ping(scope=GLOBAL_PATH, n=2))
             done.set()
 
         with c.acting():
@@ -176,10 +175,10 @@ async def test_close_removes_everything_the_child_registered_or_created() -> Non
 
         c.close()
 
-        await drained(api, lambda: api.emit(Ping(scope=GLOBAL)))
+        await drained(api, lambda: api.emit(Ping(scope=GLOBAL_PATH)))
         assert heard == []
-        assert isinstance(api.keys.resolve(parse_keys("C-c a"), GLOBAL), Unbound)
-        assert api.settings.get(SIZE, GLOBAL) == 1
+        assert isinstance(api.keys.resolve(parse_keys("C-c a"), None), Unbound)
+        assert api.settings.get(SIZE) == 1
         assert api.buffers.get(b.id) is None
         assert api.buffers.get(grandchild_buffer.id) is None
         assert api.view(tree_view.id) is None
@@ -252,7 +251,7 @@ async def test_at_keeps_label() -> None:
         assert driver is not None
         b = api.buffers.create("b")
         agent = api.child("agent", label=LABEL)
-        await _says(api, driver, agent.at(b.scope[0]).child("tool"), "at a Buffer")
+        await _says(api, driver, agent.at(b).child("tool"), "at a Buffer")
 
 
 @async_test
@@ -278,7 +277,7 @@ async def _focus(api: UserApi) -> None:
 
 async def _settings(api: UserApi) -> None:
     api.values.set(SIZE, 3)
-    assert api.settings.get(SIZE, GLOBAL) == 3
+    assert api.settings.get(SIZE) == 3
 
 
 async def _provide(api: UserApi) -> None:

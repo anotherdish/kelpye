@@ -225,7 +225,7 @@ class PromptImpl:
         state.unlisten = buffer.add_listener(lambda batch: self._input_changed())
         buffer.edit_guard = lambda: self._guard(state)
         # Before the prompt shows, so the first key typed already meets this Key State.
-        view.set_key_state(self.core.settings.get(core_settings.INITIAL_KEY_STATE, view.scope))
+        view.set_key_state(self.core.settings.get(core_settings.INITIAL_KEY_STATE, view))
         self._run_source(state)
         before = self.client.layout.focus_prompt()
         self._changed()
@@ -391,8 +391,8 @@ class PromptImpl:
         """Rank the pool for the input. ``keep``: the input didn't change,
         so the selected candidate stays selected."""
         before = s.origin[s.selected] if keep and s.selected is not None and s.selected < len(s.origin) else None
-        scope = self.client.layout.prompt_view.scope  # type: ignore[union-attr]
-        limit = self.core.settings.get(core_settings.PROMPT_MAX_CANDIDATES, scope)
+        scope = self.client.layout.prompt_view
+        limit = self.core.settings.get(core_settings.PROMPT_MAX_CANDIDATES)
         text = self.input()
         if s.filter:
             shown = self._ranked(text, s.pool, limit, scope)

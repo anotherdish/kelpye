@@ -16,7 +16,7 @@
   and where it comes from (ADR 0017). Installed isn't enabled.
 - ``reload-config``: loads the configuration again (Reload, see
   ``plugins.PluginManager``) and shows the Init Report. For an Agent
-  Session it is an ordinary Agent Scope; the core's ask for it lists the
+  Session it is an ordinary Agent Permission; the core's ask for it lists the
   config files changed since the last load. Returns the report's text.
 - ``close-init-report``: closes the Init Report's Floating View (``q`` and
   C-g in that View).
@@ -24,7 +24,7 @@
   name until set again (``Buffers.set_type``), or, with ``auto``, goes back
   to choosing it by rules. It asks which type when none is given. Owned
   types are refused, as ``set_type`` refuses them. Runtime, so Agent
-  Sessions may run it under their Agent Scopes.
+  Sessions may run it under their Agent Permissions.
 - ``agent-stop`` and ``show-agent-log``: end an Agent Session and show its
   Agent Log (runtime/agent.py). Each takes the session's label, and asks
   which one only when there is more than one to choose from.
@@ -38,7 +38,7 @@ from pathlib import PurePosixPath
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from kelpye.implementations.core.agent_scopes import approval
+from kelpye.implementations.core.agent_permissions import approval
 from kelpye.implementations.core.owners import actor
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location

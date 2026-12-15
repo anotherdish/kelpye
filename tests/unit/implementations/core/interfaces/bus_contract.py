@@ -12,7 +12,8 @@ from typing import Any
 import pytest
 
 from kelpye.implementations.core.interfaces.bus import EventBus
-from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeKind, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL as G, GLOBAL_PATH, ScopeKind, ScopePath, ScopeRef, directory
+from kelpye.interfaces.hosts.location import LOCAL
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.events import Event, EventId, EventRecord, SettingChanged
 
@@ -21,17 +22,16 @@ security = pytest.mark.security
 V = ScopeRef(ScopeKind.VIEW, "v1")
 B = ScopeRef(ScopeKind.BUFFER, "b1")
 B2 = ScopeRef(ScopeKind.BUFFER, "b2")
-W = ScopeRef(ScopeKind.WORKSPACE, "file:///w")
+W = directory(LOCAL, "/w")
 PATHS: dict[ScopeRef, ScopePath] = {
-    V: (V, B, W, USER, DEFAULT),
-    B: (B, W, USER, DEFAULT),
-    B2: (B2, W, USER, DEFAULT),
-    W: (W, USER, DEFAULT),
-    USER: (USER, DEFAULT),
-    DEFAULT: (DEFAULT,),
+    V: (V, B, W, G),
+    B: (B, W, G),
+    B2: (B2, W, G),
+    W: (W, G),
+    G: GLOBAL_PATH,
 }
-GLOBAL: ScopePath = (USER, DEFAULT)
-SETTING = Setting("t.x", int, 0, "A test Setting.")
+GLOBAL: ScopePath = GLOBAL_PATH
+SETTING = Setting("t.x", int, 0, "A test Setting.", read_at="view")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -78,14 +78,14 @@ class EventBusContract(ABC):
     def test_publish_does_not_call_callbacks(self) -> None:
         bus = self.make()
         seen, cb = recorder()
-        bus.subscribe(Ping, cb, owner="p", within=USER)
+        bus.subscribe(Ping, cb, owner="p", within=G)
         bus.publish(Ping(scope=GLOBAL), source="core")
         assert seen == []
 
     def test_drain_delivers_in_publish_order(self) -> None:
         bus = self.make()
         seen, cb = recorder()
-        bus.subscribe(Ping, cb, owner="p", within=USER)
+        bus.subscribe(Ping, cb, owner="p", within=G)
         for n in range(3):
             bus.publish(Ping(scope=GLOBAL, n=n), source="core")
         run(bus.drain())
@@ -100,7 +100,7 @@ class EventBusContract(ABC):
             if r.event.n == 1:
                 bus.publish(Ping(scope=GLOBAL, n=2), source="p")
 
-        bus.subscribe(Ping, cb, owner="p", within=USER)
+        bus.subscribe(Ping, cb, owner="p", within=G)
         bus.publish(Ping(scope=GLOBAL, n=1), source="core")
         bus.publish(Ping(scope=GLOBAL, n=10), source="core")
         run(bus.drain())
@@ -114,7 +114,7 @@ class EventBusContract(ABC):
     def test_record_fields(self) -> None:
         bus = self.make()
         seen, cb = recorder()
-        bus.subscribe(Ping, cb, owner="p", within=USER)
+        bus.subscribe(Ping, cb, owner="p", within=G)
         event = Ping(scope=GLOBAL, n=7)
         id = bus.publish(event, source="plug")
         run(bus.drain())
@@ -125,7 +125,7 @@ class EventBusContract(ABC):
     def test_subclass_delivery(self) -> None:
         bus = self.make()
         seen, cb = recorder()
-        bus.subscribe(Ping, cb, owner="p", within=USER)
+        bus.subscribe(Ping, cb, owner="p", within=G)
         bus.publish(Pong(scope=GLOBAL), source="core")
         run(bus.drain())
         assert len(seen) == 1 and isinstance(seen[0].event, Pong)
@@ -143,7 +143,7 @@ class EventBusContract(ABC):
     def test_within_user_receives_everything(self) -> None:
         bus = self.make()
         seen, cb = recorder()
-        bus.subscribe(Ping, cb, owner="p", within=USER)
+        bus.subscribe(Ping, cb, owner="p", within=G)
         for path in (PATHS[V], PATHS[B2], PATHS[W], GLOBAL):
             bus.publish(Ping(scope=path), source="core")
         run(bus.drain())
@@ -164,10 +164,10 @@ class EventBusContract(ABC):
         bus = self.make()
         in_v, cb = recorder()
         bus.subscribe(SettingChanged, cb, owner="p", within=V)
-        bus.publish(SettingChanged(scope=GLOBAL, setting=SETTING, at=USER), source="core")
+        bus.publish(SettingChanged(scope=GLOBAL, setting=SETTING, at=G), source="core")
         bus.publish(SettingChanged(scope=PATHS[B], setting=SETTING, at=B), source="core")
         run(bus.drain())
-        assert [r.event.at for r in in_v] == [USER, B]
+        assert [r.event.at for r in in_v] == [G, B]
 
     def test_setting_changed_not_delivered_to_sibling_scopes(self) -> None:
         bus = self.make()
@@ -182,7 +182,7 @@ class EventBusContract(ABC):
         bus = self.make(path_of=lambda ref: paths[ref])
         seen, cb = recorder()
         bus.subscribe(SettingChanged, cb, owner="p", within=B)
-        paths[B] = (B, USER, DEFAULT)  # the Buffer left the Workspace
+        paths[B] = (B, G)  # the Buffer left the Workspace
         bus.publish(SettingChanged(scope=PATHS[W], setting=SETTING, at=W), source="core")
         run(bus.drain())
         assert seen == []
@@ -192,9 +192,9 @@ class EventBusContract(ABC):
     def test_sync_callbacks_in_subscription_order_across_types(self) -> None:
         bus = self.make()
         order: list[str] = []
-        bus.subscribe(Ping, lambda r: order.append("a"), owner="p", within=USER)
-        bus.subscribe(Event, lambda r: order.append("b"), owner="q", within=USER)
-        bus.subscribe(Pong, lambda r: order.append("c"), owner="p", within=USER)
+        bus.subscribe(Ping, lambda r: order.append("a"), owner="p", within=G)
+        bus.subscribe(Event, lambda r: order.append("b"), owner="q", within=G)
+        bus.subscribe(Pong, lambda r: order.append("c"), owner="p", within=G)
         bus.publish(Pong(scope=GLOBAL), source="core")
         run(bus.drain())
         assert order == ["a", "b", "c"]
@@ -208,15 +208,15 @@ class EventBusContract(ABC):
             assert second is not None
             second.cancel()
 
-        bus.subscribe(Ping, first, owner="p", within=USER)
-        second = bus.subscribe(Ping, cb, owner="q", within=USER)
+        bus.subscribe(Ping, first, owner="p", within=G)
+        second = bus.subscribe(Ping, cb, owner="q", within=G)
         bus.publish(Ping(scope=GLOBAL), source="core")
         run(bus.drain())
         assert seen == []
 
     def test_cancel_twice_noop(self) -> None:
         bus = self.make()
-        sub = bus.subscribe(Ping, lambda r: None, owner="p", within=USER)
+        sub = bus.subscribe(Ping, lambda r: None, owner="p", within=G)
         sub.cancel()
         sub.cancel()
 
@@ -226,10 +226,10 @@ class EventBusContract(ABC):
 
         def cb(r: EventRecord[Ping]) -> None:
             if r.event.n == 1:
-                bus.subscribe(Ping, late_cb, owner="q", within=USER)
+                bus.subscribe(Ping, late_cb, owner="q", within=G)
                 bus.publish(Ping(scope=GLOBAL, n=2), source="p")
 
-        bus.subscribe(Ping, cb, owner="p", within=USER)
+        bus.subscribe(Ping, cb, owner="p", within=G)
         bus.publish(Ping(scope=GLOBAL, n=1), source="core")
         run(bus.drain())
         assert [r.event.n for r in late] == [2]
@@ -244,8 +244,8 @@ class EventBusContract(ABC):
             if not isinstance(r.event, Pong):
                 bus.publish(Pong(scope=GLOBAL), source="p")
 
-        bus.subscribe(Ping, cb, owner="p", within=USER)
-        bus.subscribe(Pong, rec, owner="q", within=USER)
+        bus.subscribe(Ping, cb, owner="p", within=G)
+        bus.subscribe(Pong, rec, owner="q", within=G)
         first = bus.publish(Ping(scope=GLOBAL), source="core")
         run(bus.drain())
         assert [r.cause for r in seen] == [first]
@@ -289,7 +289,7 @@ class EventBusContract(ABC):
             seen.append(r.event.n)
             bus.publish(Ping(scope=GLOBAL, n=r.event.n + 1), source="loop")
 
-        bus.subscribe(Ping, cb, owner="loop", within=USER)
+        bus.subscribe(Ping, cb, owner="loop", within=G)
         bus.publish(Ping(scope=GLOBAL, n=1), source="core")
         with caplog.at_level(logging.WARNING, logger="kelpye.events"):
             run(bus.drain())
@@ -319,7 +319,7 @@ class EventBusContract(ABC):
             evicted.append(bus.get(r.id) is None)
             bus.publish(Ping(scope=GLOBAL, n=r.event.n + 1), source="loop")
 
-        bus.subscribe(Ping, cb, owner="loop", within=USER)
+        bus.subscribe(Ping, cb, owner="loop", within=G)
         bus.publish(Ping(scope=GLOBAL, n=1), source="core")
         run(asyncio.wait_for(bus.drain(), timeout=5))
         assert seen == [1, 2, 3, 4, 5]
@@ -340,7 +340,7 @@ class EventBusContract(ABC):
             bus.publish(Ping(scope=GLOBAL, n=r.event.n + 1), source="loop")
 
         async def go() -> None:
-            bus.subscribe(Ping, cb, owner="loop", within=USER)
+            bus.subscribe(Ping, cb, owner="loop", within=G)
             bus.publish(Ping(scope=GLOBAL, n=1), source="core")
             for _ in range(50):
                 await bus.drain()
@@ -361,7 +361,7 @@ class EventBusContract(ABC):
     @security
     def test_infinite_ping_pong_terminates(self) -> None:
         bus = self.make(max_depth=50)
-        bus.subscribe(Ping, lambda r: bus.publish(Pong(scope=GLOBAL), source="a"), owner="a", within=USER)
+        bus.subscribe(Ping, lambda r: bus.publish(Pong(scope=GLOBAL), source="a"), owner="a", within=G)
         bus.publish(Ping(scope=GLOBAL), source="core")
         run(asyncio.wait_for(bus.drain(), timeout=5))
 
@@ -374,8 +374,8 @@ class EventBusContract(ABC):
         def boom(r: EventRecord[Ping]) -> None:
             raise RuntimeError("boom")
 
-        bus.subscribe(Ping, boom, owner="bad", within=USER)
-        bus.subscribe(Ping, cb, owner="good", within=USER)
+        bus.subscribe(Ping, boom, owner="bad", within=G)
+        bus.subscribe(Ping, cb, owner="good", within=G)
         bus.publish(Ping(scope=GLOBAL), source="core")
         with caplog.at_level(logging.WARNING):
             run(bus.drain())
@@ -389,7 +389,7 @@ class EventBusContract(ABC):
         def fatal(r: EventRecord[Ping]) -> None:
             raise Fatal
 
-        bus.subscribe(Ping, fatal, owner="p", within=USER)
+        bus.subscribe(Ping, fatal, owner="p", within=G)
         bus.publish(Ping(scope=GLOBAL), source="core")
         with pytest.raises(Fatal):
             run(bus.drain())
@@ -402,7 +402,7 @@ class EventBusContract(ABC):
             if fail(r.event.n):
                 raise RuntimeError("fail")
 
-        bus.subscribe(Ping, cb, owner=owner, within=USER)
+        bus.subscribe(Ping, cb, owner=owner, within=G)
         return calls
 
     def _send(self, bus: EventBus, *ns: int) -> None:
@@ -456,7 +456,7 @@ class EventBusContract(ABC):
             await asyncio.Event().wait()
 
         async def scenario() -> None:
-            bus.subscribe(Ping, cb, owner="p", within=USER)
+            bus.subscribe(Ping, cb, owner="p", within=G)
             bus.publish(Ping(scope=GLOBAL, n=1), source="core")
             await asyncio.wait_for(bus.drain(), timeout=1)
             for _ in range(5):
@@ -475,7 +475,7 @@ class EventBusContract(ABC):
                 emitted.append(bus.publish(Pong(scope=GLOBAL), source="p"))
 
         async def scenario() -> EventId:
-            bus.subscribe(Ping, cb, owner="p", within=USER)
+            bus.subscribe(Ping, cb, owner="p", within=G)
             first = bus.publish(Ping(scope=GLOBAL), source="core")
             await bus.drain()
             for _ in range(10):
@@ -493,8 +493,8 @@ class EventBusContract(ABC):
             raise RuntimeError("boom")
 
         async def scenario() -> None:
-            bus.subscribe(Ping, boom, owner="p", within=USER)
-            bus.subscribe(Ping, lambda r: later.append(r.event.n) if r.event.n > 1 else None, owner="p", within=USER)
+            bus.subscribe(Ping, boom, owner="p", within=G)
+            bus.subscribe(Ping, lambda r: later.append(r.event.n) if r.event.n > 1 else None, owner="p", within=G)
             bus.publish(Ping(scope=GLOBAL, n=1), source="core")
             await bus.drain()
             for _ in range(10):

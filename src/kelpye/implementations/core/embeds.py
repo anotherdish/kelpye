@@ -68,7 +68,6 @@ from urllib.parse import urlsplit
 from kelpye.implementations.core.owners import Owner
 from kelpye.implementations.textsafe import joins_emoji, render_char, sanitize
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.ui.client import (
     MAX_CAPTURE_IMAGE_BYTES,
     MAX_CAPTURE_TEXT_BYTES,
@@ -133,7 +132,6 @@ if TYPE_CHECKING:
 log = logging.getLogger("kelpye.embeds")
 
 _ids = count(1)
-GLOBAL = (USER, DEFAULT)
 MAX_ALT_CHARS = 4096
 """``alt`` is cut to this in ``EmbedOpen``, which must fit in one message."""
 MAX_REPORT_TEXT = 8192
@@ -624,7 +622,7 @@ class EmbedRegistry:
         keys = {(e.id, v.id) for e, v in placed}
         state.refused &= keys
         drawable = client.hello.embeds
-        web_cap = self.core.settings.get(core_settings.EMBEDS_MAX_WEB_VIEWS, GLOBAL)
+        web_cap = self.core.settings.get(core_settings.EMBEDS_MAX_WEB_VIEWS)
         wanted: dict[tuple[EmbedId, ViewId], tuple[EmbedImpl, ViewImpl]] = {}
         web = 0
         for embed, view in placed:
@@ -874,7 +872,7 @@ class EmbedRegistry:
             message = json.loads(encoded)
         except ValueError:
             return
-        rate = self.core.settings.get(core_settings.EMBEDS_MESSAGE_RATE, GLOBAL)
+        rate = self.core.settings.get(core_settings.EMBEDS_MESSAGE_RATE)
         now = time.monotonic()
         times = self._rates.setdefault(embed.owner_, deque())
         while times and now - times[0] >= 1.0:

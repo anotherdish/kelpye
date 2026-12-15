@@ -255,8 +255,8 @@ class InitReport:
     not_reloaded: tuple[str, ...] = ()
     sessions: tuple[str, ...] = ()
     """Agent Sessions attached through the Reload; what they created survives it."""
-    unknown_scopes: tuple[str, ...] = ()
-    """Exact ``agent.scopes`` keys that name no registered Command or Agent Tool (a typo, or a Plugin not enabled)."""
+    unknown_permissions: tuple[str, ...] = ()
+    """Exact ``agent.permissions`` keys that name no registered Command or Agent Tool (a typo, or a Plugin not enabled)."""
 
     @property
     def ok(self) -> bool:
@@ -282,7 +282,7 @@ class InitReport:
         section("Changed, but only a restart loads them (kelpye or a library):", self.restart)
         section("Not reloaded (compiled extension modules):", self.not_reloaded)
         section("Kept, with what they created (Agent Sessions):", self.sessions)
-        section("agent.scopes keys that name no Command or Agent Tool:", self.unknown_scopes)
+        section("agent.permissions keys that name no Command or Agent Tool:", self.unknown_permissions)
         lines.append("")
         lines.append("Close with q or C-g.")
         return "\n".join(lines) + "\n"

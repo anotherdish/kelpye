@@ -13,13 +13,15 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from itertools import count
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.edits import PendingGroup, current_edit_scope, edit_scope
 from kelpye.implementations.core.owners import Owner, actor_name, running
-from kelpye.interfaces.config.scope import DEFAULT, USER, Provenance, ScopeKind, ScopePath, ScopeRef
+from kelpye.implementations.core.scopes import directories
+from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, ScopePath, ScopeRef
 from kelpye.interfaces.hosts.host import ChangeKind, FileStat
-from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.events import BufferChanged
 from kelpye.interfaces.text.buffer import BufferId, ReadOnlyError
@@ -96,6 +98,11 @@ class MaskedStorage:
         return getattr(self._mask, name)
 
 
+def _local_home() -> Location:
+    """The local Host's ``home``, where a created Buffer belongs by default."""
+    return Location(LOCAL, PurePosixPath(Path.home()))
+
+
 class BufferImpl:
     """Implements ``Buffer``."""
 
@@ -108,6 +115,7 @@ class BufferImpl:
         owner: Owner | None,
         text: str = "",
         location: Location | None = None,
+        directory: Location | None = None,
         listed: bool = True,
         read_only: bool = False,
         masked: bool = False,
@@ -127,6 +135,8 @@ class BufferImpl:
         self.name_ = name
         self.owner_ = owner
         self.location_ = location
+        self.directory_ = directory if directory is not None else _local_home()
+        """The directory of a Buffer without a Location (``Buffer.directory``)."""
         self.listed = listed
         self._read_only = read_only
         self.masked = masked
@@ -182,9 +192,11 @@ class BufferImpl:
 
     @property
     def workspace(self) -> Workspace | None:
-        if self.location_ is None:
-            return None
-        return self.core.workspaces.containing(self.location_)
+        return self.core.workspaces.containing(self.directory)
+
+    @property
+    def directory(self) -> Location:
+        return self.location_.parent if self.location_ is not None else self.directory_
 
     @property
     def type(self) -> BufferType:
@@ -194,14 +206,7 @@ class BufferImpl:
 
     @property
     def scope(self) -> ScopePath:
-        path: list[ScopeRef] = [self.ref]
-        if self.location_ is not None:
-            ws = self.workspace
-            if ws is not None:
-                path.append(ScopeRef(ScopeKind.WORKSPACE, ws.root.uri()))
-            path.append(ScopeRef(ScopeKind.HOST, self.location_.host))
-        path.extend(t.scope for t in self.type.lineage)
-        return (*path, USER, DEFAULT)
+        return (self.ref, *directories(self.directory), *(t.scope for t in self.type.lineage), GLOBAL)
 
     def __repr__(self) -> str:
         return f"<Buffer {self._id} {self.name_!r}>"

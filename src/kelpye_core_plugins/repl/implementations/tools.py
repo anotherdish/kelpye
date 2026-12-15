@@ -1,5 +1,5 @@
 """The ``agent-python-*`` Agent Tools (``plugins/repl.py``). Each is its own
-Agent Scope; ``system-init.py`` sets both to prompt."""
+Agent Permission; ``system-init.py`` sets both to prompt."""
 
 from __future__ import annotations
 

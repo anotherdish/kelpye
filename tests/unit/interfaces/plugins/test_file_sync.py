@@ -206,3 +206,9 @@ async def test_the_review_follows_a_file_changed_again(tmp_path: Path) -> None:
         await until(lambda: "+their second two" in str(v.buffer.text) if review_view(api) else False)
         await api.commands.run("file-sync-accept")
         assert str(b.text) == "one\ntheir second two\nthree\nfour\nfive\n"
+
+
+def test_settings_are_read_per_buffer() -> None:
+    from kelpye.interfaces.plugins.file_sync import MAX_DIFF_BYTES, PROMPT
+
+    assert PROMPT.read_at == MAX_DIFF_BYTES.read_at == "buffer"

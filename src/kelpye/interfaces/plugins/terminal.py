@@ -22,6 +22,16 @@ zsh and fish start through wrapper startup files that load the user's own
 first, then report prompts, commands, exit codes and the working directory
 (OSC 133 and OSC 7); the user's dotfiles are never edited.
 
+Directory: the Buffer's ``directory`` starts as the directory the shell
+started in and follows the directory the program reports (OSC 7, through
+``Buffers.set_directory``, on the same Host only), for the title, search
+roots and ``BufferDirectoryChanged``. What the program reports is
+untrusted, so the Plugin's Settings (``SETTINGS``: ``shell``, ``env``,
+clipboard policy ...) are resolved once, at the directory the shell
+started in (``at=Location``), and are not read again when the reported
+directory moves; ``r`` restarts with them resolved at the directory it
+starts in.
+
 Key States (``keys.initial_state`` at ``TERMINAL_TYPE`` is ``TERMINAL``):
 
 - ``TERMINAL``: every key goes to the program (``terminal-input``, the
@@ -51,7 +61,7 @@ sent back. A question a program causes (a clipboard read or write under
 "prompt") appears whenever the program chooses, so "no" is selected first
 and the user must choose "allow". In a terminal an Agent Session started or
 sent input to (any of the ways below), clipboard reads also follow that
-Agent Scope ``agent-read-clipboard``, whichever is stricter, since what
+Agent Permission ``agent-read-clipboard``, whichever is stricter, since what
 the agent ran could hand the clipboard back to it.
 
 Pasting (``terminal-paste``) sends the Client's clipboard, newlines as
@@ -61,7 +71,7 @@ that didn't ask is confirmed first.
 A refused Command raises an error; a refused Agent Tool returns an error
 result.
 
-Agent Tools, each its own Agent Scope (``runtime/agent_scopes.py``). Without
+Agent Tools, each its own Agent Permission (``runtime/agent_permissions.py``). Without
 ``terminal``, a tool uses its Agent Session's own terminal, started on first
 use and labelled with the session; it ends with the session, its Buffer kept.
 ``terminal`` names any terminal Buffer, the user's included.
@@ -90,7 +100,7 @@ use and labelled with the session; it ends with the session, its Buffer kept.
   most 2000): ``{"lines", "cursor", "cols", "rows", "alt_screen",
   "running", "exit_code", "untrusted": true}``.
 
-Every Command and Agent Tool is configured only through ``agent.scopes``,
+Every Command and Agent Tool is configured only through ``agent.permissions``,
 like any other; the Plugin adds no rules of its own.
 """
 
@@ -211,30 +221,32 @@ def _bounded(lo: int, hi: int):  # noqa: ANN202
     return check
 
 
-# Every Setting is the user's alone (user_only, never a Workspace's), and may
-# be set per Host with ``api.at(<HostId>)``; a Host's value replaces the
-# user-wide one, mappings included.
+# Every Setting is the user's alone (user_only: no config file sets it) and is
+# read once, at the directory a shell starts in (see the module docstring), so
+# it may be set per Host or start directory with ``api.at(directory(host,
+# path))``; a nearer value replaces a wider one, mappings included. A
+# directory the program reports later (OSC 7) never changes them.
 SHELL: Setting[tuple[str, ...]] = Setting(
     f"{PLUGIN}.shell", tuple, (), "The shell's argv; empty for the Host's login shell.",
-    workspace="never", user_only=True, validate=_argv)
+    read_at="directory", user_only=True, validate=_argv)
 ENV: Setting[Mapping[str, str]] = Setting(
     f"{PLUGIN}.env", dict, {}, "Environment variables added for the shell.",
-    workspace="never", user_only=True, validate=_env)
+    read_at="directory", user_only=True, validate=_env)
 SHELL_INTEGRATION: Setting[bool] = Setting(
     f"{PLUGIN}.shell_integration", bool, True,
     "Report prompts, commands and exit codes from bash, zsh and fish, for history and agent tools.",
-    workspace="never", user_only=True)
+    read_at="directory", user_only=True)
 CLIPBOARD_WRITE: Setting[Permission] = Setting(
     f"{PLUGIN}.clipboard_write", str, "allow", "Whether programs may set the clipboard (OSC 52).",
-    workspace="never", user_only=True, validate=_permission)
+    read_at="directory", user_only=True, validate=_permission)
 CLIPBOARD_READ: Setting[Permission] = Setting(
     f"{PLUGIN}.clipboard_read", str, "prompt", "Whether programs may read the clipboard (OSC 52).",
-    workspace="never", user_only=True, validate=_permission)
+    read_at="directory", user_only=True, validate=_permission)
 SCROLLBACK_LINES: Setting[int] = Setting(
     f"{PLUGIN}.scrollback_lines", int, 10_000, "Lines kept above the screen.",
-    workspace="never", user_only=True, validate=_bounded(0, 1_000_000))
+    read_at="directory", user_only=True, validate=_bounded(0, 1_000_000))
 AGENT_OUTPUT_MAX: Setting[int] = Setting(
     f"{PLUGIN}.agent_output_max", int, 20_000, "Characters of output agent-terminal-run returns.",
-    workspace="never", user_only=True, validate=_bounded(1, 1_000_000))
+    read_at="directory", user_only=True, validate=_bounded(1, 1_000_000))
 
 SETTINGS = (SHELL, ENV, SHELL_INTEGRATION, CLIPBOARD_WRITE, CLIPBOARD_READ, SCROLLBACK_LINES, AGENT_OUTPUT_MAX)

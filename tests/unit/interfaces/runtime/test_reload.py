@@ -21,7 +21,6 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.core_settings import TAB_WIDTH
 from kelpye.interfaces.runtime.command import command
@@ -42,7 +41,6 @@ from tests.unit.interfaces.harness import (
 )
 from tests.unit.interfaces.runtime.trace_harness import named
 
-GLOBAL = (USER, DEFAULT)
 
 PLUGIN = '''
 from dataclasses import dataclass
@@ -194,15 +192,15 @@ async def test_an_edited_plugin_takes_effect_and_its_file_is_listed(setup: Setup
 async def test_an_edited_init_applies_and_runtime_settings_and_bindings_are_discarded(setup: Setup) -> None:
     async with started(setup) as (c, _):
         api = user_api(c)
-        assert api.settings.get(TAB_WIDTH, GLOBAL) == 2
+        assert api.settings.get(TAB_WIDTH) == 2
         api.values.set(TAB_WIDTH, 7)
         api.keymap.bind(KeyBind("C-c z", "tplug-version"))
         write(setup.config / "init.py", INIT.format(tab=3))
         await reload(c)
         api = user_api(c)
-        r = api.settings.resolve(TAB_WIDTH, GLOBAL)
+        r = api.settings.resolve(TAB_WIDTH)
         assert (r.value, r.provenance.file) == (3, "init.py")
-        assert isinstance(api.keys.resolve(parse_keys("C-c z"), GLOBAL), Unbound)
+        assert isinstance(api.keys.resolve(parse_keys("C-c z"), None), Unbound)
         assert setup.config / "init.py" in c.plugins.report.changed  # type: ignore[attr-defined]
 
 
@@ -216,14 +214,14 @@ async def test_file_buffers_and_views_survive_and_what_plugins_owned_is_rebuilt(
         tree = client.view
         tree.show(buffer)
         [old_owned] = [b for b in api.buffers.all() if b.name == "*tplug*"]
-        assert any(name == "tplug-ext" for name, _, _ in api.extensions(buffer.scope))
+        assert any(name == "tplug-ext" for name, _, _ in api.extensions(buffer))
         await reload(c)
         api = user_api(c)
         assert buffer in api.buffers.all() and tree.buffer is buffer
         assert tree in client.layout.views()
         assert old_owned not in api.buffers.all()
         assert [b.name for b in api.buffers.all() if b.name == "*tplug*"] == ["*tplug*"]
-        assert any(name == "tplug-ext" for name, _, _ in api.extensions(buffer.scope))
+        assert any(name == "tplug-ext" for name, _, _ in api.extensions(buffer))
 
 
 # --- failures ---------------------------------------------------------------------------
@@ -259,7 +257,7 @@ async def test_a_failing_activate_rolls_back_to_the_previous_configuration(setup
         assert c.plugins.describe("tplug").endswith("TPlugin")  # type: ignore[attr-defined]
         assert c.plugins._enabled["tplug"][0] is old_class  # type: ignore[attr-defined]
         assert await user_api(c).commands.run("tplug-version") == "v1"
-        assert user_api(c).settings.get(TAB_WIDTH, GLOBAL) == 2
+        assert user_api(c).settings.get(TAB_WIDTH) == 2
 
 
 @async_test
@@ -276,7 +274,7 @@ async def test_a_startup_failure_is_fixed_with_reload_config(setup: Setup) -> No
         await reload(c)
         assert c.plugins.report.outcome == "ok"  # type: ignore[attr-defined]
         assert "tplug" in c.plugins.enabled()  # type: ignore[attr-defined]
-        assert user_api(c).settings.get(TAB_WIDTH, GLOBAL) == 4
+        assert user_api(c).settings.get(TAB_WIDTH) == 4
 
 
 # --- agents -------------------------------------------------------------------------------
@@ -465,7 +463,7 @@ async def test_the_report_takes_focus_and_q_closes_it_with_evil_enabled() -> Non
         assert "evil" in api.core.plugins.enabled()
         await driver.press("q")
         assert client.layout.floats() == []
-        assert client.view is client.layout.views()[0]
+        assert client.view in client.layout.views()  # back in the tree (the bufferline's bar never takes focus)
 
 
 @async_test

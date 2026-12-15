@@ -23,7 +23,7 @@ class ReplPlugin(Plugin):
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
         from kelpye.interfaces.plugins.repl import CONSOLE_KEYS, IPYTHON, REPL
-        from kelpye.interfaces.runtime.agent import AgentScopeChanged
+        from kelpye.interfaces.runtime.agent import AgentPermissionChanged
         from kelpye.interfaces.ui.keymap import KeyBind
         from kelpye_core_plugins.repl.implementations import commands
         from kelpye_core_plugins.repl.implementations.console import Console
@@ -42,7 +42,7 @@ class ReplPlugin(Plugin):
         console = Console(api)
         commands.register(api, console)
         api.add_middleware(console.guard)
-        api.subscribe(AgentScopeChanged, console.on_scope)
+        api.subscribe(AgentPermissionChanged, console.on_permission)
         api.spawn_task(console.follow(), name="repl console")
         for tool in TOOLS:
             api.register_extension(tool)

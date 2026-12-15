@@ -1,4 +1,4 @@
-"""The public contract of the bundled ``evil`` Plugin (ADR 0016): vim's
+"""The public contract of the bundled ``evil`` Plugin: vim's
 modal editing as Key States, commands and registers.
 
 Everything evil does is a command with typed arguments (``evil-operator``,
@@ -36,7 +36,7 @@ OPERATOR_PENDING = KeyState("operator-pending")
 EMACS = KeyState("emacs")
 STATES = (NORMAL, INSERT, VISUAL, OPERATOR_PENDING, EMACS)
 """evil's Key States. evil sets ``keys.initial_state`` to ``NORMAL`` at
-USER and to ``INSERT`` at ``PROMPT``; the core's None at ``SPECIAL``
+GLOBAL and to ``INSERT`` at ``PROMPT``; the core's None at ``SPECIAL``
 keeps evil out of owned types such as the repl's Console. evil binds Keymaps only for these
 states and acts only on Views whose Key State is one of them: its
 Middleware and Subscriptions leave every other View alone, so a View in

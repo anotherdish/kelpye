@@ -21,7 +21,7 @@ from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.prompt import USER
 from kelpye.interfaces.plugins.evil import NORMAL
 from kelpye_core_plugins import (
-    AgentScopesPicker,
+    AgentPermissionsPicker,
     BuffersPicker,
     CommandsPicker,
     CompletionPlugin,
@@ -185,11 +185,11 @@ async def test_evil_pickers_are_unavailable_without_evil(tmp_path: Path) -> None
 
 
 @async_test
-async def test_agent_scopes_lists_policy_and_holders_and_revokes_but_not_for_an_agent(tmp_path: Path) -> None:
+async def test_agent_permissions_lists_policy_and_holders_and_revokes_but_not_for_an_agent(tmp_path: Path) -> None:
     async with ready(tmp_path) as (api, d, ctx):
         channel = await agent(api, d)
         owner = await session_owner(api, channel)
-        picker = make(AgentScopesPicker)
+        picker = make(AgentPermissionsPicker)
         entries = {e.value: e for e in await found(picker, ctx)}
         assert {"agent-attach", "agent-python-eval", "save-buffer", "insert-text"} <= set(entries)
         assert entries["insert-text"].detail.startswith("allow by 'insert-text'")
@@ -207,13 +207,13 @@ async def test_agent_scopes_lists_policy_and_holders_and_revokes_but_not_for_an_
 
 @pytest.mark.security
 @async_test
-async def test_agent_scopes_picked_by_the_user_revokes_and_by_an_agents_keys_doesnt(tmp_path: Path) -> None:
+async def test_agent_permissions_picked_by_the_user_revokes_and_by_an_agents_keys_doesnt(tmp_path: Path) -> None:
     async with ready(tmp_path) as (api, d, ctx):
         channel = await agent(api, d)
         api.grant(await session_owner(api, channel), "agent-python-eval")
         client = api.active_client()
         assert client is not None
-        task = asyncio.create_task(api.commands.run("findandpick", view=ctx.view, picker="agent-scopes"))
+        task = asyncio.create_task(api.commands.run("findandpick", view=ctx.view, picker="agent-permissions"))
         await until(lambda: client.prompt.active is not None and bool(client.prompt.active.candidates))
         assert client.prompt.active is not None and client.prompt.active.answerer == USER
         await d.type("agent-python-eval")

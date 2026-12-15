@@ -815,7 +815,7 @@ async def test_labelled_source_run_is_attended() -> None:
         assert seen == [("user:agent", False)]
 
 
-# --- Agent Scopes: consequence and chosen ------------------------------------------------
+# --- Agent Permissions: consequence and chosen ------------------------------------------------
 
 
 @async_test

@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.core_settings import AGENT_SCOPES
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.plugins.repl import (
     BINDINGS,
     CONSOLE,
@@ -89,12 +89,12 @@ def repl() -> type[Plugin]:
 
 
 def with_repl(cls: type[Plugin], *, grant: bool = False, **config: Any) -> Callable[[UserApi], None]:
-    """``editing`` and ``cls``; with ``grant``, ``agent.scopes`` allows the python tools."""
+    """``editing`` and ``cls``; with ``grant``, ``agent.permissions`` allows the python tools."""
     def init(api: UserApi) -> None:
         editing(api)
         api.enable(cls, **config)
         if grant:
-            api.values.update(AGENT_SCOPES, {"agent-python-*": "allow"})
+            api.values.update(AGENT_PERMISSIONS, {"agent-python-*": "allow"})
 
     return init
 
@@ -153,7 +153,7 @@ async def test_system_init_binds_bindings_under_the_leader(repl: type[Plugin]) -
     async with core(lambda api: api.system_init()) as (api, _):
         v = view(api)
         for keys, command in BINDINGS.items():
-            got = api.keys.resolve(parse_keys(keys), v.scope, NORMAL)
+            got = api.keys.resolve(parse_keys(keys), v, NORMAL)
             assert isinstance(got, Bound) and got.command == command, keys
 
 
@@ -168,7 +168,7 @@ async def test_the_console_is_a_plain_ipython_repl_with_evil_enabled(repl: type[
         assert str(v.buffer.text).endswith("jk = 1")
         await d.press("DEL")
         assert str(v.buffer.text).endswith("jk = ")
-        execute = api.keys.resolve(parse_keys("M-x"), v.scope, v.key_state)  # stateless USER keys still reach it
+        execute = api.keys.resolve(parse_keys("M-x"), v, v.key_state)  # stateless GLOBAL keys still reach it
         assert isinstance(execute, Bound) and execute.command == "execute-command"
 
 
@@ -178,7 +178,7 @@ async def test_the_console_binds_console_keys(repl: type[Plugin]) -> None:
         v = await open_console(api)
         for keys, target in CONSOLE_KEYS.items():
             command, args = (target, {}) if isinstance(target, str) else target
-            got = api.keys.resolve(parse_keys(keys), v.scope, v.key_state)
+            got = api.keys.resolve(parse_keys(keys), v, v.key_state)
             assert isinstance(got, Bound) and (got.command, dict(got.args)) == (command, args), keys
 
 
@@ -189,7 +189,7 @@ async def test_repl_binds_no_keys_outside_the_console(repl: type[Plugin]) -> Non
         commands = {t if isinstance(t, str) else t[0] for t in CONSOLE_KEYS.values()} | set(BINDINGS.values())
         ours = {c for c in commands if c.startswith(("console-", "eval-", "open-python"))}  # not editing's
         for keys in (*CONSOLE_KEYS, *BINDINGS):
-            got = api.keys.resolve(parse_keys(keys), v.scope, v.key_state)
+            got = api.keys.resolve(parse_keys(keys), v, v.key_state)
             assert not (isinstance(got, Bound) and got.command in ours), keys
 
 
@@ -286,7 +286,7 @@ async def test_an_agents_evaluation_shows_its_owner_label(repl: type[Plugin]) ->
 
 
 @async_test
-async def test_a_python_scope_change_appears_as_a_note(repl: type[Plugin]) -> None:
+async def test_a_python_permission_change_appears_as_a_note(repl: type[Plugin]) -> None:
     async with core(with_repl(repl)) as (api, d):
         channel = await attached(api, d)
         await open_console(api)
@@ -489,12 +489,12 @@ async def test_eval_commands_evaluate_as_the_console_with_the_view(repl: type[Pl
 
 @pytest.mark.security
 @async_test
-async def test_the_python_tools_are_their_own_scopes_and_prompt_by_default(repl: type[Plugin]) -> None:
+async def test_the_python_tools_are_their_own_permissions_and_prompt_by_default(repl: type[Plugin]) -> None:
     async with core(with_repl(repl)) as (api, _):
         names = {cls.name for cls in api.extension_types(AgentTool)}
         assert {"agent-python-eval", "agent-python-complete"} <= names
-        assert api.agent_scopes.decide("agent-python-eval").policy == "prompt"
-        assert api.agent_scopes.decide("agent-python-complete").policy == "prompt"
+        assert api.agent_permissions.decide("agent-python-eval").policy == "prompt"
+        assert api.agent_permissions.decide("agent-python-complete").policy == "prompt"
 
 
 @pytest.mark.security

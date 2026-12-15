@@ -2,7 +2,7 @@
 
 Ex runs a fixed table of commands; any other name runs the kelpye command of
 that name, exactly as ``M-x`` would, with the run's actor. Ex is a
-dispatcher (runtime/agent_scopes.py): every Command a line runs is run
+dispatcher (runtime/agent_permissions.py): every Command a line runs is run
 ``chosen``, so an agent's ``:w`` is checked as ``save-buffer``. Macros are key
 sequences: recorded from the user's own typed keys and replayed with
 ``Keyboard.feed`` as the actor who runs ``@``.
@@ -26,6 +26,7 @@ from kelpye_core_plugins.evil.implementations.state import (
     actor,
     view_of_scope,
 )
+from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.plugins.editing import CannotMove
 from kelpye.interfaces.plugins.evil import NORMAL, VISUAL, MacroRecording, RegisterValue
 from kelpye.interfaces.runtime.command import CommandContext, PendingArg, command
@@ -131,7 +132,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                         ev.cursors(view, [m.first_non_blank(new, min(first, new.line_count - 1))], 0)
                 case ">" | "<":
                     indent = api.settings.find("editing.indent_unit")
-                    unit = api.settings.get(indent, view.scope) if indent is not None else "    "
+                    unit = api.settings.get(indent, view) if indent is not None else "    "
                     edits = []
                     for ln in range(first, last + 1):
                         s = text.line(ln)
@@ -157,7 +158,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                     await run_command(ctx, view, name, args)
 
     async def quit_view(ctx: CommandContext, view: View, bang: bool) -> None:
-        views = [v for v in ctx.layout.views() if not v.prompt]
+        views = [v for v in ctx.layout.views() if api.settings.get(FOCUSABLE, v)]  # not a tab bar
         if len(views) > 1:
             await api.commands.run("close-view", view=view, chosen=True)
             return
@@ -271,11 +272,12 @@ def register(api: PluginApi, ev: EvilState) -> None:
             return
         raise ValueError("only d, s and p work under :g")
 
-    async def ex_complete(ctx: CommandContext, label: str, initial: str) -> str:
-        names = sorted(set(EX_NAMES) | {s.name for s in api.commands.all()})
-        # A dispatcher: only the run's source answers (runtime/agent_scopes.py).
+    async def ex_complete(ctx: CommandContext, view: View, label: str, initial: str) -> str:
+        available = {s.name for s in api.commands.all() if api.commands.unavailable(s.name, view) is None}
+        names = sorted(set(EX_NAMES) | available)
+        # A dispatcher: only the run's source answers (runtime/agent_permissions.py).
         value = await ctx.prompt.choose(label, [Candidate(n, n) for n in names], initial=initial, require_match=False,
-                                        answerer=api.agent_scopes.answerer())
+                                        answerer=api.agent_permissions.answerer())
         return value
 
     @command("evil-ex", label="ex command")
@@ -284,7 +286,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         if view.key_state == VISUAL:
             ev.set_state(view, NORMAL)
         if line is None:
-            line = await ex_complete(ctx, ":", range or "")
+            line = await ex_complete(ctx, view, ":", range or "")
         line = line.strip()
         if not line:
             return
@@ -302,6 +304,9 @@ def register(api: PluginApi, ev: EvilState) -> None:
         if rec is not None:
             rec["sub"].cancel()
             keys: list[KeyChord] = rec["keys"]
+            stop = list(ctx.keys)  # the keys that stopped it, if their KeyInput was delivered before this run
+            if stop and keys[-len(stop):] == stop:
+                del keys[-len(stop):]
             value = RegisterValue((format_keys(tuple(keys)) if keys else "",), "char", rec["actor"], "record")
             ev.registers.set_register(rec["register"], value)
             api.emit(MacroRecording(scope=view.scope, view=view.id, register=None))

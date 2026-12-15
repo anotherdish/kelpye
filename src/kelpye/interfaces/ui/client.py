@@ -674,7 +674,8 @@ class Frame:
       message. Candidate lists are ordinary Views drawn by a Plugin.
     - ``active`` is the View that has focus. It may be in ``views``,
       ``floats`` or ``echo``.
-    - ``cursor`` is None when the cursor is hidden or off screen.
+    - ``cursor`` is None when the cursor is hidden or off screen, or the
+      active View isn't focusable (``ui.focusable``).
     - An Embed named in a placement has been opened by an earlier
       ``EmbedOpen``.
     - ``initial_size`` is ``core_settings.INITIAL_SIZE``: the size a Client
@@ -1022,7 +1023,7 @@ class Session(Protocol):
     async def close(self) -> None:
         """Detach this Client. Every View in its Layout closes, each
         publishing ``ViewClosed``, and so do its Embed instances and
-        Tunnels. Buffers stay open. Over the wire it returns once the core
+        Tunnels; then ``ClientDetached`` is published. Buffers stay open. Over the wire it returns once the core
         has detached the Client, or after a short timeout.
         """
         ...
@@ -1032,9 +1033,10 @@ class Core(Protocol):
     async def attach(self, hello: Hello) -> Session:
         """Attach a Client. Its Layout starts with one View showing the most
         recently shown listed Buffer, or a new ``*scratch*`` Buffer (owner
-        None) if there is none; ``ViewCreated`` and ``ViewFocused`` are
-        published for it. A failed ``user`` Plugin's ``*init-error*``
-        Buffer, if any, is shown instead.
+        None) if there is none; ``ViewCreated`` and ``ViewFocused`` for that
+        View, then ``ClientAttached``, are published, and their sync
+        subscribers run before the first Frame. A failed ``user`` Plugin's ``*init-error*`` Buffer, if any,
+        is shown instead.
 
         Raises ProtocolMismatch if ``hello.protocol_version`` isn't
         supported, or, through ``connect``, if the core refused the Hello

@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.edits import edit_scope
-from kelpye.implementations.core.agent_scopes import Use, approval, consequence_line
+from kelpye.implementations.core.agent_permissions import Use, approval, consequence_line
 from kelpye.implementations.core.owners import (
     Owner,
     actor,
@@ -32,19 +32,24 @@ from kelpye.implementations.core.owners import (
     unattended_ctx,
 )
 from kelpye.implementations.core.params import command_params
-from kelpye.interfaces.config.scope import DEFAULT, USER, Provenance
-from kelpye.interfaces.runtime.agent_scopes import ATTACH, ScopeInfo
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, At, Provenance
+from kelpye.interfaces.runtime.agent_permissions import ATTACH, PermissionInfo
+from kelpye.interfaces import core_settings
+from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.command import (
     CommandParam,
     CommandSpec,
+    CommandUnavailable,
     Invocation,
     Middleware,
     NoClient,
+    Unavailable,
     mark_of,
 )
 from kelpye.interfaces.runtime.events import CommandCompleted, CommandFailed, CommandInvoked, EventId
 from kelpye.interfaces.ui.keymap import ArgValue, Bound, Key, KeySequence
 from kelpye.interfaces.ui.prompt import Candidate, PromptCancelled
+from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.view import View
 
 if TYPE_CHECKING:
@@ -56,7 +61,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("kelpye.commands")
 
-GLOBAL = (USER, DEFAULT)
 KEYBOARD_QUIT = "kelpye: keyboard-quit"
 """The message of the CancelledError with which C-g cancels a command's task."""
 
@@ -98,11 +102,11 @@ class CommandRegistry:
         if mark is None:
             raise ValueError(f"{getattr(fn, '__name__', fn)!r} isn't marked with @command")
         if mark.name == ATTACH.name or self.core.extensions.tool_provider(mark.name) is not None:
-            raise ValueError(f"{mark.name!r} is an Agent Tool's or the attach Scope's name")
+            raise ValueError(f"{mark.name!r} is an Agent Tool's or the attach Permission's name")
         sig, params = _params(fn)
         consequence = mark.consequence if mark.consequence is not None else consequence_line(mark.doc)
-        spec = CommandSpec(mark.name, mark.doc, fn, Provenance(owner.name, USER), params, mark.label,
-                           consequence=consequence)
+        spec = CommandSpec(mark.name, mark.doc, fn, Provenance(owner.name, GLOBAL), params, mark.label,
+                           consequence=consequence, applies_to=mark.applies_to)
         entry = _Entry(spec, owner, sig)
         stack = self._stacks.setdefault(mark.name, [])
         stack.append(entry)
@@ -114,7 +118,7 @@ class CommandRegistry:
                 del self._stacks[mark.name]
             self._rebuild(mark.name)
 
-        self.core.scopes.own(owner, USER, release)
+        self.core.scopes.own(owner, GLOBAL, release)
 
     def _rebuild(self, name: str) -> None:
         spec: CommandSpec | None = None
@@ -129,7 +133,7 @@ class CommandRegistry:
     def add_middleware(self, fn: Middleware, owner: Owner) -> None:
         item = (fn, owner)
         self._middleware.append(item)
-        self.core.scopes.own(owner, USER, lambda: self._middleware.remove(item))
+        self.core.scopes.own(owner, GLOBAL, lambda: self._middleware.remove(item))
 
     # --- Commands -----------------------------------------------------------------------
 
@@ -139,8 +143,28 @@ class CommandRegistry:
     def all(self) -> Sequence[CommandSpec]:
         return list(self._specs.values())
 
+    def unavailable(self, name: str, at: At = None) -> Unavailable | None:
+        spec = self._specs.get(name)
+        if spec is None:
+            raise KeyError(name)
+        if spec.applies_to:
+            type = _buffer_type_of(at)
+            names = {t.name for t in type.lineage} if type is not None else set()
+            if not any(t.name in names for t in spec.applies_to):
+                return Unavailable(name, "applies-to", spec.provenance)
+        disabled = self.core.settings.resolve(core_settings.COMMANDS_DISABLED, at)
+        if name in disabled.value:
+            provenance = disabled.keys[name] if disabled.keys is not None else disabled.provenance
+            return Unavailable(name, "disabled", provenance)
+        return None
+
+    def available(self, name: str, at: At = None) -> bool:
+        """For displays: False only for a registered Command unavailable at
+        ``at``; a binding to an unknown name still shows (and fails when run)."""
+        return name not in self._specs or self.unavailable(name, at) is None
+
     def provider(self, name: str) -> object | None:
-        """The registration that runs ``name`` now, which Agent Scope grants hold."""
+        """The registration that runs ``name`` now, which Agent Permission grants hold."""
         stack = self._stacks.get(name)
         return stack[-1] if stack else None
 
@@ -224,7 +248,7 @@ class CommandRegistry:
 
         source = input.actor if input is not None else actor()
         source_name = source.name if source is not None else "user"
-        # Agent Scopes: an agent's run is checked unless a Command it runs hard-codes it.
+        # Agent Permissions: an agent's run is checked unless a Command it runs hard-codes it.
         checked = source is not None and source.agent_session and (input is not None or chosen or not in_command())
         unattended = unattended or (is_unattended() and input is None)
         secrets = {p.name: args.pop(p.name) for p in entry.base.params if p.ask is not None and p.ask.secret and p.name in args}
@@ -237,7 +261,11 @@ class CommandRegistry:
                 if type(value) is p.scalar:
                     args[p.name] = value
 
-        scope = v.scope if v is not None else GLOBAL
+        if input is None and not in_command():
+            # Subscribers have seen everything published before a run from code
+            # (``Commands.run``); input is handled after the previous input's drain.
+            await self.core.bus.drain()
+        scope = v.scope if v is not None else GLOBAL_PATH
         explicit = tuple(args.items())
         keys = input.keys if input is not None else ()
         binding = input.binding if input is not None else None
@@ -257,6 +285,11 @@ class CommandRegistry:
         with bus.handling(invocation) if invocation is not None else nullcontext():
             try:
                 with edit_scope(v), unattended_ctx(unattended):
+                    if input is not None or chosen or not in_command():
+                        at = input.mouse.view if input is not None and input.mouse is not None else v
+                        why = self.unavailable(name, at)
+                        if why is not None:
+                            raise CommandUnavailable(why, at.id if at is not None else None)
                     approved = None
                     if checked:
                         assert source is not None
@@ -296,12 +329,12 @@ class CommandRegistry:
 
     async def _check(self, source: Owner, spec: CommandSpec, entry: _Entry, args: Mapping[str, Any],
                      client: ClientState | None, unattended: bool) -> str:
-        """The run's Agent Scope check (runtime/agent_scopes.py); raises ScopeDenied."""
+        """The run's Agent Permission check (runtime/agent_permissions.py); raises PermissionDenied."""
         name = spec.name
-        use = Use(ScopeInfo(name, spec.consequence, "command", spec.provenance), entry,
+        use = Use(PermissionInfo(name, spec.consequence, "command", spec.provenance), entry,
                   lambda: self.provider(name), args)
         ask_on = client if client is not None else self.core.clients.active()
-        return await self.core.agent_scopes.check(source, use, client=ask_on, unattended=unattended)
+        return await self.core.agent_permissions.check(source, use, client=ask_on, unattended=unattended)
 
     def _finish(self, cls: type[Any], scope: Any, name: str, invocation: EventId | None, source: str, **fields: Any) -> None:
         if invocation is None:
@@ -505,3 +538,13 @@ class CommandContextImpl:
     @property
     def unattended(self) -> bool:
         return self._unattended
+
+
+def _buffer_type_of(at: At) -> BufferType | None:
+    """The Buffer Type ``Commands.unavailable`` judges ``applies_to`` by."""
+    if isinstance(at, BufferType):
+        return at
+    if at is None or isinstance(at, Location):
+        return None
+    buffer: Any = getattr(at, "buffer", at)  # a View's Buffer, or the Buffer itself
+    return buffer.type

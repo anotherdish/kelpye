@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from kelpye.interfaces.plugins.findandpick import Picker
-from kelpye_core_plugins.findandpick.implementations.pickers.agents import AgentScopesPicker
+from kelpye_core_plugins.findandpick.implementations.pickers.agents import AgentPermissionsPicker
 from kelpye_core_plugins.findandpick.implementations.pickers.buffers import BuffersPicker, LinesPicker
 from kelpye_core_plugins.findandpick.implementations.pickers.evil import MarksPicker, RegistersPicker
 from kelpye_core_plugins.findandpick.implementations.pickers.help import CommandsPicker, KeymapsPicker, SettingsPicker
@@ -13,12 +13,12 @@ from kelpye_core_plugins.findandpick.implementations.pickers.search import Files
 
 PICKERS: tuple[type[Picker[Any]], ...] = (
     FilesPicker, LiveGrepPicker, GrepWordPicker, BuffersPicker, LinesPicker, CommandsPicker, KeymapsPicker,
-    SettingsPicker, MarksPicker, RegistersPicker, AgentScopesPicker,
+    SettingsPicker, MarksPicker, RegistersPicker, AgentPermissionsPicker,
 )
 
 __all__ = [
     "PICKERS",
-    "AgentScopesPicker",
+    "AgentPermissionsPicker",
     "BuffersPicker",
     "CommandsPicker",
     "FilesPicker",

@@ -20,9 +20,16 @@ def _summary(doc: str) -> str:
     return doc.strip().split("\n", 1)[0] if doc else ""
 
 
-def scope_name(ref: ScopeRef) -> str:
-    """``user scope``, or ``python type`` for a Buffer Type's Scope."""
-    return f"{ref.key} type" if ref.kind is ScopeKind.TYPE else f"{ref.kind.name.lower()} scope"
+def scope_name(ref: ScopeRef | None) -> str:
+    """``global scope``, ``python type`` for a Buffer Type's Scope,
+    ``directory /src`` for a directory's, or ``default`` for a declared default."""
+    if ref is None:
+        return "default"
+    if ref.kind is ScopeKind.BUFFER_TYPE:
+        return f"{ref.key} type"
+    if ref.kind is ScopeKind.DIRECTORY:
+        return f"directory {ref.key}"
+    return f"{ref.kind.name.lower()} scope"
 
 
 def _origin(p: Provenance) -> str:
@@ -54,15 +61,18 @@ def _cannot(picker: Picker[Any], action: str) -> ValueError:
 
 
 class CommandsPicker(Picker[str]):
-    """Every command with its summary and keys; picking one runs it."""
+    """Every command available where the picker was opened, with its summary
+    and keys; picking one runs it."""
 
     name: ClassVar[str] = "findandpick-commands"
     description: ClassVar[str] = "Commands, with their documentation and keys; picking one runs it"
-    answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_scopes.py)
+    answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_permissions.py)
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
         for spec in sorted(ctx.api.commands.all(), key=lambda s: s.name):
-            keys = ctx.api.keys.where_is(spec.name, ctx.scope, _key_state(ctx))
+            if ctx.api.commands.unavailable(spec.name, ctx.view) is not None:
+                continue  # hidden where it would run (runtime/command.py)
+            keys = ctx.api.keys.where_is(spec.name, ctx.view, _key_state(ctx))
             shown = ", ".join(format_keys(k) for k in keys[:3])
             detail = _summary(spec.doc) + (f"  [{shown}]" if shown else "")
             yield Entry(spec.name, spec.name, detail=clean(detail))
@@ -71,7 +81,7 @@ class CommandsPicker(Picker[str]):
         spec = ctx.api.commands.get(entry.value)
         if spec is None:
             return None
-        keys = ", ".join(format_keys(k) for k in ctx.api.keys.where_is(spec.name, ctx.scope, _key_state(ctx)))
+        keys = ", ".join(format_keys(k) for k in ctx.api.keys.where_is(spec.name, ctx.view, _key_state(ctx)))
         shadows = f"\nIt replaces the {spec.name} of {spec.shadows.provenance.source}." if spec.shadows else ""
         where = spec.defined_at
         defined = f"\nDefined at {where}" if where else ""
@@ -93,10 +103,10 @@ class KeymapsPicker(Picker[Binding]):
 
     name: ClassVar[str] = "findandpick-keymaps"
     description: ClassVar[str] = "Key bindings here, with where each came from; picking one runs it"
-    answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_scopes.py)
+    answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_permissions.py)
 
     def _walk(self, ctx: FindContext, prefix: KeySequence) -> Iterator[tuple[KeySequence, Bound]]:
-        for choice in ctx.api.keys.describe(prefix, ctx.scope, _key_state(ctx)):
+        for choice in ctx.api.keys.describe(prefix, ctx.view, _key_state(ctx)):
             seq = (*prefix, choice.chord)
             if choice.bound is not None:
                 yield seq, choice.bound
@@ -136,7 +146,7 @@ class SettingsPicker(Picker[str]):
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
         settings = ctx.api.settings
         for setting in sorted(settings.declared(), key=lambda s: s.name):
-            value = settings.get(setting, ctx.scope)
+            value = settings.get(setting, ctx.view)
             yield Entry(setting.name, setting.name, detail=clean(f"{value!r:.60}  {_summary(setting.doc)}"))
 
     def preview(self, entry: Entry[str], ctx: FindContext) -> Preview | None:
@@ -144,9 +154,10 @@ class SettingsPicker(Picker[str]):
         setting = settings.find(entry.value)
         if setting is None:
             return None
-        r = settings.resolve(setting, ctx.scope)
+        r = settings.resolve(setting, ctx.view)
+        files = "never" if setting.read_at == "global" else setting.workspace or "trusted"
         lines = [setting.name, "", f"Value: {r.value!r}", f"Set by: {_origin(r.provenance)}",
-                 f"Workspace config: {setting.workspace}"]
+                 f"Read at: {setting.read_at}", f"Directory config files: {files}"]
         lines += [f"Shadows: {s.value!r} from {_origin(s.provenance)}" for s in r.shadowed]
         lines += [f"Ignored: {s.value!r} from {_origin(s.provenance)}" for s in r.ignored]
         lines += ["", setting.doc or "Not documented.", ""]

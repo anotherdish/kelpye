@@ -42,12 +42,14 @@ import logging
 import os
 from pathlib import Path
 
+from kelpye.implementations.core.session import SessionImpl
 from kelpye.implementations.core.implementations.trace.otel import OtelTracer
 from kelpye.implementations.core.interfaces.trace import Tracer
 from kelpye.implementations.wire import unix
 from kelpye.implementations.wire.agent import serve_agent
 from kelpye.implementations.wire.convert import Welcome, decode_client, decode_opening, encode_server
 from kelpye.implementations.wire.framing import ProtocolError, frame, parse, read_body
+from kelpye.interfaces.runtime.events import DetachReason
 from kelpye.interfaces.ui import client as contract
 from kelpye.interfaces.ui.agent import AgentHello
 from kelpye.interfaces.ui.client import (
@@ -220,7 +222,7 @@ async def _run(session: Session, reader: asyncio.StreamReader, writer: asyncio.S
         await asyncio.wait({reading, writing}, return_when=asyncio.FIRST_COMPLETED)
         if reading.done() and not reading.cancelled():
             error = reading.exception()
-        await session.close()
+        await _close(session, "dropped" if isinstance(error, ProtocolError) else "closed")
         if not writing.done():
             await asyncio.wait({writing}, timeout=CLOSE_SECONDS)
     finally:
@@ -237,6 +239,14 @@ async def _run(session: Session, reader: asyncio.StreamReader, writer: asyncio.S
         await _try_write(writer, Exit(str(error), error=True))
     elif error is not None and not isinstance(error, (ConnectionError, RuntimeError)):
         log.error("reading from %s failed", session.id, exc_info=error)
+
+
+async def _close(session: Session, reason: DetachReason) -> None:
+    """``Session.close``, saying why for ``ClientDetached`` when the Session is the core's own."""
+    if isinstance(session, SessionImpl):
+        await session.close(reason)
+    else:
+        await session.close()
 
 
 async def _read(session: Session, reader: asyncio.StreamReader, tracer: Tracer) -> None:

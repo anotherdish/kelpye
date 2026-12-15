@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kelpye.interfaces.plugins.repl import CONSOLE, REPL
-from kelpye.interfaces.runtime.agent import AgentScopeChanged
+from kelpye.interfaces.runtime.agent import AgentPermissionChanged
 from kelpye.interfaces.runtime.command import Invocation, Next
 from kelpye.interfaces.runtime.events import EventRecord
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -31,7 +31,7 @@ from kelpye.interfaces.ui.decoration import DecorationLayer, EmbedBlock
 from kelpye.interfaces.ui.embed import EmbedId, Image
 from kelpye.interfaces.ui.view import View
 
-PYTHON_SCOPES = "agent-python-"
+PYTHON_PERMISSIONS = "agent-python-"
 from kelpye_core_plugins.repl.implementations import render
 
 IMAGE_ROWS = 12
@@ -133,17 +133,17 @@ class Console:
     def note(self, text: str) -> None:
         self._append(Entry(None, render.note(text).text))
 
-    def on_scope(self, record: EventRecord[AgentScopeChanged]) -> None:
-        """A note for each answer, grant or revoke of an ``agent-python-*`` Scope."""
+    def on_permission(self, record: EventRecord[AgentPermissionChanged]) -> None:
+        """A note for each answer, grant or revoke of an ``agent-python-*`` Permission."""
         ev = record.event
         for s in self.api.agent_sessions():
             self.labels[s.owner] = s.label
-        if not ev.agent_scope.startswith(PYTHON_SCOPES):
+        if not ev.permission.startswith(PYTHON_PERMISSIONS):
             return
         label = self.labels.get(ev.session, ev.session)
         what = {"no": "refused by the user", "once": "allowed once by the user",
                 "session": "allowed for the session", "revoked": "revoked"}[ev.change]
-        self.note(f"{label}: {ev.agent_scope} {what}")
+        self.note(f"{label}: {ev.permission} {what}")
 
     def _embed(self, number: int, blk: render.Block) -> tuple[tuple[int, EmbedId, int], ...]:
         placed: list[tuple[int, EmbedId, int]] = []

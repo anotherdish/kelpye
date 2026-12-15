@@ -1,7 +1,8 @@
 """Buffer Types: what a Buffer is, as a Scope (CONTEXT.md).
 
-A Buffer Type is a named Scope (``ScopeKind.TYPE``) in every path of a
-Buffer of that type, and of every View showing it, between HOST and USER.
+A Buffer Type is a named Scope (``ScopeKind.BUFFER_TYPE``) in every path
+of a Buffer of that type, and of every View showing it, between DIRECTORY
+and GLOBAL.
 Whatever a Registrar contributes at a Scope it can contribute at a type
 (``Registrar.at(T)``): Keymaps and state Keymaps, Setting values,
 Subscriptions and View decorators. Behaviour that needs an instance per
@@ -37,8 +38,8 @@ Every Buffer has exactly one type, chosen by the first of:
 1. A type given explicitly: ``Buffers.create(type=T)``,
    ``Buffers.open(type=T)`` or ``Buffers.set_type``. It stays until set
    again.
-2. For a file Buffer, the ``buffers.type_files`` Setting along the
-   Buffer's Scope path, then file-name rules
+2. For a file Buffer, the ``buffers.type_files`` Setting read at its
+   ``directory`` (``read_at="directory"``), then file-name rules
    (``PluginApi.buffer_type_files``): the ``user`` Plugin's first, then
    each Plugin's, the Plugin enabled last first. Only registered file
    types are chosen. Chosen again whenever an input changes: the Buffer's
@@ -118,7 +119,7 @@ class BufferType:
 
     @property
     def scope(self) -> ScopeRef:
-        return ScopeRef(ScopeKind.TYPE, self.name)
+        return ScopeRef(ScopeKind.BUFFER_TYPE, self.name)
 
     @property
     def lineage(self) -> tuple[BufferType, ...]:

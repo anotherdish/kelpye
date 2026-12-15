@@ -12,7 +12,7 @@ type Face = str
 
 Each face is a Setting named ``"face.<name>"`` holding a ``Style`` (declare
 one with ``core_settings.face``). Like any Setting it resolves through the
-Scope chain, so a face can differ per Workspace, Buffer or View. A face
+Scope chain, so a face can differ per directory, Buffer Type, Buffer or View. A face
 nobody declared contributes nothing.
 
 ``"owner-label"`` is reserved: only the core draws with it (see

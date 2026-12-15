@@ -1,4 +1,4 @@
-"""ADR 0017: installed Plugins aren't enabled; system-init.py, the starter
+"""Installed Plugins aren't enabled; system-init.py, the starter
 init.py, the ``*init*`` Init Report and describe-plugins.
 """
 
@@ -12,7 +12,6 @@ from typing import ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.core_settings import TAB_WIDTH
 from kelpye.interfaces.runtime.extension import Extension
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
@@ -24,7 +23,6 @@ from kelpye.interfaces.ui.keymap import KeyState
 
 NORMAL = KeyState("normal")
 
-GLOBAL = (USER, DEFAULT)
 BUNDLED = {"editing", "evil", "which-key", "completion", "findandpick", "image"}
 
 
@@ -41,13 +39,13 @@ async def test_bundled_plugins_are_installed_but_not_enabled() -> None:
 @async_test
 async def test_system_init_enables_bundled_plugins_and_binds_the_leader() -> None:
     async with core(lambda api: api.system_init(), attach=False) as (api, _):
-        bound = api.keys.resolve(parse_keys("SPC f F"), GLOBAL, NORMAL)
+        bound = api.keys.resolve(parse_keys("SPC f F"), None, NORMAL)
         assert isinstance(bound, Bound)
         assert (bound.command, bound.owner, bound.file) == ("find-file", "user", "system-init.py")
-        bound = api.keys.resolve(parse_keys("SPC f f"), GLOBAL, NORMAL)
+        bound = api.keys.resolve(parse_keys("SPC f f"), None, NORMAL)
         assert isinstance(bound, Bound)
         assert (bound.command, bound.args) == ("findandpick-files", ())
-        [f] = [c for c in api.keys.describe(parse_keys("SPC"), GLOBAL, NORMAL) if c.chord == parse_keys("f")[0]]
+        [f] = [c for c in api.keys.describe(parse_keys("SPC"), None, NORMAL) if c.chord == parse_keys("f")[0]]
         assert f.label == "file"
         assert api.core.plugins.system_init_ran
         assert BUNDLED <= set(api.core.plugins.enabled())
@@ -61,9 +59,9 @@ async def test_init_wins_over_system_init_and_provenance_names_the_file() -> Non
         api.state_keymap(NORMAL).bind(KeyBind("SPC f F", "save-buffer"))
 
     async with core(setup, attach=False) as (api, _):
-        r = api.settings.resolve(TAB_WIDTH, GLOBAL)
+        r = api.settings.resolve(TAB_WIDTH)
         assert (r.value, r.provenance.file) == (2, "init.py")
-        bound = api.keys.resolve(parse_keys("SPC f F"), GLOBAL, NORMAL)
+        bound = api.keys.resolve(parse_keys("SPC f F"), None, NORMAL)
         assert isinstance(bound, Bound) and (bound.command, bound.file) == ("save-buffer", "init.py")
 
 
@@ -163,7 +161,7 @@ async def test_describe_plugins_lists_an_enabled_plugin_without_an_entry_point()
 
 @async_test
 async def test_system_init_writes_out_every_bundled_plugin_setting() -> None:
-    """system-init.py is the complete default configuration (ADR 0017): every
+    """system-init.py is the complete default configuration: every
     Setting a bundled Plugin declares under its own name is set there, to the
     Plugin's declared default unless deliberately changed. Code-only hooks
     such as ``editing.indent_function`` are for Plugins to fill, not users.
@@ -182,6 +180,6 @@ async def test_system_init_writes_out_every_bundled_plugin_setting() -> None:
             assert setting is not None, name
             ours.append(setting)
         for setting in ours:
-            r = api.settings.resolve(setting, GLOBAL)
+            r = api.settings.resolve(setting)
             assert r.provenance.file == "system-init.py", setting.name
             assert r.value == setting.default, setting.name

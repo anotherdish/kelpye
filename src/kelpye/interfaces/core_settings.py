@@ -8,14 +8,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.style import Style, StyledRun
 from kelpye.interfaces.ui.keymap import KeyState
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.runtime.agent_scopes import Policy
+from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.ui.view import View
 
 type ModeLine = Callable[[View], tuple[StyledRun, ...]]
@@ -38,9 +38,10 @@ set, so positions are only computed for what is kept."""
 def face(name: str, default: Style, doc: str = "") -> Setting[Style]:
     """Declare the face ``name`` as the Setting ``"face.<name>"``. Config
     files give it as a table, e.g. ``{fg = "#ff8800", bold = true}``;
-    unknown keys and bad colours are rejected.
+    unknown keys and bad colours are rejected. Read per View, so a View,
+    Buffer, directory or Buffer Type can restyle it.
     """
-    return Setting(f"face.{name}", Style, default, doc, validate=_style_from_config)
+    return Setting(f"face.{name}", Style, default, doc, read_at="view", validate=_style_from_config)
 
 
 def _one_of(value: Any, allowed: tuple[str, ...]) -> Any:
@@ -127,7 +128,7 @@ FACE_OWNER_LABEL: Setting[Style] = Setting(
     Style(reverse=True, bold=True),
     "The Owner Label the core draws on the Views, Embeds, messages and prompts of a sub-owner such as an Agent Session. "
     "The core ignores this face anywhere a Plugin or config asks for it.",
-    workspace="never",
+    read_at="global",
     validate=_style_from_config,
 )
 FACE_UNSAFE = face("unsafe", Style(reverse=True), "Characters shown in caret or <U+...> notation.")
@@ -142,49 +143,99 @@ FACE_TERMINAL_ANSI: tuple[Setting[Style], ...] = tuple(
 FACE_TERMINAL_LINK = face("terminal.link", Style(underline=True), "Hyperlinks in terminals, drawn over their own style.")
 
 CURSOR_SHAPE: Setting[CursorShapeName] = Setting(
-    "ui.cursor_shape", str, "block", "The primary cursor's shape.", workspace="always",
+    "ui.cursor_shape", str, "block", "The primary cursor's shape.", read_at="view", workspace="always",
     validate=lambda v: _one_of(v, ("block", "bar", "underline", "block-within")),
 )
 
 CURSOR_SHAPE_BY_STATE: Setting[dict[str, CursorShapeName]] = Setting(
     "ui.cursor_shape_by_state", dict, {},
     "The primary cursor's shape for each View Key State, e.g. {insert = 'bar'}; other states use ui.cursor_shape.",
-    workspace="always", validate=_shapes_by_state,
+    read_at="view", workspace="always", validate=_shapes_by_state,
 )
 
 TAB_WIDTH: Setting[int] = Setting(
-    "ui.tab_width", int, 8, "Columns between tab stops where tabs are drawn, 1 to 16.", workspace="always",
+    "ui.tab_width", int, 8, "Columns between tab stops where tabs are drawn, 1 to 16.", read_at="buffer",
+    workspace="always",
     validate=lambda v: _int_in(v, 1, 16),
 )
 
 VIEW_TITLE: Setting[ViewTitle | None] = Setting(
-    "ui.view_title", object, None, "Draws a View's tab or title. None: the Buffer's name.", code_only=True
+    "ui.view_title", object, None, "Draws a View's tab or title. None: the Buffer's name.", read_at="view",
+    code_only=True
 )
 MODE_LINE: Setting[ModeLine | None] = Setting(
-    "ui.mode_line", object, None, "Draws a View's mode line.", code_only=True
+    "ui.mode_line", object, None, "Draws a View's mode line.", read_at="view", code_only=True
+)
+SHOW_MODE_LINE: Setting[bool] = Setting(
+    "ui.show_mode_line", bool, True,
+    "Whether a View in the Container tree draws a mode line; without one its row shows text. A View that "
+    "shows an Owner Label keeps a label row at its top instead, so a sub-owner's View is never unlabelled. "
+    "Floating Views and the prompt View have no mode line either way.",
+    read_at="view", workspace="trusted",
+)
+FOCUSABLE: Setting[bool] = Setting(
+    "ui.focusable", bool, True,
+    "Whether a View can be focused (ui/view.py Layout): one that can't, such as a tab bar, is skipped by focus "
+    "movement, never becomes active while a focusable View exists and draws no cursor, but its mouse keys "
+    "still act on it. The prompt View ignores it.",
+    read_at="view", workspace="never",
+)
+DEDICATED: Setting[bool] = Setting(
+    "ui.dedicated", bool, False,
+    "Whether a View keeps its Buffer: showing another Buffer in it raises ViewDedicated (ui/view.py), closing "
+    "its Buffer closes it, and commands that close other Views leave it. The prompt View ignores it.",
+    read_at="view", workspace="never",
+)
+
+
+def _command_names(value: Any) -> frozenset[str]:
+    from kelpye.interfaces.runtime.command import check_command_name
+
+    if isinstance(value, str) or not isinstance(value, (list, tuple, set, frozenset)) or len(value) > 1024:
+        raise ValueError("expected a list of at most 1024 command names")
+    for name in value:
+        try:
+            check_command_name(name)
+        except TypeError as e:
+            raise ValueError(str(e)) from None
+    return frozenset(value)
+
+
+COMMANDS_DISABLED: Setting[frozenset[str]] = Setting(
+    "commands.disabled", frozenset, frozenset(),
+    "Commands unavailable here (runtime/command.py Commands.unavailable): hidden from M-x, which-key and agents, "
+    "and refused when run. Merged: the union of every Scope's winning value along the path (the user's beats a "
+    "Plugin's at one Scope), so setting it at a Scope adds to what outer Scopes disable, and the user can "
+    "re-enable at a Scope what a Plugin disabled there.",
+    read_at="view", validate=_command_names, merge=True,
 )
 INDENT_FUNCTION: Setting[IndentFunction | None] = Setting(
-    "editing.indent_function", object, None, "Computes indentation for a line.", code_only=True
+    "editing.indent_function", object, None, "Computes indentation for a line.", read_at="buffer",
+    code_only=True
 )
 PROMPT_RANK: Setting[Ranker | None] = Setting(
-    "prompt.rank", object, None, "Filters and orders prompt candidates. None: exact prefix match.", code_only=True
+    "prompt.rank", object, None, "Filters and orders prompt candidates. None: exact prefix match.", read_at="view",
+    code_only=True
 )
 TYPE_FILES: Setting[Mapping[str, str]] = Setting(
     "buffers.type_files", object, MappingProxyType({}),
-    "File-name glob to file type name, e.g. {'*.tpl' = 'html'}, tried before Plugins' rules. Tables merge "
-    "along a file Buffer's Scope path: globs of the most specific Scope first, each table in its own order. "
-    "Names that aren't registered file types are skipped.",
-    validate=_type_files,
+    "File-name glob to file type name, e.g. {'*.tpl' = 'html'}, tried in order before Plugins' rules. Read at "
+    "the file's directory. Merged along that directory's path: the innermost directory's globs first, then each "
+    "ancestor's, then GLOBAL's; an inner table's entry for a glob wins. Names that aren't registered file types "
+    "are skipped.",
+    read_at="directory", validate=_type_files, merge=True,
 )
 INITIAL_KEY_STATE: Setting[KeyState | None] = Setting(
     "keys.initial_state", object, None,
     "The Key State a View takes, read at its Scope path, when it is created, shows another Buffer "
     "or its Buffer's type changes. None: no Key State.",
-    code_only=True, validate=lambda v: _key_state_or_none(v),
+    read_at="view", code_only=True, validate=lambda v: _key_state_or_none(v),
 )
 PROMPT_MAX_CANDIDATES: Setting[int] = Setting(
-    "prompt.max_candidates", int, 200, "The most candidates a prompt keeps after ranking.", workspace="never"
+    "prompt.max_candidates", int, 200, "The most candidates a prompt keeps after ranking.", read_at="global"
 )
+
+
 def _feed_size(value: Any) -> int:
     if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError("expected an integer")
@@ -196,84 +247,94 @@ AGENT_FOCUS: Setting[str] = Setting(
     "Whether an Agent Session's tool call moves a Client's focus (runtime/agent.py). keep: a call naming a "
     "View targets it without focusing it, and if the run moves focus elsewhere, focus returns once the run "
     "settles unless the user moved it meanwhile; a Prompt the run opens takes focus and gives it back as "
-    "usual. follow: a call naming a View focuses it first, and focus stays where the run leaves it.",
-    workspace="never", validate=lambda v: _one_of(v, ("keep", "follow")),
+    "usual. follow: a call naming a View focuses it first, and focus stays where the run leaves it; follow "
+    "never focuses an unfocusable View (ui.focusable).",
+    read_at="global", validate=lambda v: _one_of(v, ("keep", "follow")),
 )
 AGENT_FEED_SIZE: Setting[int] = Setting(
     "agent_session.feed_size", int, 1000, "Records each Agent Session's Event Feed holds, 100 to 100000.",
-    workspace="never", validate=_feed_size,
+    read_at="global", validate=_feed_size,
 )
-def _scope_rules(value: Any) -> Mapping[str, Policy]:
-    """``agent.scopes``: a mapping of keys (a Scope name, or a prefix ending
-    in ``*``; see ``runtime/agent_scopes.py``) to "allow", "prompt" or "deny".
+
+
+def _permission_rules(value: Any) -> Mapping[str, Policy]:
+    """``agent.permissions``: a mapping of keys (a Permission name, or a prefix ending
+    in ``*``; see ``runtime/agent_permissions.py``) to "allow", "prompt" or "deny".
     Returns a read-only copy; raises ValueError."""
-    from kelpye.implementations.core.agent_scopes import check_rules
+    from kelpye.implementations.core.agent_permissions import check_rules
 
     return check_rules(value)
 
 
-AGENT_SCOPES: Setting[Mapping[str, Policy]] = Setting(
-    "agent.scopes", Mapping, MappingProxyType({"*": "prompt"}),
-    "What Agent Sessions may do (runtime/agent_scopes.py): Scope names, or prefixes ending in *, mapped to "
+AGENT_PERMISSIONS: Setting[Mapping[str, Policy]] = Setting(
+    "agent.permissions", Mapping, MappingProxyType({"*": "prompt"}),
+    "What Agent Sessions may do (runtime/agent_permissions.py): Permission names, or prefixes ending in *, mapped to "
     '"allow", "prompt" or "deny"; an exact name beats any prefix, the longest prefix wins, and an unmatched '
-    "Scope is prompt. Set it with api.values.update in init.py to change single entries.",
-    workspace="never", user_only=True, validate=_scope_rules,
+    "Permission is prompt. Set it with api.values.update in init.py to change single entries.",
+    read_at="global", user_only=True, validate=_permission_rules,
 )
 
 FONT_FAMILY: Setting[str] = Setting(
-    "ui.font_family", str, "monospace", "The base font. Resolved at USER Scope: one font per Client.", workspace="never"
+    "ui.font_family", str, "monospace", "The base font. One font per Client.", read_at="global"
 )
 FONT_SIZE: Setting[float] = Setting(
-    "ui.font_size", float, 11.0, "The base font's size in points.", workspace="never"
+    "ui.font_size", float, 11.0, "The base font's size in points.", read_at="global"
 )
 INITIAL_SIZE: Setting[tuple[int, int]] = Setting(
     "ui.initial_size", tuple, (100, 36),
-    "Columns and rows of a new Client window, before the user resizes it. Resolved at USER Scope.",
-    workspace="never", validate=_window_size,
+    "Columns and rows of a new Client window, before the user resizes it.",
+    read_at="global", validate=_window_size,
 )
 CLOSE_COMMAND: Setting[str] = Setting(
-    "input.close_command", str, "close-window", "Command run when the user closes a Client's window.", workspace="never"
+    "input.close_command", str, "close-window", "Command run when the user closes a Client's window.", read_at="global"
 )
 PASS_THROUGH_ESCAPE: Setting[tuple[str, ...]] = Setting(
     "input.pass_through_escape",
     tuple,
     ("C-g",),
     "Key chords that end Pass-through, in parse_keys notation. C-g always does.",
-    workspace="never",
+    read_at="global",
 )
 EMBEDS_MAX_WEB_VIEWS: Setting[int] = Setting(
     "embeds.max_web_views",
     int,
     16,
     "The most Page and Browser instances a Client shows at once. The rest show their text alternative.",
-    workspace="never",
+    read_at="global",
 )
 EMBEDS_MESSAGE_RATE: Setting[int] = Setting(
     "embeds.message_rate",
     int,
     100,
     "The most Page messages a second the core delivers to one owner's handlers. The rest are dropped.",
-    workspace="never",
+    read_at="global",
 )
 FILES_MAX_SIZE: Setting[int] = Setting(
-    "files.max_size", int, 50 * 1024 * 1024, "Files larger than this need confirmation to open.", workspace="never"
+    "files.max_size", int, 50 * 1024 * 1024, "Files larger than this need confirmation to open.", read_at="global"
 )
 WORKSPACE_MARKERS: Setting[tuple[str, ...]] = Setting(
-    "workspace.markers", tuple, (".git", "pyproject.toml", ".kelpye"), "Files that mark a Workspace root.", workspace="never"
+    "workspace.markers", tuple, (".git", "pyproject.toml", ".kelpye"), "Files that mark a Workspace root.", read_at="global"
+)
+SCOPE_CONFIG_FILES: Setting[Literal["all", "nearest"]] = Setting(
+    "scope.config_files", str, "all",
+    "Which directories' .kelpye/settings.toml are read for a file Buffer (hosts/workspace.py): all, every "
+    "ancestor of its directory; nearest, only the nearest file at or above its directory. Scope paths hold "
+    "every ancestor either way, so values the user sets at any directory still apply.",
+    read_at="global", validate=lambda v: _one_of(v, ("all", "nearest")),
 )
 EVENTS_MAX_DEPTH: Setting[int] = Setting(
-    "events.max_depth", int, 32, "The deepest causal chain delivered.", workspace="never"
+    "events.max_depth", int, 32, "The deepest causal chain delivered.", read_at="global"
 )
 EVENTS_MAX_FAILURES: Setting[int] = Setting(
-    "events.max_failures", int, 5, "Consecutive callback failures before an owner is unsubscribed.", workspace="never"
+    "events.max_failures", int, 5, "Consecutive callback failures before an owner is unsubscribed.", read_at="global"
 )
 PROFILE_MAX_SPANS: Setting[int] = Setting(
-    "profile.max_spans", int, 100_000, "The most span records kept while profiling; older ones are dropped.", workspace="never"
+    "profile.max_spans", int, 100_000, "The most span records kept while profiling; older ones are dropped.", read_at="global"
 )
 HOSTS: Setting[dict[str, dict[str, Any]]] = Setting(
     "hosts",
     dict,
     {},
     "Host configs by HostId, each with a 'type' handled by a HostFactory.",
-    workspace="never",
+    read_at="global",
 )

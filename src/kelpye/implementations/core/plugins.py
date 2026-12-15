@@ -48,7 +48,7 @@ from kelpye.implementations.core.reload import (
     survivors,
     weak_refs,
 )
-from kelpye.interfaces.config.scope import USER
+from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.runtime.events import EventRecord, KeyInput
 from kelpye.interfaces.runtime.plugin import Patch, Plugin, UserApi
 from kelpye.interfaces.ui.keymap import C_G, KeyBind
@@ -117,7 +117,7 @@ class PluginManager:
     def __init__(self, core: Core) -> None:
         self.core = core
         self.user = Owner("user")
-        self.user_api = UserApiImpl(core, self.user, USER)
+        self.user_api = UserApiImpl(core, self.user, GLOBAL)
         self.report: InitReport | None = None
         self.report_buffer: BufferImpl | None = None
         """``*init*``, rewritten in place by each load; looked up by reference, never by name."""
@@ -212,7 +212,7 @@ class PluginManager:
         self._hashes = self._config_hashes(rule)
         libraries.track(rule, sys.modules)
         report = InitReport("startup", outcome, plugins=tuple(self._enabled), error=error,
-                            unknown_scopes=tuple(self.core.agent_scopes.unknown_keys()))
+                            unknown_permissions=tuple(self.core.agent_permissions.unknown_keys()))
         self._publish(report, client=None, show=not report.ok)
         return report
 
@@ -242,6 +242,7 @@ class PluginManager:
                     span.set_core("kelpye.reload.approved_by", approved_by)
                 with self.core.buffer_types.held():  # choose once, with the new Configuration in place
                     report = await self._reload(asked_by, approved_by)
+                    await self.core.workspaces.reread()
             self._publish(report, client=client, show=True)
             self.core.python.reloaded()
             await self.core.bus.drain()
@@ -260,7 +261,7 @@ class PluginManager:
             return InitReport("reload", outcome, plugins=tuple(self._enabled), asked_by=asked_by,
                               approved_by=approved_by, restart=restart,
                               sessions=tuple(s.label for s in self.core.agents.sessions),
-                              unknown_scopes=tuple(self.core.agent_scopes.unknown_keys()), **fields)
+                              unknown_permissions=tuple(self.core.agent_permissions.unknown_keys()), **fields)
 
         # Load: the new code is imported while the old still runs.
         with tracer.span("reload.load", owner="core"):
@@ -401,7 +402,7 @@ class PluginManager:
         self._unload_all()
         self.user.close()
         self.user = Owner("user")
-        self.user_api = UserApiImpl(self.core, self.user, USER)
+        self.user_api = UserApiImpl(self.core, self.user, GLOBAL)
         self.system_init_ran = False
 
     def system_init(self, api: UserApi) -> None:
@@ -502,7 +503,7 @@ class PluginManager:
                 self.enable(req, {})
             owner = Owner(name)
             self._enable_seq[name] = next(self._seq)
-            api = PluginApiImpl(self.core, owner, USER)
+            api = PluginApiImpl(self.core, owner, GLOBAL)
             try:
                 with run_as(owner), self.core.tracer.span("plugin.activate", owner=name):
                     result = plugin().activate(api)
@@ -520,7 +521,7 @@ class PluginManager:
     def _apply_config(self, name: str, config: dict[str, Any]) -> None:
         if not config:
             return
-        values = self.core.settings.values_for(self.user, USER)
+        values = self.core.settings.values_for(self.user, GLOBAL)
         for key, value in config.items():
             setting = self.core.settings.find(f"{name}.{key}")
             if setting is None:

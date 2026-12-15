@@ -162,20 +162,21 @@ class Terminals:
         return ()
 
     def default_host(self, view: View | None) -> HostId:
-        if view is not None and view.buffer.location is not None:
-            return view.buffer.location.host
-        return LOCAL
+        return view.buffer.directory.host if view is not None else LOCAL
 
     async def default_cwd(self, host: HostId, view: View | None) -> PurePosixPath | None:
-        """The Workspace root, else the Buffer's directory, else None (home)."""
+        """The Workspace root, else the Buffer's directory, else None (home).
+        A Buffer without a Location still at its Host's root, where
+        ``Buffers.create`` puts it by default, counts as having none."""
         if view is None:
             return None
         b = view.buffer
         if b.workspace is not None and b.workspace.root.host == host:
             return b.workspace.root.path
-        if b.location is not None and b.location.host == host:
-            return b.location.path.parent
-        return None
+        d = b.directory
+        if d.host != host or (b.location is None and d.path == d.path.parent):
+            return None
+        return d.path
 
     def agent(self, source: str | None) -> str | None:
         """The label of the Agent Session ``source`` acts for, else None."""

@@ -1,4 +1,4 @@
-"""Keys, Keymaps and per-Client keyboard input (CONTEXT.md, ADR 0015).
+"""Keys, Keymaps and per-Client keyboard input (CONTEXT.md).
 
 ``parse_keys`` and ``format_keys`` are shared value behaviour, implemented in
 this module.
@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from enum import IntFlag
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from kelpye.interfaces.config.scope import ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import At, ScopeRef
 from kelpye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
@@ -381,7 +381,7 @@ class Keymap(Protocol):
     """One Plugin's or Extension's bindings at one Scope, optionally for one
     Key State. Removed with its owner.
 
-    Keymaps are configuration (ADR 0009): ``bind``, ``unbind`` and
+    Keymaps are Configuration: ``bind``, ``unbind`` and
     ``set_default`` raise ``ConfigurationRefused`` when the actor is an
     Agent Session or acts for one.
     """
@@ -498,13 +498,20 @@ class KeymapInfo:
 
 
 class KeyResolver(Protocol):
-    def resolve(self, seq: KeySequence, at: ScopePath, state: KeyState | None = None) -> KeyResolution:
-        """Check layers from most specific to least: for each Scope in
-        ``at``, its Keymaps for ``state`` (when ``state`` is set), then its
-        stateless Keymaps.
+    """Keymap lookup. ``at`` (see ``At``) is what keys are looked up for,
+    usually a View; its Scope path gives the layers, and None means GLOBAL
+    alone. ``state`` is passed separately (None: stateless
+    Keymaps only), so a caller can ask about a Key State the View isn't in.
+    """
 
-        Each TYPE Scope in ``at`` is its own layer, a type's before its
-        parent's, so a type overrides what it inherits.
+    def resolve(self, seq: KeySequence, at: At, state: KeyState | None = None) -> KeyResolution:
+        """Check layers from most specific to least: for each Scope on
+        ``at``'s path, its Keymaps for ``state`` (when ``state`` is set),
+        then its stateless Keymaps.
+
+        Each DIRECTORY and BUFFER_TYPE Scope on the path is its own layer,
+        innermost directory first and a type's before its parent's, so a
+        nearer Scope overrides what it inherits.
 
         In each layer, the first Keymap in owner order that has ``seq`` as
         an exact binding or as a proper prefix of one decides it (Bound or
@@ -522,28 +529,33 @@ class KeyResolver(Protocol):
         the newest first. Within one owner, a later ``bind`` replaces an
         earlier one.
 
-        For a key, the core passes the active View's Scope and Key State.
-        For a mouse key it passes those of the View under the pointer, so a
+        For a key, the core passes the active View and its Key State.
+        For a mouse key it passes the View under the pointer, so a
         click acts on what was clicked without that View needing focus.
         """
         ...
 
-    def default(self, at: ScopePath, state: KeyState | None = None) -> Bound | None:
+    def default(self, at: At, state: KeyState | None = None) -> Bound | None:
         """The default of the first layer, in the order above, that has one:
         what committed text runs.
         """
         ...
 
-    def describe(self, prefix: KeySequence, at: ScopePath, state: KeyState | None = None) -> Sequence[KeyChoice]:
+    def describe(self, prefix: KeySequence, at: At, state: KeyState | None = None) -> Sequence[KeyChoice]:
         """Every chord that can follow ``prefix`` and how the sequence
         resolves, in layer order, leaving out what is shadowed (all a
-        later layer binds, after a default taking every key). Empty when
-        ``prefix`` isn't itself a prefix here. Takes time in proportion to
-        the choices, not to every binding.
+        later layer binds, after a default taking every key). It also
+        leaves out chords bound to Commands unavailable at ``at``
+        (``Commands.unavailable``) and prefixes with no available binding
+        under them; ``KeyChoice.under`` counts available ones. ``resolve``
+        is unaffected: an unavailable binding still wins its layer and
+        fails when run. Empty when ``prefix`` isn't itself a prefix here.
+        Takes time in proportion to the bindings under ``prefix``, not to
+        every binding.
         """
         ...
 
-    def where_is(self, command: str, at: ScopePath, state: KeyState | None = None) -> Sequence[KeySequence]:
+    def where_is(self, command: str, at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
         """Sequences that resolve to ``command`` here (for describe-command)."""
         ...
 
@@ -556,8 +568,8 @@ class KeyResolver(Protocol):
         """
         ...
 
-    def bindings(self, seq: KeySequence, at: ScopePath, state: KeyState | None = None) -> Sequence[Bound]:
-        """Every exact binding of ``seq`` along ``at``, Transient Keymaps
+    def bindings(self, seq: KeySequence, at: At, state: KeyState | None = None) -> Sequence[Bound]:
+        """Every exact binding of ``seq`` along ``at``'s path, Transient Keymaps
         left out, in the order ``resolve`` checks them. The first runs
         unless ``resolve`` decides earlier, as a prefix or by a default;
         the rest are shadowed. For describe-key and which-key to show what
@@ -731,7 +743,7 @@ class Keyboard(Protocol):
         """Send keys as input of this Client, attributed to the current
         actor. They take the same path as typed keys, and the actor is the
         ``source`` of their ``KeyInput`` and of the runs they start, so the
-        configuration check of ADR 0009 applies to those runs.
+        Configuration check for Agent Sessions applies to those runs.
 
         Called from a command run started by this Client's input, the keys
         are handled right after the current input, ahead of later input
@@ -757,7 +769,8 @@ class Keyboard(Protocol):
 
     def describe(self, prefix: KeySequence | None = None) -> KeyDescription:
         """What keys do now on the active View. ``prefix`` None means the
-        pending keys."""
+        pending keys. Choices leave out Commands unavailable on that View,
+        as ``KeyResolver.describe`` does, Transient Keymaps' included."""
         ...
 
     def where_is(self, command: str) -> Sequence[KeySequence]:

@@ -18,7 +18,9 @@ from kelpye.implementations.core.keyboard import KeyboardImpl, check_not_secret
 from kelpye.implementations.core.layout import LayoutImpl
 from kelpye.implementations.core.owners import actor
 from kelpye.implementations.core.prompt import PromptImpl
+from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.hosts.location import HostId
+from kelpye.interfaces.runtime.events import ClientAttached
 from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.ui import client as ui_client
 from kelpye.interfaces.ui.client import (
@@ -312,7 +314,7 @@ class ClientContextImpl:
         self._client.output(Exit(reason))
         session = self._client.session
         if session is not None:
-            self._client.core.spawn_detached(session.close(), name=f"detach {self._client.id}")
+            self._client.core.spawn_detached(session.close("detached"), name=f"detach {self._client.id}")
 
 
 class ClientRegistry:
@@ -336,6 +338,7 @@ class ClientRegistry:
         self._attached.append(client)
         self.core.plugins.attached(client)
         self.core.agents.client_attached(client)
+        self.core.publish(ClientAttached(scope=GLOBAL_PATH, client=client.id, name=hello.client_name))
         session = SessionImpl(self.core, client)
         client.session = session
         session.start()
@@ -395,4 +398,4 @@ class ClientRegistry:
     async def close_all(self) -> None:
         for c in list(self._clients):
             if c.session is not None:
-                await c.session.close()
+                await c.session.close("core-closed")

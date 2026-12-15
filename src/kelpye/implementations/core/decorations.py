@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import Owner, run_as
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeRef
+from kelpye.interfaces.config.scope import ScopeRef
 from kelpye.interfaces.text.selection import map_position
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.decoration import Decoration, EmbedBlock, GutterMark, Span, ViewDecorator, VirtualText
@@ -347,7 +347,7 @@ class DecorationRegistry:
             except Exception:  # noqa: BLE001 - handled like an Event callback failure
                 log.warning("a view decorator of %s failed", d.owner.name, exc_info=True)
                 d.failures += 1
-                limit = self.core.settings.get(core_settings.EVENTS_MAX_FAILURES, (USER, DEFAULT))
+                limit = self.core.settings.get(core_settings.EVENTS_MAX_FAILURES)
                 if d.failures >= limit and d in self._decorators:
                     self._decorators.remove(d)
                     log.warning("a view decorator of %s was removed after %d failures", d.owner.name, d.failures)

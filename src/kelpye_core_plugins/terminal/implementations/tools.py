@@ -1,5 +1,5 @@
 """The terminal Agent Tools (``plugins/terminal.py``), each its own Agent
-Scope. Without ``terminal`` a tool uses its Agent Session's own terminal,
+Permission. Without ``terminal`` a tool uses its Agent Session's own terminal,
 started on first use. Keys go through ``terminal-input`` and
 ``terminal-send-key``, so they are checked as those Commands too.
 """
@@ -11,6 +11,7 @@ import time
 from pathlib import PurePosixPath
 from typing import ClassVar
 
+from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.plugins.terminal import (
     AGENT_HISTORY,
     AGENT_OUTPUT_MAX,
@@ -26,7 +27,7 @@ from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
 from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
 from kelpye_core_plugins.terminal.implementations import policy
 from kelpye_core_plugins.terminal.implementations.capture import Capture
-from kelpye_core_plugins.terminal.implementations.session import Session, host_path
+from kelpye_core_plugins.terminal.implementations.session import Session
 from kelpye_core_plugins.terminal.implementations.terminals import Terminals
 
 DEFAULT_TIMEOUT = 60
@@ -63,7 +64,7 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
             return terms.named(name)
         return await own(ctx)
 
-    def integrated(args: JsonObject, ctx: ToolContext) -> None:
+    async def integrated(args: JsonObject, ctx: ToolContext) -> None:
         """Refuse before starting anything when shell integration is off."""
         name = args.get("terminal")
         if isinstance(name, str):
@@ -77,8 +78,10 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
                 raise ValueError("your terminal has no shell integration (bash, zsh or fish)")
             return
         client = ctx.api.active_client()
-        host = terms.default_host(client.view if client is not None else None)
-        if not ctx.api.settings.get(SHELL_INTEGRATION, host_path(host)):
+        view = client.view if client is not None else None
+        host = terms.default_host(view)
+        start = await terms.default_cwd(host, view) or (await ctx.api.host(host)).home
+        if not ctx.api.settings.get(SHELL_INTEGRATION, Location(host, start)):
             raise ValueError("terminal.shell_integration is off")
 
     async def shell_reads(s: Session) -> None:
@@ -117,7 +120,7 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
                 raise ValueError("command is empty or has control characters other than newline")
             if cwd is not None and (not isinstance(cwd, str) or not cwd or _bad_command(cwd) or "\n" in cwd):
                 raise ValueError("cwd must be a path without control characters")
-            integrated(args, ctx)
+            await integrated(args, ctx)
             loop = asyncio.get_running_loop()
             s = await target(args, ctx)
             if not s.alive:
@@ -182,7 +185,7 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
         targets: ClassVar[bool] = False
 
         async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
-            integrated(args, ctx)
+            await integrated(args, ctx)
             s = await target(args, ctx)
             if not s.integrated:
                 raise ValueError(f"{s.buffer.name} has no shell integration")

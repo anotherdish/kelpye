@@ -159,9 +159,9 @@ def test_root_prefers_cwd_then_workspace_then_buffer_dir_then_home() -> None:
     home = P("/home/u")
     loc = Location(LOCAL, P("/w/src/a.py"))
     ws = Workspace(Location(LOCAL, P("/w")))
-    assert resolve_root(home, location=loc, workspace=ws, cwd="~/p") == P("/home/u/p")
-    assert resolve_root(home, location=loc, workspace=ws) == P("/w")
-    assert resolve_root(home, location=loc) == P("/w/src")
+    assert resolve_root(home, directory=loc.path.parent, workspace=ws, cwd="~/p") == P("/home/u/p")
+    assert resolve_root(home, directory=loc.path.parent, workspace=ws) == P("/w")
+    assert resolve_root(home, directory=loc.path.parent) == P("/w/src")
     assert resolve_root(home) == home
     assert resolve_root(home, cwd="/x/") == P("/x")
 

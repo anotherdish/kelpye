@@ -1,30 +1,60 @@
-"""Open Scope targets and the one cleanup primitive (WP1, runtime kernel).
+"""Open Scope targets, Scope paths and the one cleanup primitive.
 
 ``own(owner, scope, release)`` ties ``release`` to the owner and, for a Scope
-with a target (VIEW, BUFFER, WORKSPACE, HOST), to that target. A TYPE
-Scope is always open, like USER: what is registered at a Buffer Type that
-isn't registered yet waits there, and no path holds it until it is. Whichever goes
-away first runs ``release`` once and unlinks it from the other. Every
-registration in the core goes through it.
+with a target (VIEW, BUFFER), to that target. DIRECTORY, BUFFER_TYPE and
+GLOBAL Scopes are always open: what is registered at a Buffer Type that
+isn't registered yet waits there, and no path holds it until it is; what is
+registered at a directory applies to whatever comes to be under it.
+Whichever goes away first runs ``release`` once and unlinks it from the
+other. Every registration in the core goes through it.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from functools import lru_cache
 from itertools import count
 
 from kelpye.implementations.core.owners import Owner
-from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeKind, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, At, ScopeKind, ScopePath, ScopeRef, directory
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.text.buffer_type import BufferType
 
 log = logging.getLogger("kelpye.core")
 
-_GLOBAL: ScopePath = (USER, DEFAULT)
+_ALWAYS_OPEN = frozenset({ScopeKind.DIRECTORY, ScopeKind.BUFFER_TYPE, ScopeKind.GLOBAL})
+
+
+@lru_cache(maxsize=4096)
+def directories(dir: Location) -> ScopePath:
+    """The DIRECTORY Scopes of ``dir`` and every ancestor, innermost first,
+    ending at its Host's root."""
+    return tuple(directory(dir.host, p) for p in (dir.path, *dir.path.parents))
+
+
+def path_of_at(at: At) -> ScopePath:
+    """``At`` as a Scope path (``config/scope.py``)."""
+    if at is None:
+        return GLOBAL_PATH
+    if isinstance(at, Location):
+        return (*directories(at), GLOBAL)
+    if isinstance(at, BufferType):
+        return (*(t.scope for t in at.lineage), GLOBAL)
+    scope = getattr(at, "scope", None)
+    if not isinstance(scope, tuple):
+        raise TypeError(f"at takes a View, Buffer, Location, BufferType or None, not {type(at).__name__}")
+    return scope
+
+
+def location_of(ref: ScopeRef) -> Location:
+    """The directory a DIRECTORY Scope names."""
+    return Location.parse(ref.key)
 
 
 class ScopeTargets:
     def __init__(self, type_lineage: Callable[[str], tuple[ScopeRef, ...]]) -> None:
-        self._type_lineage = type_lineage  # a Buffer Type's TYPE Scopes, by name
+        self._type_lineage = type_lineage  # a Buffer Type's BUFFER_TYPE Scopes, by name
         self._paths: dict[ScopeRef, Callable[[], ScopePath]] = {}
         self._releases: dict[ScopeRef, dict[int, Callable[[], None]]] = {}
         self._seq = count()
@@ -46,18 +76,19 @@ class ScopeTargets:
                 log.exception("cleanup for scope %s failed", ref)
 
     def is_open(self, ref: ScopeRef) -> bool:
-        return ref.kind in (ScopeKind.TYPE, ScopeKind.USER, ScopeKind.DEFAULT) or ref in self._paths
+        return ref.kind in _ALWAYS_OPEN or ref in self._paths
 
     def path_of(self, ref: ScopeRef) -> ScopePath:
-        if ref.kind is ScopeKind.USER:
-            return _GLOBAL
-        if ref.kind is ScopeKind.DEFAULT:
-            return (DEFAULT,)
-        if ref.kind is ScopeKind.TYPE:
-            return (*self._type_lineage(ref.key), USER, DEFAULT)
+        """The Scope path from ``ref`` to GLOBAL."""
+        if ref.kind is ScopeKind.GLOBAL:
+            return GLOBAL_PATH
+        if ref.kind is ScopeKind.BUFFER_TYPE:
+            return (*self._type_lineage(ref.key), GLOBAL)
+        if ref.kind is ScopeKind.DIRECTORY:
+            return (*directories(location_of(ref)), GLOBAL)
         path = self._paths.get(ref)
         # A closed target keeps a minimal path, so late lookups can't fail.
-        return path() if path is not None else (ref, USER, DEFAULT)
+        return path() if path is not None else (ref, GLOBAL)
 
     def own(self, owner: Owner | None, scope: ScopeRef, release: Callable[[], object]) -> Callable[[], None]:
         """Tie ``release`` to ``owner`` and to ``scope``'s target. Returns

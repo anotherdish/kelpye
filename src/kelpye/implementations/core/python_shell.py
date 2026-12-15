@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from kelpye.implementations.core.owners import Owner, acting, actor, running
 from kelpye.implementations.core.registrar import PluginApiImpl, UserApiImpl
-from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH
 from kelpye.interfaces.runtime.python import (
     INTERRUPT_SIGNAL,
     KEPT_EVALUATIONS,
@@ -67,7 +67,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("kelpye.python")
 
-GLOBAL = (USER, DEFAULT)
 HISTORY_SIZE = 10_000
 OUTPUT_INTERVAL = 0.05
 """Seconds between ``watch`` updates for output alone; status changes go at once."""
@@ -448,8 +447,8 @@ class PythonShellImpl(PythonShell):
         if owner is None:
             raise RuntimeError("api is only usable from an Evaluation or code it started")
         if owner is self.console or owner.is_user:
-            return UserApiImpl(self._core, owner, USER)
-        return PluginApiImpl(self._core, owner, USER)
+            return UserApiImpl(self._core, owner, GLOBAL)
+        return PluginApiImpl(self._core, owner, GLOBAL)
 
     def changed(self, run: _Run) -> None:
         if self._watchers:
@@ -526,7 +525,7 @@ class PythonShellImpl(PythonShell):
         token = _current.set(run)
         try:
             with acting(run.owner):
-                scope = run.view.scope if run.view is not None else GLOBAL
+                scope = run.view.scope if run.view is not None else GLOBAL_PATH
                 started = core.publish(EvaluationStarted(scope=scope, number=run.number))
                 with core.bus.handling(started) if started is not None else nullcontext(), \
                         core.tracer.span("python.eval", owner=run.owner.name, event=started):
@@ -572,7 +571,7 @@ class PythonShellImpl(PythonShell):
             flush.cancel()
         run.set_status(status)
         if started is not None:
-            self._core.publish(EvaluationFinished(scope=run.view.scope if run.view is not None else GLOBAL,
+            self._core.publish(EvaluationFinished(scope=run.view.scope if run.view is not None else GLOBAL_PATH,
                                                   number=run.number, status=status))
         self._finished.append(run.number)
         while len(self._finished) > KEPT_EVALUATIONS:

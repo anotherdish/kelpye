@@ -58,7 +58,7 @@ class ImagePlugin(Plugin):
             centred float or a split beside this View (``where``, default the
             ``image.where`` Setting), on ``side`` for a split (default
             ``image.side``). close-view closes it."""
-            scope = ctx.view.scope
+            scope = ctx.view
             where = one_of(WHERES)(where if where is not None else api.settings.get(WHERE, scope))
             if where == "float" and side is not None:
                 raise ValueError("side applies only to where=split")

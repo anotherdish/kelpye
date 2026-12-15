@@ -1,17 +1,17 @@
-"""Agent Scopes: what an attached Agent Session may do (CONTEXT.md).
+"""Agent Permissions: what an attached Agent Session may do (CONTEXT.md).
 
-Every Command and every Agent Tool is a Scope named by its own name
+Every Command and every Agent Tool is a Permission named by its own name
 (``delete-file``, ``agent-python-eval``); attaching is ``ATTACH``
 (``agent-attach``). A name is never both a Command and an Agent Tool:
 registering one that the other registry holds raises ValueError.
 
-The Setting ``agent.scopes`` (``core_settings.AGENT_SCOPES``) maps keys to
+The Setting ``agent.permissions`` (``core_settings.AGENT_PERMISSIONS``) maps keys to
 a ``Policy`` and is the one place that decides what agents may do:
 
-- A key is a Scope name (``[a-z0-9][a-z0-9.-]*``), or such a prefix
+- A key is a Permission name (``[a-z0-9][a-z0-9.-]*``), or such a prefix
   ending in ``*`` (``evil-*``, ``agent-read-*``), or ``*``; anything else,
   and a policy other than "allow", "prompt" or "deny", raises ValueError. An exact key beats every pattern; among
-  patterns the longest prefix wins, so two keys never tie. A Scope no key
+  patterns the longest prefix wins, so two keys never tie. A Permission no key
   matches is ``"prompt"``.
 - Only the user's config code sets it (``Setting.user_only``): code
   running as the ``user`` Plugin while ``system-init.py`` or ``init.py``
@@ -21,7 +21,7 @@ a ``Policy`` and is the one place that decides what agents may do:
   boundary against Plugin code. ``SettingValues.update`` merges keys, so
   ``init.py`` overrides single entries of ``system-init.py``'s;
   ``Resolved.keys`` records which file set each key. An exact key that
-  names no Scope registered when a load ends is flagged in its Init Report.
+  names no Permission registered when a load ends is flagged in its Init Report.
 
 Checks, only for actors that are Agent Sessions (or act for one,
 ``Registrar.child(agent_session=True)``); input the user types is never
@@ -33,7 +33,7 @@ checked:
   started with ``Commands.run(..., chosen=True)``: dispatchers (M-x, ex
   commands, command pickers, repeat) pass it for a Command they didn't
   hard-code. A prompt that picks a Command is asked with ``answerer`` set to
-  the run's source (``AgentScopes.answerer``), so an agent can't pick one in
+  the run's source (``AgentPermissions.answerer``), so an agent can't pick one in
   a dispatcher the user opened. This is a rule for dispatcher authors; the
   bundled ones follow it.
 - Each attach, against ``agent-attach``, before the session exists: the
@@ -43,14 +43,14 @@ checked:
 
 Policies:
 
-- ``allow`` runs; ``deny`` raises ``ScopeDenied``, and denied Agent Tools are
+- ``allow`` runs; ``deny`` raises ``PermissionDenied``, and denied Agent Tools are
   left out of the tool list (``ToolsChanged`` follows a policy change).
   ``deny`` beats a session grant.
-- ``prompt``: unless the session holds the Scope, the call or run waits
+- ``prompt``: unless the session holds the Permission, the call or run waits
   while the user is asked on the active Client, with the attach prompt's
   protections (only the user's typing answers, "no" selected first, an
   accept delay, ``ui_agent.ATTACH_SECONDS``). The ask shows the session,
-  the Scope, its ``consequence``, who provides it, and the arguments. The
+  the Permission, its ``consequence``, who provides it, and the arguments. The
   candidates are "no", "once" (this call, with the arguments shown) and
   "for this session", in that order. "no" holds for this use only; the
   next use asks again. It is a denial without asking when no Client is
@@ -59,19 +59,19 @@ Policies:
   denials, and a grant answered for a provider a Reload replaced (any
   re-registration counts) isn't held.
 - A session grant is held until the session ends or ``PluginApi.revoke``;
-  it belongs to the Scope's provider at grant time, so a Command shadowing
+  it belongs to the Permission's provider at grant time, so a Command shadowing
   it isn't held. Revoking stops later uses only; ``agent-stop`` ends a
   session. Nothing makes a grant outlive its session: that is a config edit.
-- ``agent-python-eval`` is an ordinary Scope that reaches everything:
+- ``agent-python-eval`` is an ordinary Permission that reaches everything:
   Python can run any Command without a check. It still can't change the
   running Configuration; it can edit config files, which load through
   ``reload-config``.
 
-Provenance: every check is a Span ``agent.scope`` with the text attributes
-``kelpye.agent.scope``, ``kelpye.agent.policy``, ``kelpye.agent.key``,
+Provenance: every check is a Span ``agent.permission`` with the text attributes
+``kelpye.agent.permission``, ``kelpye.agent.policy``, ``kelpye.agent.key``,
 ``kelpye.agent.file`` and ``kelpye.agent.answer`` (``runtime/trace.py``). Each prompt or deny is an Agent Log entry; allowed
 checks are summarised in their call's entry. Each answer, ``PluginApi.grant`` ("session") and revoke is an
-``AgentScopeChanged``.
+``AgentPermissionChanged``.
 
 Later: a policy value may become ``{"policy": ..., "when": ...}`` to
 constrain arguments; plain strings stay valid.
@@ -83,23 +83,23 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from kelpye.interfaces.config.scope import DEFAULT, Provenance
+from kelpye.interfaces.config.scope import Provenance
 from kelpye.interfaces.ui.prompt import Answerer
 
 type Policy = Literal["allow", "prompt", "deny"]
 
 
-class ScopeDenied(PermissionError):
-    """A run or call refused by its Scope's policy or by the user.
-    ``str()`` names the Scope, the deciding key and file, and why."""
+class PermissionDenied(PermissionError):
+    """A run or call refused by its Permission's policy or by the user.
+    ``str()`` names the Permission, the deciding key and file, and why."""
 
-    def __init__(self, scope: str, message: str) -> None:
+    def __init__(self, permission: str, message: str) -> None:
         super().__init__(message)
-        self.scope = scope
+        self.permission = permission
 
 
-class HasScope(Protocol):
-    """What a Scope is made from: a ``CommandSpec``, or an ``AgentTool``
+class HasPermission(Protocol):
+    """What a Permission is made from: a ``CommandSpec``, or an ``AgentTool``
     class. ``consequence`` is one line shown in the ask, at most
     ``MAX_CONSEQUENCE`` characters: ``@command(consequence=...)`` or
     ``AgentTool.consequence``, which raise ValueError past the limit or
@@ -118,8 +118,8 @@ MAX_CONSEQUENCE = 120
 
 
 @dataclass(frozen=True, slots=True)
-class ScopeInfo:
-    """One Scope. ``provenance`` is who provides it."""
+class PermissionInfo:
+    """One Permission. ``provenance`` is who provides it."""
 
     name: str
     consequence: str
@@ -127,33 +127,33 @@ class ScopeInfo:
     provenance: Provenance
 
 
-ATTACH = ScopeInfo(
-    "agent-attach", "attach to kelpye and use the tools its Scopes allow", "command", Provenance("core", DEFAULT)
+ATTACH = PermissionInfo(
+    "agent-attach", "attach to kelpye and use the tools its Permissions allow", "command", Provenance("core", None)
 )
 """Attaching an Agent Session, provided by the core. Its ask is yes/no."""
 
 
 @dataclass(frozen=True, slots=True)
 class Decision:
-    """The configured policy for a Scope, without session grants. ``key``
-    is the ``agent.scopes`` key that decided it, None when none matched;
+    """The configured policy for a Permission, without session grants. ``key``
+    is the ``agent.permissions`` key that decided it, None when none matched;
     ``provenance`` is where that key was set."""
 
-    scope: str
+    permission: str
     policy: Policy
     key: str | None
     provenance: Provenance | None
 
 
-class AgentScopes(Protocol):
-    """``PluginApi.agent_scopes``."""
+class AgentPermissions(Protocol):
+    """``PluginApi.agent_permissions``."""
 
-    def all(self) -> Sequence[ScopeInfo]:
+    def all(self) -> Sequence[PermissionInfo]:
         """Every registered Command and Agent Tool, and ``ATTACH``."""
         ...
 
-    def decide(self, scope: str) -> Decision:
-        """The configured policy for ``scope``, which needn't be registered."""
+    def decide(self, permission: str) -> Decision:
+        """The configured policy for ``permission``, which needn't be registered."""
         ...
 
     def answerer(self) -> Answerer:
@@ -165,4 +165,4 @@ class AgentScopes(Protocol):
         ...
 
 
-__all__ = ["ATTACH", "MAX_CONSEQUENCE", "Decision", "HasScope", "Policy", "ScopeDenied", "ScopeInfo", "AgentScopes"]
+__all__ = ["ATTACH", "MAX_CONSEQUENCE", "Decision", "HasPermission", "Policy", "PermissionDenied", "PermissionInfo", "AgentPermissions"]

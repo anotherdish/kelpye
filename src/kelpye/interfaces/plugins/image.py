@@ -44,8 +44,8 @@ def one_of(allowed: tuple[str, ...]) -> Callable[[Any], str]:
 WHERE: Setting[str] = Setting(
     f"{PLUGIN}.where", str, "float",
     "Where show-image opens an image: float (centred over the screen) or split (beside the current View).",
-    workspace="always", validate=one_of(WHERES))
+    read_at="view", workspace="always", validate=one_of(WHERES))
 SIDE: Setting[str] = Setting(
     f"{PLUGIN}.side", str, "right",
     "The side a split image opens on: left, right, up or down.",
-    workspace="always", validate=one_of(SIDES))
+    read_at="view", workspace="always", validate=one_of(SIDES))

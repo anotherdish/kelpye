@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from typing import ClassVar
 
-from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.core_settings import AGENT_FEED_SIZE
 from kelpye.interfaces.runtime.agent import AgentTool, AgentToolCalled, FeedPage, ToolContext
 from kelpye.interfaces.runtime.events import CommandInvoked, Event, EventId, KeyInput, KeyPending
@@ -18,7 +18,6 @@ from kelpye.interfaces.ui.agent import AgentChannel, JsonObject, ToolResult
 from kelpye.interfaces.ui.keymap import KeyBind
 from tests.unit.interfaces.harness import Driver, agent, allow_agents, async_test, core, register, session_owner, tooled
 
-GLOBAL = (USER, DEFAULT)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -71,7 +70,7 @@ def setup(api: UserApi) -> None:
 
     def t_burst(n: int) -> None:
         for i in range(n):
-            api.emit(Ping(scope=GLOBAL, n=i))
+            api.emit(Ping(scope=GLOBAL_PATH, n=i))
 
     register(api, t_burst, "t-burst")
 

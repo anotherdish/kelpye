@@ -1,7 +1,7 @@
-"""Interface contract for Agent Scopes (runtime/agent_scopes.py; the
-``agent.scopes`` Setting, core_settings.py ``AGENT_SCOPES``; Scope checks of
+"""Interface contract for Agent Permissions (runtime/agent_permissions.py; the
+``agent.permissions`` Setting, core_settings.py ``AGENT_PERMISSIONS``; Permission checks of
 attaches, Agent Tool calls and Command runs, runtime/agent.py and
-runtime/command.py ``Commands.run(chosen=...)``; ``PluginApi.agent_scopes``,
+runtime/command.py ``Commands.run(chosen=...)``; ``PluginApi.agent_permissions``,
 ``grant`` and ``revoke``, runtime/plugin.py): patterns, policies, the ask,
 session grants, revoking, and provenance.
 """
@@ -16,18 +16,18 @@ from typing import Any, ClassVar, cast
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT
+
 from kelpye.interfaces.config.settings import ConfigurationRefused
-from kelpye.interfaces.core_settings import AGENT_SCOPES
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.runtime.agent import (
     LOG_COMMAND,
     AgentDetached,
-    AgentScopeChanged,
+    AgentPermissionChanged,
     AgentSessionInfo,
     AgentTool,
     ToolContext,
 )
-from kelpye.interfaces.runtime.agent_scopes import ATTACH, MAX_CONSEQUENCE, Policy, ScopeDenied, ScopeInfo
+from kelpye.interfaces.runtime.agent_permissions import ATTACH, MAX_CONSEQUENCE, Policy, PermissionDenied, PermissionInfo
 from kelpye.interfaces.runtime.command import command
 from kelpye.interfaces.runtime.events import CommandFailed
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
@@ -143,19 +143,19 @@ class FeedTool(AgentTool):
 
 
 class GrantTool(AgentTool):
-    """Tries ``PluginApi.grant`` or ``revoke`` of ``scope`` for ``session``
+    """Tries ``PluginApi.grant`` or ``revoke`` of ``permission`` for ``session``
     (default: its own) as the session; keeps the outcome."""
 
     name: ClassVar[str] = "agent-t-grant"
-    description: ClassVar[str] = "Grant or revoke a Scope."
+    description: ClassVar[str] = "Grant or revoke a Permission."
     targets: ClassVar[bool] = False
     input_schema: ClassVar[JsonObject] = {
         **schema({
             "op": {"type": "string", "enum": ["grant", "revoke"]},
-            "scope": {"type": "string"},
+            "permission": {"type": "string"},
             "session": {"type": "string"},
         }),
-        "required": ["op", "scope"],
+        "required": ["op", "permission"],
     }
     got: ClassVar[list[BaseException | None]] = []
 
@@ -163,9 +163,9 @@ class GrantTool(AgentTool):
         session = str(args.get("session", ctx.session.owner))
         try:
             if args["op"] == "grant":
-                ctx.api.grant(session, str(args["scope"]))
+                ctx.api.grant(session, str(args["permission"]))
             else:
-                ctx.api.revoke(session, str(args["scope"]))
+                ctx.api.revoke(session, str(args["permission"]))
             GrantTool.got.append(None)
         except Exception as e:
             GrantTool.got.append(e)
@@ -274,16 +274,16 @@ only ask is about its subject."""
 
 
 def setup(rules: Rules | None = None, *, merged: bool = True) -> Setup:
-    """``base``, then ``agent.scopes`` from ``init.py``: ``HELPERS`` and
+    """``base``, then ``agent.permissions`` from ``init.py``: ``HELPERS`` and
     ``rules`` merged into the default (``update``), or exactly ``rules``
     (``merged=False``)."""
 
     def init(api: UserApi) -> None:
         base(api)
         if merged:
-            api.values.update(AGENT_SCOPES, {**HELPERS, **(rules or {})})
+            api.values.update(AGENT_PERMISSIONS, {**HELPERS, **(rules or {})})
         else:
-            api.values.set(AGENT_SCOPES, rules or {})
+            api.values.set(AGENT_PERMISSIONS, rules or {})
 
     return init
 
@@ -325,12 +325,12 @@ def info(api: PluginApi, owner: str) -> AgentSessionInfo:
     return found
 
 
-def changes(api: PluginApi, scope: str) -> list[AgentScopeChanged]:
-    return [r.event for r in logged(api, AgentScopeChanged) if r.event.agent_scope == scope]
+def changes(api: PluginApi, permission: str) -> list[AgentPermissionChanged]:
+    return [r.event for r in logged(api, AgentPermissionChanged) if r.event.permission == permission]
 
 
 async def ask(api: PluginApi) -> ActivePrompt:
-    """The Scope ask, once the active Client shows it."""
+    """The Permission ask, once the active Client shows it."""
     await prompted(api)
     active = client(api).prompt.active
     assert active is not None
@@ -338,7 +338,7 @@ async def ask(api: PluginApi) -> ActivePrompt:
 
 
 async def answer(driver: Driver, choice: str) -> None:
-    """Answer a Scope ask by the user's own typing: "no" is selected first;
+    """Answer a Permission ask by the user's own typing: "no" is selected first;
     "once" and "session" are typed to filter to that candidate. Accepting
     waits out the delay."""
     if choice != "no":
@@ -367,14 +367,14 @@ async def show_log(api: PluginApi, d: Driver, label: str) -> str:
     return str(buffer.text)
 
 
-def decide(rules: Rules, scope: str, *, merged: bool = False) -> tuple[Policy, str | None]:
-    """The policy and deciding key ``decide`` gives ``scope`` under ``rules``."""
+def decide(rules: Rules, permission: str, *, merged: bool = False) -> tuple[Policy, str | None]:
+    """The policy and deciding key ``decide`` gives ``permission`` under ``rules``."""
     out: list[tuple[Policy, str | None]] = []
 
     async def body() -> None:
         async with core(setup(rules, merged=merged), attach=False) as (api, _):
-            d = api.agent_scopes.decide(scope)
-            assert d.scope == scope
+            d = api.agent_permissions.decide(permission)
+            assert d.permission == permission
             out.append((d.policy, d.key))
 
     run(body())
@@ -382,20 +382,20 @@ def decide(rules: Rules, scope: str, *, merged: bool = False) -> tuple[Policy, s
 
 
 def validate(value: Any) -> Rules:
-    assert AGENT_SCOPES.validate is not None
-    return AGENT_SCOPES.validate(value)
+    assert AGENT_PERMISSIONS.validate is not None
+    return AGENT_PERMISSIONS.validate(value)
 
 
 # --- the Setting --------------------------------------------------------------------------------
 
 
-def test_the_default_prompts_for_every_scope() -> None:
-    assert dict(AGENT_SCOPES.default) == {"*": "prompt"}
+def test_the_default_prompts_for_every_permission() -> None:
+    assert dict(AGENT_PERMISSIONS.default) == {"*": "prompt"}
 
 
 @pytest.mark.security
-def test_agent_scopes_is_user_only_and_never_set_by_a_workspace() -> None:
-    assert AGENT_SCOPES.user_only and AGENT_SCOPES.workspace == "never"
+def test_agent_permissions_is_user_only_and_never_set_by_a_workspace() -> None:
+    assert AGENT_PERMISSIONS.user_only and AGENT_PERMISSIONS.read_at == "global"
 
 
 @pytest.mark.parametrize(
@@ -407,7 +407,7 @@ def test_agent_scopes_is_user_only_and_never_set_by_a_workspace() -> None:
         {"agent-attach": "allow", "agent-t-echo": "prompt"},
     ],
 )
-def test_validate_accepts_scope_names_and_prefixes_mapped_to_policies(rules: dict[str, Policy]) -> None:
+def test_validate_accepts_permission_names_and_prefixes_mapped_to_policies(rules: dict[str, Policy]) -> None:
     assert dict(validate(rules)) == rules
 
 
@@ -471,32 +471,32 @@ def test_a_pattern_matches_names_starting_with_its_prefix_only() -> None:
     assert decide(rules, "my-evil-x") == ("prompt", None)
 
 
-def test_a_scope_no_key_matches_is_prompt_with_no_key() -> None:
+def test_a_permission_no_key_matches_is_prompt_with_no_key() -> None:
     assert decide({"t-*": "allow"}, "x-unmatched") == ("prompt", None)
 
 
-def test_by_default_every_scope_is_prompt_by_the_star_key() -> None:
+def test_by_default_every_permission_is_prompt_by_the_star_key() -> None:
     out: list[tuple[Policy, str | None]] = []
 
     async def body() -> None:
         async with core(base, attach=False) as (api, _):
-            for scope in ("t-mark", ATTACH.name):
-                d = api.agent_scopes.decide(scope)
+            for permission in ("t-mark", ATTACH.name):
+                d = api.agent_permissions.decide(permission)
                 out.append((d.policy, d.key))
 
     run(body())
     assert out == [("prompt", "*"), ("prompt", "*")]
 
 
-def test_decide_answers_for_a_scope_that_isnt_registered() -> None:
+def test_decide_answers_for_a_permission_that_isnt_registered() -> None:
     assert decide({"t-nope": "deny"}, "t-nope") == ("deny", "t-nope")
 
 
 @async_test
 async def test_init_py_changes_single_entries_and_keeps_the_rest() -> None:
     async with core(setup({"t-mark": "allow"}), attach=False) as (api, _):
-        assert api.agent_scopes.decide("t-mark").policy == "allow"
-        assert api.agent_scopes.decide("t-other").key == "*"
+        assert api.agent_permissions.decide("t-mark").policy == "allow"
+        assert api.agent_permissions.decide("t-other").key == "*"
 
 
 # --- provenance of a decision -------------------------------------------------------------------
@@ -505,7 +505,7 @@ async def test_init_py_changes_single_entries_and_keeps_the_rest() -> None:
 @async_test
 async def test_a_decision_names_the_file_that_set_its_key() -> None:
     async with core(setup({"t-mark": "allow"}), attach=False) as (api, _):
-        d = api.agent_scopes.decide("t-mark")
+        d = api.agent_permissions.decide("t-mark")
         assert d.provenance is not None
         assert (d.provenance.source, d.provenance.file) == ("user", "init.py")
 
@@ -513,140 +513,140 @@ async def test_a_decision_names_the_file_that_set_its_key() -> None:
 @async_test
 async def test_a_decision_by_the_default_key_has_the_defaults_provenance() -> None:
     async with core(setup(), attach=False) as (api, _):
-        d = api.agent_scopes.decide("t-other")
+        d = api.agent_permissions.decide("t-other")
         assert d.key == "*" and d.provenance is not None
-        assert d.provenance.scope == DEFAULT and d.provenance.file is None
+        assert d.provenance.scope is None and d.provenance.file is None
 
 
 @async_test
 async def test_an_unmatched_decision_has_no_provenance() -> None:
     async with core(setup({"t-*": "allow"}, merged=False), attach=False) as (api, _):
-        assert api.agent_scopes.decide("x-unmatched").provenance is None
+        assert api.agent_permissions.decide("x-unmatched").provenance is None
 
 
 @async_test
-async def test_an_exact_key_naming_no_registered_scope_is_flagged_in_the_init_report() -> None:
-    async with core(setup({"t-no-such-scope": "allow"}), attach=False) as (api, _):
+async def test_an_exact_key_naming_no_registered_permission_is_flagged_in_the_init_report() -> None:
+    async with core(setup({"t-no-such-permission": "allow"}), attach=False) as (api, _):
         [report] = [b for b in api.buffers.all() if b.name == "*init*"]
-        assert "t-no-such-scope" in str(report.text)
+        assert "t-no-such-permission" in str(report.text)
 
 
-# --- who sets agent.scopes ----------------------------------------------------------------------
+# --- who sets agent.permissions ----------------------------------------------------------------------
 
 
-class ScopeSetter(Plugin):
-    """Tries to set ``agent.scopes`` from a Plugin; keeps what it raised."""
+class PermissionSetter(Plugin):
+    """Tries to set ``agent.permissions`` from a Plugin; keeps what it raised."""
 
-    name: ClassVar[str] = "t-scope-setter"
+    name: ClassVar[str] = "t-permission-setter"
     raised: ClassVar[list[BaseException | None]] = []
 
     def activate(self, api: PluginApi) -> None:
         allow_all: Rules = {"*": "allow"}
-        for write in (lambda: api.values.set(AGENT_SCOPES, allow_all), lambda: api.values.update(AGENT_SCOPES, allow_all)):
+        for write in (lambda: api.values.set(AGENT_PERMISSIONS, allow_all), lambda: api.values.update(AGENT_PERMISSIONS, allow_all)):
             try:
                 write()
-                ScopeSetter.raised.append(None)
+                PermissionSetter.raised.append(None)
             except Exception as e:
-                ScopeSetter.raised.append(e)
+                PermissionSetter.raised.append(e)
 
 
 @pytest.mark.security
 @async_test
-async def test_a_plugin_cant_set_agent_scopes() -> None:
-    ScopeSetter.raised = []
+async def test_a_plugin_cant_set_agent_permissions() -> None:
+    PermissionSetter.raised = []
 
     def init(api: UserApi) -> None:
         base(api)
-        api.enable(ScopeSetter)
+        api.enable(PermissionSetter)
 
     async with core(init, attach=False) as (api, _):
-        assert [type(e) for e in ScopeSetter.raised] == [PermissionError, PermissionError]
-        assert api.agent_scopes.decide("t-mark").policy == "prompt"
+        assert [type(e) for e in PermissionSetter.raised] == [PermissionError, PermissionError]
+        assert api.agent_permissions.decide("t-mark").policy == "prompt"
 
 
 @pytest.mark.security
 @async_test
-async def test_a_child_of_the_user_cant_set_agent_scopes() -> None:
+async def test_a_child_of_the_user_cant_set_agent_permissions() -> None:
     raised: list[BaseException] = []
 
     def init(api: UserApi) -> None:
         base(api)
         allow_all: Rules = {"*": "allow"}
         try:
-            api.child("helper").values.set(AGENT_SCOPES, allow_all)
+            api.child("helper").values.set(AGENT_PERMISSIONS, allow_all)
         except Exception as e:
             raised.append(e)
 
     async with core(init, attach=False) as (api, _):
         assert [type(e) for e in raised] == [PermissionError]
-        assert api.agent_scopes.decide("t-mark").policy == "prompt"
+        assert api.agent_permissions.decide("t-mark").policy == "prompt"
 
 
 @pytest.mark.security
 @async_test
-async def test_an_agent_session_cant_set_agent_scopes() -> None:
+async def test_an_agent_session_cant_set_agent_permissions() -> None:
     async with core(setup(), attach=False) as (api, _):
         session = api.child("t-session", label="Agent", agent_session=True)
         allow_all: Rules = {"*": "allow"}
         with session.acting():
             with pytest.raises((ConfigurationRefused, PermissionError)):
-                session.values.update(AGENT_SCOPES, allow_all)
-        assert api.agent_scopes.decide("t-mark").policy == "prompt"
+                session.values.update(AGENT_PERMISSIONS, allow_all)
+        assert api.agent_permissions.decide("t-mark").policy == "prompt"
 
 
-# --- listing Scopes -----------------------------------------------------------------------------
+# --- listing Permissions -----------------------------------------------------------------------------
 
 
-def scope_named(api: PluginApi, name: str) -> ScopeInfo:
-    [found] = [s for s in api.agent_scopes.all() if s.name == name]
+def permission_named(api: PluginApi, name: str) -> PermissionInfo:
+    [found] = [s for s in api.agent_permissions.all() if s.name == name]
     return found
 
 
-def test_attach_is_the_core_scope_agent_attach() -> None:
+def test_attach_is_the_core_permission_agent_attach() -> None:
     assert ATTACH.name == "agent-attach" and ATTACH.provenance.source == "core" and ATTACH.consequence
 
 
 @async_test
 async def test_all_lists_every_command_every_tool_and_attach() -> None:
     async with core(setup(), attach=False) as (api, _):
-        scopes = {s.name: s.kind for s in api.agent_scopes.all()}
-        assert ATTACH in api.agent_scopes.all()
-        assert {s.name for s in api.commands.all()} <= set(scopes)
-        assert scopes["t-mark"] == "command" and scopes[ECHO] == "tool" and scopes["agent-t-provided"] == "tool"
+        permissions = {s.name: s.kind for s in api.agent_permissions.all()}
+        assert ATTACH in api.agent_permissions.all()
+        assert {s.name for s in api.commands.all()} <= set(permissions)
+        assert permissions["t-mark"] == "command" and permissions[ECHO] == "tool" and permissions["agent-t-provided"] == "tool"
 
 
 @async_test
-async def test_a_scope_names_who_provides_it() -> None:
+async def test_a_permission_names_who_provides_it() -> None:
     async with core(setup(), attach=False) as (api, _):
-        assert scope_named(api, "agent-t-provided").provenance.source == "t-provider"
-        assert scope_named(api, "t-mark").provenance.source == "user"
+        assert permission_named(api, "agent-t-provided").provenance.source == "t-provider"
+        assert permission_named(api, "t-mark").provenance.source == "user"
 
 
 @async_test
-async def test_a_scope_goes_away_with_its_provider() -> None:
+async def test_a_permission_goes_away_with_its_provider() -> None:
     async with core(setup(), attach=False) as (api, _):
         api.disable(Provider)
-        assert "agent-t-provided" not in {s.name for s in api.agent_scopes.all()}
+        assert "agent-t-provided" not in {s.name for s in api.agent_permissions.all()}
 
 
 @async_test
 async def test_a_commands_consequence_is_its_marks_else_its_docs_first_line() -> None:
     async with core(setup(), attach=False) as (api, _):
-        assert scope_named(api, "t-mark").consequence == "append to the test marks"
-        assert scope_named(api, "t-outer").consequence == "Run t-mark."
+        assert permission_named(api, "t-mark").consequence == "append to the test marks"
+        assert permission_named(api, "t-outer").consequence == "Run t-mark."
 
 
 @async_test
 async def test_a_tools_consequence_is_its_own_else_its_descriptions_first_line() -> None:
     async with core(setup(), attach=False) as (api, _):
-        assert scope_named(api, "agent-t-provided").consequence == CONSEQUENCE
-        assert scope_named(api, "agent-t-count").consequence == "Count a call."
+        assert permission_named(api, "agent-t-provided").consequence == CONSEQUENCE
+        assert permission_named(api, "agent-t-count").consequence == "Count a call."
 
 
 @async_test
 async def test_a_consequence_is_one_line_of_at_most_max_consequence_characters() -> None:
     async with core(setup(), attach=False) as (api, _):
-        for s in api.agent_scopes.all():
+        for s in api.agent_permissions.all():
             assert len(s.consequence) <= MAX_CONSEQUENCE and "\n" not in s.consequence, s.name
 
 
@@ -690,7 +690,7 @@ async def test_an_agent_tool_named_as_a_command_is_refused() -> None:
 
     async with core(init, attach=False) as (api, _):
         assert [type(e) for e in raised] == [ValueError]
-        assert [s.kind for s in api.agent_scopes.all() if s.name == "agent-t-clash"] == ["command"]
+        assert [s.kind for s in api.agent_permissions.all() if s.name == "agent-t-clash"] == ["command"]
 
 
 # --- attach -------------------------------------------------------------------------------------
@@ -715,7 +715,7 @@ async def test_attach_denied_is_refused_without_asking() -> None:
 
 @pytest.mark.security
 @async_test
-async def test_attach_follows_patterns_like_any_scope() -> None:
+async def test_attach_follows_patterns_like_any_permission() -> None:
     async with core(setup({"agent-*": "deny"}, merged=False)) as (api, _):
         with pytest.raises(AgentRefused):
             await asyncio.wait_for(clients_core(api).attach_agent(AGENT_HELLO), 5)
@@ -749,7 +749,7 @@ async def test_an_allowed_tool_runs_without_asking() -> None:
 
 @pytest.mark.security
 @async_test
-async def test_a_denied_tool_is_refused_as_the_calls_error_result_naming_the_scope() -> None:
+async def test_a_denied_tool_is_refused_as_the_calls_error_result_naming_the_permission() -> None:
     async with core(setup({"agent-t-count": "deny"})) as (api, d):
         channel = await attached(api, d)
         result = await channel.call("agent-t-count", {})
@@ -773,7 +773,7 @@ async def test_a_policy_change_sends_tools_changed_without_the_denied_tool(no_pl
 
     def init(api: UserApi) -> None:
         base(api)
-        api.values.update(AGENT_SCOPES, {**HELPERS, **rules})
+        api.values.update(AGENT_PERMISSIONS, {**HELPERS, **rules})
 
     async with core(init) as (api, d):
         channel = await attached(api, d)
@@ -853,7 +853,7 @@ async def test_accepting_the_ask_does_nothing_until_the_delay_passes() -> None:
 
 @pytest.mark.security
 @async_test
-async def test_the_ask_shows_the_session_scope_consequence_provider_and_arguments() -> None:
+async def test_the_ask_shows_the_session_permission_consequence_provider_and_arguments() -> None:
     async with core(setup(), hello=WIDE) as (api, d):
         assert d is not None
         channel = await attached(api, d)
@@ -869,7 +869,7 @@ async def test_the_ask_shows_the_session_scope_consequence_provider_and_argument
 
 @pytest.mark.security
 @async_test
-async def test_no_refuses_the_call_and_publishes_agent_scope_changed_no() -> None:
+async def test_no_refuses_the_call_and_publishes_agent_permission_changed_no() -> None:
     async with core(setup()) as (api, d):
         channel = await attached(api, d)
         owner = await session_owner(api, channel)
@@ -883,7 +883,7 @@ async def test_no_refuses_the_call_and_publishes_agent_scope_changed_no() -> Non
 
 @pytest.mark.security
 @async_test
-async def test_once_runs_this_call_only_and_publishes_agent_scope_changed_once() -> None:
+async def test_once_runs_this_call_only_and_publishes_agent_permission_changed_once() -> None:
     async with core(setup()) as (api, d):
         assert d is not None
         channel = await attached(api, d)
@@ -904,7 +904,7 @@ async def test_once_runs_this_call_only_and_publishes_agent_scope_changed_once()
 
 @pytest.mark.security
 @async_test
-async def test_for_this_session_grants_the_scope_and_later_calls_run_without_asking() -> None:
+async def test_for_this_session_grants_the_permission_and_later_calls_run_without_asking() -> None:
     async with core(setup()) as (api, d):
         channel = await attached(api, d)
         owner = await session_owner(api, channel)
@@ -935,7 +935,7 @@ async def test_a_grant_covers_only_its_own_session() -> None:
 
 @pytest.mark.security
 @async_test
-async def test_a_second_ask_for_the_same_session_and_scope_is_a_denial() -> None:
+async def test_a_second_ask_for_the_same_session_and_permission_is_a_denial() -> None:
     async with core(setup()) as (api, d):
         channel = await attached(api, d)
         first = calling(channel, "agent-t-count", {"text": "first"})
@@ -991,11 +991,11 @@ async def test_decide_leaves_out_session_grants() -> None:
     async with core(setup()) as (api, d):
         channel = await attached(api, d)
         api.grant(await session_owner(api, channel), "agent-t-count")
-        assert api.agent_scopes.decide("agent-t-count").policy == "prompt"
+        assert api.agent_permissions.decide("agent-t-count").policy == "prompt"
 
 
 @async_test
-async def test_a_plugin_grants_a_scope_as_for_this_session() -> None:
+async def test_a_plugin_grants_a_permission_as_for_this_session() -> None:
     async with core(setup()) as (api, d):
         channel = await attached(api, d)
         owner = await session_owner(api, channel)
@@ -1039,7 +1039,7 @@ async def test_revoking_one_not_held_does_nothing() -> None:
         channel = await attached(api, d)
         owner = await session_owner(api, channel)
         api.revoke(owner, "agent-t-count")
-        api.revoke(owner, "t-no-such-scope")
+        api.revoke(owner, "t-no-such-permission")
         assert changes(api, "agent-t-count") == []
 
 
@@ -1068,11 +1068,11 @@ async def test_grant_and_revoke_raise_key_error_for_an_unknown_session(op: str) 
 
 
 @async_test
-async def test_grant_raises_key_error_for_a_scope_that_isnt_registered() -> None:
+async def test_grant_raises_key_error_for_a_permission_that_isnt_registered() -> None:
     async with core(setup()) as (api, d):
         channel = await attached(api, d)
         with pytest.raises(KeyError):
-            api.grant(await session_owner(api, channel), "t-no-such-scope")
+            api.grant(await session_owner(api, channel), "t-no-such-permission")
 
 
 @pytest.mark.security
@@ -1082,7 +1082,7 @@ async def test_an_agent_session_cant_grant_or_revoke(op: str) -> None:
     async with core(setup()) as (api, d):
         channel = await attached(api, d)
         owner = await session_owner(api, channel)
-        await channel.call("agent-t-grant", {"op": op, "scope": "agent-t-count"})
+        await channel.call("agent-t-grant", {"op": op, "permission": "agent-t-count"})
         assert [type(e) for e in GrantTool.got] == [PermissionError]
         assert "agent-t-count" not in info(api, owner).grants
 
@@ -1092,7 +1092,7 @@ async def test_an_agent_session_cant_grant_or_revoke(op: str) -> None:
 async def test_an_agent_sessions_grant_is_refused_before_its_arguments_are_checked() -> None:
     async with core(setup()) as (api, d):
         channel = await attached(api, d)
-        await channel.call("agent-t-grant", {"op": "grant", "scope": "t-no-such-scope", "session": "core:agent-999"})
+        await channel.call("agent-t-grant", {"op": "grant", "permission": "t-no-such-permission", "session": "core:agent-999"})
         assert [type(e) for e in GrantTool.got] == [PermissionError]
 
 
@@ -1108,7 +1108,7 @@ async def test_a_grant_doesnt_hold_a_command_that_shadows_the_granted_one() -> N
         await still_waiting(call)
         await answer(cast(Driver, d), "no")
         await finished(call)
-        assert MARKS == [] and isinstance(RunTool.got[0], ScopeDenied)
+        assert MARKS == [] and isinstance(RunTool.got[0], PermissionDenied)
 
 
 @pytest.mark.security
@@ -1125,7 +1125,7 @@ async def test_ending_the_session_ends_its_grants_publishing_only_agent_detached
 
 
 @async_test
-async def test_the_indicator_lists_the_scopes_the_session_holds() -> None:
+async def test_the_indicator_lists_the_permissions_the_session_holds() -> None:
     async with core(setup(), hello=WIDE) as (api, d):
         assert d is not None
         channel = await attached(api, d)
@@ -1143,27 +1143,27 @@ async def test_a_command_a_tool_runs_is_checked() -> None:
         channel = await attached(api, d)
         await channel.call("agent-t-run", {"command": "t-mark"})
         [error] = RunTool.got
-        assert isinstance(error, ScopeDenied) and error.scope == "t-mark"
+        assert isinstance(error, PermissionDenied) and error.permission == "t-mark"
         assert MARKS == []
 
 
 @pytest.mark.security
 @async_test
-async def test_a_refused_run_raises_scope_denied_after_command_failed() -> None:
+async def test_a_refused_run_raises_permission_denied_after_command_failed() -> None:
     async with core(setup({"t-mark": "deny"})) as (api, d):
         channel = await attached(api, d)
         await channel.call("agent-t-run", {"command": "t-mark"})
         assert any(r.event.command == "t-mark" for r in logged(api, CommandFailed))
-        assert isinstance(RunTool.got[0], ScopeDenied)
+        assert isinstance(RunTool.got[0], PermissionDenied)
 
 
 @async_test
-async def test_scope_denied_names_the_scope_the_deciding_key_and_its_file() -> None:
+async def test_permission_denied_names_the_permission_the_deciding_key_and_its_file() -> None:
     async with core(setup({"t-*": "deny"})) as (api, d):
         channel = await attached(api, d)
         await channel.call("agent-t-run", {"command": "t-mark"})
         [error] = RunTool.got
-        assert isinstance(error, ScopeDenied)
+        assert isinstance(error, PermissionDenied)
         assert all(part in str(error) for part in ("t-mark", "t-*", "init.py"))
 
 
@@ -1229,7 +1229,7 @@ async def test_a_nested_run_started_with_chosen_is_checked() -> None:
         channel = await attached(api, d)
         await channel.call("agent-t-run", {"command": "t-pick"})
         [error] = RunTool.got
-        assert isinstance(error, ScopeDenied) and error.scope == "t-mark"
+        assert isinstance(error, PermissionDenied) and error.permission == "t-mark"
         assert MARKS == []
 
 
@@ -1251,7 +1251,7 @@ async def test_an_actor_acting_for_an_agent_session_is_checked() -> None:
     async with core(setup({"t-mark": "deny"}), attach=False) as (api, _):
         session = api.child("t-session", label="Agent", agent_session=True)
         with session.acting():
-            with pytest.raises(ScopeDenied):
+            with pytest.raises(PermissionDenied):
                 await api.commands.run("t-mark")
         assert MARKS == []
 
@@ -1272,7 +1272,7 @@ async def test_an_unattended_prompted_run_is_denied_without_asking() -> None:
         channel = await attached(api, d)
         await asyncio.wait_for(channel.call("agent-t-run", {"command": "t-mark", "unattended": True}), 5)
         [error] = RunTool.got
-        assert isinstance(error, ScopeDenied) and MARKS == []
+        assert isinstance(error, PermissionDenied) and MARKS == []
         assert client(api).prompt.active is None
 
 
@@ -1280,12 +1280,12 @@ async def test_an_unattended_prompted_run_is_denied_without_asking() -> None:
 
 
 @async_test
-async def test_every_check_is_an_agent_scope_span_with_the_scope_and_policy() -> None:
+async def test_every_check_is_an_agent_permission_span_with_the_permission_and_policy() -> None:
     async with core(setup({"agent-t-count": "allow"})) as (api, d):
         channel = await attached(api, d)
         api.profile.start()
         await channel.call("agent-t-count", {})
-        spans = [s for s in named(api, "agent.scope") if "agent-t-count" in repr(s.attrs)]
+        spans = [s for s in named(api, "agent.permission") if "agent-t-count" in repr(s.attrs)]
         assert spans and "allow" in repr(spans[0].attrs)
 
 

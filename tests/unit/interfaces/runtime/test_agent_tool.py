@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeKind
+from kelpye.interfaces.config.scope import GLOBAL_PATH, ScopeKind
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.core_settings import TAB_WIDTH
 from kelpye.interfaces.runtime.agent import (
@@ -49,7 +49,6 @@ from tests.unit.interfaces.harness import (
 from tests.unit.interfaces.runtime.trace_harness import named
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
-GLOBAL = (USER, DEFAULT)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -178,6 +177,15 @@ async def test_attaching_an_agent_tool_raises_type_error() -> None:
             api.attach(EchoTool, view(api))
 
 
+@pytest.mark.security
+@async_test
+async def test_a_tools_config_and_enabled_are_read_globally() -> None:
+    """A tool's Config is read globally, so no directory file turns it on."""
+    async with core(tooled, attach=False) as (api, _):
+        enabled = api.settings.find(f"{EchoTool.name}.enabled")
+        assert enabled is not None and enabled.read_at == "global"
+
+
 # --- a call's Events ------------------------------------------------------------------
 
 
@@ -191,7 +199,7 @@ class ActTool(AgentTool):
     async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
         ActTool.causes.append(ctx.cause)
         await ctx.api.commands.run("t-mark")
-        ctx.api.emit(Ping(scope=GLOBAL, n=42))
+        ctx.api.emit(Ping(scope=GLOBAL_PATH, n=42))
         return ToolResult.json(None)
 
 
@@ -294,7 +302,7 @@ async def test_configuration_writes_from_a_tool_raise_configuration_refused() ->
         ConfigTool.raised = []
         await channel.call("agent-t-config", {})
         assert ConfigTool.raised == [ConfigurationRefused, ConfigurationRefused]
-        assert api.settings.get(TAB_WIDTH, GLOBAL) == TAB_WIDTH.default
+        assert api.settings.get(TAB_WIDTH) == TAB_WIDTH.default
 
 
 # --- profiling ------------------------------------------------------------------------
@@ -437,9 +445,9 @@ async def test_the_indicator_goes_away_with_the_session() -> None:
 
 
 AGENT_FACTS: list[Event] = [
-    AgentToolCalled(scope=GLOBAL, session="core:agent-1", tool="agent-get-state"),
-    AgentAttached(scope=GLOBAL, session="core:agent-1", label="agent:x#1"),
-    AgentDetached(scope=GLOBAL, session="core:agent-1", reason="stopped"),
+    AgentToolCalled(scope=GLOBAL_PATH, session="core:agent-1", tool="agent-get-state"),
+    AgentAttached(scope=GLOBAL_PATH, session="core:agent-1", label="agent:x#1"),
+    AgentDetached(scope=GLOBAL_PATH, session="core:agent-1", reason="stopped"),
 ]
 
 
@@ -462,4 +470,4 @@ async def test_a_plugin_cannot_emit_a_subclass_of_an_agent_event() -> None:
 
     async with core(attach=False) as (api, _):
         with pytest.raises(TypeError):
-            api.emit(FakeCalled(scope=GLOBAL, session="core:agent-1", tool="x"))
+            api.emit(FakeCalled(scope=GLOBAL_PATH, session="core:agent-1", tool="x"))

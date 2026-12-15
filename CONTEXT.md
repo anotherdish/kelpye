@@ -53,7 +53,7 @@ The unit of all geometry: one character cell of a Client's base font.
 _Avoid_: terminal cell, pixel, character
 
 **View**:
-One Buffer shown with its own Selection Set and scroll position. Several Views can show the same Buffer.
+One Buffer shown with its own Selection Set and scroll position. Several Views can show the same Buffer. Settings at its Scope can hide its mode line, make it unfocusable (keys never go to it, clicks still do, as for a tab bar) or dedicate it to its Buffer (it can't show another and closes with it).
 _Avoid_: window, pane, editor
 
 **Layout**:
@@ -127,22 +127,26 @@ _Avoid_: transport (that is a Host's byte stream), RPC, gRPC
 ### Scopes and behaviour
 
 **Scope**:
-A level at which configuration and behaviour can be attached: view, buffer, workspace, host, Buffer Type, user or default. Lookups go from the most specific scope to the least; a Buffer Type's Scope is followed by its parent's.
+A level at which configuration and behaviour can be attached: view, buffer, directory, Buffer Type or global. Lookups go from the most specific Scope to the least: the View, its Buffer, the Buffer's directory and each ancestor directory (innermost first, up to the Host's root), the Buffer Type and then its parents, then global. A declared default belongs to no Scope.
 _Avoid_: context, level, locality
 
 **Buffer Type**:
-What a Buffer is, such as `python`, `repl` or `prompt`, as a Scope between host and user. Every Buffer has exactly one; it may have one parent, whose Scope follows it. A Plugin declares one as a value and binds keys, sets Settings and writes Activation Rules for it. File types descend from `text`; types whose content and keys a Plugin owns descend from `special` or `prompt`.
+What a Buffer is, such as `python`, `repl` or `prompt`, as a Scope between directory and global. Every Buffer has exactly one; it may have one parent, whose Scope follows it. A Plugin declares one as a value and binds keys, sets Settings and writes Activation Rules for it. File types descend from `text`; types whose content and keys a Plugin owns descend from `special` or `prompt`.
 _Avoid_: major mode, filetype, buffer kind, mode
 
 **Setting**:
-A named, typed value declared by the core or a plugin. Its effective value comes from the most specific Scope that sets it.
+A named, typed value declared by the core or a plugin. Its declaration says where it is read (global, directory, buffer or view), which bounds the Scopes it may be set at. Its effective value comes from the most specific of those Scopes that sets it, or, for a merged Setting such as `commands.disabled`, from every Scope that sets it, combined.
 _Avoid_: variable, option, preference
 
 **Code-only Setting**:
 A Setting whose value can only come from Python code, such as a function that draws the mode line. Config files can't set it.
 
+**Directory Config**:
+A directory's `.kelpye/settings.toml`: Setting values at that directory's Scope, read as untrusted data when a file beneath it is opened or saved, and again when it changes. By default every ancestor's is read, but never a Host root's; `scope.config_files` can limit it to the nearest one. Since `.kelpye` marks a Workspace, a directory holding one is its own Workspace, trusted on its own.
+_Avoid_: project settings, dir-locals, workspace config
+
 **Workspace Policy**:
-A Setting's rule for whether a Workspace's config may set it: never, only once the Workspace is trusted, or always. Unless declared otherwise, it is "only once trusted".
+A Setting's rule for whether a directory's `.kelpye/settings.toml` may set it: never, only once the directory's Workspace is trusted, or always. Unless declared otherwise, it is "only once trusted". A directory's Workspace is its nearest ancestor (itself included) holding a `workspace.markers` entry (open or not) or opened explicitly as a Workspace; a directory with no such ancestor is untrusted. A Setting read only globally is never set by a directory's file.
 _Avoid_: dangerous setting, safe setting
 
 **Plugin**:
@@ -154,7 +158,7 @@ _Avoid_: package, module, mode
 _Avoid_: default plugins, built-in config
 
 **Reload**:
-The `reload-config` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views and layout survive; what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to kelpye itself or to third-party libraries need a restart. An Agent Session's Reload is checked as the `reload-config` Agent Scope.
+The `reload-config` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views and layout survive; what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to kelpye itself or to third-party libraries need a restart. An Agent Session's Reload is checked as the `reload-config` Agent Permission.
 _Avoid_: hot reload, restart, refresh
 
 **Init Report**:
@@ -186,7 +190,7 @@ A condition that attaches an Extension to a Scope, for example "every buffer who
 _Avoid_: auto-mode-alist, hook
 
 **Command**:
-A named action that a user, key or caller can run. Its typed parameters say what input it needs.
+A named action that a user, key or caller can run. Its typed parameters say what input it needs. It is unavailable where it applies only to other Buffer Types or the `commands.disabled` Setting names it: M-x, which-key and agents don't offer it at the View a run would target, and running it there fails, saying why.
 _Avoid_: action, function, interactive
 
 **Command Middleware**:
@@ -232,7 +236,7 @@ _Avoid_: quickfix list, results buffer, location list
 ### Layers
 
 **Configuration**:
-What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions never change the running Configuration, not even from the Python Shell; config files they edit take effect only through a Reload, checked as the `reload-config` Agent Scope.
+What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions never change the running Configuration, not even from the Python Shell; config files they edit take effect only through a Reload, checked as the `reload-config` Agent Permission.
 _Avoid_: settings layer, preferences
 
 **Runtime**:
@@ -242,7 +246,7 @@ _Avoid_: session state, live layer
 ### Agents
 
 **Agent Session**:
-One connected LLM agent, from when the user approves its attach through the MCP Bridge until it is stopped or disconnects. The core owns it, so it survives a Reload. Its sub-owner carries an Owner Label, so everything it does or shows is attributed to it. It acts on the user's own Clients through Agent Tools and has none of its own. Each Command and Agent Tool it uses is checked against its Agent Scopes, and it never changes the running Configuration.
+One connected LLM agent, from when the user approves its attach through the MCP Bridge until it is stopped or disconnects. The core owns it, so it survives a Reload. Its sub-owner carries an Owner Label, so everything it does or shows is attributed to it. It acts on the user's own Clients through Agent Tools and has none of its own. Each Command and Agent Tool it uses is checked against its Agent Permissions, and it never changes the running Configuration.
 _Avoid_: agent, bot, conversation
 
 **MCP Bridge**:
@@ -253,16 +257,16 @@ _Avoid_: MCP server, agent client
 A named operation an Agent Session calls with JSON arguments, advertised by the core with a JSON Schema. Any Plugin can add one as an Extension class; each can be turned off with its `enabled` Setting.
 _Avoid_: MCP tool, function
 
-**Agent Scope**:
-What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching). The user's `agent.scopes` Setting maps names and prefixes to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `execute-command` or `:w`) is checked as itself. Not a configuration Scope.
-_Avoid_: permission, capability, privilege
+**Agent Permission**:
+What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching). The user's `agent.permissions` Setting maps names and prefixes to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `execute-command` or `:w`) is checked as itself. Not a configuration Scope.
+_Avoid_: scope, capability, privilege
 
 **Event Feed**:
 An Agent Session's bounded record of the Events and Command runs since it attached, read from a cursor. When it is full the oldest go, and a reader is told how many it missed. Raw keys are never in it.
 _Avoid_: inbox, notifications, event stream
 
 **Agent Log**:
-The read-only `*<label>*` Buffer (e.g. `*agent:claude-code#3*`) of one Agent Session's tool calls, arguments and results, and the Agent Scope asks and denials.
+The read-only `*<label>*` Buffer (e.g. `*agent:claude-code#3*`) of one Agent Session's tool calls, arguments and results, and the Agent Permission asks and denials.
 _Avoid_: transcript, audit log
 
 **Agent Browser**:
@@ -276,7 +280,7 @@ _Avoid_: intervention, manual mode
 ### Python
 
 **Python Shell**:
-The core's one in-process IPython, shared by the user, Plugins and Agent Sessions (through the `agent-python-*` Agent Scopes). It keeps one namespace, survives a Reload, and runs one Evaluation at a time on the core's event loop.
+The core's one in-process IPython, shared by the user, Plugins and Agent Sessions (through the `agent-python-*` Agent Permissions). It keeps one namespace, survives a Reload, and runs one Evaluation at a time on the core's event loop.
 _Avoid_: REPL, kernel, interpreter
 
 **Evaluation**:
@@ -320,11 +324,11 @@ A Host together with an absolute path on that Host.
 _Avoid_: path, filename, URI (a URI is only how a Location is written)
 
 **Workspace**:
-A root directory on a Host that groups related Buffers and carries its own Settings.
-_Avoid_: project, folder, repo
+A project: a root directory on a Host, found by its markers (`workspace.markers`) or opened explicitly. It is the default root for searches and the starting directory of terminals, and the unit of Workspace Trust. Not a Scope: its Directory Config sets values at its root directory.
+_Avoid_: folder, repo
 
 **Workspace Trust**:
-The user's per-Workspace decision about whether the Workspace's config may set the Settings whose Workspace Policy requires trust.
+The user's per-Workspace decision about whether the config files of directories within the Workspace may set the Settings whose Workspace Policy requires trust.
 
 **Transport**:
 A way of opening a byte stream to a command on a Host, such as ssh or `docker exec`.

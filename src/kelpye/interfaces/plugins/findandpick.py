@@ -15,10 +15,11 @@ and which-key show where every key came from. The keys every Picker shares
 (mark, export, split, preview scroll ...) are the Setting
 ``findandpick.keys``; a Picker's own keys are bound after them and win.
 
-Picker Config is resolved at the prompt View, so it is user-level. Options
+Picker Config is read globally (``Picker.read_at``), so a Picker's keys are
+the same wherever it opens and no directory's config sets them. Options
 that depend on where the search runs (hidden files, ``rg`` arguments ...)
-are findandpick's own Settings, resolved at the View the picker was opened
-from, and reach ``find`` as ``FindContext.options``.
+are findandpick's own Settings, declared ``read_at="directory"`` and read at
+the search root, and reach ``find`` as ``FindContext.options``.
 
 A Picker never asks the user anything and never binds keys outside
 ``attach``: ``find`` streams Entries for a query and ``act`` does what an
@@ -36,7 +37,7 @@ from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from kelpye.interfaces.config.scope import DEFAULT, USER, ScopePath
+from kelpye.interfaces.config.settings import ReadAt
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
 from kelpye.interfaces.text.text import Range
@@ -115,7 +116,6 @@ def keys_field(default: Mapping[str, Mapping[str, str]] | None = None) -> Any:
     ``keys: KeyTable = keys_field({"normal": {"d d": "kill"}})``."""
     table = check_keys(default or {})
     return field(default_factory=lambda: table, metadata={
-        "workspace": "never",
         "validate": check_keys,
         "doc": "Keys bound while this picker is open, {state: {key: action}}; state '*' means any state.",
     })
@@ -183,9 +183,10 @@ class Preview:
 
 @dataclass(frozen=True, slots=True)
 class FindOptions:
-    """findandpick's search Settings, resolved at the View the picker was
-    opened from. ``rg_args`` are already checked; ``trusted`` says whether
-    the root's Workspace is trusted (which allows running ``git``)."""
+    """findandpick's search Settings (``read_at="directory"``), read at the
+    search root: ``at=Location(ctx.host.id, ctx.root)``. ``rg_args`` are
+    already checked; ``trusted`` says whether the root's Workspace is
+    trusted (which allows running ``git``)."""
 
     hidden: bool = False
     follow_symlinks: bool = False
@@ -200,12 +201,12 @@ class FindContext:
     """Where a Picker runs. ``api`` is findandpick's, for Buffers, commands,
     keys, Settings and Services. ``view`` is the View the picker was opened
     from: None in an unattended run with no Client attached (an agent
-    over MCP), where ``scope`` is ``(USER, DEFAULT)`` and a Picker that
-    needs a View says so from ``available``. ``scope`` is where to resolve
-    Settings, keys and Services (``view.scope`` when there is a View).
+    over MCP), where a Picker that needs a View says so from
+    ``available``. Pass ``view`` as ``at`` to resolve Settings, keys and
+    Services (``at=None``, globally, without one).
     ``host`` and ``root`` are where searches run: the ``cwd=`` given, else
-    the Workspace root of ``view``'s Buffer, else its directory, else home;
-    with no View, the only open Workspace, else home.
+    the Workspace root of ``view``'s Buffer, else that Buffer's
+    ``directory``; with no View, the only open Workspace, else home.
     ``command`` is the ``findandpick`` run, for actions that open Views or
     ask; None in an unattended run, which never acts. ``report`` names the search
     backend used (``"rg"``, ``"git"`` ...), recorded on the
@@ -219,7 +220,6 @@ class FindContext:
     options: FindOptions = FindOptions()
     command: CommandContext | None = None
     report: Callable[[str], None] = lambda backend: None
-    scope: ScopePath = (USER, DEFAULT)
 
     def need_view(self) -> View:
         """``view``, or ValueError in a run without one."""
@@ -238,10 +238,10 @@ class Picker[T](Extension):
     and its Entries keep their order); the others find once and the prompt
     ranks their Entries as the user types. ``answerer`` is who may answer
     its prompt (``Prompt``): ``USER`` for a Picker whose actions only the
-    user may take, such as revoking Agent Scopes, so an Agent Session
+    user may take, such as revoking Agent Permissions, so an Agent Session
     can't pick in it; ``SOURCE`` for a Picker whose picking runs a Command
-    (a dispatcher, ``runtime/agent_scopes.py``): the ``findandpick`` run's
-    source (``AgentScopes.answerer``).
+    (a dispatcher, ``runtime/agent_permissions.py``): the ``findandpick`` run's
+    source (``AgentPermissions.answerer``).
     """
 
     name: ClassVar[str]
@@ -249,6 +249,7 @@ class Picker[T](Extension):
     live: ClassVar[bool] = False
     answerer: ClassVar[Answerer] = ANYONE
     Config: ClassVar[type[PickerConfig]] = PickerConfig
+    read_at: ClassVar[ReadAt] = "global"
     config: PickerConfig
 
     def available(self, ctx: FindContext) -> bool:

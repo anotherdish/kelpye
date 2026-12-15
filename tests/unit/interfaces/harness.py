@@ -26,10 +26,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, ClassVar
 
-from kelpye.interfaces.core_settings import AGENT_SCOPES
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent import AgentAttached, AgentTool, ToolContext
-from kelpye.interfaces.runtime.agent_scopes import Policy
+from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.command import CommandContext, command, mark_of
 from kelpye.interfaces.runtime.events import Event, EventRecord
 from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
@@ -240,7 +240,7 @@ def register(api: PluginApi, fn: Callable[..., Any], name: str | None = None) ->
 
 
 def editing(api: PluginApi) -> None:
-    """A test stand-in for the bundled editing Plugins, at USER Scope:
+    """A test stand-in for the bundled editing Plugins, at GLOBAL Scope:
     printable keys insert at every cursor; in the prompt View RET accepts,
     C-n / C-p move and C-g cancels (C-g is also handled by the core).
     """
@@ -345,15 +345,15 @@ class EchoTool(AgentTool):
         return ToolResult.json(dict(args))
 
 
-TEST_SCOPES: Mapping[str, Policy] = {"agent-*": "allow", "t-*": "allow", "agent-attach": "prompt"}
-"""``agent.scopes`` entries for tests whose subject isn't Agent Scopes:
+TEST_PERMISSIONS: Mapping[str, Policy] = {"agent-*": "allow", "t-*": "allow", "agent-attach": "prompt"}
+"""``agent.permissions`` entries for tests whose subject isn't Agent Permissions:
 Agent Tools and ``t-`` Commands run; attaching still asks."""
 
 
 def allow_agents(api: UserApi, *exact: str) -> None:
-    """Merge ``TEST_SCOPES``, and allow for each of ``exact`` (beating an
-    exact key ``system_init`` sets), into ``agent.scopes``, from a ``setup``."""
-    api.values.update(AGENT_SCOPES, {**TEST_SCOPES, **dict.fromkeys(exact, "allow")})
+    """Merge ``TEST_PERMISSIONS``, and allow for each of ``exact`` (beating an
+    exact key ``system_init`` sets), into ``agent.permissions``, from a ``setup``."""
+    api.values.update(AGENT_PERMISSIONS, {**TEST_PERMISSIONS, **dict.fromkeys(exact, "allow")})
 
 
 def tooled(api: UserApi) -> None:
@@ -380,7 +380,7 @@ async def asked(api: PluginApi, attach: asyncio.Task[Any]) -> None:
 
 
 async def approve(driver: Driver) -> None:
-    """Answer the attach prompt yes, or an Agent Scope prompt once, by the
+    """Answer the attach prompt yes, or an Agent Permission prompt once, by the
     user's own typing: "e" leaves "yes" of no/yes, and "once" first of
     no/once/for this session."""
     await driver.type("e")
@@ -417,7 +417,7 @@ async def session_owner(api: PluginApi, channel: AgentChannel) -> str:
 
 
 async def deny(driver: Driver) -> None:
-    """Answer an attach or Agent Scope prompt no, by the user's own
+    """Answer an attach or Agent Permission prompt no, by the user's own
     typing: "no" is selected first, and accepting waits out the delay.
     """
     await asyncio.sleep(APPROVAL_DELAY)

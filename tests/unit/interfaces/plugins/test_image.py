@@ -95,7 +95,7 @@ async def test_q_closes_the_view_its_buffer_and_embed(tmp_path: Path) -> None:
         f: View = client(api).layout.floats()[-1]
         buf = f.buffer
         assert f.buffer.type == IMAGE and f.key_state is None  # an owned type: no evil
-        bound = api.keys.resolve(parse_keys("q"), f.scope, f.key_state)
+        bound = api.keys.resolve(parse_keys("q"), f, f.key_state)
         assert isinstance(bound, Bound) and bound.command == "close-view"
         await d.press("q")
         await until(lambda: not client(api).layout.floats())
@@ -170,3 +170,9 @@ def test_invalid_setting_values_are_rejected() -> None:
         WHERE.validate("tab")
     with pytest.raises(ValueError):
         SIDE.validate("middle")
+
+
+def test_settings_are_read_per_view() -> None:
+    from kelpye.interfaces.plugins.image import SIDE, WHERE
+
+    assert WHERE.read_at == SIDE.read_at == "view"

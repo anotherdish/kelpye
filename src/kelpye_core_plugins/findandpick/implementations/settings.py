@@ -13,8 +13,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import ScopePath
 from kelpye.interfaces.config.settings import Setting, Settings
+from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.plugins.findandpick import FindOptions, KeyTable, check_keys
 from kelpye.interfaces.ui.style import Style
 from kelpye_core_plugins.findandpick.implementations.search import check_rg_args
@@ -63,46 +63,48 @@ DEFAULT_KEYS: Mapping[str, Mapping[str, str]] = {
 }
 
 HIDDEN: Setting[bool] = Setting(
-    "findandpick.hidden", bool, False, "Include hidden files and directories (names starting with '.').")
+    "findandpick.hidden", bool, False, "Include hidden files and directories (names starting with '.').",
+    read_at="directory")
 FOLLOW_SYMLINKS: Setting[bool] = Setting(
-    "findandpick.follow_symlinks", bool, False, "Follow symbolic links while listing and searching files.")
+    "findandpick.follow_symlinks", bool, False, "Follow symbolic links while listing and searching files.",
+    read_at="directory")
 MAX_RESULTS: Setting[int] = Setting(
     "findandpick.max_results", int, 10_000, "The most Entries one search collects.",
-    validate=_bounded(int, 1, 1_000_000))
+    read_at="directory", validate=_bounded(int, 1, 1_000_000))
 DEBOUNCE: Setting[float] = Setting(
     "findandpick.debounce", float, 0.05,
     "Seconds to wait after typing before a live picker searches again, and before the preview loads.",
-    validate=_bounded(float, 0, 2))
+    read_at="directory", validate=_bounded(float, 0, 2))
 PREVIEW_MAX_BYTES: Setting[int] = Setting(
     "findandpick.preview_max_bytes", int, 262_144, "The largest file the preview reads, in bytes.",
-    workspace="never", validate=_bounded(int, 1024, 64 << 20))
+    read_at="global", validate=_bounded(int, 1024, 64 << 20))
 LAYOUT: Setting[str] = Setting(
     "findandpick.layout", str, "horizontal",
     "Where the preview goes: 'horizontal' (right of the results), 'vertical' (below them) or 'bottom' "
     "(results along the bottom of the screen). A horizontal layout narrower than 100 columns puts it below.",
-    workspace="always", validate=_layout)
+    read_at="view", workspace="always", validate=_layout)
 WIDTH: Setting[float] = Setting(
-    "findandpick.width", float, 0.8, "The picker's width, as a fraction of the screen.", workspace="always",
+    "findandpick.width", float, 0.8, "The picker's width, as a fraction of the screen.", read_at="view", workspace="always",
     validate=_extent)
 HEIGHT: Setting[float] = Setting(
-    "findandpick.height", float, 0.8, "The picker's height, as a fraction of the screen.", workspace="always",
+    "findandpick.height", float, 0.8, "The picker's height, as a fraction of the screen.", read_at="view", workspace="always",
     validate=_extent)
 RG_ARGS: Setting[tuple[str, ...]] = Setting(
     "findandpick.rg_args", tuple, (),
     "Extra flags for rg, e.g. ['--glob=!*.min.js']. Flags that run programs or change rg's output are refused.",
-    workspace="never", validate=check_rg_args)
+    read_at="directory", workspace="never", validate=check_rg_args)
 PREVIEW_OPENS_BUFFERS: Setting[bool] = Setting(
     "findandpick.preview_opens_buffers", bool, False,
     "Preview files by opening them as Buffers, with their modes and highlighting. Opening a Buffer runs the "
     "Plugins and Activation Rules that react to files, so previewing a file from an untrusted repository runs "
     "that code. Buffers opened only for a preview close with the picker.",
-    workspace="never")
+    read_at="global")
 KEYS: Setting[KeyTable] = Setting(
     "findandpick.keys", Mapping, check_keys(DEFAULT_KEYS),
     "Keys every picker has while it is open, {state: {key: action}}; state '*' means any state. Actions: "
     "next, previous, mark, preview-up, preview-down, export, refine, default, split, vsplit, or one of the "
     "picker's own.",
-    workspace="never", validate=check_keys)
+    read_at="global", validate=check_keys)
 
 SETTINGS: tuple[Setting[Any], ...] = (
     HIDDEN, FOLLOW_SYMLINKS, MAX_RESULTS, DEBOUNCE, PREVIEW_MAX_BYTES, LAYOUT, WIDTH, HEIGHT, RG_ARGS,
@@ -120,8 +122,8 @@ FACES: tuple[Setting[Style], ...] = (
 )
 
 
-def options(settings: Settings, at: ScopePath, *, trusted: bool) -> FindOptions:
-    """The search options at ``at``."""
+def options(settings: Settings, at: Location, *, trusted: bool) -> FindOptions:
+    """The search options at the search root ``at``."""
     return FindOptions(
         hidden=settings.get(HIDDEN, at),
         follow_symlinks=settings.get(FOLLOW_SYMLINKS, at),

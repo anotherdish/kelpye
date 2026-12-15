@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 from kelpye_core_plugins.editing.implementations import search as _search
 from kelpye_core_plugins.editing.implementations import text as _text
-from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.plugins.editing import Case, Editing, FindAll, Replacements, SearchResult, TextObject, Unit
 from kelpye.interfaces.text.selection import SelectionSet
@@ -18,7 +17,6 @@ from kelpye.interfaces.ui.view import View, ViewId
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
 
-GLOBAL = (USER, DEFAULT)
 
 
 def _between(low: float, high: float):  # type: ignore[no-untyped-def]
@@ -31,15 +29,16 @@ def _between(low: float, high: float):  # type: ignore[no-untyped-def]
 
 
 INDENT_UNIT: Setting[str] = Setting(
-    "editing.indent_unit", str, "    ", "What one level of indentation inserts and shifts by.", workspace="always")
+    "editing.indent_unit", str, "    ", "What one level of indentation inserts and shifts by.", read_at="buffer",
+    workspace="always")
 PROMPT_HISTORY: Setting[int] = Setting(
     "editing.prompt_history", int, 100, "Inputs kept per prompt label for C-p and C-n (secret prompts never).",
-    workspace="never")
+    read_at="global")
 MAX_PATTERN: Setting[int] = Setting(
-    "editing.max_pattern", int, 1024, "The longest search pattern, in code points.", workspace="never")
+    "editing.max_pattern", int, 1024, "The longest search pattern, in code points.", read_at="global")
 SEARCH_TIMEOUT: Setting[float] = Setting(
     "editing.search_timeout", float, 0.25, "Seconds one search or substitution may take before it gives up.",
-    workspace="never", validate=_between(0.01, 2.0))
+    read_at="global", validate=_between(0.01, 2.0))
 
 SETTINGS = (INDENT_UNIT, PROMPT_HISTORY, MAX_PATTERN, SEARCH_TIMEOUT)
 
@@ -53,7 +52,7 @@ class EditingService(Editing):
 
     def _limits(self) -> tuple[float, int]:
         s = self._api.settings
-        return s.get(SEARCH_TIMEOUT, GLOBAL), s.get(MAX_PATTERN, GLOBAL)
+        return s.get(SEARCH_TIMEOUT), s.get(MAX_PATTERN)
 
     def move(self, text: Text, pos: Position, unit: Unit, count: int = 1, *,
              char: str | None = None, goal: int | None = None, tab: int = 8) -> Position:

@@ -1,7 +1,7 @@
 """The ``evil`` Plugin (ADR 0016): vim's modal editing on top of the
 ``editing`` Plugin's commands, as Key States with their own Keymaps.
 
-Views start in ``NORMAL`` (``keys.initial_state`` at USER) and prompts in
+Views start in ``NORMAL`` (``keys.initial_state`` at GLOBAL) and prompts in
 ``INSERT`` (at ``PROMPT``), where typing inserts and ESC leaves for normal
 state; there ESC or ``q`` cancels, ``j``/``k`` and ``gg``/``G`` move the
 selection, RET accepts, and vim's motions and operators edit the input.
@@ -26,7 +26,7 @@ class EvilPlugin(Plugin):
     def activate(self, api: PluginApi) -> None:
         from kelpye_core_plugins.evil.implementations import commands, excmd, keymaps, search
         from kelpye_core_plugins.evil.implementations.service import EvilService
-        from kelpye_core_plugins.evil.implementations.state import CURSOR_SHAPES, ESCAPE_KEYS, GLOBAL, SETTINGS, EvilState
+        from kelpye_core_plugins.evil.implementations.state import CURSOR_SHAPES, ESCAPE_KEYS, SETTINGS, EvilState
         from kelpye.interfaces import core_settings
         from kelpye.interfaces.plugins.evil import EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL, Evil
         from kelpye.interfaces.runtime.events import (
@@ -61,7 +61,7 @@ class EvilPlugin(Plugin):
         bound_escape: list[str] = []
 
         def bind_insert() -> None:
-            escape = api.settings.get(ESCAPE_KEYS, GLOBAL)
+            escape = api.settings.get(ESCAPE_KEYS)
             for keys in bound_escape:
                 insert.unbind(keys)
             bound_escape.clear()
@@ -77,7 +77,7 @@ class EvilPlugin(Plugin):
         prompt.state_keymap(INSERT).bind(*keymaps.binds(keymaps.prompt()))
         prompt.state_keymap(INSERT).set_default("insert-text")
         prompt.state_keymap(NORMAL).bind(*keymaps.binds(keymaps.prompt_normal()))
-        shapes = dict(api.settings.get(core_settings.CURSOR_SHAPE_BY_STATE, GLOBAL))
+        shapes = dict(api.settings.get(core_settings.CURSOR_SHAPE_BY_STATE))
         api.values.set(core_settings.CURSOR_SHAPE_BY_STATE, {**CURSOR_SHAPES, **shapes})
 
         def on_pending(r: Any) -> None:

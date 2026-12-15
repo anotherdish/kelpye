@@ -28,14 +28,14 @@ def buf(path: str | None) -> Any:
     return FakeBuffer(Location(LOCAL, PP(path)) if path else None)
 
 
-@pytest.mark.parametrize("kind", [ScopeKind.USER, ScopeKind.DEFAULT])
-def test_rejects_user_and_default_scope(kind: ScopeKind) -> None:
+@pytest.mark.parametrize("kind", [ScopeKind.DIRECTORY, ScopeKind.BUFFER_TYPE, ScopeKind.GLOBAL])
+def test_rejects_directory_buffer_type_and_global_targets(kind: ScopeKind) -> None:
     with pytest.raises(ValueError):
         ActivationRule("r", Py, kind, lambda t: True)
 
 
-@pytest.mark.parametrize("kind", [ScopeKind.VIEW, ScopeKind.BUFFER, ScopeKind.WORKSPACE, ScopeKind.HOST])
-def test_accepts_view_buffer_workspace_host(kind: ScopeKind) -> None:
+@pytest.mark.parametrize("kind", [ScopeKind.VIEW, ScopeKind.BUFFER])
+def test_accepts_view_and_buffer(kind: ScopeKind) -> None:
     assert ActivationRule("r", Py, kind, lambda t: True).scope == kind
 
 

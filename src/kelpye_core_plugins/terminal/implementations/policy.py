@@ -17,7 +17,7 @@ from kelpye.interfaces.plugins.terminal import MAX_CLIPBOARD_BYTES, MAX_TITLE, P
 from kelpye_core_plugins.terminal.interfaces.engine import Reply
 
 AGENT_READ_CLIPBOARD = "agent-read-clipboard"
-"""The Agent Scope that caps clipboard reads in a terminal an agent drove."""
+"""The Agent Permission that caps clipboard reads in a terminal an agent drove."""
 
 # Device attributes, cursor position, mode and colour queries. "keyboard" and
 # "other" replies are never sent; nor are palette (OSC 4) replies, since the

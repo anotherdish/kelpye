@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, cast
 from kelpye.implementations.core.keys import bound_to
 from kelpye.implementations.core.owners import Owner, actor, check_may_ask, run_as
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.runtime.events import KeyInput, KeyPending
 from kelpye.interfaces.ui.embed import EmbedInstance
 from kelpye.interfaces.ui.keymap import (
@@ -67,7 +66,7 @@ def check_not_secret(client: ClientState, who: Owner) -> None:
 def escape_chords(core: Core) -> tuple[KeyChord, ...]:
     """The chords that end Pass-through: ``input.pass_through_escape`` and C-g."""
     out: list[KeyChord] = []
-    for spec in core.settings.get(core_settings.PASS_THROUGH_ESCAPE, (USER, DEFAULT)):
+    for spec in core.settings.get(core_settings.PASS_THROUGH_ESCAPE):
         try:
             chords = parse_keys(spec)
         except (ValueError, TypeError):
@@ -305,20 +304,21 @@ class KeyboardImpl:
         view = self.client.layout.active
         keys = self.core.keys
         seq = self._pending.keys if prefix is None else tuple(prefix)
-        found = keys.describe(seq, view.scope, view.key_state)
+        found = keys.describe(seq, view, view.key_state)
         default = None
         if not seq:
-            merged: dict[KeyChord, KeyChoice] = {}
+            merged: dict[KeyChord, KeyChoice | None] = {}  # None: an unavailable Command's chord
             for t in reversed(self.transients):
                 for chord, kb in t.bindings.items():
-                    merged.setdefault(chord, KeyChoice(chord, t.bound(kb.command, kb.args)))
+                    available = self.core.commands.available(kb.command, view)
+                    merged.setdefault(chord, KeyChoice(chord, t.bound(kb.command, kb.args)) if available else None)
                 if default is None and t.default is not None:
                     default = t.bound(t.default)
             for choice in found:
                 merged.setdefault(choice.chord, choice)
-            found = tuple(merged.values())
+            found = tuple(c for c in merged.values() if c is not None)
             if default is None:
-                default = keys.default(view.scope, view.key_state)
+                default = keys.default(view, view.key_state)
         return KeyDescription(
             view=view.id,
             state=view.key_state,
@@ -332,7 +332,7 @@ class KeyboardImpl:
     def where_is(self, command: str) -> Sequence[KeySequence]:
         view = self.client.layout.active
         out = [(chord,) for t in reversed(self.transients) for chord, kb in t.bindings.items() if kb.command == command]
-        out += [s for s in self.core.keys.where_is(command, view.scope, view.key_state) if s not in out]
+        out += [s for s in self.core.keys.where_is(command, view, view.key_state) if s not in out]
         return out
 
     # --- dispatch --------------------------------------------------------------------
@@ -394,19 +394,22 @@ class KeyboardImpl:
             self._quit(quit_only)
             return "quit", "consumed", None, 1
 
-        # 2. Mouse keys: never pending, and an unbound one does nothing.
+        # 2. Mouse keys: never pending, and an unbound one does nothing. They
+        # resolve at the View under the pointer; the run targets the active
+        # View (``CommandContext.mouse``).
         if mouse is not None:
             assert key is not None and chord is not None
+            active = self.client.layout.active
             for t in reversed(self.transients):
                 b = t.bound_at(chord)
                 if b is not None:
                     if t.once:
                         t.finish("used")
-                    self._run(b, view=view, key=key, keys=(chord,), text=None, mouse=mouse, who=who)
+                    self._run(b, view=active, key=key, keys=(chord,), text=None, mouse=mouse, who=who)
                     return "transient", "run", b, 1
-            r = self.core.keys.resolve((chord,), view.scope, view.key_state)
+            r = self.core.keys.resolve((chord,), view, view.key_state)
             if isinstance(r, Bound):
-                self._run(r, view=view, key=key, keys=(chord,), text=None, mouse=mouse, who=who)
+                self._run(r, view=active, key=key, keys=(chord,), text=None, mouse=mouse, who=who)
                 return "mouse", "run", r, 1
             return "mouse", "unbound", None, 1
 
@@ -445,7 +448,7 @@ class KeyboardImpl:
                 self.client.message(f"{format_keys(pending.keys)} {text[:20]!r} is undefined")
                 self.clear_pending()
                 return "text-default", "unbound", None, len(pending.keys) + 1
-            d = self.core.keys.default(view.scope, view.key_state)
+            d = self.core.keys.default(view, view.key_state)
             if d is None:
                 self.client.message("typed text has no command here")
                 return "text-default", "unbound", None, 1
@@ -459,10 +462,10 @@ class KeyboardImpl:
         if len(seq) > MAX_SEQUENCE:
             r: Any = None
         else:
-            r = self.core.keys.resolve(seq, view.scope, view.key_state)
+            r = self.core.keys.resolve(seq, view, view.key_state)
             fallback = KEY_FALLBACKS.get(chord.key)
             if not isinstance(r, (Bound, Prefix)) and fallback is not None:
-                r = self.core.keys.resolve((*pending.keys, KeyChord(fallback, chord.mods)), view.scope, view.key_state)
+                r = self.core.keys.resolve((*pending.keys, KeyChord(fallback, chord.mods)), view, view.key_state)
                 layer = "fallback"
         if isinstance(r, Bound):
             if layer != "fallback":

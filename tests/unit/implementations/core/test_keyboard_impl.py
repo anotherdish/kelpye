@@ -46,7 +46,7 @@ async def test_each_layer_and_result_is_recorded() -> None:
             ("text-default", "run"), ("state", "run"), ("transient", "run"), ("quit", "consumed"),
         ]
         assert got[1]["kelpye.key.length"] == 2 and got[1]["kelpye.key.owner"] == "user"
-        assert got[1]["kelpye.key.scope"] == "user" and got[5]["kelpye.key.state"] == "normal"
+        assert got[1]["kelpye.key.scope"] == "global" and got[5]["kelpye.key.state"] == "normal"
         assert not any(a["kelpye.key.fed"] for a in got)
 
 

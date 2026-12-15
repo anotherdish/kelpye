@@ -9,7 +9,7 @@ View. A face nobody declared contributes nothing.
 
 ``owner-label`` is the core's own: it is stripped from any stack a Plugin
 supplies (``plain``) and ignored in ``inherit`` lists, and the core draws
-labels with ``label_style``, resolved at USER Scope only and never with the
+labels with ``label_style``, read globally only and never with the
 foreground equal to the background, so a label can't be made invisible.
 
 ``unsafe`` marks text-safety markers (caret notation, ``<U+...>``), so the
@@ -29,7 +29,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import DEFAULT, USER, ScopePath
+from kelpye.interfaces.config.scope import GLOBAL_PATH, ScopePath
 from kelpye.interfaces.ui.client import ResolvedStyle
 from kelpye.interfaces.ui.embed import TermColor, TermStyle
 from kelpye.interfaces.ui.style import Face, Style
@@ -38,7 +38,6 @@ if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
 
 OWNER_LABEL = "owner-label"
-GLOBAL: ScopePath = (USER, DEFAULT)
 _FIELDS = ("fg", "bg", "bold", "italic", "underline", "reverse")
 _FALLBACK = core_settings.FACE_DEFAULT.default
 assert _FALLBACK.fg is not None and _FALLBACK.bg is not None
@@ -52,7 +51,7 @@ def plain(faces: Iterable[Face]) -> tuple[Face, ...]:
 
 
 class StyleTable:
-    """One Frame's styles. Index 0 is ``face.default`` at USER Scope."""
+    """One Frame's styles. Index 0 is ``face.default`` read globally."""
 
     def __init__(self, core: Core) -> None:
         self.core = core
@@ -60,13 +59,13 @@ class StyleTable:
         self._index: dict[ResolvedStyle, int] = {}
         self._cache: dict[tuple[Any, ...], int] = {}
         self._faces: dict[tuple[Face, ScopePath], Style | None] = {}
-        self.style((), GLOBAL)
+        self.style((), GLOBAL_PATH)
 
     def _face(self, face: Face, path: ScopePath) -> Style | None:
         key = (face, path)
         if key not in self._faces:
             setting = self.core.settings.find(f"face.{face}")
-            value = self.core.settings.get(setting, path) if setting is not None else None
+            value = self.core.settings.get_path(setting, path) if setting is not None else None
             self._faces[key] = value if isinstance(value, Style) else None
         return self._faces[key]
 
@@ -165,8 +164,8 @@ class StyleTable:
         key = ("<label>",)
         i = self._cache.get(key)
         if i is None:
-            label = self.core.settings.get(core_settings.FACE_OWNER_LABEL, GLOBAL)
-            style = _label(label, self._face("default", GLOBAL) or _FALLBACK)
+            label = self.core.settings.get(core_settings.FACE_OWNER_LABEL)
+            style = _label(label, self._face("default", GLOBAL_PATH) or _FALLBACK)
             if style.fg == style.bg:  # an invisible label: use the declared defaults
                 style = _label(core_settings.FACE_OWNER_LABEL.default, _FALLBACK)
             i = self._cache[key] = self._add(style)

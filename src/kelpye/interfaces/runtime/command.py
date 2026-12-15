@@ -1,4 +1,4 @@
-"""Commands, Command Middleware and the save Transform Point (CONTEXT.md, ADR 0003)."""
+"""Commands, Command Middleware and the save Transform Point (CONTEXT.md)."""
 
 from __future__ import annotations
 
@@ -13,15 +13,16 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.runtime.events import EventId
 from kelpye.interfaces.hosts.location import HostId
 from kelpye.interfaces.ui.embed import EmbedInstance
 from kelpye.interfaces.ui.keymap import MAX_LABEL, ArgValue, Key, Keyboard, KeySequence, check_text
 from kelpye.interfaces.ui.prompt import Prompt
 from kelpye.interfaces.ui.style import StyledRun
-from kelpye.interfaces.config.scope import Provenance
+from kelpye.interfaces.config.scope import At, Provenance
 from kelpye.interfaces.text.text import Position, TextEdit
-from kelpye.interfaces.ui.view import Layout, View
+from kelpye.interfaces.ui.view import Layout, View, ViewId
 
 if TYPE_CHECKING:
     import asyncio
@@ -39,6 +40,46 @@ class Unattended(Exception):
     unattended=True)`` and the runs started inside it, except runs from
     user input.
     """
+
+
+type UnavailableRule = Literal["applies-to", "disabled"]
+"""Why a Command is unavailable (``Commands.unavailable``):
+
+- ``"applies-to"``: the Command applies to Buffer Types
+  (``@command(applies_to=...)``) and the Buffer Type at hand is none of
+  them, or there is none.
+- ``"disabled"``: ``commands.disabled`` names it there.
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class Unavailable:
+    """Why ``command`` can't run somewhere (``Commands.unavailable``).
+
+    ``provenance`` is what made it unavailable: for ``"applies-to"`` the
+    Command's own (``CommandSpec.provenance``), for ``"disabled"`` where
+    the name in ``commands.disabled`` came from, its Scope and who set it
+    (``Resolved.keys``).
+    """
+
+    command: str
+    rule: UnavailableRule
+    provenance: Provenance
+
+
+class CommandUnavailable(Exception):
+    """A run of a Command that isn't available where it would run
+    (``Commands.run``): ``unavailable`` says why, ``view`` is the View it
+    was checked at (None: with no View). The message names the Command,
+    the rule and who set it.
+    """
+
+    def __init__(self, unavailable: Unavailable, view: ViewId | None) -> None:
+        u = unavailable
+        where = f" at View {view}" if view is not None else ""
+        super().__init__(f"{u.command} is unavailable{where}: {u.rule}, set by {u.provenance.source}")
+        self.unavailable = unavailable
+        self.view = view
 
 
 class Region(StrEnum):
@@ -364,7 +405,8 @@ class CommandSpec:
     params: tuple[CommandParam, ...]
     label: str | None = None  # a short name for which-key and describe-key
     shadows: CommandSpec | None = None  # the command of the same name this one replaced
-    consequence: str = ""  # its Scope's line for an agent's ask (agent_scopes.HasScope): the mark's, else doc's first line
+    consequence: str = ""  # its Permission's line for an agent's ask (agent_permissions.HasPermission): the mark's, else doc's first line
+    applies_to: tuple[BufferType, ...] = ()  # the mark's; () applies everywhere (Commands.unavailable)
 
     @property
     def defined_at(self) -> str | None:
@@ -424,10 +466,12 @@ class CommandMark:
     doc: str
     label: str | None = None
     consequence: str | None = None
+    applies_to: tuple[BufferType, ...] = ()
 
 
 def command[F: Callable[..., Any]](
-    name: str | None = None, *, doc: str | None = None, label: str | None = None, consequence: str | None = None
+    name: str | None = None, *, doc: str | None = None, label: str | None = None, consequence: str | None = None,
+    applies_to: BufferType | Sequence[BufferType] = (),
 ) -> Callable[[F], F]:
     """Mark ``fn`` as a command, used as ``@command()`` or ``@command("name")``.
     Returns ``fn`` itself, or, for a callable that can't carry the mark (a
@@ -440,27 +484,35 @@ def command[F: Callable[..., Any]](
     name shown for the command's keys in which-key and describe-key (at
     most ``MAX_LABEL`` characters, no control characters, else
     ValueError); without one they show the doc's first line. Bindings have
-    no label of their own (ADR 0019). ``consequence`` is the one line an
-    agent's ask shows for the command's Scope (``runtime/agent_scopes.py``), at
-    most ``agent_scopes.MAX_CONSEQUENCE`` characters with no control characters,
-    else ValueError; without one the ask shows the doc's first line. A
-    name that is an Agent Tool's refuses ``register_command`` (ValueError). A non-str ``name``, as from a bare
-    ``@command``, raises TypeError.
+    no label of their own. ``consequence`` is the one line an
+    agent's ask shows for the command's Permission (``runtime/agent_permissions.py``), at
+    most ``agent_permissions.MAX_CONSEQUENCE`` characters with no control characters,
+    else ValueError; without one the ask shows the doc's first line.
+    ``applies_to`` is the Buffer Types the command is for, one or a
+    sequence, kept as a tuple: it is available only on a View whose
+    Buffer's type is one of them or descends from one
+    (``Commands.unavailable``), e.g. a tab bar's click command. Anything
+    but Buffer Types raises TypeError. A name that is an Agent Tool's
+    refuses ``register_command`` (ValueError). A non-str ``name``, as from
+    a bare ``@command``, raises TypeError.
 
     Marking doesn't register anything; ``PluginApi.register_command`` does.
     """
     if name is not None:
-        _check_command_name(name)
+        check_command_name(name)
     if label is not None:
         check_text(label, MAX_LABEL)
     if consequence is not None:
-        from kelpye.interfaces.runtime.agent_scopes import MAX_CONSEQUENCE
+        from kelpye.interfaces.runtime.agent_permissions import MAX_CONSEQUENCE
 
         check_text(consequence, MAX_CONSEQUENCE)
+    types = (applies_to,) if isinstance(applies_to, BufferType) else tuple(applies_to)
+    if not all(isinstance(t, BufferType) for t in types):
+        raise TypeError("applies_to takes a BufferType or a sequence of them")
 
     def mark(fn: F) -> F:
-        cmd_name = name if name is not None else _check_command_name(fn.__name__.replace("_", "-"))
-        mark = CommandMark(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "", label, consequence)
+        cmd_name = name if name is not None else check_command_name(fn.__name__.replace("_", "-"))
+        mark = CommandMark(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "", label, consequence, types)
         target = fn
         if inspect.ismethod(fn):
 
@@ -484,7 +536,9 @@ _MARK_ATTR = "__kelpye_command__"
 _COMMAND_NAME = re.compile(r"[a-z0-9][a-z0-9.-]*")
 
 
-def _check_command_name(name: str) -> str:
+def check_command_name(name: str) -> str:
+    """Return ``name`` if it is a valid Command name (``[a-z0-9][a-z0-9.-]*``).
+    Raises TypeError for a non-str, ValueError for an invalid name."""
     if not isinstance(name, str):
         raise TypeError(f"command name must be a str, not {type(name).__name__}; use @command()")
     if not _COMMAND_NAME.fullmatch(name):
@@ -525,6 +579,27 @@ class Commands(Protocol):
 
     def all(self) -> Sequence[CommandSpec]: ...
 
+    def unavailable(self, name: str, at: At = None) -> Unavailable | None:
+        """Why ``name`` can't run at ``at`` (see ``At``), or None when it
+        can. Checked in this order:
+
+        1. ``"applies-to"``: the Command has ``applies_to`` and the Buffer
+           Type at ``at`` ``is_a`` none of them. That type is a View's or
+           Buffer's Buffer's type, or a BufferType itself; a Location or
+           None has none, so such a Command is unavailable there.
+        2. ``"disabled"``: ``commands.disabled`` at ``at`` (a merged
+           Setting) names it; the provenance is
+           ``resolve(COMMANDS_DISABLED, at).keys[name]``.
+
+        Displays hide unavailable Commands (M-x, which-key through
+        ``KeyResolver.describe``, ``agent-list-commands``), and running one
+        raises ``CommandUnavailable`` (``run``). Displays check at the
+        run's target View (``ctx.view``), never a prompt View. Bindings are
+        unaffected: a key bound to one still wins its layer and fails when
+        run. Raises KeyError for an unknown name.
+        """
+        ...
+
     async def run(
         self, name: str, /, *, view: View | None = None, unattended: bool = False, chosen: bool = False,
         **args: Any
@@ -550,13 +625,22 @@ class Commands(Protocol):
           that has to fail fast instead of waiting. No command may have a parameter
           named ``unattended`` or ``chosen``.
 
-        Agent Scopes (``runtime/agent_scopes.py``): when the source is an Agent
+        Agent Permissions (``runtime/agent_permissions.py``): when the source is an Agent
         Session, a run not nested in another run is checked against its
-        Scope before middleware runs, and so is a nested run with ``chosen``
+        Permission before middleware runs, and so is a nested run with ``chosen``
         set. A dispatcher (M-x, ex commands, command pickers, repeat) sets
         ``chosen`` for a Command it didn't hard-code, and asks for that
         Command with ``answerer`` set to its own run's source. A refusal
-        raises ``ScopeDenied`` after ``CommandFailed`` is published.
+        raises ``PermissionDenied`` after ``CommandFailed`` is published.
+
+        Availability (``unavailable``): the same runs, whatever their
+        source, are checked for availability after ``CommandInvoked`` and
+        before the Permission check, so an unavailable Command never asks
+        the user. It is checked at the View under the pointer for a mouse
+        key, else at the run's target ``view``, else with no View (a run
+        without a Client). An unavailable one raises ``CommandUnavailable``
+        after ``CommandFailed`` is published, and its function and
+        middleware don't run.
 
         Where it runs: ``view`` is the View the run targets, on the Client
         whose Layout holds it; by default the most recently active Client's
@@ -570,6 +654,10 @@ class Commands(Protocol):
 
         Order and results:
 
+        - A run from code not nested in another starts once the Events
+          published before it have been delivered to sync callbacks, so
+          state a Plugin keeps from Events is current when the command
+          reads it (input runs after the previous input's drain).
         - ``CommandInvoked`` is published before middleware runs. A nested
           run's ``CommandInvoked`` has the outer run's as its cause.
         - The run edits each Buffer in at most one Edit Group (see

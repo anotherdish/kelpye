@@ -21,13 +21,13 @@ import re
 import shutil
 import sys
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
 
-from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
-from kelpye.interfaces.core_settings import AGENT_SCOPES, INITIAL_KEY_STATE, VIEW_TITLE
+from kelpye.interfaces.config.scope import directory
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, INITIAL_KEY_STATE, VIEW_TITLE
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.plugins.evil import NORMAL, VISUAL
 from kelpye.interfaces.plugins.terminal import (
@@ -70,6 +70,7 @@ from kelpye.interfaces.ui.embed import Terminal
 from kelpye.interfaces.ui.keymap import Bound, parse_keys
 from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import (
+    HELLO,
     Driver,
     agent,
     allow_agents,
@@ -84,6 +85,9 @@ from tests.unit.interfaces.harness import (
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 WAIT = 5.0  # seconds any one condition may take; the whole test has harness.TIMEOUT
+WIDE = dataclasses.replace(HELLO, width=240)
+"""A Client wide enough that an echoed temporary path never wraps, however
+deep pytest (or pytest-xdist's per-worker directories) puts ``tmp_path``."""
 BASH = shutil.which("bash")
 needs_bash = pytest.mark.skipif(BASH is None, reason="bash isn't installed")
 
@@ -125,7 +129,7 @@ def with_terminal(
     *, agents: bool = False, then: Callable[[UserApi], None] | None = None, **config: Any
 ) -> Callable[[UserApi], None]:
     """``system_init``, then ``TerminalPlugin`` with ``config``. With
-    ``agents``, ``agent.scopes`` allows the Agent Tools (``allow_agents``)
+    ``agents``, ``agent.permissions`` allows the Agent Tools (``allow_agents``)
     and the terminal Commands their keys run. ``then`` runs last, still as
     the user's config code."""
     cls = terminal_plugin()
@@ -135,7 +139,7 @@ def with_terminal(
         api.enable(cls, **config)
         if agents:
             allow_agents(api)
-            api.values.update(AGENT_SCOPES, {"terminal-*": "allow"})
+            api.values.update(AGENT_PERMISSIONS, {"terminal-*": "allow"})
         if then is not None:
             then(api)
 
@@ -230,7 +234,7 @@ def buffer_named(api: PluginApi, name: str) -> Buffer | None:
 
 def title(api: PluginApi, v: View) -> str:
     """The View's title as the core draws it (``ui.view_title``)."""
-    draw = api.settings.get(VIEW_TITLE, v.scope)
+    draw = api.settings.get(VIEW_TITLE, v)
     if draw is None:
         return v.buffer.name
     return "".join(run.text for run in draw(v))
@@ -323,10 +327,10 @@ async def test_system_init_binds_bindings_under_the_leader() -> None:
     async with core(with_terminal()) as (api, _):
         v = client(api).view
         for keys, name in BINDINGS.items():
-            got = api.keys.resolve(parse_keys(keys), v.scope, NORMAL)
+            got = api.keys.resolve(parse_keys(keys), v, NORMAL)
             assert isinstance(got, Bound) and got.command == name, keys
-        assert parse_keys("SPC o t") in [tuple(s) for s in api.keys.where_is(TERMINAL_NEW, v.scope, NORMAL)]
-        choices = api.keys.describe(parse_keys("SPC o"), v.scope, NORMAL)
+        assert parse_keys("SPC o t") in [tuple(s) for s in api.keys.where_is(TERMINAL_NEW, v, NORMAL)]
+        choices = api.keys.describe(parse_keys("SPC o"), v, NORMAL)
         [t] = [c for c in choices if c.chord == parse_keys("t")[0]]
         assert t.bound is not None and t.bound.command == TERMINAL_NEW
 
@@ -346,13 +350,13 @@ async def test_spc_o_t_opens_a_terminal_from_normal_state() -> None:
 async def test_terminal_keys_and_copy_mode_keys_are_bound_at_the_terminal_type() -> None:
     async with core(sh()) as (api, _):
         _, v = await new_terminal(api)
-        assert api.settings.get(INITIAL_KEY_STATE, v.scope) == TERMINAL
+        assert api.settings.get(INITIAL_KEY_STATE, v) == TERMINAL
         for keys, target in TERMINAL_KEYS.items():
             name, args = (target, {}) if isinstance(target, str) else target
-            got = api.keys.resolve(parse_keys(keys), v.scope, TERMINAL)
+            got = api.keys.resolve(parse_keys(keys), v, TERMINAL)
             assert isinstance(got, Bound) and (got.command, dict(got.args)) == (name, dict(args)), keys
         for keys, name in COPY_MODE_KEYS.items():
-            got = api.keys.resolve(parse_keys(keys), v.scope, NORMAL)
+            got = api.keys.resolve(parse_keys(keys), v, NORMAL)
             assert isinstance(got, Bound) and got.command == name, keys
 
 
@@ -361,7 +365,7 @@ async def test_every_other_key_in_terminal_state_is_terminal_input() -> None:
     async with core(sh()) as (api, _):
         _, v = await new_terminal(api)
         for keys in ("a", "M-x", "C-x", "<up>", "TAB", "RET", "<f5>", "SPC"):
-            got = api.keys.resolve(parse_keys(keys), v.scope, TERMINAL)
+            got = api.keys.resolve(parse_keys(keys), v, TERMINAL)
             assert isinstance(got, Bound) and got.command == TERMINAL_INPUT, keys
             assert got.layer == "default", keys
 
@@ -373,7 +377,7 @@ async def test_terminal_binds_nothing_outside_terminal_buffers() -> None:
         ours = {TERMINAL_INPUT, TERMINAL_COPY_MODE, TERMINAL_RESTART, TERMINAL_OPEN_LINK, TERMINAL_PASTE}
         for keys in (*TERMINAL_KEYS, *COPY_MODE_KEYS, "M-x", "a"):
             for state in (NORMAL, TERMINAL, None):
-                got = api.keys.resolve(parse_keys(keys), v.scope, state)
+                got = api.keys.resolve(parse_keys(keys), v, state)
                 assert not (isinstance(got, Bound) and got.command in ours), (keys, state)
 
 
@@ -419,7 +423,7 @@ async def test_shell_output_appears_in_the_view() -> None:
 
 @async_test
 async def test_terminal_new_starts_in_cwd(tmp_path: Path) -> None:
-    async with core(sh()) as (api, d):
+    async with core(sh(), hello=WIDE) as (api, d):
         assert d is not None
         _, v = await new_terminal(api, cwd=str(tmp_path))
         await command(d, "echo t-cwd-$(pwd)")
@@ -428,7 +432,7 @@ async def test_terminal_new_starts_in_cwd(tmp_path: Path) -> None:
 
 @async_test
 async def test_terminal_new_expands_tilde_in_cwd() -> None:
-    async with core(sh()) as (api, d):
+    async with core(sh(), hello=WIDE) as (api, d):
         assert d is not None
         _, v = await new_terminal(api, cwd="~")
         await command(d, "echo t-cwd-$(pwd)")
@@ -440,7 +444,7 @@ async def test_terminal_new_defaults_to_the_workspace_root(tmp_path: Path) -> No
     root = workspace(tmp_path)
     (root / "sub").mkdir()
     (root / "sub" / "f.txt").write_text("x", encoding="utf-8")
-    async with core(sh()) as (api, d):
+    async with core(sh(), hello=WIDE) as (api, d):
         assert d is not None
         b = await api.buffers.open(Location.parse((root / "sub" / "f.txt").as_uri()))
         client(api).view.show(b)
@@ -454,7 +458,7 @@ async def test_terminal_new_defaults_to_the_buffers_directory_outside_a_workspac
     plain = tmp_path / "plain"
     plain.mkdir()
     (plain / "f.txt").write_text("x", encoding="utf-8")
-    async with core(sh()) as (api, d):
+    async with core(sh(), hello=WIDE) as (api, d):
         assert d is not None
         b = await api.buffers.open(Location.parse((plain / "f.txt").as_uri()))
         client(api).view.show(b)
@@ -724,7 +728,7 @@ async def test_shell_exit_shows_a_final_line_and_enters_copy_mode() -> None:
 async def test_r_restarts_the_shell_in_the_last_reported_directory(tmp_path: Path) -> None:
     sub = tmp_path / "t-sub"
     sub.mkdir()
-    async with core(with_terminal(shell=(BASH,))) as (api, d):
+    async with core(with_terminal(shell=(BASH,)), hello=WIDE) as (api, d):
         assert d is not None
         _, v = await new_terminal(api, cwd=str(tmp_path))
         await command(d, f"cd {sub}")
@@ -845,6 +849,30 @@ async def test_osc_52_read_sends_at_most_max_clipboard_bytes(tmp_path: Path) -> 
         await asyncio.sleep(0.2)
         for m in re.finditer(rb"\x1b\]52;[^;]*;([A-Za-z0-9+/=]*)", log.read_bytes()):
             assert len(base64.b64decode(m.group(1))) <= MAX_CLIPBOARD_BYTES
+
+
+@pytest.mark.security
+@async_test
+async def test_a_reported_directory_doesnt_change_clipboard_policy(tmp_path: Path) -> None:
+    """Settings are resolved at the directory the shell started in; a
+    directory the program reports (OSC 7, untrusted) moves the Buffer's
+    ``directory`` but not its policy."""
+    start, reported = tmp_path / "t-start", tmp_path / "t-reported"
+    start.mkdir()
+    reported.mkdir()
+
+    def then(api: UserApi) -> None:
+        api.at(directory(LOCAL, str(reported))).values.set(CLIPBOARD_WRITE, "allow")
+
+    setup, _ = probe(tmp_path, osc7(reported) + osc52("t-clip"), clipboard_write="deny", then=then)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, cwd=str(start))
+        await ready(d, v)
+        await until(lambda: v.buffer.directory == Location(LOCAL, PurePosixPath(reported)))
+        await asyncio.sleep(0.3)
+        assert d.clipboard is None
+        assert client(api).prompt.active is None
 
 
 @pytest.mark.security
@@ -1023,9 +1051,9 @@ async def test_a_single_line_paste_without_bracketed_paste_is_sent(tmp_path: Pat
 # --- Settings -----------------------------------------------------------------------------------
 
 
-def test_every_setting_is_the_users_alone_and_never_a_workspaces() -> None:
+def test_every_setting_is_the_users_alone_and_read_at_a_directory() -> None:
     for s in SETTINGS:
-        assert s.user_only and s.workspace == "never", s.name
+        assert s.user_only and s.read_at == "directory", s.name
         assert s.name.startswith(f"{PLUGIN}."), s.name
 
 
@@ -1055,7 +1083,7 @@ async def test_bad_setting_values_are_refused() -> None:
         assert accepted == []
         v = client(api).view
         for s in SETTINGS:
-            assert api.settings.get(s, v.scope) == s.default, s.name
+            assert api.settings.get(s, v) == s.default, s.name
 
 
 @pytest.mark.security
@@ -1071,7 +1099,7 @@ async def test_settings_are_refused_to_anyone_but_the_users_config() -> None:
 @async_test
 async def test_a_hosts_terminal_env_replaces_the_user_wide_one() -> None:
     def then(api: UserApi) -> None:
-        api.values.set(ENV, {"T_VAR": "t-host"}, at=ScopeRef(ScopeKind.HOST, LOCAL))
+        api.at(directory(LOCAL)).values.set(ENV, {"T_VAR": "t-host"})
 
     async with core(sh(env={"T_VAR": "t-user", "T_ONLY": "t-user-only"}, then=then)) as (api, d):
         assert d is not None
@@ -1094,14 +1122,14 @@ SCREEN_KEYS = {"lines", "cursor", "cols", "rows", "alt_screen", "running", "exit
 
 @pytest.mark.security
 @async_test
-async def test_the_agent_tools_are_their_own_scopes_and_the_plugin_adds_no_rules() -> None:
+async def test_the_agent_tools_are_their_own_permissions_and_the_plugin_adds_no_rules() -> None:
     cls = terminal_plugin()
-    async with core(lambda api: api.enable(cls)) as (api, _):  # no system-init.py: no agent.scopes keys
+    async with core(lambda api: api.enable(cls)) as (api, _):  # no system-init.py: no agent.permissions keys
         names = {t.name for t in api.extension_types(AgentTool)}
         assert {AGENT_RUN, AGENT_HISTORY, AGENT_SEND_KEYS, AGENT_READ_SCREEN} <= names
         commands = (TERMINAL_NEW, TERMINAL_INPUT, TERMINAL_PASTE, TERMINAL_RESTART, TERMINAL_OPEN_LINK)
         for name in (AGENT_RUN, AGENT_HISTORY, AGENT_SEND_KEYS, AGENT_READ_SCREEN, *commands):
-            assert api.agent_scopes.decide(name).policy == "prompt", name
+            assert api.agent_permissions.decide(name).policy == "prompt", name
 
 
 @needs_bash
@@ -1272,7 +1300,7 @@ async def test_read_screen_names_the_users_terminal() -> None:
 async def test_agent_keys_into_the_users_terminal_are_checked_as_terminal_input(tmp_path: Path) -> None:
     def then(api: UserApi) -> None:
         allow_agents(api)  # the tools; terminal-input is checked like any Command
-        api.values.update(AGENT_SCOPES, {TERMINAL_INPUT: "prompt"})
+        api.values.update(AGENT_PERMISSIONS, {TERMINAL_INPUT: "prompt"})
 
     setup, log = probe(tmp_path, then=then)
     async with core(setup) as (api, d):
@@ -1321,8 +1349,8 @@ while data := os.read(0, 4096):
 reads ``go``, asks to read the clipboard and then for device attributes."""
 
 
-def read_clipboard_scope(policy: str) -> Callable[[UserApi], None]:
-    return lambda api: api.values.update(AGENT_SCOPES, {"agent-read-clipboard": policy})
+def read_clipboard_permission(policy: str) -> Callable[[UserApi], None]:
+    return lambda api: api.values.update(AGENT_PERMISSIONS, {"agent-read-clipboard": policy})
 
 
 @pytest.mark.security
@@ -1331,9 +1359,9 @@ def read_clipboard_scope(policy: str) -> Callable[[UserApi], None]:
 async def test_clipboard_reads_in_an_agents_own_terminal_never_exceed_agent_read_clipboard(
         tmp_path: Path, policy: str) -> None:
     """``terminal.clipboard_read`` allows, but what an agent runs could hand
-    the clipboard to it, so its own scope decides."""
+    the clipboard to it, so its own permission decides."""
     setup, log = probe(tmp_path, b"\x1b]52;c;?\x07\x1b[c", clipboard_read="allow", agents=True,
-                       then=read_clipboard_scope(policy))
+                       then=read_clipboard_permission(policy))
     async with core(setup) as (api, d):
         assert d is not None
         d.clipboard = "t-secret"
@@ -1357,7 +1385,7 @@ async def test_agent_input_into_the_users_terminal_caps_its_clipboard_reads(tmp_
     log = tmp_path / "go.log"
     log.write_bytes(b"")
     setup = with_terminal(agents=True, shell=(sys.executable, str(script), str(log)), clipboard_read="allow",
-                          then=read_clipboard_scope("deny"))
+                          then=read_clipboard_permission("deny"))
     secret = base64.b64encode(b"t-secret")
     async with core(setup) as (api, d):
         assert d is not None

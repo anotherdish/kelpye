@@ -1,8 +1,9 @@
 """The Host registry and the local Host (WP3, hosts; ADR 0004).
 
-Status: ``LocalHost`` is implemented; ``watch`` polls with ``stat`` every
-``POLL_INTERVAL`` seconds. Hosts from the ``hosts`` Setting through
-``provide_hosts`` factories are WP3's.
+``LocalHost``'s ``watch`` polls with ``stat`` every ``POLL_INTERVAL``
+seconds. Other Hosts come from the ``hosts`` Setting: each config's
+``type`` picks the newest ``provide_hosts`` factory for it, which connects
+once per HostId, as its Plugin. Reconnecting is WP3's.
 
 Spans are ``host.<op>`` with only ``kelpye.host``: never paths or arguments.
 Each pseudo-terminal also has a ``host.pty`` span for its whole life, with
@@ -24,8 +25,10 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core import pty as local_pty
-from kelpye.implementations.core.owners import Owner
-from kelpye.interfaces.config.scope import USER, ScopeKind, ScopeRef
+from kelpye.implementations.core.owners import Owner, run_as
+from kelpye.interfaces import core_settings
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH
+from kelpye.interfaces.runtime.events import HostConnected
 from kelpye.interfaces.hosts.host import (
     ChangeKind,
     DirEntry,
@@ -51,14 +54,8 @@ class HostManager:
     def __init__(self, core: Core) -> None:
         self.core = core
         self._hosts: dict[HostId, Host] = {}
+        self._connecting: dict[HostId, asyncio.Task[Host]] = {}
         self._factories: dict[str, list[tuple[HostFactory, Owner]]] = {}
-        # A configured Host's Scope is open whether or not it is connected, so
-        # per-Host values (``Registrar.at``) can be set before it connects.
-        self._open_scope(LOCAL)
-
-    def _open_scope(self, id: HostId) -> None:
-        ref = ScopeRef(ScopeKind.HOST, id)
-        self.core.scopes.open(ref, lambda: (ref, USER, ScopeRef(ScopeKind.DEFAULT)))
 
     async def get(self, id: HostId) -> Host:
         host = self._hosts.get(id)
@@ -68,15 +65,35 @@ class HostManager:
             host = LocalHost(self.core)
             self._hosts[id] = host
             return host
-        raise HostUnavailable(f"host {id!r} isn't configured")
+        task = self._connecting.get(id)
+        if task is None:
+            task = self._connecting[id] = asyncio.ensure_future(self._connect(id))
+            task.add_done_callback(lambda _: self._connecting.pop(id, None))
+        return await asyncio.shield(task)
+
+    async def _connect(self, id: HostId) -> Host:
+        config = self.core.settings.get(core_settings.HOSTS).get(id)
+        if not isinstance(config, Mapping):
+            raise HostUnavailable(f"host {id!r} isn't configured")
+        stack = self._factories.get(str(config.get("type")))
+        if not stack:
+            raise HostUnavailable(f"no Plugin provides hosts of type {config.get('type')!r} for {id!r}")
+        factory, owner = stack[-1]
+        with run_as(owner), self.core.tracer.span("host.connect", owner=owner.name):
+            host = await factory.connect(id, config)
+        self._hosts[id] = host
+        self.core.publish(HostConnected(scope=GLOBAL_PATH, host=id))
+        return host
 
     def provide(self, type: str, factory: HostFactory, owner: Owner) -> None:
         stack = self._factories.setdefault(type, [])
         entry = (factory, owner)
         stack.append(entry)
-        self.core.scopes.own(owner, USER, lambda: stack.remove(entry))
+        self.core.scopes.own(owner, GLOBAL, lambda: stack.remove(entry))
 
     async def close(self) -> None:
+        for task in list(self._connecting.values()):
+            task.cancel()
         hosts, self._hosts = list(self._hosts.values()), {}
         for host in hosts:
             await host.close()

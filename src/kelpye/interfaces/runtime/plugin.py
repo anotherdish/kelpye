@@ -1,11 +1,11 @@
-"""Plugins and the API they receive (ADR 0002, 0005, 0006).
+"""Plugins and the API they receive.
 
 Plugins are trusted Python code that the user has enabled. They see the
 core only through ``PluginApi`` and the types in ``kelpye.interfaces``.
 
 ``kelpye.interfaces`` is a stability contract, not a security boundary: any
 in-process Plugin could reach core internals, which is why Plugins run only
-when the user enables them (ADR 0005). The ``user`` Plugin, the user's own
+when the user enables them. The ``user`` Plugin, the user's own
 ``init.py``, is expected to reach in; see ``UserApi``.
 """
 
@@ -16,16 +16,16 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
-from kelpye.interfaces.text.buffer import Buffers
+from kelpye.interfaces.text.buffer import Buffer, Buffers
 from kelpye.interfaces.text.buffer_type import BufferType, BufferTypes
 from kelpye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
 from kelpye.interfaces.runtime.events import EventLog
-from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar
+from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.trace import Profile
 from kelpye.interfaces.hosts.host import Host, HostFactory
 from kelpye.interfaces.ui.keymap import KeyResolver
 from kelpye.interfaces.hosts.location import HostId
-from kelpye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import Provenance, ScopeRef
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.workspace import Workspaces
 from kelpye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
@@ -33,12 +33,12 @@ from kelpye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.agent import AgentSessionInfo
-    from kelpye.interfaces.runtime.agent_scopes import AgentScopes
+    from kelpye.interfaces.runtime.agent_permissions import AgentPermissions
     from kelpye.interfaces.runtime.python import PythonShell
 
 
 class PluginApi(Registrar, Protocol):
-    """A Registrar at USER Scope, plus registration and services available
+    """A Registrar at GLOBAL Scope, plus registration and services available
     only to Plugins.
     """
 
@@ -138,26 +138,26 @@ class PluginApi(Registrar, Protocol):
         ...
 
     @property
-    def agent_scopes(self) -> AgentScopes:
-        """Every Agent Scope and its configured policy (``runtime/agent_scopes.py``)."""
+    def agent_permissions(self) -> AgentPermissions:
+        """Every Agent Permission and its configured policy (``runtime/agent_permissions.py``)."""
         ...
 
-    def grant(self, session: str, scope: str) -> None:
-        """Let the session whose owner is ``session`` use ``scope`` for the
+    def grant(self, session: str, permission: str) -> None:
+        """Let the session whose owner is ``session`` use ``permission`` for the
         rest of the session, as an answer of "for this session" does
-        (``runtime/agent_scopes.py``); ``deny`` still wins. Granting one it holds
-        does nothing. Publishes ``AgentScopeChanged``. Raises, checked in
+        (``runtime/agent_permissions.py``); ``deny`` still wins. Granting one it holds
+        does nothing. Publishes ``AgentPermissionChanged``. Raises, checked in
         this order, PermissionError when the actor is an Agent Session, and
-        KeyError for an unknown session or a Scope that isn't registered. A
+        KeyError for an unknown session or a Permission that isn't registered. A
         command that grants what the user picks asks with ``answerer=USER``
         (``ui/prompt.py``), so an agent can't pick its own grant.
         """
         ...
 
-    def revoke(self, session: str, scope: str) -> None:
-        """End a session's grant of ``scope``: later uses are checked again;
+    def revoke(self, session: str, permission: str) -> None:
+        """End a session's grant of ``permission``: later uses are checked again;
         what it is running or registered stays. Revoking one not held does
-        nothing. Publishes ``AgentScopeChanged`` when it was held. Raises
+        nothing. Publishes ``AgentPermissionChanged`` when it was held. Raises
         PermissionError when the actor is an Agent Session, and KeyError for
         an unknown session.
         """
@@ -193,8 +193,8 @@ class PluginApi(Registrar, Protocol):
         """
         ...
 
-    def extensions(self, at: ScopePath) -> Sequence[tuple[str, ScopeRef, Provenance]]:
-        """Extensions attached along ``at``: (Extension.name, the Scope it's
+    def extensions(self, at: ScopeTarget) -> Sequence[tuple[str, ScopeRef, Provenance]]:
+        """Extensions attached to ``at`` and, for a View, to its Buffer: (Extension.name, the Scope it's
         attached at, the rule that attached it, or ``"attached by {owner}"``).
         Used by describe and provenance views.
         """
@@ -211,8 +211,8 @@ class PluginApi(Registrar, Protocol):
     async def host(self, id: HostId) -> Host:
         """Get the Host, connecting it if needed.
 
-        Raises HostUnavailable if the Host isn't configured at USER Scope or
-        can't be reached.
+        Raises HostUnavailable if the Host isn't configured (the global
+        ``hosts`` Setting) or can't be reached.
         """
         ...
 
@@ -257,7 +257,7 @@ class UserApi(PluginApi, Protocol):
     def enable(self, plugin: type[Plugin], **config: Any) -> None:
         """Activate ``plugin`` (and first, its ``requires``), e.g.
         ``api.enable(EvilPlugin, escape_keys="jj")`` with the class imported
-        from ``kelpye_core_plugins`` or a pip package. ``config`` sets USER-Scope
+        from ``kelpye_core_plugins`` or a pip package. ``config`` sets GLOBAL
         values for its Settings: ``key`` is the Setting ``f"{plugin.name}.{key}"``,
         and an unknown one raises KeyError. Enabling it again only applies
         ``config``. Nothing else enables a Plugin.
@@ -270,7 +270,7 @@ class UserApi(PluginApi, Protocol):
         ...
 
     def configure(self, extension: type[Extension], **fields: Any) -> None:
-        """Set USER-Scope values for ``extension``'s Config Settings by
+        """Set GLOBAL values for ``extension``'s Config Settings by
         field name (``enabled`` included), e.g.
         ``api.configure(BuffersPicker, keys={...})`` sets
         ``"{extension.name}.keys"``. Like ``enable``'s ``config``, the values
@@ -337,7 +337,7 @@ class Plugin(ABC):
     ``requires`` lists Plugin classes that must be activated first. Version
     constraints between Plugins belong in their packages' dependencies,
     which pip or uv resolve; describe-plugins shows the installed version.
-    ``capabilities`` is declared metadata (ADR 0005) and isn't enforced yet.
+    ``capabilities`` is declared metadata and isn't enforced yet.
     """
 
     name: ClassVar[str]

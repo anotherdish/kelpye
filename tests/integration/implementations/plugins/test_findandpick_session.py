@@ -266,13 +266,13 @@ async def test_picker_keys_are_bound_on_the_prompt_view_only_while_open(tmp_path
         await d.press("SPC b b")
         await settled(client, lambda: len(labels(client)) >= 1)
         view = active(client).view
-        bound = api.keys.resolve(parse_keys("d d"), view.scope, NORMAL)
+        bound = api.keys.resolve(parse_keys("d d"), view, NORMAL)
         assert isinstance(bound, Bound) and (bound.command, bound.args) == ("findandpick-action", (("action", "kill"),))
         assert bound.owner == "findandpick/findandpick-buffers"
-        tab = api.keys.resolve(parse_keys("TAB"), view.scope, INSERT)
+        tab = api.keys.resolve(parse_keys("TAB"), view, INSERT)
         assert isinstance(tab, Bound) and tab.args == (("action", "mark"),)
         await d.press("C-g")
-        assert api.keys.resolve(parse_keys("TAB"), view.scope, INSERT) != tab
+        assert api.keys.resolve(parse_keys("TAB"), view, INSERT) != tab
 
 
 @async_test
@@ -307,10 +307,10 @@ async def test_configuring_an_open_picker_rebuilds_its_keys(tmp_path: Path) -> N
         await settled(client, lambda: "doomed" in labels(client))
         view = active(client).view
         api.configure(BuffersPicker, keys={"normal": {"x x": "kill"}})
-        xx = api.keys.resolve(parse_keys("x x"), view.scope, NORMAL)
+        xx = api.keys.resolve(parse_keys("x x"), view, NORMAL)
         assert isinstance(xx, Bound) and xx.args == (("action", "kill"),)
         assert xx.owner == "findandpick/findandpick-buffers"
-        dd = api.keys.resolve(parse_keys("d d"), view.scope, NORMAL)
+        dd = api.keys.resolve(parse_keys("d d"), view, NORMAL)
         assert not (isinstance(dd, Bound) and dd.command == "findandpick-action")
         # The picker keeps working with the rebuilt instance.
         await d.type("doomed")
@@ -319,9 +319,9 @@ async def test_configuring_an_open_picker_rebuilds_its_keys(tmp_path: Path) -> N
         await settled(client, lambda: "doomed" not in labels(client))
         assert api.buffers.get(scratch.id) is None
         assert active(client).label == "buffers: "
-        again = api.keys.resolve(parse_keys("x x"), active(client).view.scope, NORMAL)
+        again = api.keys.resolve(parse_keys("x x"), active(client).view, NORMAL)
         assert isinstance(again, Bound) and again.args == (("action", "kill"),)
-        nav = api.keys.resolve(parse_keys("C-n"), active(client).view.scope, INSERT)
+        nav = api.keys.resolve(parse_keys("C-n"), active(client).view, INSERT)
         assert isinstance(nav, Bound) and nav.args == (("action", "next"),)  # shared keys stay
         await d.press("ESC")
         assert client.prompt.active is None

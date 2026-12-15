@@ -1,4 +1,4 @@
-"""Hosts and Locations as typed values (ADR 0004).
+"""Hosts and Locations as typed values.
 
 These are shared value types, so their behaviour is implemented in this
 module. Its contract tests define that behaviour.
@@ -113,6 +113,11 @@ class Location:
         its parents. Path components are compared, not string prefixes.
         """
         return self.host == root.host and self.path.is_relative_to(root.path)
+
+    @property
+    def parent(self) -> Location:
+        """The directory containing this Location; the root's is itself."""
+        return Location(self.host, self.path.parent)
 
     def child(self, name: str) -> Location:
         """Raises ValueError if ``name`` is empty, ``.`` or ``..``, or contains ``/`` or NUL."""

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye_core_plugins.evil.implementations import motions as m
 from kelpye_core_plugins.evil.implementations.registers import Registers, clipboard_text
-from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeKind
+from kelpye.interfaces.config.scope import ScopeKind
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.plugins.editing import Editing
 from kelpye.interfaces.plugins.evil import EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL, RegisterValue
@@ -34,7 +34,6 @@ from kelpye.interfaces.ui.view import View, ViewId
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
 
-GLOBAL = (USER, DEFAULT)
 actor: contextvars.ContextVar[str] = contextvars.ContextVar("evil_actor", default="user")
 """The actor of the evil command running now, set by evil's middleware."""
 
@@ -65,29 +64,33 @@ def _between(low: float, high: float) -> Callable[[Any], float]:
 
 ESCAPE_KEYS: Setting[str] = Setting(
     "evil.escape_keys", str, "jk", "Two keys typed quickly in insert state that leave it, like ESC; '' for none.",
-    workspace="trusted", validate=_escape_keys)
+    read_at="view", validate=_escape_keys)
 ESCAPE_DELAY: Setting[float] = Setting(
     "evil.escape_delay", float, 0.2, "Seconds within which the second escape key must follow the first.",
-    workspace="always", validate=_between(0.05, 1.0))
+    read_at="view", workspace="always", validate=_between(0.05, 1.0))
 CLIPBOARD: Setting[str] = Setting(
     "evil.clipboard", str, "unnamedplus",
     "unnamedplus: the unnamed register is the system clipboard. none: only \"+ and \"* reach it.",
-    workspace="trusted", validate=_one_of("unnamedplus", "none"))
+    read_at="view", validate=_one_of("unnamedplus", "none"))
 SEARCH_CASE: Setting[str] = Setting(
     "evil.search_case", str, "smart", "smart (sensitive only with an upper-case letter), sensitive or ignore.",
-    workspace="always", validate=_one_of("smart", "sensitive", "ignore"))
+    read_at="view", workspace="always", validate=_one_of("smart", "sensitive", "ignore"))
 SEARCH_WRAP: Setting[bool] = Setting(
-    "evil.search_wrap", bool, True, "Searches continue from the other end of the Buffer.", workspace="always")
+    "evil.search_wrap", bool, True, "Searches continue from the other end of the Buffer.", read_at="view",
+    workspace="always")
 SEARCH_HIGHLIGHT: Setting[bool] = Setting(
-    "evil.search_highlight", bool, True, "Highlight every match of the last search.", workspace="always")
+    "evil.search_highlight", bool, True, "Highlight every match of the last search.", read_at="view",
+    workspace="always")
 SEARCH_MAX_HIGHLIGHTS: Setting[int] = Setting(
-    "evil.search_max_highlights", int, 1000, "The most matches highlighted at once.", workspace="never")
+    "evil.search_max_highlights", int, 1000, "The most matches highlighted at once.", read_at="view",
+    workspace="never")
 SUBSTITUTE_MAX: Setting[int] = Setting(
-    "evil.substitute_max", int, 100_000, "The most replacements one :s or :g makes.", workspace="never")
+    "evil.substitute_max", int, 100_000, "The most replacements one :s or :g makes.", read_at="view",
+    workspace="never")
 CONFIRM_FOREIGN_MACROS: Setting[bool] = Setting(
     "evil.confirm_foreign_macros", bool, False,
     "Ask before replaying a macro whose keys another actor wrote or that came from the clipboard.",
-    workspace="never")
+    read_at="view", workspace="never")
 
 SETTINGS = (ESCAPE_KEYS, ESCAPE_DELAY, CLIPBOARD, SEARCH_CASE, SEARCH_WRAP, SEARCH_HIGHLIGHT,
             SEARCH_MAX_HIGHLIGHTS, SUBSTITUTE_MAX, CONFIRM_FOREIGN_MACROS)
@@ -166,7 +169,7 @@ class EvilState:
         return self.api.service(Editing)
 
     def setting[T](self, setting: Setting[T], view: View | None = None) -> T:
-        return self.api.settings.get(setting, view.scope if view is not None else GLOBAL)
+        return self.api.settings.get(setting, view)
 
     def _buffer_name(self) -> str | None:
         client = self.api.active_client()
@@ -206,7 +209,7 @@ class EvilState:
     def tab(self, view: View) -> int:
         from kelpye.interfaces import core_settings
 
-        return self.api.settings.get(core_settings.TAB_WIDTH, view.scope)
+        return self.api.settings.get(core_settings.TAB_WIDTH, view)
 
     # --- visual ----------------------------------------------------------------------------
 

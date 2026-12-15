@@ -37,17 +37,25 @@ agent-read-embed        embed, view?                            ``PluginApi.read
                                                                 Page's entry HTML and file list; a
                                                                 Screencast's newest frame; a Browser's
                                                                 url, title, page text and screenshot
-agent-list-commands     query?                                  name, label, first doc line, keys,
-                                                                policy (its Agent Scope's, for the
-                                                                calling session)
-agent-describe-command  command                                 doc, input_schema (``command_schema``),
-                                                                keys, provenance, scope (policy, the
-                                                                deciding agent.scopes key and its file)
+agent-list-commands     query?, unavailable=false, (targets)    the Commands available at the target
+                                                                View (``Commands.unavailable``): name,
+                                                                label, first doc line, keys, policy (its
+                                                                Agent Permission's, for the calling
+                                                                session). With unavailable, the hidden
+                                                                ones too, each entry with unavailable
+                                                                (null, or the rule and its provenance)
+agent-describe-command  command, (targets)                      doc, input_schema (``command_schema``),
+                                                                keys, provenance, permission (policy, the
+                                                                deciding agent.permissions key and its
+                                                                file), unavailable (null, or the rule and
+                                                                its provenance at the target View)
 agent-run-command       command, args?, (targets)               outcome (completed, failed, cancelled
                                                                 or waiting), result as text, error,
                                                                 prompt (as in agent-get-state); returns
                                                                 once the run finishes or waits for the
-                                                                user (``ClientContext.submit``)
+                                                                user (``ClientContext.submit``). An
+                                                                unavailable Command fails, its error
+                                                                naming the rule (``CommandUnavailable``)
 agent-send-keys         keys (``parse_keys`` notation),         prompt; returns once handled
                         (targets)                               (``Keyboard.feed``)
 agent-read-events       since?                                  events (id, type, source, cause,
@@ -57,8 +65,8 @@ agent-wait-events       since?, timeout (s, MAX_WAIT_SECONDS)   as agent-read-ev
 agent-read-clipboard    (targets)                               text or null
 ======================  ======================================  ========================================
 
-Every tool is also its own Agent Scope (``runtime/agent_scopes.py``): a
-call the session's Scopes don't allow is refused, or waits for the user.
+Every tool is also its own Agent Permission (``runtime/agent_permissions.py``): a
+call the session's Permissions don't allow is refused, or waits for the user.
 
 Command schema, what ``agent-describe-command`` advertises and ``agent-run-command``
 accepts:
@@ -90,7 +98,7 @@ BUILTIN_TOOLS = frozenset({
     "agent-describe-command", "agent-run-command", "agent-send-keys", "agent-read-events", "agent-wait-events",
     "agent-read-clipboard",
 })
-"""The bundled tools' names, which are also their Agent Scopes (runtime/agent_scopes.py)."""
+"""The bundled tools' names, which are also their Agent Permissions (runtime/agent_permissions.py)."""
 MAX_READ_LINES = 2000
 
 

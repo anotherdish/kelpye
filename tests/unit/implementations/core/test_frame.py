@@ -70,7 +70,7 @@ async def test_faces_resolve_through_scopes_with_inherit_and_reverse() -> None:
 
     async with client(setup) as (api, d):
         v, b = await showing(api, d, "keyword rev label")
-        api.values.set(kw, Style(fg="#0000ff", inherit=("t-base",)), at=b.scope[0])
+        api.at(b).values.set(kw, Style(fg="#0000ff", inherit=("t-base",)))
         layer = api.decoration_layer(b, "hl")
         layer.replace([Span(R(0, 0, 0, 7), "t-kw"), Span(R(0, 8, 0, 11), "t-rev"),
                        Span(R(0, 12, 0, 17), "owner-label")], version=b.version)
@@ -205,7 +205,7 @@ async def test_tabs_expand_to_the_tab_width() -> None:
         v, b = await showing(api, d, "a\tb")
         frame = await d.refresh()
         assert text(line_at(view_frame(frame, v.id), 0)) == "a       b"
-        api.values.set(cs.TAB_WIDTH, 4, at=b.scope[0])
+        api.at(b).values.set(cs.TAB_WIDTH, 4)
         v.select(SelectionSet.cursor(P(0, 2)))
         frame = await d.refresh()
         assert text(line_at(view_frame(frame, v.id), 0)) == "a   b"

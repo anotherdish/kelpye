@@ -1,4 +1,4 @@
-"""Keymaps and key resolution (ADR 0015): layers by Scope and Key State,
+"""Keymaps and key resolution: layers by Scope and Key State,
 each Keymap with a prefix index so ``resolve`` and ``describe`` never scan
 every binding. Each layer's Keymaps are kept in owner order
 (``KeyResolver.resolve``), fixed when a Keymap is made: an owner's Plugin
@@ -13,7 +13,8 @@ from itertools import count
 from typing import TYPE_CHECKING
 
 from kelpye.implementations.core.owners import Owner, check_configuration_write, config_file
-from kelpye.interfaces.config.scope import ScopePath, ScopeRef
+from kelpye.implementations.core.scopes import path_of_at
+from kelpye.interfaces.config.scope import At, ScopeRef
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.keymap import (
     MAX_ARG_TEXT,
@@ -161,6 +162,17 @@ class KeymapImpl:
     def after(self, prefix: KeySequence) -> set[KeyChord]:
         return self._next.get(prefix, set())
 
+    def commands_under(self, prefix: KeySequence) -> Iterator[str]:
+        """The command of each binding under ``prefix``, in time
+        proportional to them (``_next``)."""
+        for chord in self._next.get(prefix, ()):
+            seq = (*prefix, chord)
+            entry = self.bindings.get(seq)
+            if entry is not None:
+                yield entry[0].command
+            else:
+                yield from self.commands_under(seq)
+
     def bound(self, seq: KeySequence) -> Bound | None:
         entry = self.bindings.get(seq)
         if entry is None:
@@ -222,16 +234,16 @@ class KeyRegistry:
         self.core.scopes.own(owner, scope, release)
         return km
 
-    def _layers(self, at: ScopePath, state: KeyState | None) -> Iterator[list[KeymapImpl]]:
+    def _layers(self, at: At, state: KeyState | None) -> Iterator[list[KeymapImpl]]:
         """Each layer's Keymaps in owner order, most specific layer first."""
         states = (state, None) if state is not None else (None,)
-        for ref in at:
+        for ref in path_of_at(at):
             for st in states:
                 maps = self._maps.get((ref, st))
                 if maps:
                     yield maps
 
-    def resolve(self, seq: KeySequence, at: ScopePath, state: KeyState | None = None) -> KeyResolution:
+    def resolve(self, seq: KeySequence, at: At, state: KeyState | None = None) -> KeyResolution:
         seq = tuple(seq)
         for maps in self._layers(at, state):
             for km in maps:
@@ -246,7 +258,7 @@ class KeyRegistry:
                         return d
         return Unbound()
 
-    def default(self, at: ScopePath, state: KeyState | None = None) -> Bound | None:
+    def default(self, at: At, state: KeyState | None = None) -> Bound | None:
         for maps in self._layers(at, state):
             for km in maps:
                 d = km.default_bound()
@@ -254,31 +266,41 @@ class KeyRegistry:
                     return d
         return None
 
-    def describe(self, prefix: KeySequence, at: ScopePath, state: KeyState | None = None) -> Sequence[KeyChoice]:
+    def describe(self, prefix: KeySequence, at: At, state: KeyState | None = None) -> Sequence[KeyChoice]:
         prefix = tuple(prefix)
         if prefix and not isinstance(self.resolve(prefix, at, state), Prefix):
             return ()
         out: dict[KeyChord, KeyChoice] = {}
+        seen: set[KeyChord] = set()  # decided by a layer, shown or not
+        available: dict[str, bool] = {}
+
+        def can(command: str) -> bool:  # Commands.unavailable, once per command
+            if command not in available:
+                available[command] = self.core.commands.available(command, at)
+            return available[command]
+
         defaulted = False  # a more specific layer's default takes every unbound printable chord
         for maps in self._layers(at, state):
             for km in maps:
                 for chord in km.after(prefix):
-                    if chord in out or (defaulted and chord.printable):
+                    if chord in seen or (defaulted and chord.printable):
                         continue
+                    seen.add(chord)
                     seq = (*prefix, chord)
                     bound = km.bound(seq)
                     if bound is not None:
-                        out[chord] = KeyChoice(chord, bound)
-                    else:
+                        if can(bound.command):
+                            out[chord] = KeyChoice(chord, bound)
+                    elif under := sum(1 for c in km.commands_under(seq) if can(c)):
                         label = next((m.labels[seq] for m in maps if seq in m.labels), None)
-                        out[chord] = KeyChoice(chord, None, km.under(seq), label)
+                        out[chord] = KeyChoice(chord, None, under, label)
             if not prefix and any(km.default is not None for km in maps):
                 if any(km.default_keys == "all" for km in maps):
                     break  # it takes every chord a later layer could bind
                 defaulted = True
         return tuple(out.values())
 
-    def where_is(self, command: str, at: ScopePath, state: KeyState | None = None) -> Sequence[KeySequence]:
+    def where_is(self, command: str, at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
         seen: set[KeySequence] = set()
         out: list[KeySequence] = []
         for maps in self._layers(at, state):
@@ -303,9 +325,9 @@ class KeyRegistry:
             if km.bindings or km.labels or km.default is not None
         ]
 
-    def bindings(self, seq: KeySequence, at: ScopePath, state: KeyState | None = None) -> Sequence[Bound]:
+    def bindings(self, seq: KeySequence, at: At, state: KeyState | None = None) -> Sequence[Bound]:
         seq = tuple(seq)
         return [b for maps in self._layers(at, state) for km in maps if (b := km.bound(seq)) is not None]
 
-    def _reachable(self, seq: KeySequence, at: ScopePath, state: KeyState | None) -> bool:
+    def _reachable(self, seq: KeySequence, at: At, state: KeyState | None) -> bool:
         return all(isinstance(self.resolve(seq[:i], at, state), Prefix) for i in range(1, len(seq)))

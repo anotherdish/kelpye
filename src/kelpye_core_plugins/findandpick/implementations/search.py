@@ -129,14 +129,14 @@ def clean(text: str) -> str:
 def resolve_root(
     home: PurePosixPath,
     *,
-    location: Location | None = None,
+    directory: PurePosixPath | None = None,
     workspace: Workspace | None = None,
     cwd: str | None = None,
 ) -> PurePosixPath:
     """The directory a search runs in: ``cwd`` if given (``~`` expands to
-    ``home``), else the Workspace root, else the Buffer's directory, else
-    ``home``. Pass the Buffer's ``location`` and ``workspace``; both must be
-    on the Host the search runs on. Raises ValueError for a ``cwd`` that
+    ``home``), else the Workspace root, else the Buffer's ``directory``,
+    else ``home``. Pass the Buffer's ``directory`` and ``workspace``; both
+    must be on the Host the search runs on. Raises ValueError for a ``cwd`` that
     isn't absolute and normalized after expansion.
     """
     if cwd is not None:
@@ -145,8 +145,8 @@ def resolve_root(
         return Location(LOCAL, PurePosixPath(_checked_path(cwd))).path  # also rejects NUL
     if workspace is not None:
         return workspace.root.path
-    if location is not None:
-        return location.path.parent
+    if directory is not None:
+        return directory
     return home
 
 

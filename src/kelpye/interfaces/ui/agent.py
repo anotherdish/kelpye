@@ -221,7 +221,7 @@ class ToolResult:
 class ToolsChanged:
     """The whole tool list, after it changed: a Plugin registering or
     unregistering an AgentTool (including through a Reload), a
-    ``<tool>.enabled`` change, or an ``agent.scopes`` change hiding or
+    ``<tool>.enabled`` change, or an ``agent.permissions`` change hiding or
     showing a denied tool.
     """
 

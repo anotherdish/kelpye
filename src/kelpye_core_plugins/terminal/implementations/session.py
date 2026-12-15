@@ -21,10 +21,9 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeKind, ScopePath, ScopeRef
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.host import HostUnavailable, PtyProcess, PtySize
-from kelpye.interfaces.hosts.location import HostId
+from kelpye.interfaces.hosts.location import HostId, Location
 from kelpye.interfaces.plugins.evil import NORMAL
 from kelpye.interfaces.plugins.terminal import (
     CLIPBOARD_READ,
@@ -32,6 +31,7 @@ from kelpye.interfaces.plugins.terminal import (
     ENV,
     MAX_HISTORY,
     SCROLLBACK_LINES,
+    SETTINGS,
     SHELL,
     SHELL_INTEGRATION,
     TERMINAL,
@@ -79,11 +79,6 @@ AGENT: contextvars.ContextVar[str | None] = contextvars.ContextVar("terminal_age
 driven by that agent."""
 
 
-def host_path(host: HostId) -> ScopePath:
-    """Where the terminal Settings resolve: the Host, then the user's."""
-    return (ScopeRef(ScopeKind.HOST, host), USER, DEFAULT)
-
-
 @dataclass(slots=True)
 class _Record:
     id: int
@@ -127,6 +122,7 @@ class Session:
         self.exit_code: int | None = None
         self.cwd: str | None = None
         self.home: PurePosixPath | None = None
+        self.values: dict[str, Any] = {}  # SETTINGS, resolved where the shell last started
         self.title = ""
         self.records: deque[_Record] = deque(maxlen=MAX_HISTORY)
         self.current: _Record | None = None
@@ -153,7 +149,10 @@ class Session:
     # --- settings and display ---------------------------------------------------------------------
 
     def setting[T](self, setting: Setting[T]) -> T:
-        return self.api.settings.get(setting, host_path(self.host_id))
+        """A terminal Setting as resolved when the shell started, at the
+        directory it started in: a directory the program reports later
+        (OSC 7, untrusted) never changes it."""
+        return self.values[setting.name]  # type: ignore[no-any-return]
 
     @property
     def alive(self) -> bool:
@@ -190,6 +189,9 @@ class Session:
             self.home = host.home
             if cwd is None:
                 cwd = PurePosixPath(self.cwd) if self.cwd else host.home
+            start = Location(self.host_id, cwd)
+            self.values = {s.name: api.settings.get(s, start) for s in SETTINGS}
+            self._move(start)
             configured = self.setting(SHELL)
             kind = shell.shell_kind(configured) if configured else None
             login = await self.terms.login(host) if not configured or kind == "zsh" else None
@@ -275,6 +277,10 @@ class Session:
             if event.path.startswith("/") and "\0" not in event.path and len(event.path) <= MAX_CWD:
                 self.cwd = event.path
                 self._redraw = True
+                try:
+                    self._move(Location(self.host_id, PurePosixPath(event.path)))
+                except ValueError:  # not a normalized path: shown, but not followed
+                    pass
         elif isinstance(event, ClipboardWrite):
             self._clipboard_write(event.text)
         elif isinstance(event, ClipboardRead):
@@ -347,6 +353,13 @@ class Session:
 
     # --- what programs ask for ----------------------------------------------------------------------
 
+    def _move(self, directory: Location) -> None:
+        """Follow the shell's directory with the Buffer's ``directory``, for
+        its title, search roots and ``BufferDirectoryChanged``; never for
+        the Settings above."""
+        if not self.closed:
+            self.api.buffers.set_directory(self.buffer, directory)
+
     def _host_name(self) -> str:
         return str(self.host_id)
 
@@ -367,7 +380,7 @@ class Session:
     def _clipboard_read(self) -> None:
         rule = self.setting(CLIPBOARD_READ)
         if self.agents:  # what an agent ran could hand the clipboard to it: no more than it may read itself
-            rule = policy.stricter(rule, self.api.agent_scopes.decide(policy.AGENT_READ_CLIPBOARD).policy)
+            rule = policy.stricter(rule, self.api.agent_permissions.decide(policy.AGENT_READ_CLIPBOARD).policy)
         client = self.api.active_client()
         if rule == "deny" or client is None:
             return

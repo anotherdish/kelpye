@@ -17,14 +17,16 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.implementations.trace.otel import check_attr
 from kelpye.implementations.core.owners import Owner, acting
-from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopePath, ScopeRef
+from kelpye.implementations.core.scopes import path_of_at
+from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopeRef, directory
+from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.config.settings import Setting, Settings, SettingValues
 from kelpye.interfaces.runtime import agent as _agent
 from kelpye.interfaces.runtime import events as _events
 from kelpye.interfaces.runtime import python as _python
 from kelpye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
 from kelpye.interfaces.runtime.events import Callback, Event, EventId, EventRecord, Subscription
-from kelpye.interfaces.runtime.extension import ActivationRule, Extension
+from kelpye.interfaces.runtime.extension import ActivationRule, Extension, ScopeTarget
 from kelpye.interfaces.runtime.plugin import Patch, Plugin
 from kelpye.interfaces.runtime.service import interface_name
 from kelpye.interfaces.runtime.trace import Cost, Span, SpanId, SpanRecord, SpanValue
@@ -37,7 +39,7 @@ from kelpye.interfaces.ui.keymap import Keymap, KeyResolver, KeyState
 from kelpye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
-    from kelpye.implementations.core.agent_scopes import AgentScopesImpl
+    from kelpye.implementations.core.agent_permissions import AgentPermissionsImpl
     from kelpye.implementations.core.core import Core
     from kelpye.interfaces.hosts.host import Host, HostFactory
     from kelpye.interfaces.hosts.location import HostId
@@ -130,23 +132,28 @@ class RegistrarImpl:
             raise TypeError(f"{impl!r} isn't a {interface_name(interface)}")
         self._core.services.provide(interface, impl, self._owner, self._scope)
 
-    def service[T](self, interface: type[T], at: ScopePath | None = None) -> T:
+    def service[T](self, interface: type[T], at: At = None) -> T:
         _check_class(interface)
-        path = at if at is not None else self._core.scopes.path_of(self._scope)
-        return self._core.services.get(interface, path)  # type: ignore[no-any-return]
+        return self._core.services.get(interface, path_of_at(at))  # type: ignore[no-any-return]
 
-    def provider(self, interface: type[Any], at: ScopePath | None = None) -> Provenance | None:
+    def provider(self, interface: type[Any], at: At = None) -> Provenance | None:
         _check_class(interface)
-        path = at if at is not None else self._core.scopes.path_of(self._scope)
-        return self._core.services.provider(interface, path)
+        return self._core.services.provider(interface, path_of_at(at))
 
-    def at(self, scope: ScopeRef | BufferType) -> RegistrarImpl:
-        if isinstance(scope, BufferType):
-            return RegistrarImpl(self._core, self._owner, scope.scope)  # registered or not: it waits
-        if not isinstance(scope, ScopeRef):
-            raise TypeError(f"at takes a ScopeRef or a BufferType, not {type(scope).__name__}")
-        if scope.kind is ScopeKind.TYPE:
-            raise ValueError("name a Buffer Type by its value: at(T), not at(ScopeRef(TYPE, ...))")
+    def at(self, target: View | Buffer | Location | BufferType | ScopeRef) -> RegistrarImpl:
+        if isinstance(target, BufferType):
+            return RegistrarImpl(self._core, self._owner, target.scope)  # registered or not: it waits
+        if isinstance(target, Location):
+            return RegistrarImpl(self._core, self._owner, directory(target.host, target.path))
+        if isinstance(target, ScopeRef):
+            scope = target
+            if scope.kind is ScopeKind.BUFFER_TYPE:
+                raise ValueError("name a Buffer Type by its value: at(T), not at(ScopeRef(BUFFER_TYPE, ...))")
+        else:
+            path = getattr(target, "scope", None)
+            if not isinstance(path, tuple) or not path or path[0].kind not in (ScopeKind.VIEW, ScopeKind.BUFFER):
+                raise TypeError(f"at takes a View, Buffer, Location, BufferType or ScopeRef, not {type(target).__name__}")
+            scope = path[0]
         if not self._core.scopes.is_open(scope):
             raise ValueError(f"{scope} isn't open")
         return RegistrarImpl(self._core, self._owner, scope)
@@ -231,8 +238,8 @@ class ProfileView:
 
 
 class PluginApiImpl(RegistrarImpl):
-    """``PluginApi`` at USER Scope. Service properties read ``core.<attr>``
-    on every access, so replacing one takes effect at once (ADR 0006).
+    """``PluginApi`` at GLOBAL Scope. Service properties read ``core.<attr>``
+    on every access, so replacing one takes effect at once.
     """
 
     def register_command(self, fn: Callable[..., Any]) -> None:
@@ -301,14 +308,14 @@ class PluginApiImpl(RegistrarImpl):
         return [s.info for s in self._core.agents.sessions]
 
     @property
-    def agent_scopes(self) -> AgentScopesImpl:
-        return self._core.agent_scopes
+    def agent_permissions(self) -> AgentPermissionsImpl:
+        return self._core.agent_permissions
 
-    def grant(self, session: str, scope: str) -> None:
-        self._core.agent_scopes.grant(session, scope)
+    def grant(self, session: str, permission: str) -> None:
+        self._core.agent_permissions.grant(session, permission)
 
-    def revoke(self, session: str, scope: str) -> None:
-        self._core.agent_scopes.revoke(session, scope)
+    def revoke(self, session: str, permission: str) -> None:
+        self._core.agent_permissions.revoke(session, permission)
 
     @property
     def python(self) -> PythonShell:
@@ -324,7 +331,7 @@ class PluginApiImpl(RegistrarImpl):
         client = self._core.clients.client_of(view.id)
         return client.context if client is not None else None
 
-    def extensions(self, at: ScopePath) -> Sequence[tuple[str, ScopeRef, Provenance]]:
+    def extensions(self, at: ScopeTarget) -> Sequence[tuple[str, ScopeRef, Provenance]]:
         return self._core.extensions.attached(at)
 
     def extension_types(self, base: type[Any]) -> Sequence[type[Any]]:

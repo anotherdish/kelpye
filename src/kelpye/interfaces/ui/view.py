@@ -1,4 +1,24 @@
-"""Views and the Layout, a tiling tree of Containers plus Floating Views (CONTEXT.md)."""
+"""Views and the Layout, a tiling tree of Containers plus Floating Views (CONTEXT.md).
+
+Three Settings, read at each View's Scope path, shape how a View behaves
+(``core_settings``); the prompt View ignores them:
+
+- ``ui.show_mode_line``: see ``core_settings.SHOW_MODE_LINE``.
+- ``ui.focusable``: False makes a View that is never focused while a
+  focusable View exists. ``Layout.focus`` raises for it, ``open``,
+  ``split`` and ``float`` with ``focus`` leave focus where it is,
+  ``neighbor`` skips it, and if the active View becomes unfocusable (its
+  Setting or its Buffer changes) the most recently active focusable View
+  becomes active before the next Frame, publishing ``ViewFocused``. It draws no cursor. Mouse
+  keys over it still resolve at it (``KeyResolver.resolve``).
+- ``ui.dedicated``: True makes a View that keeps its Buffer (``show``
+  raises ``ViewDedicated``) and closes when that Buffer closes
+  (``Buffers.close``), unless it is the last focusable View in its tree.
+
+Prefer a View's own Scope (``api.at(view)``) for ``ui.focusable`` and
+``ui.dedicated``, e.g. for a tab bar: set at a Buffer Type, they lock every
+View that comes to show a Buffer of that type.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +28,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, NewType, Protocol
 
 from kelpye.interfaces.text.buffer import Buffer
-from kelpye.interfaces.config.scope import ScopePath
+from kelpye.interfaces.config.scope import Provenance, ScopePath
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.style import Face
@@ -18,6 +38,18 @@ if TYPE_CHECKING:
     from kelpye.interfaces.ui.keymap import KeyState
 
 ViewId = NewType("ViewId", str)
+
+
+class ViewDedicated(ValueError):
+    """``View.show`` refused another Buffer for a dedicated View
+    (``ui.dedicated``). ``provenance`` is where its ``ui.dedicated`` value
+    came from, so the message names who made it dedicated.
+    """
+
+    def __init__(self, view: ViewId, provenance: Provenance) -> None:
+        super().__init__(f"View {view} is dedicated to its Buffer (ui.dedicated set by {provenance.source})")
+        self.view = view
+        self.provenance = provenance
 
 
 class View(Protocol):
@@ -99,7 +131,11 @@ class View(Protocol):
     def show(self, buffer: Buffer) -> None:
         """Show a different Buffer in this View. Selections go back to where
         this View last left that Buffer, or to the start. Removes the
-        View's Embed. Raises ValueError for a closed Buffer.
+        View's Embed. Publishes ``ViewSwitched``, except for the prompt
+        View. Showing the Buffer already shown does nothing.
+
+        Raises ValueError for a closed Buffer, and ``ViewDedicated`` for
+        another Buffer when the View is dedicated (``ui.dedicated``).
         """
         ...
 
@@ -243,8 +279,10 @@ class Layout(Protocol):
     Methods take a View and act on it or on its parent Container, so
     callers never handle Container identities. The prompt View lives in the
     Echo Area and isn't part of the tree or the floats. The tree always
-    contains at least one View, and exactly one View (in the tree, floating
-    or the prompt) is active.
+    contains at least one View, and a focusable one (``ui.focusable``)
+    unless Settings made every View unfocusable. Exactly one View (in the
+    tree, floating or the prompt) is active: a focusable one whenever one
+    exists.
 
     When the screen is too small, ``Share`` children shrink first, then
     ``Cells`` children. Tab and title rows are drawn by the core from
@@ -264,7 +302,8 @@ class Layout(Protocol):
         ...
 
     def focus(self, view: View) -> None:
-        """Make ``view`` active. Publishes ``ViewFocused``."""
+        """Make ``view`` active. Publishes ``ViewFocused``. Raises
+        ValueError for a View that isn't focusable (``ui.focusable``)."""
         ...
 
     def open(
@@ -286,8 +325,10 @@ class Layout(Protocol):
         - ``beside=None`` places it at that edge of the whole tree, which is
           how a docked panel is made.
 
-        ``size`` defaults to an equal ``Share``. Raises ValueError if
-        ``beside`` is a float or isn't in this Layout.
+        ``size`` defaults to an equal ``Share``. With ``focus`` the new
+        View becomes active, unless it isn't focusable (``ui.focusable``,
+        read once it shows ``buffer``). Raises ValueError if ``beside`` is a
+        float or isn't in this Layout.
         """
         ...
 
@@ -312,9 +353,10 @@ class Layout(Protocol):
     def neighbor(self, view: View, direction: Direction) -> View | None:
         """The View that focus would move to from ``view`` in that
         direction, or None at the edge. In TABBED and STACKED Containers
-        this steps through the tabs. From a float, in any direction, it is
-        the most recently active View in the tree: floats are reached by
-        opening them with ``focus``, not by moving.
+        this steps through the tabs. Views that aren't focusable
+        (``ui.focusable``) are skipped. From a float, in any direction, it
+        is the most recently active focusable View in the tree: floats are
+        reached by opening them with ``focus``, not by moving.
         """
         ...
 
@@ -357,8 +399,9 @@ class Layout(Protocol):
         - ``face`` is its base face, so its background can differ from the
           text beneath.
         - Later floats are drawn over earlier ones.
-        - With ``focus`` it becomes active and receives keys; otherwise the
-          active View doesn't change.
+        - With ``focus`` it becomes active and receives keys, unless it
+          isn't focusable (``ui.focusable``); otherwise the active View
+          doesn't change.
 
         Visibility: an open float is drawn whenever the View it is anchored
         to is. While that View is hidden behind a tab, the float is hidden
@@ -380,10 +423,10 @@ class Layout(Protocol):
 
     def close(self, view: View) -> None:
         """Remove ``view``. In the tree, Containers left with one child collapse.
-        If the closed View was active, the most recently active View in the
-        tree becomes active.
+        If the closed View was active, the most recently active focusable
+        View in the tree becomes active.
 
-        Raises ValueError when ``view`` is the only View in the tree or is
-        the prompt View.
+        Raises ValueError when ``view`` is the prompt View, or when closing
+        it would leave the tree without a focusable View.
         """
         ...

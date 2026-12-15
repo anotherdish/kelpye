@@ -26,7 +26,7 @@ from kelpye_core_plugins.findandpick.implementations.search import MAX_TEXT, cle
 
 def evil(ctx: FindContext) -> Evil | None:
     try:
-        return ctx.api.service(Evil, ctx.scope)  # type: ignore[type-abstract]
+        return ctx.api.service(Evil, ctx.view)  # type: ignore[type-abstract]
     except ServiceUnavailable:
         return None
 

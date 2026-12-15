@@ -16,13 +16,13 @@ from kelpye.implementations.core.edits import current_edit_scope
 from kelpye.implementations.core.owners import Owner
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import ScopeKind, ScopePath, ScopeRef
-from kelpye.interfaces.runtime.events import KeyStateChanged, SelectionChanged
+from kelpye.interfaces.runtime.events import KeyStateChanged, SelectionChanged, ViewSwitched
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.text.undo import Batch
 from kelpye.interfaces.ui.keymap import KeyState
-from kelpye.interfaces.ui.view import Anchor, Extent, ViewId
+from kelpye.interfaces.ui.view import Anchor, Extent, ViewDedicated, ViewId
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
@@ -237,12 +237,26 @@ class ViewImpl:
         b = self.core.buffers.get(buffer.id)
         if b is None or b is not buffer:
             raise ValueError(f"{buffer.name} is closed")
+        if b is not self._buffer and self.dedicated:
+            raise ViewDedicated(self.id, self.core.settings.resolve(core_settings.DEDICATED, self).provenance)
         self.switch(b)
 
+    @property
+    def focusable(self) -> bool:
+        """``ui.focusable``, which the prompt View ignores."""
+        return self.is_prompt or self.core.settings.get(core_settings.FOCUSABLE, self)
+
+    @property
+    def dedicated(self) -> bool:
+        """``ui.dedicated``, which the prompt View ignores."""
+        return not self.is_prompt and self.core.settings.get(core_settings.DEDICATED, self)
+
     def switch(self, buffer: BufferImpl) -> None:
-        """Show ``buffer`` (also used when the shown Buffer closes)."""
+        """Show ``buffer``, dedicated or not (also used when the shown
+        Buffer closes). Publishes ``ViewSwitched`` except for the prompt View."""
         if buffer is self._buffer:
             return
+        previous = self._buffer
         self._saved[self._buffer.id] = self._selections
         self._unlisten()
         self._buffer = buffer
@@ -256,6 +270,8 @@ class ViewImpl:
         self.core.extensions.reconcile(self)
         if not self.is_prompt:
             self.take_initial_state()
+            self.core.publish(ViewSwitched(scope=self.scope, view=self.id, previous=previous.id, buffer=buffer.id))
+            self.client.layout.recheck_focus()
         self.core.invalidate()
 
     @property
@@ -282,7 +298,7 @@ class ViewImpl:
         return self._key_state
 
     def _initial_state(self) -> KeyState | None:
-        return self.core.settings.get(core_settings.INITIAL_KEY_STATE, self.scope)
+        return self.core.settings.get(core_settings.INITIAL_KEY_STATE, self)
 
     def take_initial_state(self) -> None:
         """Set the Key State to ``keys.initial_state`` at this View's path."""

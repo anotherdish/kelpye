@@ -9,10 +9,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from kelpye.interfaces.config.scope import DEFAULT, USER
+from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.plugins.evil import RegisterChanged, RegisterValue, register_names
 
-GLOBAL = (USER, DEFAULT)
 
 NAMES = frozenset(register_names()) | frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 READ_ONLY = frozenset("/:.%")
@@ -77,7 +76,7 @@ class Registers:
         if name in CLIPBOARD:
             name = '"'
         self._values[name] = value
-        self._emit(RegisterChanged(scope=GLOBAL, name=name, kind=value.kind, origin=value.origin))
+        self._emit(RegisterChanged(scope=GLOBAL_PATH, name=name, kind=value.kind, origin=value.origin))
 
     def registers(self) -> Mapping[str, RegisterValue]:
         out = dict(self._values)
@@ -116,7 +115,7 @@ class Registers:
             self._values["1"] = value
         else:
             self._values["-"] = value
-        self._emit(RegisterChanged(scope=GLOBAL, name='"', kind=value.kind, origin=value.origin))
+        self._emit(RegisterChanged(scope=GLOBAL_PATH, name='"', kind=value.kind, origin=value.origin))
 
     def adopt_clipboard(self, text: str | None) -> RegisterValue | None:
         """The unnamed register after a clipboard read: the stored value if

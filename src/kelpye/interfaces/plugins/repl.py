@@ -15,7 +15,7 @@ Console (``CONSOLE``, a Buffer the Plugin owns):
   ``REPL`` Buffer, and ``keys.initial_state`` at ``REPL`` is ``IPYTHON``,
   the Console's own input scheme, shown in the mode line; no other Plugin
   binds it, so evil's Keymaps don't apply there. ``CONSOLE_KEYS`` are bound for ``IPYTHON`` at
-  ``REPL``; keys bound with no Key State at USER (``M-x``) still reach it. History recall replaces the region.
+  ``REPL``; keys bound with no Key State at GLOBAL (``M-x``) still reach it. History recall replaces the region.
   ``console-submit`` runs it with ``console=True`` when
   ``PythonShell.check`` says it is complete, else inserts a newline and
   the indent ``check`` gives; ``invalid`` runs it too, to show the error.
@@ -24,7 +24,7 @@ Console (``CONSOLE``, a Buffer the Plugin owns):
   with ``scripts=True`` and no handler, so its scripts can't reach the
   Shell; otherwise ``text/plain``. Every Embed's text alternative is the
   bundle's ``text/plain``.
-- ``AgentScopeChanged`` for an ``agent-python-*`` Scope appears as a note line.
+- ``AgentPermissionChanged`` for an ``agent-python-*`` Permission appears as a note line.
 
 Commands: ``eval-expression`` asks for code in a Prompt and shows the
 result's ``text/plain`` (or the error) in the Echo Area; ``eval-region``,
@@ -34,7 +34,7 @@ Console too, as does everything they print. ``console-complete`` opens a
 Prompt with ``PythonShell.complete``'s matches at the cursor and replaces
 the completed text with the pick.
 
-Agent Tools, each its own Agent Scope (``runtime/agent_scopes.py``):
+Agent Tools, each its own Agent Permission (``runtime/agent_permissions.py``):
 
 - ``agent-python-eval`` (``code``; targets): JSON ``{"number", "status",
   "output", "result", "error", "cut", "result_cut"}``: ``output`` is the Streams in

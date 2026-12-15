@@ -334,8 +334,8 @@ class Host(Protocol):
 class HostFactory(Protocol):
     """Provided by a Plugin for one ``type`` of Host config, e.g. ``"ssh"``.
 
-    ``config`` comes only from USER Scope; Workspace and Host config files
-    can't define or redirect Hosts.
+    ``config`` comes only from the ``hosts`` Setting, which is read globally,
+    so directory config files can't define or redirect Hosts.
     """
 
     async def connect(self, id: HostId, config: Mapping[str, Any]) -> Host: ...

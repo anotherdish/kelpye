@@ -84,10 +84,10 @@ class FileSync:
         if b is None or b.location is None:
             return
         old = self.reviews.get(id)
-        mode = "always" if review else api.settings.get(PROMPT, b.scope)
+        mode = "always" if review else api.settings.get(PROMPT, b)
         try:
             try:
-                disk, big = await api.buffers.read_disk(b, max_bytes=api.settings.get(MAX_DIFF_BYTES, b.scope)), False
+                disk, big = await api.buffers.read_disk(b, max_bytes=api.settings.get(MAX_DIFF_BYTES, b)), False
             except FileTooLarge:
                 disk, big = await api.buffers.read_disk(b), True
         except (HostError, OSError) as e:

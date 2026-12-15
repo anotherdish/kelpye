@@ -42,7 +42,7 @@ async def test_review_keys_win_over_evil(tmp_path: Path) -> None:
         review = next(f for f in client(api).layout.floats() if f.buffer.name.startswith("*disk changes:"))
         for keys, command in REVIEW_KEYS:
             for state in (NORMAL, None):
-                got = api.keys.resolve(parse_keys(keys), review.scope, state)
+                got = api.keys.resolve(parse_keys(keys), review, state)
                 assert isinstance(got, Bound) and got.command == command, (keys, state, got)
-        leader = api.keys.resolve(parse_keys("SPC f d"), client(api).view.scope, NORMAL)
+        leader = api.keys.resolve(parse_keys("SPC f d"), client(api).view, NORMAL)
         assert isinstance(leader, Bound) and leader.command == "file-sync-review"

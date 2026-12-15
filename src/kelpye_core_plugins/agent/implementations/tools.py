@@ -10,7 +10,6 @@ import json
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
-from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.plugins.agent import MAX_READ_LINES, command_schema
 from kelpye.interfaces.runtime.agent import MAX_WAIT_SECONDS, AgentTool, FeedPage, ToolContext
 from kelpye.interfaces.runtime.command import CommandSpec
@@ -21,7 +20,7 @@ from kelpye.interfaces.ui.agent import MAX_RESULT_BYTES, ImageContent, Json, Jso
 from kelpye.interfaces.ui.client import safe_text
 from kelpye.interfaces.ui.embed import EmbedId, EmbedInstance, Terminal
 from kelpye.interfaces.ui.keymap import ArgValue, format_keys
-from kelpye.interfaces.ui.view import ViewId
+from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.agent.implementations import state
 from kelpye_core_plugins.agent.implementations.screen import ViewInfo, render_screen
 
@@ -50,7 +49,7 @@ def cut(text: str, limit: int = MAX_RESULT_TEXT) -> str:
 def keys_for(api: PluginApi, command: str) -> list[Json]:
     """The keys that run ``command`` now on the active Client's active View."""
     client = api.active_client()
-    found = client.keyboard.where_is(command) if client is not None else api.keys.where_is(command, (USER, DEFAULT))
+    found = client.keyboard.where_is(command) if client is not None else api.keys.where_is(command, None)
     return [format_keys(k) for k in found]
 
 
@@ -61,10 +60,28 @@ def find_command(api: PluginApi, name: str) -> CommandSpec:
     return spec
 
 
-def scope_of(api: PluginApi, name: str) -> Json:
-    """How ``agent.scopes`` decides the Scope ``name`` (runtime/agent_scopes.py)."""
-    d = api.agent_scopes.decide(name)
+def permission_of(api: PluginApi, name: str) -> Json:
+    """How ``agent.permissions`` decides the Permission ``name`` (runtime/agent_permissions.py)."""
+    d = api.agent_permissions.decide(name)
     return {"policy": d.policy, "key": d.key, "file": d.provenance.file if d.provenance is not None else None}
+
+
+def target_view(ctx: ToolContext) -> View | None:
+    """Where Command availability is judged for a call: its target View,
+    never the prompt View (runtime/command.py)."""
+    view = ctx.view
+    if view is not None and view.prompt and ctx.client is not None:
+        view = next(iter(ctx.client.layout.views()), view)
+    return view
+
+
+def unavailable_json(api: PluginApi, name: str, at: View | None) -> Json:
+    why = api.commands.unavailable(name, at)
+    if why is None:
+        return None
+    p = why.provenance
+    scope: Json = None if p.scope is None else {"kind": p.scope.kind.name.lower(), "key": p.scope.key}
+    return {"rule": why.rule, "provenance": {"source": p.source, "rule": p.rule, "file": p.file, "scope": scope}}
 
 
 def doc_line(spec: CommandSpec) -> str:
@@ -254,25 +271,33 @@ class ListCommands(AgentTool):
     description: ClassVar[str] = (
         "List Commands, sorted by name. Returns commands: name, label (when it has one), doc (the first line of "
         "its documentation), keys (key sequences that run it on the active View, Emacs notation) and policy "
-        "(its Agent Scope for you: allow runs, prompt asks the user first, deny refuses). "
-        "agent-describe-command gives a Command's arguments.")
+        "(its Agent Permission for you: allow runs, prompt asks the user first, deny refuses). Only Commands "
+        "available at the target View are listed; with unavailable, the others too, each with unavailable (null, "
+        "or the rule hiding it and where that came from). agent-describe-command gives a Command's arguments.")
     input_schema: ClassVar[JsonObject] = schema({
         "query": {"type": "string", "description": "Only Commands whose name, label or doc contain it, ignoring case."},
+        "unavailable": {"type": "boolean", "description": "Also list Commands unavailable at the target View."},
     })
     read_only: ClassVar[bool] = True
-    targets: ClassVar[bool] = False
 
     async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
         query = str(args.get("query") or "").casefold()
+        hidden_too = args.get("unavailable") is True
+        at = target_view(ctx)
         found: list[Json] = []
         for spec in sorted(ctx.api.commands.all(), key=lambda s: s.name):
             doc = doc_line(spec)
             if query and query not in f"{spec.name}\n{spec.label or ''}\n{doc}".casefold():
                 continue
+            why = unavailable_json(ctx.api, spec.name, at)
+            if why is not None and not hidden_too:
+                continue
             entry: dict[str, Json] = {"name": spec.name, "doc": doc, "keys": keys_for(ctx.api, spec.name),
-                                      "policy": ctx.api.agent_scopes.decide(spec.name).policy}
+                                      "policy": ctx.api.agent_permissions.decide(spec.name).policy}
             if spec.label:
                 entry["label"] = spec.label
+            if hidden_too:
+                entry["unavailable"] = why
             found.append(entry)
         return result(ctx, {"commands": found})
 
@@ -282,11 +307,11 @@ class DescribeCommand(AgentTool):
     description: ClassVar[str] = (
         "Describe one Command. Returns name, label, doc (its whole documentation), input_schema (the JSON Schema "
         "of the args agent-run-command accepts for it), keys (on the active View), provenance (source: the Plugin "
-        "that registered it; shadows: sources of Commands of the same name it replaced) and scope (its Agent "
-        "Scope for you: policy, the agent.scopes key that decided it and the file that set that key).")
+        "that registered it; shadows: sources of Commands of the same name it replaced), permission (its Agent "
+        "Permission for you: policy, the agent.permissions key that decided it and the file that set that key) and "
+        "unavailable (null, or why it can't run at the target View: rule applies-to or disabled, and provenance).")
     input_schema: ClassVar[JsonObject] = schema({"command": {"type": "string"}}, "command")
     read_only: ClassVar[bool] = True
-    targets: ClassVar[bool] = False
 
     async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
         spec = find_command(ctx.api, str(args["command"]))
@@ -300,7 +325,8 @@ class DescribeCommand(AgentTool):
             "name": spec.name, "label": spec.label, "doc": spec.doc, "input_schema": dict(command_schema(spec)),
             "keys": keys_for(ctx.api, spec.name),
             "provenance": {"source": p.source, "rule": p.rule, "file": p.file, "shadows": shadows},
-            "scope": scope_of(ctx.api, spec.name),
+            "permission": permission_of(ctx.api, spec.name),
+            "unavailable": unavailable_json(ctx.api, spec.name, target_view(ctx)),
         })
 
 

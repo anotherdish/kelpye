@@ -2,7 +2,7 @@
 
 import pytest
 
-from kelpye.interfaces.runtime.agent_scopes import MAX_CONSEQUENCE
+from kelpye.interfaces.runtime.agent_permissions import MAX_CONSEQUENCE
 from kelpye.interfaces.runtime.command import CommandMark, command, mark_of
 
 
@@ -69,7 +69,7 @@ def test_bare_decorator_rejected() -> None:
         command(h)  # type: ignore[arg-type]
 
 
-# --- consequence (Agent Scopes) -------------------------------------------------------
+# --- consequence (Agent Permissions) -------------------------------------------------------
 
 
 def test_consequence_is_recorded_on_the_mark() -> None:
@@ -105,3 +105,30 @@ def test_a_consequence_of_max_consequence_characters_is_accepted() -> None:
 def test_rejects_a_long_consequence_or_one_with_control_characters(consequence: str) -> None:
     with pytest.raises(ValueError):
         command("t-bad", consequence=consequence)
+
+
+def test_applies_to_defaults_to_no_types() -> None:
+    @command()
+    def f() -> None: ...
+
+    mark = mark_of(f)
+    assert mark is not None and mark.applies_to == ()
+
+
+def test_applies_to_one_type_or_a_sequence_is_kept_as_a_tuple() -> None:
+    from kelpye.interfaces.text.buffer_type import PROMPT, TEXT
+
+    @command(applies_to=TEXT)
+    def one() -> None: ...
+
+    @command(applies_to=[TEXT, PROMPT])
+    def two() -> None: ...
+
+    assert mark_of(one).applies_to == (TEXT,)  # type: ignore[union-attr]
+    assert mark_of(two).applies_to == (TEXT, PROMPT)  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("bad", ["text", ["text"], 3, [None]])
+def test_applies_to_anything_but_buffer_types_raises_type_error(bad: object) -> None:
+    with pytest.raises(TypeError):
+        command(applies_to=bad)  # type: ignore[arg-type]

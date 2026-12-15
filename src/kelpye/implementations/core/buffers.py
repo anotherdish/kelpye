@@ -2,8 +2,8 @@
 text). ``UserApi.patch`` docs cite ``Buffers.save`` by this path.
 
 Status: create/create_unowned/get/find/all/close/touch, guard_close/close_reasons, ``open`` (read,
-decode, Workspace discovery, the Buffer Type, Activation Rules), ``set_type`` and a basic ``save`` are
-implemented, the file of every open Buffer is watched for
+decode, Workspace discovery and directory config files, the Buffer Type, Activation Rules), ``set_type``,
+``set_directory`` and a basic ``save`` are implemented, the file of every open Buffer is watched for
 ``FileChangedOnDisk``, and ``sync`` (and ``revert``, built on it) applies the
 file as a line diff (``difflib``). Full save-transform semantics (dropping a transform's edits
 when the Buffer changed while it awaited) are WP3's.
@@ -22,13 +22,14 @@ from typing import TYPE_CHECKING
 from kelpye.implementations.core.buffer import BufferImpl
 from kelpye.implementations.core.owners import Owner, acting, actor, actor_name, run_as, running
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, Provenance
 from kelpye.interfaces.hosts.host import ChangeKind, FileKind, FileStat, FsChange, Host
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.command import SaveTransform
 from kelpye.interfaces.runtime.events import (
     BufferClosed,
     BufferCreated,
+    BufferDirectoryChanged,
     BufferSaved,
     BufferTypeChanged,
     FileChangedOnDisk,
@@ -97,11 +98,13 @@ class Buffers:
         return BufferId(f"b{next(self._ids)}")
 
     def create(self, name: str, *, type: BufferType = TEXT, text: str = "", listed: bool = True,
-               read_only: bool = False) -> BufferImpl:
+               read_only: bool = False, directory: Location | None = None) -> BufferImpl:
+        if directory is not None and not isinstance(directory, Location):
+            raise TypeError(f"directory takes a Location, not {directory.__class__.__name__}")
         owner = running()
         t = self.core.buffer_types.given(type, creator=owner, creating=True)
         b = BufferImpl(self.core, self._new_id(), self._unique(name), owner=owner, text=text,
-                       listed=listed, read_only=read_only, type=t)
+                       listed=listed, read_only=read_only, type=t, directory=directory)
         if t != TEXT:  # TEXT is the fallback: a created Buffer saved under a file name takes that file's type
             b.type_explicit = True
             b.type_provenance = Provenance(actor_name(), b.ref)
@@ -154,14 +157,14 @@ class Buffers:
 
     async def _load(self, location: Location, force_large: bool, type: BufferType | None) -> BufferImpl:
         host = await self.core.hosts.get(location.host)
-        limit = None if force_large else self.core.settings.get(core_settings.FILES_MAX_SIZE, (ScopeRef(ScopeKind.USER), ScopeRef(ScopeKind.DEFAULT)))
+        limit = None if force_large else self.core.settings.get(core_settings.FILES_MAX_SIZE)
         try:
             data, stat = await host.read(location.path, max_bytes=limit)
         except FileNotFoundError:
             data, stat = None, None
         if stat is not None and stat.kind is FileKind.DIRECTORY:
             raise IsADirectoryError(str(location.path))
-        await self.core.workspaces.discover(location)
+        await self._enter_directory(location)
         if data is None:
             text, codec, read_only = "", NEW_FILE_CODEC, False
         else:
@@ -186,7 +189,7 @@ class Buffers:
     def add_save_transform(self, fn: SaveTransform, order: int, owner: Owner) -> None:
         t = _Transform(fn, order, next(self._transform_seq), owner)
         self._transforms.append(t)
-        self.core.scopes.own(owner, ScopeRef(ScopeKind.USER), lambda: self._transforms.remove(t))
+        self.core.scopes.own(owner, GLOBAL, lambda: self._transforms.remove(t))
 
     async def save(self, buffer: Buffer, *, to: Location | None = None, force: bool = False) -> None:
         b = self._impl(buffer)
@@ -215,10 +218,12 @@ class Buffers:
             b.disk_stat_ = await host.write(target.path, data, expect=expect)
         finally:
             b.saving = False
+        previous = b.directory
         if to is not None:
+            if to.parent != previous:
+                await self._enter_directory(to)
             b.location_ = to
             b.codec_ = b.codec_ or NEW_FILE_CODEC
-            self.core.scopes.open(b.ref, lambda: b.scope)
             self.watch(b)
             if not b.type_explicit:
                 self.retype(b, *self.core.buffer_types.choose(b))
@@ -227,7 +232,10 @@ class Buffers:
         b.mark_saved()
         self.core.publish(BufferSaved(scope=b.scope, buffer=b.id, location=target))
         if to is not None:
-            self.core.extensions.reconcile(b)
+            if b.directory != previous:
+                self._moved(b, previous)
+            else:
+                self.core.extensions.reconcile(b)
 
     async def revert(self, buffer: Buffer) -> None:
         disk = await self.read_disk(buffer)
@@ -271,6 +279,51 @@ class Buffers:
             else:
                 b.mark_unsaved()
             self.core.invalidate()
+
+    # --- directories -------------------------------------------------------------------
+
+    async def _enter_directory(self, location: Location) -> None:
+        """Before a file Buffer comes to be at ``location``: discover its
+        Workspace and read the config files of its directory's chain."""
+        await self.core.workspaces.discover(location)
+        await self.core.workspaces.read_directories(location.parent)
+
+    def set_directory(self, buffer: Buffer, directory: Location) -> None:
+        b = self._impl(buffer)
+        if not isinstance(directory, Location):
+            raise TypeError(f"set_directory takes a Location, not {type(directory).__name__}")
+        if b.location is not None:
+            raise ValueError(f"{b.name} is a file's Buffer: its directory is the file's")
+        previous = b.directory
+        if directory.host != previous.host:
+            raise ValueError(f"{b.name} is on {previous.host}; a Buffer never changes Host")
+        owner = running()
+        if b.owner_ is None or owner is None or not owner.within(b.owner_):
+            raise PermissionError(f"only {b.name}'s owner may move it")
+        if directory == previous:
+            return
+        b.directory_ = directory
+        self._moved(b, previous)
+
+    def _moved(self, b: BufferImpl, previous: Location) -> None:
+        """``b``'s directory, and so its Scope path, changed: Activation
+        Rules and Configs again, then ``BufferDirectoryChanged``."""
+        with self.core.tracer.span("buffers.moved"):
+            self.core.extensions.refresh(b)
+            for view in self.core.clients.views_showing(b):
+                self.core.extensions.refresh(view)
+            self.core.publish(BufferDirectoryChanged(scope=b.scope, buffer=b.id, directory=b.directory,
+                                                     previous=previous))
+            self.core.invalidate()
+
+    def workspace_opened(self, root: Location) -> None:
+        """A Workspace opened at ``root``: Buffers under it have a new
+        ``workspace``, which Activation Rules may test."""
+        for b in list(self._buffers.values()):
+            if b.directory.is_within(root):
+                self.core.extensions.reconcile(b)
+                for view in self.core.clients.views_showing(b):
+                    self.core.extensions.reconcile(view)
 
     # --- Buffer Types ------------------------------------------------------------------
 

@@ -40,8 +40,8 @@ Evaluations:
 Who may evaluate (``evaluate``, ``complete``, ``cancel``, ``history``):
 
 - Any Plugin, and the user through the Console.
-- An Agent Session, through whatever its Agent Scopes let it use, e.g.
-  the ``agent-python-eval`` Agent Tool (``runtime/agent_scopes.py``). It
+- An Agent Session, through whatever its Agent Permissions let it use, e.g.
+  the ``agent-python-eval`` Agent Tool (``runtime/agent_permissions.py``). It
   can't pass ``console=True``: the check is on the actor (a Command run's
   actor is whoever asked for it), so ``agent-run-command``/``agent-send-keys`` into the
   Console and the eval Commands raise PermissionError for an agent. Its
@@ -208,7 +208,7 @@ class PythonShell(ABC):
 
 @dataclass(frozen=True, kw_only=True)
 class EvaluationStarted(Event):
-    """Scope: the Evaluation's ``view.scope``, else ``(USER, DEFAULT)``.
+    """Scope: the Evaluation's ``view.scope``, else ``GLOBAL_PATH``.
     ``source`` is its actor. Carries no code.
     """
 

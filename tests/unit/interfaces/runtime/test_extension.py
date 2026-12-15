@@ -1,5 +1,5 @@
 """Interface contract for Extensions and Activation Rules in a running core
-(runtime/extension.py, ADR 0002). Construction of ``ActivationRule`` itself
+(runtime/extension.py). Construction of ``ActivationRule`` itself
 is in test_activation_rule.py.
 """
 
@@ -13,8 +13,8 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeKind
-from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.config.settings import ReadAt, Setting
 from kelpye.interfaces.runtime.events import (
     ExtensionAttached,
     ExtensionDetached,
@@ -27,7 +27,6 @@ from kelpye.interfaces.ui.keymap import Bound, KeyBind, Unbound, parse_keys
 from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import async_test, core, file, logged, register, view
 
-GLOBAL = (USER, DEFAULT)
 KEYS = "C-c e"
 
 
@@ -96,7 +95,7 @@ async def test_register_declares_config_and_enabled_settings() -> None:
     ext, _ = extension()
     async with core(lambda api: api.register_extension(ext), attach=False) as (api, _):
         level = setting(api, "ext.level")
-        assert (level.default, level.workspace) == (0, "trusted")
+        assert (level.default, level.workspace) == (0, None)  # None: "trusted"
         assert setting(api, "ext.style").workspace == "always"
         enabled = setting(api, "ext.enabled")
         assert enabled.default is True
@@ -161,8 +160,8 @@ async def test_contributions_apply_at_the_target_scope_only() -> None:
     async with core(setup_with(ext, buffer_rule(ext)), attach=False) as (api, _):
         x = api.buffers.create("x1")
         other = api.buffers.create("other")
-        assert isinstance(api.keys.resolve(parse_keys(KEYS), x.scope), Bound)
-        assert isinstance(api.keys.resolve(parse_keys(KEYS), other.scope), Unbound)
+        assert isinstance(api.keys.resolve(parse_keys(KEYS), x), Bound)
+        assert isinstance(api.keys.resolve(parse_keys(KEYS), other), Unbound)
 
 
 @async_test
@@ -172,7 +171,7 @@ async def test_one_instance_per_target_and_earliest_rule_named() -> None:
     async with core(setup_with(ext, *rules), attach=False) as (api, _):
         x = api.buffers.create("x1")
         assert len(calls) == 1
-        [(name, at, provenance)] = api.extensions(x.scope)
+        [(name, at, provenance)] = api.extensions(x)
         assert (name, at, provenance.rule) == ("ext", x.scope[0], "first")
 
 
@@ -182,8 +181,8 @@ async def test_extensions_lists_what_is_attached_along_a_path() -> None:
     async with core(setup_with(ext, buffer_rule(ext)), attach=False) as (api, _):
         x = api.buffers.create("x1")
         other = api.buffers.create("other")
-        assert [e[0] for e in api.extensions(x.scope)] == ["ext"]
-        assert api.extensions(other.scope) == []
+        assert [e[0] for e in api.extensions(x)] == ["ext"]
+        assert api.extensions(other) == []
 
 
 @async_test
@@ -203,7 +202,7 @@ async def test_config_change_rebuilds_with_setting_changed_cause() -> None:
 
 @async_test
 async def test_unrelated_setting_change_does_not_rebuild() -> None:
-    other = Setting("t.other", int, 0, "")
+    other = Setting("t.other", int, 0, "", read_at="view")
     ext, calls = extension()
 
     def setup(api: UserApi) -> None:
@@ -221,9 +220,9 @@ async def test_enabled_false_detaches_and_removes_contributions() -> None:
     ext, _ = extension()
     async with core(setup_with(ext, buffer_rule(ext)), attach=False) as (api, _):
         x = api.buffers.create("x1")
-        await drained(api, lambda: api.values.set(setting(api, "ext.enabled"), False, at=x.scope[0]))
-        assert api.extensions(x.scope) == []
-        assert isinstance(api.keys.resolve(parse_keys(KEYS), x.scope), Unbound)
+        await drained(api, lambda: api.at(x).values.set(setting(api, "ext.enabled"), False))
+        assert api.extensions(x) == []
+        assert isinstance(api.keys.resolve(parse_keys(KEYS), x), Unbound)
         assert len(logged(api, ExtensionDetached)) == 1
 
 
@@ -244,8 +243,8 @@ async def test_attach_failure_rolls_back() -> None:
     async with core(setup_with(ext, buffer_rule(ext)), attach=False) as (api, _):
         x = api.buffers.create("x1")
         assert len(calls) == 1
-        assert isinstance(api.keys.resolve(parse_keys(KEYS), x.scope), Unbound)
-        assert api.extensions(x.scope) == []
+        assert isinstance(api.keys.resolve(parse_keys(KEYS), x), Unbound)
+        assert api.extensions(x) == []
         assert logged(api, ExtensionAttached) == []
 
 
@@ -331,8 +330,8 @@ async def test_extensions_detached_when_their_plugin_unloads() -> None:
         x = api.buffers.create("x1")
         assert calls[0].owner == "p/ext"
         api.disable(P)
-        assert api.extensions(x.scope) == []
-        assert isinstance(api.keys.resolve(parse_keys(KEYS), x.scope), Unbound)
+        assert api.extensions(x) == []
+        assert isinstance(api.keys.resolve(parse_keys(KEYS), x), Unbound)
         assert api.settings.find("ext.level") is None
         api.buffers.create("x2")
         assert len(calls) == 1
@@ -342,7 +341,7 @@ async def test_extensions_detached_when_their_plugin_unloads() -> None:
 
 
 def bound(api: PluginApi, target: Any) -> bool:
-    return isinstance(api.keys.resolve(parse_keys(KEYS), target.scope), Bound)
+    return isinstance(api.keys.resolve(parse_keys(KEYS), target), Bound)
 
 
 @async_test
@@ -354,7 +353,7 @@ async def test_attach_without_a_rule_names_the_attacher_in_provenance() -> None:
         assert isinstance(a.extension, ext)
         assert calls[0].owner == "user/ext" and calls[0].target is x
         assert bound(api, x)
-        [(name, ref, prov)] = api.extensions(x.scope)
+        [(name, ref, prov)] = api.extensions(x)
         assert (name, ref, prov.rule) == ("ext", x.scope[0], "attached by user")
         assert len(logged(api, ExtensionAttached)) == 1
 
@@ -369,7 +368,7 @@ async def test_attachment_close_detaches_and_is_idempotent() -> None:
         a.close()
         assert a.extension is None
         assert not bound(api, x)
-        assert api.extensions(x.scope) == []
+        assert api.extensions(x) == []
         assert len(logged(api, ExtensionDetached)) == 1
 
 
@@ -380,7 +379,7 @@ async def test_attachment_goes_away_with_the_attacher() -> None:
         x = api.buffers.create("x1")
         session = api.child("pick-1")
         a = session.attach(ext, x)
-        assert api.extensions(x.scope)[0][2].rule == "attached by user:pick-1"
+        assert api.extensions(x)[0][2].rule == "attached by user:pick-1"
         session.close()
         assert a.extension is None and not bound(api, x)
 
@@ -401,7 +400,7 @@ async def test_attachment_goes_away_when_disabled_at_the_target() -> None:
     async with core(setup_with(ext), attach=False) as (api, _):
         x = api.buffers.create("x1")
         a = api.attach(ext, x)
-        await drained(api, lambda: api.values.set(setting(api, "ext.enabled"), False, at=x.scope[0]))
+        await drained(api, lambda: api.at(x).values.set(setting(api, "ext.enabled"), False))
         assert a.extension is None and not bound(api, x)
 
 
@@ -449,7 +448,7 @@ async def test_attach_failure_returns_a_closed_attachment() -> None:
         x = api.buffers.create("x1")
         a = api.attach(ext, x)
         assert a.extension is None
-        assert api.extensions(x.scope) == []
+        assert api.extensions(x) == []
 
 
 @async_test
@@ -464,7 +463,7 @@ async def test_attach_refuses_unregistered_twice_and_disabled() -> None:
         with pytest.raises(ValueError):
             api.attach(ext, x)
         y = api.buffers.create("y1")
-        api.values.set(setting(api, "ext.enabled"), False, at=y.scope[0])
+        api.at(y).values.set(setting(api, "ext.enabled"), False)
         with pytest.raises(ValueError):
             api.attach(ext, y)
 
@@ -510,9 +509,9 @@ async def test_configure_sets_user_values_by_field_name() -> None:
     ext, _ = extension()
     async with core(setup_with(ext), attach=False) as (api, _):
         api.configure(ext, level=3, enabled=False)
-        assert api.settings.get(setting(api, "ext.level"), GLOBAL) == 3
-        assert api.settings.get(setting(api, "ext.enabled"), GLOBAL) is False
-        assert api.settings.resolve(setting(api, "ext.level"), GLOBAL).provenance.source == "user"
+        assert api.settings.get(setting(api, "ext.level")) == 3
+        assert api.settings.get(setting(api, "ext.enabled")) is False
+        assert api.settings.resolve(setting(api, "ext.level")).provenance.source == "user"
 
 
 @async_test
@@ -523,7 +522,7 @@ async def test_configure_refuses_unknown_fields_and_bad_values_before_setting_an
             api.configure(ext, level=3, nope=1)
         with pytest.raises(ValueError):
             api.configure(ext, level=3, style=7)
-        assert api.settings.get(setting(api, "ext.level"), GLOBAL) == 0
+        assert api.settings.get(setting(api, "ext.level")) == 0
 
 
 @async_test
@@ -537,9 +536,12 @@ async def test_configure_an_unregistered_extension_raises() -> None:
 # --- Config field metadata and container validation --------------------------------------
 
 
-def keys_extension(**metadata: Any) -> type[Extension]:
+def keys_extension(read_at: ReadAt = "view", **metadata: Any) -> type[Extension]:
+    narrowed = read_at
+
     class Keys(Extension):
         name: ClassVar[str] = "keys-ext"
+        read_at: ClassVar[ReadAt] = narrowed
 
         @dataclass(frozen=True)
         class Config:
@@ -561,6 +563,36 @@ async def test_config_field_doc_becomes_the_setting_doc() -> None:
 
 
 @async_test
+async def test_config_fields_and_enabled_are_read_per_view_by_default() -> None:
+    ext = keys_extension()
+    async with core(setup_with(ext), attach=False) as (api, _):
+        for name in ("keys-ext.keys", "keys-ext.args", "keys-ext.enabled"):
+            assert setting(api, name).read_at == "view", name
+
+
+@async_test
+async def test_extension_read_at_narrows_where_its_config_and_enabled_are_read() -> None:
+    async with core(setup_with(keys_extension("global")), attach=False) as (api, _):
+        for name in ("keys-ext.keys", "keys-ext.args", "keys-ext.enabled"):
+            assert setting(api, name).read_at == "global", name
+
+
+@async_test
+async def test_a_workspace_policy_on_a_globally_read_extension_raises() -> None:
+    narrowed = keys_extension("global", workspace="always")
+    raised: list[type[BaseException]] = []
+
+    def setup(api: UserApi) -> None:
+        try:
+            api.register_extension(narrowed)
+        except Exception as e:
+            raised.append(type(e))
+
+    async with core(setup, attach=False):
+        assert raised == [ValueError]
+
+
+@async_test
 async def test_config_field_validate_checks_values() -> None:
     def no_c_g(value: Any) -> Any:
         if any("C-g" in k for keys in value.values() for k in keys):
@@ -579,7 +611,7 @@ async def test_container_fields_are_checked_and_frozen_from_their_hints() -> Non
     async with core(setup_with(ext), attach=False) as (api, _):
         keys, args, ratio = (setting(api, f"keys-ext.{f}") for f in ("keys", "args", "ratio"))
         api.values.set(keys, {"normal": {"dd": "kill"}})
-        value = api.settings.get(keys, GLOBAL)
+        value = api.settings.get(keys)
         assert value == {"normal": {"dd": "kill"}}
         with pytest.raises(TypeError):
             value["normal"]["x"] = "y"  # type: ignore[index]
@@ -588,11 +620,11 @@ async def test_container_fields_are_checked_and_frozen_from_their_hints() -> Non
         with pytest.raises(ValueError):
             api.values.set(keys, ["normal"])
         api.values.set(args, ["--hidden"])  # a TOML list
-        assert api.settings.get(args, GLOBAL) == ("--hidden",)
+        assert api.settings.get(args) == ("--hidden",)
         with pytest.raises(ValueError):
             api.values.set(args, "--hidden")
         api.values.set(ratio, 1)
-        assert api.settings.get(ratio, GLOBAL) == 1.0
+        assert api.settings.get(ratio) == 1.0
 
 
 @async_test

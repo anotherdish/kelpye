@@ -12,12 +12,13 @@ from typing import Annotated, Any
 import pytest
 
 from kelpye.implementations.core.params import command_params
-from kelpye.interfaces.config.scope import USER, Provenance
+from kelpye.interfaces.config.scope import GLOBAL, Provenance
 from kelpye.interfaces.plugins.agent import BUILTIN_TOOLS, MAX_READ_LINES, command_schema
 from kelpye.interfaces.runtime.agent import AgentToolCalled
-from kelpye.interfaces.runtime.command import Ask, CommandContext, CommandSpec, PendingArg
+from kelpye.interfaces.runtime.command import Ask, CommandContext, CommandSpec, PendingArg, command
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from kelpye.interfaces.ui.agent import AgentChannel, Peer, TextContent, ToolResult, check_schema
 from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import (
@@ -37,7 +38,7 @@ from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
 
 
 def spec(fn: Callable[..., Any]) -> CommandSpec:
-    return CommandSpec("t-cmd", "", fn, Provenance("user", USER), command_params(fn))
+    return CommandSpec("t-cmd", "", fn, Provenance("user", GLOBAL), command_params(fn))
 
 
 def injected(ctx: CommandContext, view: View, buffer: Buffer, name: str) -> None: ...
@@ -270,3 +271,60 @@ async def test_describe_command_keeps_arguments_whose_types_resolved_only_at_reg
         assert got["input_schema"]["properties"] == {"path": {"type": "string"}}
         ran = payload(await channel.call("agent-run-command", {"command": "t-local", "args": {"path": "p"}}))
         assert ran["outcome"] == "completed", ran
+
+
+# --- unavailable Commands ---------------------------------------------------------------
+
+MARKDOWN = BufferType("t-markdown", "Markdown", parent=TEXT)
+
+
+def with_markdown_commands(api: UserApi) -> None:
+    setup(api)
+    api.register_buffer_type(MARKDOWN)
+    register(api, command("t-md", applies_to=MARKDOWN)(lambda: None))
+    # Not allowed by TEST_PERMISSIONS, so running it would ask the user.
+    register(api, command("u-md", applies_to=MARKDOWN)(lambda: None))
+
+
+def listed(got: Any) -> set[str]:
+    return {c["name"] for c in got["commands"]}
+
+
+@async_test
+async def test_list_commands_hides_commands_unavailable_at_the_target_view() -> None:
+    async with core(with_markdown_commands) as (api, d):
+        channel = await attached(api, d)
+        v = client(api).view
+        assert "t-md" not in listed(payload(await channel.call("agent-list-commands", {"query": "t-"})))
+        md = client(api).layout.open(api.buffers.create("md", type=MARKDOWN), beside=v, focus=False)
+        got = payload(await channel.call("agent-list-commands", {"query": "t-", "view": md.id}))
+        assert "t-md" in listed(got)
+
+
+@async_test
+async def test_list_commands_with_unavailable_also_lists_hidden_commands_with_their_rule() -> None:
+    async with core(with_markdown_commands) as (api, d):
+        channel = await attached(api, d)
+        got = payload(await channel.call("agent-list-commands", {"query": "t-", "unavailable": True}))
+        by_name = {c["name"]: c for c in got["commands"]}
+        assert by_name["t-md"]["unavailable"]["rule"] == "applies-to"
+        assert by_name["t-add"]["unavailable"] is None
+
+
+@async_test
+async def test_describe_command_reports_why_a_command_is_unavailable() -> None:
+    async with core(with_markdown_commands) as (api, d):
+        channel = await attached(api, d)
+        got = payload(await channel.call("agent-describe-command", {"command": "t-md"}))
+        assert got["unavailable"]["rule"] == "applies-to"
+        assert got["unavailable"]["provenance"]["source"] == "user"
+        assert payload(await channel.call("agent-describe-command", {"command": "t-add"}))["unavailable"] is None
+
+
+@async_test
+async def test_run_command_of_an_unavailable_command_fails_naming_the_rule_without_asking() -> None:
+    async with core(with_markdown_commands) as (api, d):
+        channel = await attached(api, d)
+        got = payload(await channel.call("agent-run-command", {"command": "u-md"}))
+        assert got["outcome"] == "failed" and "applies-to" in str(got["error"])
+        assert client(api).prompt.active is None

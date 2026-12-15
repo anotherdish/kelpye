@@ -20,7 +20,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from kelpye_core_plugins.editing.implementations import text as _text
-from kelpye_core_plugins.editing.implementations.service import GLOBAL, INDENT_UNIT, PROMPT_HISTORY
+from kelpye_core_plugins.editing.implementations.service import INDENT_UNIT, PROMPT_HISTORY
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.plugins.editing import CannotMove, TextObject, Unit
@@ -80,7 +80,7 @@ def set_cursors(view: View, positions: Sequence[Position], *, anchors: Sequence[
 
 
 def tab_width(api: PluginApi, view: View) -> int:
-    return api.settings.get(core_settings.TAB_WIDTH, view.scope)
+    return api.settings.get(core_settings.TAB_WIDTH, view)
 
 
 def indent_of(line: str) -> str:
@@ -150,7 +150,7 @@ def register(api: PluginApi, service: EditingService) -> None:
     @command("insert-tab", label="insert tab")
     def insert_tab(view: View) -> None:
         """Insert one indentation unit (``editing.indent_unit``) at every cursor."""
-        unit = api.settings.get(INDENT_UNIT, view.scope)
+        unit = api.settings.get(INDENT_UNIT, view)
         apply_and_place(view, [TextEdit(s.range, unit) for s in view.selections.selections])
 
     @command("open-line", label="open line")
@@ -234,7 +234,7 @@ def register(api: PluginApi, service: EditingService) -> None:
     def shift_lines(view: View, by: int, ranges: list[Range] | None = None) -> None:
         """Indent (``by`` > 0) or dedent the lines each range touches by ``by`` indentation units."""
         text = view.buffer.text
-        unit = api.settings.get(INDENT_UNIT, view.scope)
+        unit = api.settings.get(INDENT_UNIT, view)
         rs = ranges if ranges is not None else [s.range for s in view.selections.selections]
         lines: set[int] = set()
         for r in rs:
@@ -520,9 +520,9 @@ def register(api: PluginApi, service: EditingService) -> None:
 
     @command("close-other-views", label="close other views")
     def close_other_views(ctx: CommandContext) -> None:
-        """Close every other View in the tree."""
+        """Close every other View in the tree, except dedicated ones (``ui.dedicated``), such as a tab bar."""
         for v in list(ctx.layout.views()):
-            if v is not ctx.view:
+            if v is not ctx.view and not api.settings.get(core_settings.DEDICATED, v):
                 ctx.layout.close(v)
 
     @command("focus-view", label="focus view")
@@ -596,7 +596,7 @@ def register(api: PluginApi, service: EditingService) -> None:
                 if value in entries:
                     entries.remove(value)
                 entries.append(value)
-                del entries[: max(len(entries) - api.settings.get(PROMPT_HISTORY, GLOBAL), 0)]
+                del entries[: max(len(entries) - api.settings.get(PROMPT_HISTORY), 0)]
                 if len(history) > 50:
                     history.pop(next(iter(history)))
         browsing.pop(active.label, None)

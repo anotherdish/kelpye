@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT, USER, Provenance
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Provenance, directory
 from kelpye.interfaces.config.settings import Setting
 from pathlib import PurePosixPath
 
@@ -36,7 +36,6 @@ from kelpye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
 from kelpye.interfaces.ui.view import ViewId
 from tests.unit.interfaces.harness import async_test, core, logged, register
 
-GLOBAL = (USER, DEFAULT)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -91,16 +90,23 @@ def plugin(plugin_name: str, activate: Callable[[PluginApi], None]) -> type[Plug
 async def test_user_api_is_the_user_owner_at_user_scope() -> None:
     async with core(attach=False) as (api, _):
         assert api.owner == "user"
-        assert api.scope == USER
+        assert api.scope == GLOBAL
 
 
 @async_test
 async def test_at_is_same_owner_at_another_scope() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
-        r = api.at(b.scope[0])
+        r = api.at(b)
         assert r.owner == "user"
         assert r.scope == b.scope[0]
+        assert api.at(b.scope[0]).scope == b.scope[0]  # a ScopeRef names the same Scope
+
+
+@async_test
+async def test_at_a_location_is_that_directorys_scope() -> None:
+    async with core(attach=False) as (api, _):
+        assert api.at(Location(LOCAL, PurePosixPath("/a/b"))).scope == directory(LOCAL, "/a/b")
 
 
 @async_test
@@ -114,32 +120,33 @@ async def test_at_target_that_isnt_open_raises() -> None:
 
 
 @async_test
-async def test_at_a_configured_host_works_before_it_connects() -> None:
-    from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
+async def test_at_a_host_root_works_before_it_connects() -> None:
+    from pathlib import PurePosixPath
 
-    setting: Setting[int] = Setting("t.per-host", int, 1, "a per-Host value")
-    host = ScopeRef(ScopeKind.HOST, LOCAL)
+    from kelpye.interfaces.config.scope import directory
+    from kelpye.interfaces.hosts.location import HostId, Location
+
+    setting: Setting[int] = Setting("t.per-host", int, 1, "a per-Host value", read_at="buffer")
+    here = Location(LOCAL, PurePosixPath("/x"))
 
     def setup(api: UserApi) -> None:  # runs before anything has connected the local Host
         api.declare_setting(setting)
-        api.at(host).values.set(setting, 2)
+        api.at(directory(LOCAL)).values.set(setting, 2)
+        api.at(directory(HostId("t-unconfigured"))).values.set(setting, 3)  # directory Scopes are always open
 
     async with core(setup, attach=False) as (api, _):
-        assert api.settings.get(setting, (host, USER, DEFAULT)) == 2
+        assert api.settings.get(setting, here) == 2
         await api.host(LOCAL)
-        assert api.settings.get(setting, (host, USER, DEFAULT)) == 2
-        with pytest.raises(ValueError):
-            api.at(ScopeRef(ScopeKind.HOST, "t-unconfigured"))  # type: ignore[arg-type]
+        assert api.settings.get(setting, here) == 2
 
 
 @async_test
 async def test_at_registrations_go_away_when_target_closes() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
-        path = b.scope
-        api.at(path[0]).keymap.bind(KeyBind("C-c a", "t-a"))
+        api.at(b).keymap.bind(KeyBind("C-c a", "t-a"))
         api.buffers.close(b)
-        assert isinstance(api.keys.resolve(parse_keys("C-c a"), path), Unbound)
+        assert isinstance(api.keys.resolve(parse_keys("C-c a"), b), Unbound)
 
 
 # --- events --------------------------------------------------------------------------
@@ -150,7 +157,7 @@ async def test_subscribe_receives_events_in_scope_only() -> None:
     async with core(attach=False) as (api, _):
         b1, b2 = api.buffers.create("b1"), api.buffers.create("b2")
         heard: list[BufferId] = []
-        api.at(b1.scope[0]).subscribe(Poke, lambda r: heard.append(r.event.buffer))
+        api.at(b1).subscribe(Poke, lambda r: heard.append(r.event.buffer))
 
         def emit_both() -> None:
             api.emit(Poke(scope=b2.scope, buffer=b2.id))
@@ -177,7 +184,7 @@ async def test_cancelled_subscription_hears_nothing() -> None:
         sub = api.subscribe(Ping, lambda r: heard.append(r.event))
         sub.cancel()
         sub.cancel()
-        await drained(api, lambda: api.emit(Ping(scope=GLOBAL)))
+        await drained(api, lambda: api.emit(Ping(scope=GLOBAL_PATH)))
         assert heard == []
 
 
@@ -188,7 +195,7 @@ async def test_emit_never_runs_callbacks_inline() -> None:
         api.subscribe(Ping, lambda r: heard.append(r.event))
 
         def emit_and_look() -> int:
-            api.emit(Ping(scope=GLOBAL))
+            api.emit(Ping(scope=GLOBAL_PATH))
             return len(heard)
 
         assert await drained(api, emit_and_look) == 0
@@ -198,7 +205,7 @@ async def test_emit_never_runs_callbacks_inline() -> None:
 @async_test
 async def test_emit_source_is_owner_and_cause_is_running_command() -> None:
     async with core(attach=False) as (api, _):
-        await drained(api, lambda: api.emit(Ping(scope=GLOBAL, n=7)))
+        await drained(api, lambda: api.emit(Ping(scope=GLOBAL_PATH, n=7)))
         [ping] = [r for r in logged(api, Ping) if r.event.n == 7]
         assert ping.source == "user"
         invoked = api.events.get(ping.cause)  # type: ignore[arg-type]
@@ -213,11 +220,11 @@ class FakeSaved(BufferSaved):
 
 
 CORE_FACTS: list[Event] = [
-    BufferSaved(scope=GLOBAL, buffer=BufferId("b"), location=X),
-    FakeSaved(scope=GLOBAL, buffer=BufferId("b"), location=X),
-    CommandCompleted(scope=GLOBAL, command="save", invocation=EventId(1)),
-    ViewFocused(scope=GLOBAL, view=ViewId("v")),
-    SettingChanged(scope=GLOBAL, setting=Setting("t.x", int, 0, ""), at=USER),
+    BufferSaved(scope=GLOBAL_PATH, buffer=BufferId("b"), location=X),
+    FakeSaved(scope=GLOBAL_PATH, buffer=BufferId("b"), location=X),
+    CommandCompleted(scope=GLOBAL_PATH, command="save", invocation=EventId(1)),
+    ViewFocused(scope=GLOBAL_PATH, view=ViewId("v")),
+    SettingChanged(scope=GLOBAL_PATH, setting=Setting("t.x", int, 0, "", read_at="global"), at=GLOBAL),
 ]
 
 
@@ -240,9 +247,11 @@ async def test_service_closest_provider_wins() -> None:
         b = api.buffers.create("b")
         everywhere, here = Hello("everywhere"), Hello("here")
         api.provide(KEY, everywhere)
-        api.at(b.scope[0]).provide(KEY, here)
+        api.at(b).provide(KEY, here)
         assert api.service(KEY) is everywhere
-        assert api.service(KEY, b.scope) is here
+        assert api.service(KEY, b) is here
+        assert api.at(b).service(KEY) is everywhere  # None is GLOBAL, whatever the Registrar's Scope
+        assert api.at(b).provider(KEY) == api.provider(KEY, None)
 
 
 @async_test
@@ -270,8 +279,8 @@ async def test_provider_reports_provenance() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
         api.provide(KEY, Hello("x"))
-        assert api.provider(KEY) == Provenance("user", USER)
-        assert api.provider(KEY, b.scope) == Provenance("user", USER)
+        assert api.provider(KEY) == Provenance("user", GLOBAL)
+        assert api.provider(KEY, b) == Provenance("user", GLOBAL)
 
 
 class Concrete:
@@ -338,7 +347,7 @@ async def test_any_plugin_may_provide_a_shared_interface() -> None:
     async with core(lambda api: api.enable(p), attach=False) as (api, _):
         api.provide(Greeter, Hello("user"))
         assert api.service(Greeter).greet() == "user"
-        assert api.provider(Greeter) == Provenance("user", USER)
+        assert api.provider(Greeter) == Provenance("user", GLOBAL)
 
 
 @pytest.mark.security
@@ -352,7 +361,7 @@ async def test_service_call_runs_as_caller() -> None:
 
         def greet(self) -> str:
             made["b"] = self.papi.buffers.create("made")
-            self.papi.emit(Ping(scope=GLOBAL, n=42))
+            self.papi.emit(Ping(scope=GLOBAL_PATH, n=42))
             return "hi"
 
     p = plugin("p", lambda papi: papi.provide(Greeter, Impl(papi)))
@@ -380,7 +389,7 @@ async def test_buffers_created_in_a_callback_are_owned_by_the_subscriber() -> No
     made: list[Buffer] = []
     p = plugin("p", lambda papi: papi.subscribe(Ping, lambda r: made.append(papi.buffers.create("x"))))
     async with core(lambda api: api.enable(p), attach=False) as (api, _):
-        await drained(api, lambda: api.emit(Ping(scope=GLOBAL)))
+        await drained(api, lambda: api.emit(Ping(scope=GLOBAL_PATH)))
         assert [b.owner for b in made] == ["p"]
         api.disable(p)
         assert api.buffers.get(made[0].id) is None
@@ -428,7 +437,7 @@ async def test_callback_record_is_an_event_record() -> None:
     async with core(attach=False) as (api, _):
         got: list[EventRecord[Ping]] = []
         api.subscribe(Ping, got.append)
-        await drained(api, lambda: api.emit(Ping(scope=GLOBAL, n=1)))
+        await drained(api, lambda: api.emit(Ping(scope=GLOBAL_PATH, n=1)))
         [rec] = got
-        assert rec.event == Ping(scope=GLOBAL, n=1)
+        assert rec.event == Ping(scope=GLOBAL_PATH, n=1)
         assert api.events.get(rec.id) == rec

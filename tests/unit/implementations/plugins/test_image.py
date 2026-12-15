@@ -48,5 +48,5 @@ async def test_an_agent_sees_and_passes_show_image_arguments() -> None:
         state = payload(await channel.call("agent-get-state", {}))
         assert "Agent Session" not in (state["clients"][0].get("echo") or "")
         image = next(v for v in api.clients()[0].layout.floats() if v.buffer.name == "*image: t.png*")
-        q = api.keys.resolve(parse_keys("q"), image.scope, image.key_state)
+        q = api.keys.resolve(parse_keys("q"), image, image.key_state)
         assert isinstance(q, Bound) and (q.command, q.scope) == ("close-view", SPECIAL.scope)

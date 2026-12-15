@@ -18,6 +18,8 @@
 - Use type hinting and static analysis tools to ensure code quality and maintainability. This will help catch potential issues early in the development process and improve overall code readability. Use the pyrefly type checker to validate type safety during development
 - Whenerver possible, make tests async/parallelizable
 - When building features for agents that have reasonable security tradeoffs between functionality and security implications, we should default to creating a scope which governs the behavior, and have the default agent scope setting be some middle ground between permissive and secure 
+- As we go along and build new features, we have an opporutnity to refine/simplify/clarify existing logic and abstration, performing "opportunistic refinement" on code paths we encounter. Try to evauate the interfaces and abstractions met with code we interact with, and make improvements and refactors to better align with the direction the codebase needs. We dont need to catch everything in each pass, but should aim to improve a few things (if possible) with each pass. DO NOT OVER OPTIMIZE, since we dont need to fix everything we see. Be selective with the optimizations you plan to make, using a 80/20 optimization strategy 
+
 ## Models
 
 - Use opus 5.5 for subagents 

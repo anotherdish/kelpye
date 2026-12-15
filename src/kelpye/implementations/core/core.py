@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from kelpye.implementations.core import builtins
-from kelpye.implementations.core.agent_scopes import AgentScopesImpl
+from kelpye.implementations.core.agent_permissions import AgentPermissionsImpl
 from kelpye.implementations.core.agents import AgentManager, AgentSession
 from kelpye.implementations.core.browser_asks import BrowserAsks
 from kelpye.implementations.core.buffer_types import BufferTypesImpl
@@ -47,7 +47,6 @@ from kelpye.implementations.core.settings import SettingsStore
 from kelpye.implementations.core.tunnels import TunnelManager
 from kelpye.implementations.core.workspaces import WorkspacesImpl
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.runtime.events import Event, EventId, PromptChanged
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import AgentHello, AgentRefused, Peer
@@ -56,7 +55,6 @@ from kelpye.interfaces.ui.embed import EmbedKind
 
 log = logging.getLogger("kelpye.core")
 
-GLOBAL = (USER, DEFAULT)
 EVENT_LOG_SIZE = 10_000
 
 
@@ -84,7 +82,7 @@ class Core:
         self.scopes = ScopeTargets(lambda name: self.buffer_types.lineage(name))
         self.settings = SettingsStore(self)
         self.tracer = OtelTracer(
-            max_spans=lambda: self.settings.get(core_settings.PROFILE_MAX_SPANS, GLOBAL),
+            max_spans=lambda: self.settings.get(core_settings.PROFILE_MAX_SPANS),
             running_owner=actor_name,
             # Any Client's secret Prompt: the wire's spans aren't tied to one Client's input.
             suppressed=lambda: secret_input.get() or self.clients.secret_active(),
@@ -100,7 +98,7 @@ class Core:
             on_dropped=self._dropped,
         )
         self.agents = AgentManager(self)
-        self.agent_scopes = AgentScopesImpl(self)
+        self.agent_permissions = AgentPermissionsImpl(self)
         self.services = Services(self)
         self.commands = CommandRegistry(self)
         self.keys = KeyRegistry(self)

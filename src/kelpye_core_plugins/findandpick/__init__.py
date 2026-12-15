@@ -9,8 +9,8 @@ by registering it. ``TAB`` marks, ``C-q`` exports the results to a Buffer
 filters them again, ``C-v`` / ``C-s`` open in a split, ``C-u`` / ``C-d``
 scroll the preview, and ``findandpick picker=resume`` reopens the last
 picker as it was. An agent running it unattended gets the ranked entries.
-``findandpick picker=agent-scopes`` lists every Agent Scope with how
-``agent.scopes`` decides it and which sessions hold it, and revokes.
+``findandpick picker=agent-permissions`` lists every Agent Permission with how
+``agent.permissions`` decides it and which sessions hold it, and revokes.
 
 Searching runs ``rg`` on the Buffer's Host (never through a shell), else
 ``git ls-files`` in a trusted Workspace, else a walk in Python; see
@@ -26,7 +26,7 @@ from kelpye_core_plugins.completion import CompletionPlugin
 from kelpye_core_plugins.findandpick.implementations.export import ExportKeys
 from kelpye_core_plugins.findandpick.implementations.pickers import (
     PICKERS,
-    AgentScopesPicker,
+    AgentPermissionsPicker,
     BuffersPicker,
     CommandsPicker,
     FilesPicker,
@@ -57,7 +57,7 @@ class FindAndPickPlugin(Plugin):
 
 
 __all__ = [
-    "AgentScopesPicker",
+    "AgentPermissionsPicker",
     "BuffersPicker",
     "CommandsPicker",
     "ExportKeys",

@@ -257,3 +257,8 @@ def test_prop_parse_uri_roundtrip(loc: Location) -> None:
 def test_prop_uri_is_canonical(loc: Location) -> None:
     uri = loc.uri()
     assert Location.parse(uri).uri() == uri
+
+
+def test_parent_is_the_containing_directory_and_root_is_its_own() -> None:
+    assert Location.parse("devbox:/a/b").parent == Location.parse("devbox:/a")
+    assert Location.parse("/").parent == Location.parse("/")

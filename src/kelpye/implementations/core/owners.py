@@ -47,7 +47,7 @@ class Owner:
         self.plugin = plugin if plugin is not None else name
         self.parent = parent
         self.label = label if label is not None else (parent.label if parent is not None else None)
-        # An Agent Session (ADR 0009), or a descendant of one: kept out of the configuration.
+        # An Agent Session, or a descendant of one: kept out of the Configuration.
         self.agent_session = agent_session or (parent is not None and parent.agent_session)
         self.closed = False
         self._children: dict[object, Owner] = {}
@@ -211,7 +211,7 @@ def is_unattended() -> bool:
 
 def in_command() -> bool:
     """Whether a Command function is running: a run started now is nested
-    in it (Agent Scopes check only an agent's runs that aren't, or are chosen)."""
+    in it (Agent Permissions check only an agent's runs that aren't, or are chosen)."""
     return _in_command.get()
 
 
@@ -226,9 +226,9 @@ def command_function() -> Generator[None]:
 
 
 def check_configuration_write(what: str) -> None:
-    """The configuration layer's one check (ADR 0009): raises
+    """The Configuration layer's one check: raises
     ConfigurationRefused when the actor is an Agent Session or acts for
-    one, whatever its Agent Scopes allow (runtime/agent.py).
+    one, whatever its Agent Permissions allow (runtime/agent.py).
     """
     a = actor()
     if a is not None and a.agent_session:

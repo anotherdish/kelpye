@@ -24,7 +24,7 @@ SHOW: Setting[bool] = Setting(
     "completion.show", bool, True,
     "Whether the candidate list appears under a prompt. A Plugin that draws its own list, such as "
     "findandpick, sets it to False at the prompt View while it is up.",
-    workspace="always")
+    read_at="view", workspace="always")
 
 
 def render(labels: Sequence[str], details: Sequence[str], selected: int | None,
@@ -83,7 +83,7 @@ class CompletionPlugin(Plugin):
             prompt_view = api.view(r.event.view)
             client = api.client_for(prompt_view) if prompt_view is not None else None
             active = client.prompt.active if client is not None else None
-            if active is None or not active.candidates or not api.settings.get(SHOW, active.view.scope):
+            if active is None or not active.candidates or not api.settings.get(SHOW, active.view):
                 close()
                 return
             labels = [c.label for c in active.candidates]

@@ -1,4 +1,4 @@
-"""Interface contract for Spans and the Profile (ADR 0012, runtime/trace.py).
+"""Interface contract for Spans and the Profile (runtime/trace.py).
 
 Each test starts a core with ``start_core(init=...)`` and observes it only
 through ``api.profile``, so any conforming implementation passes.
@@ -230,11 +230,11 @@ def test_each_subscription_gets_a_delivery_span_owned_by_its_subscriber() -> Non
 
 async def _emit_ping(api: UserApi, n: int = 1) -> None:
     """Emit from a command, so delivery happens in the normal drain."""
-    from kelpye.interfaces.config.scope import DEFAULT, USER
+    from kelpye.interfaces.config.scope import GLOBAL_PATH
 
     @command(f"t-ping-{n}")
     def fn() -> None:
-        api.emit(Ping(scope=(USER, DEFAULT), n=n))
+        api.emit(Ping(scope=GLOBAL_PATH, n=n))
 
     api.register_command(fn)
     await api.commands.run(f"t-ping-{n}")
@@ -242,12 +242,12 @@ async def _emit_ping(api: UserApi, n: int = 1) -> None:
 
 def test_delivery_spans_follow_causes() -> None:
     async def go() -> None:
-        from kelpye.interfaces.config.scope import DEFAULT, USER
+        from kelpye.interfaces.config.scope import GLOBAL_PATH
 
         pong_cause: list[int | None] = []
 
         def setup(api: UserApi) -> None:
-            api.subscribe(Ping, lambda rec: api.emit(Pong(scope=(USER, DEFAULT), n=rec.event.n)))
+            api.subscribe(Ping, lambda rec: api.emit(Pong(scope=GLOBAL_PATH, n=rec.event.n)))
             api.subscribe(Pong, lambda rec: pong_cause.append(rec.cause))
 
         async with core(setup) as (api, _):

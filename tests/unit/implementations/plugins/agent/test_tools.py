@@ -86,7 +86,8 @@ async def test_get_state_describes_clients_views_buffers_targets_and_its_own_pee
         got = payload(await channel.call("agent-get-state", {"view": v.id}))
         assert got["view"] == v.id and got["client"] == got["clients"][0]["id"]
         c = got["clients"][0]
-        assert c["active"] is True and c["focus"] == v.id and c["layout"] == {"view": v.id}
+        assert c["active"] is True and c["focus"] == v.id
+        assert c["layout"]["mode"] == "split-v" and c["layout"]["children"][-1] == {"view": v.id}  # under the bufferline
         shown = next(x for x in c["views"] if x["id"] == v.id)
         assert shown["buffer"] == b.id and shown["selections"]["selections"] == [{"anchor": [1, 1], "head": [1, 1]}]
         assert {"id": b.id, "name": "t-state", "location": None, "type": "text", "modified": False, "read_only": False,
@@ -160,7 +161,7 @@ async def test_list_and_describe_commands() -> None:
         assert spec is not None
         assert got["input_schema"] == command_schema(spec) and got["doc"].endswith("Second paragraph.")
         assert got["keys"] == ["C-c a"] and got["provenance"]["source"] == "user"
-        assert got["scope"] == {"policy": "allow", "key": "t-*", "file": "init.py"}
+        assert got["permission"] == {"policy": "allow", "key": "t-*", "file": "init.py"}
         assert "no command" in error(await channel.call("agent-describe-command", {"command": "t-none"}))
 
 

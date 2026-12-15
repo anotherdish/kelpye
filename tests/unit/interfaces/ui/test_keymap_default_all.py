@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from kelpye.interfaces.config.scope import USER
+from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.ui.client import Mouse, MouseKind, TextInput
 from kelpye.interfaces.ui.keymap import KeyBind, KeyPrefix, KeyState, parse_keys
 from tests.unit.interfaces.harness import async_test, core, view
@@ -45,7 +45,7 @@ async def test_a_text_default_still_takes_only_printable_keys():
         view(api).set_key_state(TERM)
         await d.press("C-x a")
         assert [r.text for r in runs] == ["a"]
-        [info] = [i for i in api.keys.keymaps(USER) if i.state == TERM]
+        [info] = [i for i in api.keys.keymaps(GLOBAL) if i.state == TERM]
         assert info.default_keys == "text"
 
 
@@ -101,13 +101,13 @@ async def test_a_transient_keymap_goes_before_an_all_default():
 @async_test
 async def test_an_all_default_shadows_later_layers_but_not_earlier_ones():
     # Layers (KeyResolver.resolve): each Scope's Key State Keymaps, then its
-    # stateless ones, so (USER, TERM) comes after VIEW and before USER.
+    # stateless ones, so (GLOBAL, TERM) comes after VIEW and before GLOBAL.
     async with core() as (api, d):
         runs = recorder(api, "t-input")
         execute = recorder(api, "t-execute")
         view_x = recorder(api, "t-view-x")
         v = view(api)
-        api.keymap.bind(KeyBind("M-x", "t-execute"), KeyBind("C-c a", "t-execute"))  # USER, a later layer
+        api.keymap.bind(KeyBind("M-x", "t-execute"), KeyBind("C-c a", "t-execute"))  # GLOBAL, a later layer
         api.state_keymap(TERM).set_default("t-input", keys="all")
         at_view(api, v).keymap.bind(KeyBind("C-x", "t-view-x"))  # VIEW, an earlier layer
         v.set_key_state(TERM)
@@ -132,15 +132,15 @@ async def test_describe_hides_what_an_all_default_shadows():
         desc = client(api).keyboard.describe()
         assert desc.default is not None and desc.default.command == "t-input"
         assert {c.chord for c in desc.choices} == {parse_keys("C-\\")[0]}
-        assert list(api.keys.where_is("t-execute", v.scope, TERM)) == []
-        assert [b.command for b in api.keys.bindings(parse_keys("M-x"), v.scope, TERM)] == ["t-execute"]
+        assert list(api.keys.where_is("t-execute", v, TERM)) == []
+        assert [b.command for b in api.keys.bindings(parse_keys("M-x"), v, TERM)] == ["t-execute"]
 
 
 @async_test
 async def test_keymap_info_reports_an_all_default():
     async with core() as (api, _):
         api.state_keymap(TERM).set_default("t-input", keys="all")
-        [info] = [i for i in api.keys.keymaps(USER) if i.state == TERM]
+        [info] = [i for i in api.keys.keymaps(GLOBAL) if i.state == TERM]
         assert (info.default, info.default_keys) == ("t-input", "all")
 
 
@@ -152,4 +152,4 @@ async def test_a_stateless_keymap_can_not_take_every_key():
             api.keymap.set_default("t-input", keys="all")
         with pytest.raises(ValueError):
             at_view(api, view(api)).keymap.set_default("t-input", keys="all")
-        assert all(i.default_keys == "text" for i in api.keys.keymaps(USER))
+        assert all(i.default_keys == "text" for i in api.keys.keymaps(GLOBAL))

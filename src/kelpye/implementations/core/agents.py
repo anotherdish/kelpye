@@ -1,14 +1,14 @@
 """Agent Sessions (runtime/agent.py, ui/agent.py): attach, each session's
 channel, tool dispatch, Event Feed and Agent Log, the indicator every
-Client shows while a session is attached, and the core's Agent Scope asks.
+Client shows while a session is attached, and the core's Agent Permission asks.
 
 A session is the core's sub-owner ``core:agent-<n>``, so it survives a
 Reload, and everything it creates closes with it. A tool call runs in its
 own task, in a fresh context, acting as the session: the Plugin that
 registered the tool can unload meanwhile without cancelling it, and the
 call's Events and Command runs carry the session as ``source`` and its
-``AgentToolCalled`` as Cause. Before it runs, its Scope is checked
-(``agent_scopes.AgentScopesImpl.check``); an ask waits inside the call.
+``AgentToolCalled`` as Cause. Before it runs, its Permission is checked
+(``agent_permissions.AgentPermissionsImpl.check``); an ask waits inside the call.
 """
 
 from __future__ import annotations
@@ -27,12 +27,12 @@ from itertools import count
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Literal
 
-from kelpye.implementations.core.agent_scopes import Answer, Use, shown_args, tool_consequence
+from kelpye.implementations.core.agent_permissions import Answer, Use, shown_args, tool_consequence
 from kelpye.implementations.core.builtins import RELOAD_CONFIG
 from kelpye.implementations.core.owners import Owner, acting, run_as
 from kelpye.implementations.core.registrar import PluginApiImpl, RegistrarImpl
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import DEFAULT, USER, Provenance
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Provenance
 from kelpye.interfaces.runtime import agent as runtime_agent
 from kelpye.interfaces.runtime.agent import (
     LOG_ENTRY_BYTES,
@@ -44,7 +44,7 @@ from kelpye.interfaces.runtime.agent import (
     FeedPage,
     ToolContext,
 )
-from kelpye.interfaces.runtime.agent_scopes import ATTACH, ScopeDenied, ScopeInfo
+from kelpye.interfaces.runtime.agent_permissions import ATTACH, PermissionDenied, PermissionInfo
 from kelpye.interfaces.runtime.events import (
     BufferClosed,
     CommandInvoked,
@@ -81,7 +81,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("kelpye.agents")
 
-GLOBAL = (USER, DEFAULT)
 APPROVAL_DELAY = 1.0
 """Seconds after the attach prompt appears or changes during which accepting it does nothing."""
 MAX_FACT_CHARS = 200
@@ -92,7 +91,7 @@ MAX_SHOWN_FILES = 20
 SESSION = "for this session"
 
 _allowed: ContextVar[list[str] | None] = ContextVar("kelpye.agent_allowed", default=None)
-"""The allowed Scope checks of the tool call running now, for its Agent Log entry."""
+"""The allowed Permission checks of the tool call running now, for its Agent Log entry."""
 
 
 def error(message: str) -> ToolResult:
@@ -130,7 +129,7 @@ class EventFeedImpl:
         if isinstance(event, CommandInvoked) and event.keys:
             record = EventRecord(record.id, replace(event, keys=()), record.cause, record.source)
         self._records.append(record)
-        size = self._core.settings.get(core_settings.AGENT_FEED_SIZE, GLOBAL)
+        size = self._core.settings.get(core_settings.AGENT_FEED_SIZE)
         while len(self._records) > size:
             self._gone.append(self._records.popleft().id)
             self._gone_total += 1
@@ -234,13 +233,13 @@ class AgentLog:
             shown = repr(type(args).__name__)
         stamp = time.strftime("%H:%M:%S")
         body = "\n".join(f"  {line}" for line in _describe(result).splitlines() or [""])
-        scopes = f"  scopes: {_cut(', '.join(allowed))}\n" if allowed else ""
-        entry = f"[{stamp}] {tool} {_cut(shown)} ({seconds * 1000:.0f} ms)\n{scopes}{body}\n"
+        permissions = f"  permissions: {_cut(', '.join(allowed))}\n" if allowed else ""
+        entry = f"[{stamp}] {tool} {_cut(shown)} ({seconds * 1000:.0f} ms)\n{permissions}{body}\n"
         self.open().append_text(entry)
 
-    def scope(self, scope: str, policy: str, outcome: str) -> None:
-        """One prompt or deny decision of an Agent Scope."""
-        self.open().append_text(f"[{time.strftime('%H:%M:%S')}] scope {scope}: {policy}, {_cut(outcome)}\n")
+    def permission(self, permission: str, policy: str, outcome: str) -> None:
+        """One prompt or deny decision of an Agent Permission."""
+        self.open().append_text(f"[{time.strftime('%H:%M:%S')}] permission {permission}: {policy}, {_cut(outcome)}\n")
 
 
 # --- one session ---------------------------------------------------------------------------
@@ -330,7 +329,7 @@ class AgentSession:
         self.feed.close()
         self.owner.close()
         self._manager.ended(self)
-        self._core.publish(AgentDetached(scope=GLOBAL, session=self.owner.name, reason=reason), source=self.owner.name)
+        self._core.publish(AgentDetached(scope=GLOBAL_PATH, session=self.owner.name, reason=reason), source=self.owner.name)
         if reason != "disconnected":
             message = "stopped by the user" if reason == "stopped" else "kelpye exited"
             self._updates.put_nowait(Exit(message))
@@ -383,17 +382,17 @@ class AgentSession:
         except ValueError as e:
             return error(str(e))
         core = self._core
-        use = Use(ScopeInfo(cls.name, tool_consequence(cls), "tool", Provenance(plugin.name, USER)), registration,
+        use = Use(PermissionInfo(cls.name, tool_consequence(cls), "tool", Provenance(plugin.name, GLOBAL)), registration,
                   lambda: self._manager.registration(cls.name), given)
         try:
-            await core.agent_scopes.check(self.owner, use, client=client or core.clients.active(), unattended=False)
-        except ScopeDenied as e:
+            await core.agent_permissions.check(self.owner, use, client=client or core.clients.active(), unattended=False)
+        except PermissionDenied as e:
             return error(str(e))
         with acting(self.owner):
             cause = core.publish(AgentToolCalled(
-                scope=GLOBAL, session=self.owner.name, tool=tool,
+                scope=GLOBAL_PATH, session=self.owner.name, tool=tool,
                 client=client.id if client is not None else None, view=view.id if view is not None else None))
-            ctx = ToolContext(PluginApiImpl(core, plugin, USER), self.info, cause or EventId(0), self.feed,
+            ctx = ToolContext(PluginApiImpl(core, plugin, GLOBAL), self.info, cause or EventId(0), self.feed,
                               client.context if client is not None else None, view)
             try:
                 with core.bus.handling(cause) if cause is not None else nullcontext(), \
@@ -427,7 +426,8 @@ class AgentSession:
             view = client.layout.active
         elif view.client is not client:
             raise ValueError(f"View {view.id} isn't in Client {client.id}")
-        elif self._core.settings.get(core_settings.AGENT_FOCUS, view.scope) == "follow" and view is not client.layout.active:
+        elif (self._core.settings.get(core_settings.AGENT_FOCUS) == "follow" and view is not client.layout.active
+              and view.focusable):  # follow never focuses an unfocusable View
             client.layout.focus(view)
         return client, view
 
@@ -437,7 +437,7 @@ class AgentSession:
 
 class AgentManager:
     """The core's Agent Sessions: attach, the tool list, the Feeds, the
-    indicator, and asking the user about Agent Scopes."""
+    indicator, and asking the user about Agent Permissions."""
 
     def __init__(self, core: Core) -> None:
         self.core = core
@@ -448,7 +448,7 @@ class AgentManager:
         self._withdrawn: set[object] = set()
         self._logs: list[AgentLog] = []  # of every session, ended ones too, while their Buffer is open
         self._indicator: BufferImpl | None = None
-        at = RegistrarImpl(core, core.owner, USER)
+        at = RegistrarImpl(core, core.owner, GLOBAL)
         at.subscribe(ViewClosed, lambda r: self._repair())
         at.subscribe(BufferClosed, lambda r: self._repair())
 
@@ -457,9 +457,9 @@ class AgentManager:
     def specs(self) -> list[ToolSpec]:
         """The advertised tools: enabled and not denied, in registration order."""
         out = []
-        scopes = self.core.agent_scopes
+        permissions = self.core.agent_permissions
         for cls, _, _ in self.core.extensions.agent_tools():
-            if scopes.decide(cls.name).policy == "deny":
+            if permissions.decide(cls.name).policy == "deny":
                 continue
             try:
                 out.append(runtime_agent.tool_spec(cls))
@@ -468,7 +468,7 @@ class AgentManager:
         return out
 
     def tool(self, name: str) -> tuple[type[AgentTool], Owner, object] | None:
-        """The enabled tool ``name``, denied or not: a denied call is refused by its Scope check."""
+        """The enabled tool ``name``, denied or not: a denied call is refused by its Permission check."""
         return next((t for t in self.core.extensions.agent_tools() if t[0].name == name), None)
 
     def registration(self, name: str) -> object | None:
@@ -486,21 +486,21 @@ class AgentManager:
 
     async def attach(self, hello: AgentHello, peer: Peer | None) -> AgentSession:
         """``Core.attach_agent``, once the protocol version matched: the
-        ``agent-attach`` Scope decides, asking yes or no under ``prompt``."""
+        ``agent-attach`` Permission decides, asking yes or no under ``prompt``."""
         if not self.specs():
-            raise AgentRefused("no Agent Tool is enabled and allowed by agent.scopes")
+            raise AgentRefused("no Agent Tool is enabled and allowed by agent.permissions")
         if len(self.sessions) >= ui_agent.MAX_SESSIONS:
             raise AgentRefused(f"{ui_agent.MAX_SESSIONS} Agent Sessions are already attached")
-        d = self.core.agent_scopes.decide(ATTACH.name)
-        attrs = {"kelpye.agent.scope": ATTACH.name, "kelpye.agent.policy": d.policy}
+        d = self.core.agent_permissions.decide(ATTACH.name)
+        attrs = {"kelpye.agent.permission": ATTACH.name, "kelpye.agent.policy": d.policy}
         if d.key is not None:
             attrs["kelpye.agent.key"] = d.key
         if d.provenance is not None and d.provenance.file is not None:
             attrs["kelpye.agent.file"] = d.provenance.file
-        with self.core.tracer.span("agent.scope", owner="core", event=None, **attrs) as span:
+        with self.core.tracer.span("agent.permission", owner="core", event=None, **attrs) as span:
             if d.policy == "deny":
                 span.set_core("kelpye.agent.answer", "none")
-                raise AgentRefused(f"agent.scopes denies {ATTACH.name}")
+                raise AgentRefused(f"agent.permissions denies {ATTACH.name}")
             if d.policy == "prompt":
                 allowed = await self._ask_attach(hello, peer)
                 span.set_core("kelpye.agent.answer", "once" if allowed else "no")
@@ -528,10 +528,10 @@ class AgentManager:
             self._attaching = False
         return answer == "yes"
 
-    # --- Agent Scope asks -------------------------------------------------------------
+    # --- Agent Permission asks -------------------------------------------------------------
 
-    async def ask_scope(self, client: ClientState, root: Owner, use: Use) -> Answer | None:
-        """Ask on ``client`` whether ``root`` may make this use of a Scope:
+    async def ask_permission(self, client: ClientState, root: Owner, use: Use) -> Answer | None:
+        """Ask on ``client`` whether ``root`` may make this use of a Permission:
         "no", "once" or "session" (C-g and ``ATTACH_SECONDS`` passing are
         "no"); None when a Reload withdrew the ask."""
         info = use.info
@@ -548,8 +548,8 @@ class AgentManager:
             lines += ["", "Config files changed since the last load:", *(shown or ["  none"])]
         lines += ["", "no: refuse this use. once: allow this one use, with these arguments.",
                   f"{SESSION}: allow {info.name} until the session ends or you revoke it",
-                  "(findandpick picker=agent-scopes).", "Type once or session to choose; RET answers."]
-        answer = await self._typed(client, "*agent scope*", "\n".join(lines) + "\n",
+                  "(findandpick picker=agent-permissions).", "Type once or session to choose; RET answers."]
+        answer = await self._typed(client, "*agent permission*", "\n".join(lines) + "\n",
                                    f"Allow {label} {info.name}? ", ("no", "once", SESSION))
         if answer is None:
             return None
@@ -594,27 +594,27 @@ class AgentManager:
             self._withdrawn.add(token)
             client.prompt.quit()  # the Client's active prompt is this ask
 
-    # --- Agent Scope records ----------------------------------------------------------
+    # --- Agent Permission records ----------------------------------------------------------
 
-    def log_scope(self, root: Owner, scope: str, policy: str, outcome: str) -> None:
+    def log_permission(self, root: Owner, permission: str, policy: str, outcome: str) -> None:
         """A prompt or deny decision, as an entry of the session's Agent Log."""
         session = self._session(root)
         if session is not None:
             try:
-                session.log.scope(scope, policy, outcome)
+                session.log.permission(permission, policy, outcome)
             except Exception:  # noqa: BLE001 - a failed log write mustn't change the decision
                 log.exception("writing the Agent Log of %s failed", session.label)
 
-    def note_allowed(self, root: Owner, scope: str, how: str) -> None:
+    def note_allowed(self, root: Owner, permission: str, how: str) -> None:
         """An allowed check, summarised in the entry of the tool call it is part of."""
         allowed = _allowed.get()
         if allowed is not None:
-            allowed.append(f"{scope} {how}")
+            allowed.append(f"{permission} {how}")
 
     def grants_changed(self, root: Owner) -> None:
         session = self._session(root)
         if session is not None:
-            session.info = replace(session.info, grants=self.core.agent_scopes.held(root))
+            session.info = replace(session.info, grants=self.core.agent_permissions.held(root))
         self._show_indicators()
 
     def _session(self, root: Owner) -> AgentSession | None:
@@ -632,7 +632,7 @@ class AgentManager:
         self._logs = [g for g in self._logs if g.buffer is not None]
         self._logs.append(session.log)
         session.log.open()
-        self.core.publish(AgentAttached(scope=GLOBAL, session=owner.name, label=label), source=owner.name)
+        self.core.publish(AgentAttached(scope=GLOBAL_PATH, session=owner.name, label=label), source=owner.name)
         self._show_indicators()
         return session
 
@@ -680,7 +680,7 @@ class AgentManager:
 
     def _show_indicators(self) -> None:
         """Every Client shows one core-owned float at its top-right corner
-        listing the attached sessions' labels, each followed by the Scopes
+        listing the attached sessions' labels, each followed by the Permissions
         it holds for the session; with none, it goes away."""
         core = self.core
         labels = [line for s in self.sessions for line in (s.label, *(f"  +{g}" for g in sorted(s.info.grants)))]
@@ -721,7 +721,7 @@ def _facts(hello: AgentHello, peer: Peer | None) -> str:
             lines.append(fact("parent pid", peer.parent_pid, "reported"))
         if peer.parent_command:
             lines.append(fact("parent command", " ".join(peer.parent_command), "reported"))
-    lines += ["", "If you allow it, the agent can use what agent.scopes allows; for anything",
+    lines += ["", "If you allow it, the agent can use what agent.permissions allows; for anything",
               "set to prompt it asks you first. It can never change kelpye's running configuration.",
               "Answer by typing: y RET or n RET."]
     return "\n".join(lines) + "\n"

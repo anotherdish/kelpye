@@ -8,12 +8,13 @@ nothing runs until it is enabled. Like any installed Plugin's package,
 
 from kelpye.interfaces.plugins.findandpick import Entry, FindContext, Picker, PickerConfig, Preview, keys_field
 from kelpye_core_plugins.agent import AgentPlugin
+from kelpye_core_plugins.bufferline import BufferlinePlugin
 from kelpye_core_plugins.completion import CompletionPlugin
 from kelpye_core_plugins.editing import EditingPlugin
 from kelpye_core_plugins.evil import EvilPlugin
 from kelpye_core_plugins.file_sync import FileSyncPlugin
 from kelpye_core_plugins.findandpick import (
-    AgentScopesPicker,
+    AgentPermissionsPicker,
     BuffersPicker,
     CommandsPicker,
     ExportKeys,
@@ -33,8 +34,9 @@ from kelpye_core_plugins.terminal import TerminalPlugin
 from kelpye_core_plugins.which_key import WhichKeyPlugin
 
 __all__ = [
-    "AgentScopesPicker",
+    "AgentPermissionsPicker",
     "AgentPlugin",
+    "BufferlinePlugin",
     "BuffersPicker",
     "CommandsPicker",
     "CompletionPlugin",

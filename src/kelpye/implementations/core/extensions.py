@@ -1,11 +1,12 @@
-"""Extension classes, Activation Rules, instances, reconcile and rebuild
-(WP4, configuration; ADR 0002).
+"""Extension classes, Activation Rules, instances, reconcile and rebuild.
 
 Status: register (Config Settings with doc and validation, and
-``{name}.enabled``), rules, synchronous reconcile with attach/detach Events,
-explicit attach (``Registrar.attach``), ``attached`` and rebuild on
-``SettingChanged`` are implemented. ``{name}.enabled`` is declared
-off-only: an untrusted Workspace can only set it to False.
+``{name}.enabled``, read at the class's ``read_at``), rules, synchronous
+reconcile with attach/detach Events, explicit attach (``Registrar.attach``),
+``attached``, and rebuild on ``SettingChanged`` or when a target's Scope
+path changes (``refresh``) are implemented. ``{name}.enabled`` is declared
+off-only: a directory file whose Workspace is untrusted can only set it to
+False.
 
 An explicitly attached instance has an ``_Attachment`` and no rule:
 reconcile leaves it alone unless ``{name}.enabled`` turns False, and a
@@ -26,11 +27,12 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import Owner, run_as
 from kelpye.implementations.core.registrar import RegistrarImpl
-from kelpye.interfaces.config.scope import DEFAULT, USER, Provenance, ScopeKind, ScopePath, ScopeRef
+from kelpye.implementations.core.settings import READS
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Provenance, ScopeKind, ScopePath, ScopeRef
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime import agent as runtime_agent
 from kelpye.interfaces.runtime.events import EventId, ExtensionAttached, ExtensionDetached
-from kelpye.interfaces.runtime.agent_scopes import ATTACH, MAX_CONSEQUENCE
+from kelpye.interfaces.runtime.agent_permissions import ATTACH, MAX_CONSEQUENCE
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension, ScopeTarget
 from kelpye.interfaces.ui.keymap import check_text
 
@@ -100,18 +102,11 @@ class _Attachment:
 
 
 def target_ref(target: ScopeTarget) -> ScopeRef:
-    from kelpye.interfaces.hosts.workspace import Workspace
-
-    if isinstance(target, Workspace):
-        return ScopeRef(ScopeKind.WORKSPACE, target.root.uri())
-    if isinstance(target, str):
-        return ScopeRef(ScopeKind.HOST, target)
-    ref = target.scope[0]  # type: ignore[union-attr]
-    return ref
-
-
-def _kind_of(target: ScopeTarget) -> ScopeKind:
-    return target_ref(target).kind
+    """The VIEW or BUFFER Scope of a View or Buffer."""
+    scope = getattr(target, "scope", None)
+    if not isinstance(scope, tuple) or not scope or scope[0].kind not in (ScopeKind.VIEW, ScopeKind.BUFFER):
+        raise TypeError(f"Extensions attach to a View or Buffer, not {type(target).__name__}")
+    return scope[0]
 
 
 class ExtensionManager:
@@ -137,10 +132,13 @@ class ExtensionManager:
             if cls.consequence:
                 check_text(cls.consequence, MAX_CONSEQUENCE)
             if name == ATTACH.name or self.core.commands.get(name) is not None:
-                raise ValueError(f"{name!r} is a Command's or the attach Scope's name")
+                raise ValueError(f"{name!r} is a Command's or the attach Permission's name")
         config = getattr(cls, "Config", None)
         if config is None or not dataclasses.is_dataclass(config):
             raise ValueError(f"{name}.Config must be a dataclass")
+        read_at = getattr(cls, "read_at", None)
+        if read_at not in READS:
+            raise ValueError(f"{name}.read_at must be one of {tuple(READS)}, not {read_at!r}")
         hints = typing.get_type_hints(config)
         settings: dict[str, Setting[Any]] = {}
         for f in dataclasses.fields(config):
@@ -161,8 +159,9 @@ class ExtensionManager:
                 except (TypeError, ValueError) as e:
                     raise ValueError(f"{name}.Config.{f.name} has an invalid default: {e}") from None
             settings[f.name] = Setting(f"{name}.{f.name}", typ, default, f.metadata.get("doc", ""),
-                                       workspace=f.metadata.get("workspace", "trusted"), validate=check)
-        enabled: Setting[bool] = Setting(f"{name}.enabled", bool, True, f"Whether {name} attaches.")
+                                       read_at=read_at, workspace=f.metadata.get("workspace"), validate=check)
+        enabled: Setting[bool] = Setting(f"{name}.enabled", bool, True, f"Whether {name} attaches.",
+                                         read_at=read_at)
         for s in settings.values():
             self.core.settings.declare(s, owner)
         self.core.settings.declare(enabled, owner, off_only=True)
@@ -177,7 +176,7 @@ class ExtensionManager:
             if tool:
                 self.core.agents.tools_changed()
 
-        self.core.scopes.own(owner, ScopeRef(ScopeKind.USER), release)
+        self.core.scopes.own(owner, GLOBAL, release)
         if tool:
             self.core.agents.tools_changed()
             return  # Agent Tools are called, never attached
@@ -195,7 +194,7 @@ class ExtensionManager:
             for target in list(self._targets.values()):
                 self.reconcile(target)
 
-        self.core.scopes.own(owner, ScopeRef(ScopeKind.USER), release)
+        self.core.scopes.own(owner, GLOBAL, release)
         for target in list(self._targets.values()):
             self.reconcile(target)
 
@@ -208,26 +207,25 @@ class ExtensionManager:
     def agent_tools(self) -> list[tuple[type[runtime_agent.AgentTool], Owner, object]]:
         """The enabled Agent Tools, in registration order, with their Plugins
         and registrations (``tool_provider``)."""
-        path = (USER, DEFAULT)
         return [(c.cls, c.owner, c) for c in self._classes.values()
-                if issubclass(c.cls, runtime_agent.AgentTool) and self.core.settings.get(c.enabled, path)]
+                if issubclass(c.cls, runtime_agent.AgentTool) and self.core.settings.get(c.enabled)]
 
-    def tool_scopes(self) -> list[tuple[type[runtime_agent.AgentTool], Provenance]]:
+    def tool_permissions(self) -> list[tuple[type[runtime_agent.AgentTool], Provenance]]:
         """Every registered Agent Tool, enabled or not, with who provides it."""
-        return [(c.cls, Provenance(c.owner.name, USER)) for c in self._classes.values()
+        return [(c.cls, Provenance(c.owner.name, GLOBAL)) for c in self._classes.values()
                 if issubclass(c.cls, runtime_agent.AgentTool)]
 
     def tool_provider(self, name: str) -> object | None:
-        """The registration of the Agent Tool ``name``, which Agent Scope grants hold."""
+        """The registration of the Agent Tool ``name``, which Agent Permission grants hold."""
         c = self._classes.get(name)
         return c if c is not None and issubclass(c.cls, runtime_agent.AgentTool) else None
 
     def tool_config(self, cls: type[Extension]) -> Any:
-        """A new Config for ``cls`` resolved at USER Scope."""
+        """A new Config for ``cls`` read globally (an Agent Tool's ``read_at``)."""
         entry = self._entry(cls)
         if entry is None:
             raise KeyError(cls.name)
-        return self._config(entry, (USER, DEFAULT))
+        return self._config(entry, GLOBAL_PATH)
 
     def _entry(self, cls: type[Extension]) -> _Class | None:
         entry = self._classes.get(getattr(cls, "name", None))  # type: ignore[arg-type]
@@ -261,7 +259,7 @@ class ExtensionManager:
         key = (entry.cls.name, ref)
         if key in self._instances:
             raise ValueError(f"{entry.cls.name} is already attached to {ref}")
-        if not self.core.settings.get(entry.enabled, self.core.scopes.path_of(ref)):
+        if not self.core.settings.get_path(entry.enabled, self.core.scopes.path_of(ref)):
             raise ValueError(f"{entry.cls.name} is disabled at {ref}")
         attachment = _Attachment(self, key)
         self._attach(entry, target, ref, f"attached by {by.name}", attachment)
@@ -291,7 +289,7 @@ class ExtensionManager:
             rule = None if explicit else self._matching_rule(entry, target, ref.kind)
             present = key in self._instances
             path = self.core.scopes.path_of(ref)
-            enabled = self.core.settings.get(entry.enabled, path)
+            enabled = self.core.settings.get_path(entry.enabled, path)
             if present and self._instances[key].attachment is not None:
                 if not enabled:
                     self._detach(key)  # explicit: only ``enabled`` detaches it here
@@ -316,7 +314,7 @@ class ExtensionManager:
         return None
 
     def _config(self, entry: _Class, path: ScopePath) -> Any:
-        values = {f: self.core.settings.get(s, path) for f, s in entry.settings.items()}
+        values = {f: self.core.settings.get_path(s, path) for f, s in entry.settings.items()}
         return entry.cls.Config(**values)
 
     def _attach(self, entry: _Class, target: Any, ref: ScopeRef, rule: str,
@@ -363,12 +361,14 @@ class ExtensionManager:
 
     # --- questions and rebuilds -----------------------------------------------------
 
-    def attached(self, at: ScopePath) -> list[tuple[str, ScopeRef, Provenance]]:
-        out = []
-        for (name, ref), inst in self._instances.items():
-            if ref in at:
-                out.append((name, ref, Provenance(inst.cls.owner.name, ref, inst.rule)))
-        return out
+    def attached(self, at: ScopeTarget) -> list[tuple[str, ScopeRef, Provenance]]:
+        """``PluginApi.extensions``: on ``at`` and, for a View, on its Buffer."""
+        ref = target_ref(at)
+        refs = {ref}
+        if ref.kind is ScopeKind.VIEW:
+            refs.add(target_ref(at.buffer))  # type: ignore[union-attr]
+        return [(name, ref, Provenance(inst.cls.owner.name, ref, inst.rule))
+                for (name, ref), inst in self._instances.items() if ref in refs]
 
     def setting_changed(self, setting: Setting[Any], at: ScopeRef, cause: EventId) -> None:
         """Rebuild instances under ``at`` whose Config changed. The caller
@@ -381,19 +381,32 @@ class ExtensionManager:
                     self.reconcile(target)
             return
         for key, inst in list(self._instances.items()):
-            path = self.core.scopes.path_of(inst.ref)
-            if at not in path or setting.name not in inst.settings:
-                continue
-            config = self._config(inst.cls, path)
-            if config != inst.config:
-                if inst.attachment is not None:
-                    inst.rebuilding = True
-                    self._detach(key)
-                    if not inst.attachment.closed:
-                        self._attach(inst.cls, inst.target, inst.ref, inst.rule, inst.attachment)
-                    continue
-                self._detach(key)
-                self.reconcile(inst.target)
+            if setting.name in inst.settings and at in self.core.scopes.path_of(inst.ref):
+                self._rebuild_if_changed(key, inst)
+
+    def refresh(self, target: ScopeTarget) -> None:
+        """``target``'s Scope path changed (``Buffers.set_directory``):
+        reconcile it, then rebuild its instances whose Config changed."""
+        self.reconcile(target)
+        ref = target_ref(target)
+        for key, inst in list(self._instances.items()):
+            if key[1] == ref:
+                self._rebuild_if_changed(key, inst)
+
+    def _rebuild_if_changed(self, key: tuple[str, ScopeRef], inst: _Instance) -> None:
+        if self._instances.get(key) is not inst:
+            return
+        config = self._config(inst.cls, self.core.scopes.path_of(inst.ref))
+        if config == inst.config:
+            return
+        if inst.attachment is not None:
+            inst.rebuilding = True
+            self._detach(key)
+            if not inst.attachment.closed:
+                self._attach(inst.cls, inst.target, inst.ref, inst.rule, inst.attachment)
+            return
+        self._detach(key)
+        self.reconcile(inst.target)
 
 
 def _refuse_tool(cls: Any) -> None:

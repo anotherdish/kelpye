@@ -9,7 +9,7 @@ from kelpye.interfaces.runtime.events import EventRecord
 from tests.unit.implementations.core.interfaces.bus_contract import (
     GLOBAL,
     PATHS,
-    USER,
+    G,
     EventBusContract,
     Ping,
 )
@@ -50,8 +50,8 @@ def test_run_as_and_spawn_hooks() -> None:
         bus = QueuedEventBus(
             max_depth=8, max_failures=5, log_size=10, path_of=PATHS.__getitem__, run_as=run_as, spawn=spawn
         )
-        bus.subscribe(Ping, lambda r: None, owner="a", within=USER)
-        bus.subscribe(Ping, on_ping, owner="b", within=USER)
+        bus.subscribe(Ping, lambda r: None, owner="a", within=G)
+        bus.subscribe(Ping, on_ping, owner="b", within=G)
         bus.publish(Ping(scope=GLOBAL), source="core")
         await bus.drain()
         await asyncio.sleep(0)
@@ -63,7 +63,7 @@ def test_run_as_and_spawn_hooks() -> None:
 def test_delivery_spans_are_parented_on_the_publisher() -> None:
     tracer = OtelTracer()
     bus = QueuedEventBus(max_depth=8, max_failures=5, log_size=10, path_of=PATHS.__getitem__, tracer=tracer)
-    bus.subscribe(Ping, lambda r: None, owner="p", within=USER)
+    bus.subscribe(Ping, lambda r: None, owner="p", within=G)
     tracer.start()
     with tracer.span("command"):
         id = bus.publish(Ping(scope=GLOBAL), source="core")

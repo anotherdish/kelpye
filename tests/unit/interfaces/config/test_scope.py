@@ -1,25 +1,49 @@
-"""ScopeKind and ScopeRef (kelpye.interfaces.config.scope)."""
+"""ScopeKind, ScopeRef and directory (kelpye.interfaces.config.scope)."""
+
+from pathlib import PurePosixPath
 
 import pytest
 
-from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, ScopeRef, directory
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 
 
-def test_kind_order_most_specific_lowest() -> None:
-    order = [ScopeKind.VIEW, ScopeKind.BUFFER, ScopeKind.WORKSPACE, ScopeKind.HOST, ScopeKind.TYPE, ScopeKind.USER,
-             ScopeKind.DEFAULT]
-    assert sorted(ScopeKind) == order
+def test_kind_order_view_buffer_directory_buffer_type_global() -> None:
+    assert sorted(ScopeKind) == [
+        ScopeKind.VIEW, ScopeKind.BUFFER, ScopeKind.DIRECTORY, ScopeKind.BUFFER_TYPE, ScopeKind.GLOBAL,
+    ]
 
 
-def test_user_default_constants() -> None:
-    assert USER == ScopeRef(ScopeKind.USER, "") and DEFAULT == ScopeRef(ScopeKind.DEFAULT, "")
+def test_global_constant() -> None:
+    assert GLOBAL == ScopeRef(ScopeKind.GLOBAL, "")
 
 
 @pytest.mark.parametrize(
     "kind, key",
-    [(ScopeKind.USER, "x"), (ScopeKind.DEFAULT, "x"), (ScopeKind.VIEW, ""), (ScopeKind.BUFFER, ""),
-     (ScopeKind.WORKSPACE, ""), (ScopeKind.HOST, ""), (ScopeKind.TYPE, "")],
+    [(ScopeKind.GLOBAL, "x"), (ScopeKind.VIEW, ""), (ScopeKind.BUFFER, ""), (ScopeKind.DIRECTORY, ""),
+     (ScopeKind.BUFFER_TYPE, "")],
 )
-def test_scoperef_key_empty_iff_user_or_default(kind: ScopeKind, key: str) -> None:
+def test_scoperef_key_empty_iff_global(kind: ScopeKind, key: str) -> None:
     with pytest.raises(ValueError):
         ScopeRef(kind, key)
+
+
+def test_directory_ref_key_is_location_uri() -> None:
+    ref = directory(LOCAL, "/a/b")
+    assert ref == ScopeRef(ScopeKind.DIRECTORY, Location(LOCAL, PurePosixPath("/a/b")).uri())
+
+
+def test_directory_defaults_to_host_root() -> None:
+    host = HostId("devbox")
+    assert directory(host) == directory(host, "/")
+    assert directory(host) != directory(LOCAL)
+
+
+@pytest.mark.parametrize("path", ["a/b", "/a/../b", "//a"])
+def test_directory_rejects_relative_or_unnormalized_path(path: str) -> None:
+    with pytest.raises(ValueError):
+        directory(LOCAL, path)
+
+
+def test_default_provenance_has_no_scope() -> None:
+    assert Provenance("plugin", None).scope is None
