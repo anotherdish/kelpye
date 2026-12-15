@@ -22,7 +22,7 @@ from kelpye_core_plugins.findandpick.implementations.search import (
     grep,
     records,
 )
-from tests.unit.implementations.plugins.findandpick.hosts import P, RealHost
+from tests.unit.fakes.hosts import P, RealHost
 
 needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="rg not installed")
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")

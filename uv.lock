@@ -455,6 +455,7 @@ source = { editable = "." }
 dependencies = [
     { name = "ipython" },
     { name = "opentelemetry-sdk" },
+    { name = "par-term-emu-core-rust" },
     { name = "pathspec" },
     { name = "protobuf" },
     { name = "regex" },
@@ -481,6 +482,7 @@ requires-dist = [
     { name = "ipython", specifier = ">=9.19,<10" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3,<3" },
     { name = "opentelemetry-sdk", specifier = ">=1.46.1" },
+    { name = "par-term-emu-core-rust", specifier = ">=0.99,<0.100" },
     { name = "pathspec", specifier = ">=1.1.1" },
     { name = "protobuf", specifier = ">=7.36.2,<8" },
     { name = "regex", specifier = ">=2025.1" },
@@ -623,6 +625,24 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c3/75/ffb1dc0ed12352139fb4ca0e3fde4325a23e3d0f3f40efe89717bc4f557b/packaging-26.4.tar.gz", hash = "sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a", size = 355877, upload-time = "2026-11-23T21:44:11.152Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl", hash = "sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2", size = 140049, upload-time = "2026-11-23T21:44:09.531Z" },
+]
+
+[[package]]
+name = "par-term-emu-core-rust"
+version = "0.99.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/17/d7/3cdb7f133817aafcf5c820dc54875cf1f9990067781794b0dbb921d665e5/par_term_emu_core_rust-0.99.0.tar.gz", hash = "sha256:15e797dc57ce6f462b1678476d0c50920f30e81dd9a24f7b1bbb828eef955bb8", size = 4815738, upload-time = "2026-12-13T06:28:21.515Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e7/4d/9d847358268990eb9aa9eb37f71eb28630b8f4283b71de6617e715336b11/par_term_emu_core_rust-0.99.0-cp313-cp313-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:8a0ffe559b79bacda8496cbf48a88850e8d4d7d37177cf05ba5b67eceb198b69", size = 13499832, upload-time = "2026-12-13T06:27:57.005Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/03/9a387729102a91aa43fc1e41f6689d76a4ab87194d733755029164cb0d26/par_term_emu_core_rust-0.99.0-cp313-cp313-macosx_10_12_x86_64.whl", hash = "sha256:f3d48447bfc90cddc9ec008e9c81fe7cc544185a471c4fe62bf3b86a5853c3db", size = 6984137, upload-time = "2026-12-13T06:28:00.273Z" },
+    { url = "https://files.pythonhosted.org/packages/49/68/99e5a83552beb29eaa256639d8f5a92e345c70a2be48c2f9e5919eda52da/par_term_emu_core_rust-0.99.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:5a553f7bbb6c7430b1c494b320de0b6f2c295efbce4a9d95a9cca8b77b6465e5", size = 6945313, upload-time = "2026-12-13T06:28:02.567Z" },
+    { url = "https://files.pythonhosted.org/packages/da/22/0fec576a82acd077c291b796813ed56e47af505d3b9381357ddc2caf5e50/par_term_emu_core_rust-0.99.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:1833a79a780ad952170337686a278a7b739d0ebbb277cb55f2e2ad9e0f12f5ab", size = 7170132, upload-time = "2026-12-13T06:28:04.907Z" },
+    { url = "https://files.pythonhosted.org/packages/23/bd/c7124bdddb688fa9ef1e57b35fa02cde463627f541e7a2ee739fbf12d016/par_term_emu_core_rust-0.99.0-cp313-cp313-win_amd64.whl", hash = "sha256:d150d52430f2eb79739e9c21f1604ded5cfd9facc66ce46de69e3e12cf77be2d", size = 6673560, upload-time = "2026-12-13T06:28:07.245Z" },
+    { url = "https://files.pythonhosted.org/packages/95/2a/902ebcae7cd6a88df72578ab43cc645df1da38756eeabde2c4f45efbd4b7/par_term_emu_core_rust-0.99.0-cp314-cp314-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:6f9959d5fbe4722f0e7591a64fe05a83fb80880f55b79fde71e78b9ab384dedb", size = 13499254, upload-time = "2026-12-13T06:28:09.972Z" },
+    { url = "https://files.pythonhosted.org/packages/67/ca/bf98174c0e957d1293b3e4de413fa5bf769f4872c5acb2750f82c2e7a061/par_term_emu_core_rust-0.99.0-cp314-cp314-macosx_10_12_x86_64.whl", hash = "sha256:ec7f2145a8bbc229cf353c099747a54f4ddb5fd489ee1cae4a533943e1a3677c", size = 6983653, upload-time = "2026-12-13T06:28:12.546Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/37/f258759c759232d733802be78c9abd753234061a569a7826f1497748e69a/par_term_emu_core_rust-0.99.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:3bd61d68a40ff31ed5715ebb778a48c23b16aeeaa18956d1bc91a1297d990e2f", size = 6945343, upload-time = "2026-12-13T06:28:14.914Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/6d/ac84eac6adc16c28517838cbeda176b5727a85ec1e49995a2cee673618b5/par_term_emu_core_rust-0.99.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:d4e0b1b3517465ea80aec029a461eb3d516dfdeab5668fbb49af1329cc39e2cc", size = 7169680, upload-time = "2026-12-13T06:28:17.029Z" },
+    { url = "https://files.pythonhosted.org/packages/09/52/cbe67781c370b49836340dd7ae18ac3dcfe8d343afb958ed90ddde372299/par_term_emu_core_rust-0.99.0-cp314-cp314-win_amd64.whl", hash = "sha256:e9a3cedff91cf8b4b92922d3156c331346d80bac637d23af993314eccf9dc810", size = 6673450, upload-time = "2026-12-13T06:28:19.174Z" },
 ]
 
 [[package]]

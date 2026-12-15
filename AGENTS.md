@@ -16,6 +16,8 @@
 - When building components, build them so that execution provenance is possible, and we can easily do execution profiling to determine expensive operations and bottlenecks to the system
 - I want to make the keymap binding and plugin system VERY TRANSPARENT to users, so they know exactly what keybinds exist/configurations for the plugins, and if updates need to be made they are easy to find and update
 - Use type hinting and static analysis tools to ensure code quality and maintainability. This will help catch potential issues early in the development process and improve overall code readability. Use the pyrefly type checker to validate type safety during development
+- Whenerver possible, make tests async/parallelizable
+- When building features for agents that have reasonable security tradeoffs between functionality and security implications, we should default to creating a scope which governs the behavior, and have the default agent scope setting be some middle ground between permissive and secure 
 ## Models
 
 - Use opus 5.5 for subagents 

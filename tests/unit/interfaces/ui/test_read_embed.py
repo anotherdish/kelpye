@@ -37,7 +37,7 @@ from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import until
 
-EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind))
+EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})  # the core draws Terminals
 
 
 def png_1x1() -> bytes:

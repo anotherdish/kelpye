@@ -19,7 +19,7 @@ from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.agent import MAX_RESULT_BYTES, ImageContent, Json, JsonObject, ToolResult, check_args
 from kelpye.interfaces.ui.client import safe_text
-from kelpye.interfaces.ui.embed import EmbedId, EmbedInstance
+from kelpye.interfaces.ui.embed import EmbedId, EmbedInstance, Terminal
 from kelpye.interfaces.ui.keymap import ArgValue, format_keys
 from kelpye.interfaces.ui.view import ViewId
 from kelpye_core_plugins.agent.implementations import state
@@ -112,7 +112,10 @@ class GetScreen(AgentTool):
         for vf in (*frame.views, *frame.floats, frame.echo):
             v = ctx.api.view(vf.view)
             if v is not None:
-                infos[vf.view] = ViewInfo(v.buffer.id, v.buffer.name, v.key_state.name if v.key_state else None, v.selections)
+                # A Terminal's screen is drawn as the View's lines; its Buffer's Selections aren't shown.
+                terminal = v.embed is not None and isinstance(v.embed.content, Terminal)
+                infos[vf.view] = ViewInfo(v.buffer.id, v.buffer.name, v.key_state.name if v.key_state else None,
+                                          None if terminal else v.selections)
         screen = render_screen(frame, infos)
         out: dict[str, Json] = {"client": client.client_id, "screen": screen}
         images: list[ImageContent] = []

@@ -40,7 +40,7 @@ class BuffersConfig(PickerConfig):
 
 class BuffersPicker(Picker[BufferId]):
     """Listed Buffers, most recently shown first and the current one last.
-    ``kill`` closes the picked Buffers, asking first for modified ones."""
+    ``kill`` closes the picked Buffers, asking first with their close reasons."""
 
     name: ClassVar[str] = "findandpick-buffers"
     description: ClassVar[str] = "Open Buffers; dd (normal) or M-d (insert) kills"
@@ -62,9 +62,10 @@ class BuffersPicker(Picker[BufferId]):
         buffers = [b for e in entries if (b := ctx.api.buffers.get(e.value)) is not None]
         if action == "kill":
             for b in buffers:
-                if b.modified and ctx.command is not None and not await ctx.command.prompt.confirm(
-                        f"{b.name} is modified; close anyway? "):
-                    continue
+                if reasons := await ctx.api.buffers.close_reasons(b):
+                    if ctx.command is None or not await ctx.command.prompt.confirm(
+                            f"{'; '.join(reasons)}. Close {b.name} anyway? "):
+                        continue
                 ctx.api.buffers.close(b)
             return True
         if action not in OPEN_ACTIONS:

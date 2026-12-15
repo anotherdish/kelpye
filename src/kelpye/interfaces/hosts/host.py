@@ -1,4 +1,4 @@
-"""The Host interface: all file and process access, local or remote (ADR 0004).
+"""The Host interface: all file and process access, local or remote.
 
 Plugins never touch the local filesystem or start processes directly. They
 go through the Host of the Location they're working on.
@@ -117,6 +117,86 @@ class ByteStream(Protocol):
         ...
 
 
+PTY_MAX = 4096
+
+
+@dataclass(frozen=True, slots=True)
+class PtySize:
+    """A terminal size in character cells. Raises ValueError unless both are
+    in 1..PTY_MAX.
+    """
+
+    cols: int
+    rows: int
+
+    def __post_init__(self) -> None:
+        if not (1 <= self.cols <= PTY_MAX and 1 <= self.rows <= PTY_MAX):
+            raise ValueError(f"terminal size {self.cols}x{self.rows} isn't within 1..{PTY_MAX}")
+
+
+@dataclass(frozen=True, slots=True)
+class Foreground:
+    """What holds a pseudo-terminal's foreground, from ``PtyProcess.foreground``.
+
+    ``busy``: True when a process group other than the spawned process's own
+    holds the terminal (a job is running); False when the spawned process's
+    group holds it or the process has exited; None when the Host can't tell.
+    Callers treat None as busy.
+
+    ``command``: the foreground group leader's process name when ``busy``,
+    else None. It's chosen by that process, so it's untrusted display text.
+    """
+
+    busy: bool | None
+    command: str | None = None
+
+
+class PtyProcess(Protocol):
+    """A process whose controlling terminal is a new pseudo-terminal, in its
+    own session. Its output and input are one stream of bytes; Ctrl-C and
+    the like are bytes written to it, which the terminal turns into signals.
+    """
+
+    async def read(self, max_bytes: int) -> bytes:
+        """1..``max_bytes`` bytes of output, waiting for some. Empty once the
+        process has exited and its output is drained, even if a background
+        descendant still holds the terminal open. One reader at a time.
+
+        A reader that stops reading makes the process block on output, so
+        nothing is buffered without bound. Raises ValueError if
+        ``max_bytes`` < 1.
+        """
+        ...
+
+    async def write(self, data: bytes) -> None:
+        """Send input. Waits while the terminal's input buffer is full,
+        without blocking other tasks. Discarded after the process exits.
+        """
+        ...
+
+    async def resize(self, size: PtySize) -> None:
+        """Set the terminal's size; the process is sent SIGWINCH."""
+        ...
+
+    async def foreground(self) -> Foreground:
+        """Ask the Host what holds the terminal's foreground right now."""
+        ...
+
+    async def wait(self) -> int:
+        """Exit status; negative means killed by that signal, where the Host
+        can tell. Raises HostUnavailable if the Host was lost before the
+        status was known.
+        """
+        ...
+
+    async def kill(self) -> None:
+        """Hang up the terminal, as closing a terminal window does, then
+        kill the session after a short grace period. Returns once the
+        process has exited. Calling it twice does nothing.
+        """
+        ...
+
+
 type Expect = FileStat | Literal["absent"] | None
 
 
@@ -149,12 +229,16 @@ class Host(Protocol):
         """
         ...
 
-    async def write(self, path: PurePosixPath, data: bytes, *, expect: Expect) -> FileStat:
+    async def write(
+        self, path: PurePosixPath, data: bytes, *, expect: Expect, mode: int | None = None
+    ) -> FileStat:
         """Replace the file atomically: write a temp file in the same
         directory, fsync, then rename over the target.
 
-        Symlinks are followed, so their target is written. An existing
-        file's permission bits are kept.
+        Symlinks are followed, so their target is written. Permission bits:
+        exactly ``mode`` if given, whatever the umask; otherwise an existing
+        file's are kept and a new file's follow the umask. Raises ValueError
+        for a ``mode`` outside 0..0o777.
 
         Preconditions, checked against the current file:
         - a FileStat: size, mtime and sha256 must all match;
@@ -166,6 +250,16 @@ class Host(Protocol):
         ...
 
     async def stat(self, path: PurePosixPath) -> FileStat: ...
+
+    async def mkdir(self, path: PurePosixPath, *, mode: int = 0o700) -> None:
+        """Create ``path`` and any missing parents. ``path`` ends up a
+        directory with exactly ``mode``, even if it already existed; missing
+        parents are created with ``mode`` and existing ones are untouched.
+
+        Raises NotADirectoryError if ``path`` or a parent exists and isn't a
+        directory, and ValueError for a ``mode`` outside 0..0o777.
+        """
+        ...
 
     async def list_dir(self, path: PurePosixPath) -> Sequence[DirEntry]: ...
 
@@ -186,6 +280,32 @@ class Host(Protocol):
     ) -> Process:
         """Run ``argv[0]`` directly, never through a shell. ``env`` adds to
         or overrides the Host's environment.
+
+        Raises ValueError, starting nothing, for an empty ``argv``, a NUL in
+        ``argv`` or ``env``, or an ``env`` name that is empty or contains
+        ``=``.
+        """
+        ...
+
+    async def spawn_pty(
+        self,
+        argv: Sequence[str],
+        *,
+        size: PtySize,
+        cwd: PurePosixPath | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> PtyProcess:
+        """Run ``argv[0]`` directly, never through a shell, as the leader of
+        a new session whose controlling terminal is a new pseudo-terminal of
+        ``size``. The process gets only the terminal as stdin, stdout and
+        stderr, and no other open files.
+
+        ``cwd`` None means ``home``. ``env`` adds to or overrides the Host's
+        environment; the Host adds nothing itself, so callers set ``TERM``.
+
+        Raises as ``spawn`` does for a bad ``argv`` or ``env``, and
+        FileNotFoundError or PermissionError if ``argv[0]`` or ``cwd`` can't
+        be used. ``close`` kills it.
         """
         ...
 
@@ -202,7 +322,7 @@ class Host(Protocol):
 
     async def close(self) -> None:
         """Close the Host: end its watches, close every stream from
-        ``connect_tcp`` and kill its processes. Calling it twice does nothing.
+        ``connect_tcp`` and kill its processes, pseudo-terminal ones too. Calling it twice does nothing.
         """
         ...
 

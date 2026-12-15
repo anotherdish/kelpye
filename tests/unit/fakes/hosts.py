@@ -1,5 +1,5 @@
-"""Hosts for findandpick's search tests: an in-memory tree with scripted
-processes, and a minimal local Host for the real ``rg`` tests."""
+"""Test Hosts: ``FakeHost``, an in-memory tree with scripted processes and
+pseudo-terminals, and ``RealHost``, a minimal local Host for real-program tests."""
 
 from __future__ import annotations
 
@@ -12,10 +12,13 @@ from pathlib import PurePosixPath
 
 from kelpye.interfaces.hosts.host import (
     DirEntry,
+    Expect,
     FileKind,
     FileStat,
     FileTooLarge,
+    Foreground,
     HostError,
+    PtySize,
 )
 from kelpye.interfaces.hosts.location import LOCAL, HostId
 
@@ -68,16 +71,86 @@ class FakeProcess:
             self._done.set()
 
 
+class FakePty:
+    """A scripted ``PtyProcess``. The test queues output with ``feed``, ends
+    the process with ``exit``, and sets what ``foreground`` reports; input,
+    resizes and kills are recorded. ``on_write`` can answer input (e.g. echo).
+    """
+
+    def __init__(self, size: PtySize,
+                 on_write: Callable[[FakePty, bytes], None] | None = None) -> None:
+        self.size = size
+        self.on_write = on_write
+        self.written = bytearray()
+        self.resizes: list[PtySize] = []
+        self.fg = Foreground(busy=False)
+        self.killed = False
+        self.status: int | None = None
+        self._out = bytearray()
+        self._changed = asyncio.Event()
+
+    def feed(self, data: bytes) -> None:
+        self._out += data
+        self._changed.set()
+
+    def exit(self, status: int) -> None:
+        if self.status is None:
+            self.status = status
+        self._changed.set()
+
+    async def read(self, max_bytes: int) -> bytes:
+        if max_bytes < 1:
+            raise ValueError("max_bytes must be at least 1")
+        while not self._out and self.status is None:
+            self._changed.clear()
+            await self._changed.wait()
+        chunk = bytes(self._out[:max_bytes])
+        del self._out[:max_bytes]
+        return chunk
+
+    async def write(self, data: bytes) -> None:
+        if self.status is not None:
+            return
+        self.written += data
+        if self.on_write is not None:
+            self.on_write(self, data)
+
+    async def resize(self, size: PtySize) -> None:
+        self.size = size
+        self.resizes.append(size)
+
+    async def foreground(self) -> Foreground:
+        return Foreground(busy=False) if self.status is not None else self.fg
+
+    async def wait(self) -> int:
+        while self.status is None:
+            self._changed.clear()
+            await self._changed.wait()
+        return self.status
+
+    async def kill(self) -> None:
+        self.killed = True
+        self.exit(-9)
+
+
 class FakeHost:
-    """``tree`` maps absolute paths to bytes (file), None (directory) or Link."""
+    """``tree`` maps absolute paths to bytes (file), None (directory) or Link.
+    ``programs`` and ``ptys`` map ``argv[0]`` to a factory for ``spawn`` and
+    ``spawn_pty``. ``modes`` records the mode given to ``mkdir`` and ``write``.
+    """
 
     def __init__(self, tree: Mapping[str, bytes | None | Link],
-                 programs: Mapping[str, Callable[[], FakeProcess]] | None = None) -> None:
+                 programs: Mapping[str, Callable[[], FakeProcess]] | None = None,
+                 ptys: Mapping[str, Callable[[PtySize], FakePty]] | None = None) -> None:
         self.tree = {P(k): v for k, v in tree.items()}
         self.programs = dict(programs or {})
+        self.ptys = dict(ptys or {})
         self.spawned: list[tuple[list[str], PurePosixPath | None, Mapping[str, str] | None]] = []
+        self.spawned_ptys: list[tuple[list[str], PtySize, PurePosixPath | None, Mapping[str, str] | None]] = []
         self.processes: list[FakeProcess] = []
+        self.pty_processes: list[FakePty] = []
         self.listed: list[PurePosixPath] = []
+        self.modes: dict[PurePosixPath, int] = {}
 
     @property
     def id(self) -> HostId:
@@ -139,6 +212,38 @@ class FakeHost:
         proc = make()
         self.processes.append(proc)
         return proc
+
+    async def spawn_pty(self, argv: Sequence[str], *, size: PtySize, cwd: PurePosixPath | None = None,
+                        env: Mapping[str, str] | None = None) -> FakePty:
+        self.spawned_ptys.append((list(argv), size, cwd, env))
+        make = self.ptys.get(argv[0])
+        if make is None:
+            raise FileNotFoundError(2, "No such file or directory", argv[0])
+        pty = make(size)
+        self.pty_processes.append(pty)
+        return pty
+
+    async def mkdir(self, path: PurePosixPath, *, mode: int = 0o700) -> None:
+        cur = P("/")
+        for part in path.parts[1:]:
+            cur = cur / part
+            node = self.tree.get(cur)
+            if cur in self.tree and node is not None:
+                raise NotADirectoryError(str(cur))
+            if cur not in self.tree:
+                self.tree[cur] = None
+                self.modes[cur] = mode
+        self.modes[path] = mode
+
+    async def write(self, path: PurePosixPath, data: bytes, *, expect: Expect,
+                    mode: int | None = None) -> FileStat:
+        real = self._resolve(path)
+        if self.tree.get(real.parent, b"") is not None and real.parent != P("/"):
+            raise FileNotFoundError(str(path.parent))
+        self.tree[real] = data
+        if mode is not None:
+            self.modes[real] = mode
+        return FileStat(FileKind.FILE, len(data), 0)
 
 
 class _LocalProcess:

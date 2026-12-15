@@ -23,7 +23,7 @@ from tests.unit.interfaces.harness import HELLO, async_test, core, isolate_state
 from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
-EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind))
+EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})  # the core draws Terminals
 
 
 @pytest.fixture(autouse=True)

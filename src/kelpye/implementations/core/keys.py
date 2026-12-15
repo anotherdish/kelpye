@@ -20,6 +20,7 @@ from kelpye.interfaces.ui.keymap import (
     ArgValue,
     Bound,
     BindingLayer,
+    DefaultKeys,
     KeyBind,
     KeyChoice,
     KeyChord,
@@ -74,6 +75,7 @@ class KeymapImpl:
         self.bindings: dict[KeySequence, tuple[KeyBind, str | None]] = {}  # with the config file that bound it
         self.labels: dict[KeySequence, str] = {}
         self.default: str | None = None
+        self.default_keys: DefaultKeys = "text"
         self._under: dict[KeySequence, int] = {}
         self._next: dict[KeySequence, set[KeyChord]] = {}
 
@@ -139,9 +141,14 @@ class KeymapImpl:
                 if not self._next[p]:
                     del self._next[p]
 
-    def set_default(self, command: str | Callable[..., object] | None) -> None:
+    def set_default(self, command: str | Callable[..., object] | None, *, keys: DefaultKeys = "text") -> None:
         check_configuration_write("set a Keymap default")
+        if keys not in ("text", "all"):
+            raise ValueError(f"a default takes \"text\" or \"all\" keys, not {keys!r:.40}")
+        if keys == "all" and self._state is None:
+            raise ValueError("only a Keymap with a Key State can have a default taking every key")
         self.default = None if command is None else command_name(command)
+        self.default_keys = "text" if command is None else keys
 
     # --- for the resolver ----------------------------------------------------------
 
@@ -161,6 +168,12 @@ class KeymapImpl:
         kb, file = entry
         return bound_to(self._lookup, kb.command, kb.args, owner=self.owner.name, layer="keymap",
                         scope=self.scope, state=self._state, file=file)
+
+    def takes(self, chord: KeyChord) -> bool:
+        """Whether this Keymap's default takes the single chord ``chord``."""
+        if self.default is None:
+            return False
+        return chord.printable or (self.default_keys == "all" and not chord.is_mouse)
 
     def default_bound(self) -> Bound | None:
         if self.default is None:
@@ -220,7 +233,6 @@ class KeyRegistry:
 
     def resolve(self, seq: KeySequence, at: ScopePath, state: KeyState | None = None) -> KeyResolution:
         seq = tuple(seq)
-        single = len(seq) == 1 and seq[0].printable
         for maps in self._layers(at, state):
             for km in maps:
                 bound = km.bound(seq)
@@ -228,10 +240,9 @@ class KeyRegistry:
                     return bound
                 if km.is_prefix(seq):
                     return Prefix()
-            if single:
+            if len(seq) == 1:
                 for km in maps:
-                    d = km.default_bound()
-                    if d is not None:
+                    if km.takes(seq[0]) and (d := km.default_bound()) is not None:
                         return d
         return Unbound()
 
@@ -262,6 +273,8 @@ class KeyRegistry:
                         label = next((m.labels[seq] for m in maps if seq in m.labels), None)
                         out[chord] = KeyChoice(chord, None, km.under(seq), label)
             if not prefix and any(km.default is not None for km in maps):
+                if any(km.default_keys == "all" for km in maps):
+                    break  # it takes every chord a later layer could bind
                 defaulted = True
         return tuple(out.values())
 
@@ -284,7 +297,8 @@ class KeyRegistry:
         states = sorted(self._states.get(ref, ()), key=lambda st: "" if st is None else "\0" + st.name)
         return [
             KeymapInfo(km.owner.name, km.state, tuple(km.bindings.values()),
-                       tuple(KeyPrefix(seq, label) for seq, label in km.labels.items()), km.default)
+                       tuple(KeyPrefix(seq, label) for seq, label in km.labels.items()), km.default,
+                       km.default_keys)
             for st in states for km in self._maps.get((ref, st), ())
             if km.bindings or km.labels or km.default is not None
         ]

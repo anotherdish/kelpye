@@ -9,6 +9,9 @@ with its own page and state.
 No Plugin code runs in the Client. An owner talks to its instances only
 through the ``Embed`` handle and its ``EmbedHandler``.
 
+A Terminal is the one kind the core draws itself, as ordinary lines of the
+View's Frame, so it needs nothing from the Client.
+
 Everything an instance sends is untrusted data, whatever the owner put in
 it: a Page may be showing content from a file, a remote Host or an LLM.
 Nothing an instance sends can run a Command, send keys, take focus or open a
@@ -25,13 +28,18 @@ arrived, so ``on_ready`` has returned before that instance's first
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, NewType, Protocol
+from typing import TYPE_CHECKING, Any, NewType, Protocol
 
+from kelpye.interfaces.hosts.host import PTY_MAX
 from kelpye.interfaces.ui.keymap import Key, Mod
 from kelpye.interfaces.ui.view import ViewId
+
+if TYPE_CHECKING:
+    from kelpye.interfaces.ui.client import CursorShape
 
 EmbedId = NewType("EmbedId", str)
 
@@ -45,6 +53,7 @@ MAX_EMBED_BYTES = 64 * 1024 * 1024  # all of one Embed's assets together
 MAX_OWNER_EMBED_BYTES = 256 * 1024 * 1024  # all of one owner's Embeds together
 MAX_MESSAGE_JSON_BYTES = 1024 * 1024  # one message to or from a Page, encoded
 MAX_IMAGE_PIXELS = 64 * 1024 * 1024
+MAX_TERMINAL_STYLES = 4096  # distinct TermStyles in one TermScreen
 
 
 class EmbedKind(StrEnum):
@@ -52,6 +61,7 @@ class EmbedKind(StrEnum):
     PAGE = "page"
     BROWSER = "browser"
     SCREENCAST = "screencast"
+    TERMINAL = "terminal"
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,7 +169,84 @@ class Screencast:
     alt: str
 
 
-type EmbedContent = Image | Page | Browser | Screencast
+@dataclass(frozen=True, slots=True)
+class Terminal:
+    """A character grid the owner keeps current with ``TerminalEmbed.show``,
+    such as a terminal emulator's screen. The core draws it into the lines
+    of each View showing it; it can only be placed over a whole View
+    (``View.set_embed``), not in an ``EmbedBlock``.
+
+    Input doesn't go to the Embed: keys reach the View's Key State Keymaps
+    like any other key, so the owner binds them there.
+    """
+
+    alt: str
+
+
+_HEX = re.compile(r"#[0-9a-f]{6}")
+
+type TermColor = int | str | None
+"""0..15: an ANSI colour, drawn with the face ``terminal.ansi-<n>`` so
+themes apply; ``"#rrggbb"`` (lowercase): that exact colour; None: the
+View's base face.
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class TermStyle:
+    """How a run of cells is drawn. ``link`` marks a hyperlink, drawn with the
+    face ``terminal.link`` over the rest. Raises ValueError for a colour
+    outside ``TermColor``.
+    """
+
+    fg: TermColor = None
+    bg: TermColor = None
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+    reverse: bool = False
+    link: bool = False
+
+    def __post_init__(self) -> None:
+        for c in (self.fg, self.bg):
+            ok = (c is None or (type(c) is int and 0 <= c <= 15)
+                  or (isinstance(c, str) and _HEX.fullmatch(c) is not None))
+            if not ok:
+                raise ValueError(f"not a terminal colour: {c!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class TermSpan:
+    """Text drawn in one style. Its width in cells is what ``cells`` gives."""
+
+    text: str
+    style: TermStyle = TermStyle()
+
+
+type TermRow = tuple[TermSpan, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TermScreen:
+    """One whole screen: ``rows`` top to bottom, each exactly ``cols`` cells
+    wide. ``cursor`` is (row, col), or None when hidden. Raises ValueError
+    unless ``cols`` and ``len(rows)`` are in 1..``hosts.PTY_MAX``.
+
+    Rows are immutable, so a new screen shares its unchanged rows with the
+    previous one; the core may rely on that to skip work.
+    """
+
+    cols: int
+    rows: tuple[TermRow, ...]
+    cursor: tuple[int, int] | None = None
+    cursor_shape: CursorShape | None = None  # None: the View's usual shape
+
+    def __post_init__(self) -> None:
+        if not (1 <= self.cols <= PTY_MAX and 1 <= len(self.rows) <= PTY_MAX):
+            raise ValueError(f"terminal screen {self.cols}x{len(self.rows)} isn't within 1..{PTY_MAX}")
+
+
+type EmbedContent = Image | Page | Browser | Screencast | Terminal
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +258,8 @@ class EmbedSnapshot:
       screenshot.
     - ``page``: a Page's content as given.
     - ``browser`` and ``text``: a Browser's state and visible text.
+    - ``text``: a Terminal's screen as text, one line per row, trailing
+      blanks removed.
     """
 
     kind: EmbedKind
@@ -287,6 +376,19 @@ class ScreencastHandler(EmbedHandler):
         """
 
 
+class TerminalHandler(EmbedHandler):
+    def on_resize(self, cols: int, rows: int) -> None | Awaitable[None]:
+        """The size the Terminal should be: the text area of the most
+        recently focused View showing it. Called when it is first shown and
+        whenever that size or View changes, at most once per
+        ``TERMINAL_RESIZE_DELAY`` seconds (the newest size wins). Other
+        Views showing it clip or pad the screen.
+        """
+
+
+TERMINAL_RESIZE_DELAY = 0.05
+
+
 class BrowserHandler(EmbedHandler):
     def on_navigated(self, instance: EmbedInstance, state: BrowserState) -> None | Awaitable[None]:
         """A Browser instance's state changed."""
@@ -360,4 +462,20 @@ class BrowserEmbed(Embed[Browser], Protocol):
 
     def state(self, instance: EmbedInstance) -> BrowserState | None:
         """The instance's latest reported state, or None before the first report."""
+        ...
+
+
+class TerminalEmbed(Embed[Terminal], Protocol):
+    def show(self, screen: TermScreen) -> None:
+        """Show ``screen`` in every View showing the Terminal. Latest-wins:
+        only the newest screen is kept, and a slow Client skips to it.
+
+        The core keeps columns aligned whatever the text: a cell it would
+        show in caret or ``<U+...>`` notation, or whose width disagrees with
+        the row's, is drawn as U+FFFD padded to its width. Styles past
+        ``MAX_TERMINAL_STYLES`` are drawn with the base face.
+
+        Raises ValueError if a row isn't ``screen.cols`` cells wide or the
+        cursor is outside the screen.
+        """
         ...

@@ -29,6 +29,7 @@ from kelpye_core_plugins.findandpick import (
 )
 from kelpye_core_plugins.image import ImagePlugin
 from kelpye_core_plugins.repl import ReplPlugin
+from kelpye_core_plugins.terminal import TerminalPlugin
 from kelpye_core_plugins.which_key import WhichKeyPlugin
 
 __all__ = [
@@ -57,6 +58,7 @@ __all__ = [
     "RegistersPicker",
     "ReplPlugin",
     "SettingsPicker",
+    "TerminalPlugin",
     "WhichKeyPlugin",
     "keys_field",
 ]

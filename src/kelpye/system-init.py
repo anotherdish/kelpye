@@ -14,6 +14,7 @@ from __future__ import annotations
 from kelpye.interfaces.core_settings import AGENT_SCOPES
 from kelpye.interfaces.plugins.evil import NORMAL, VISUAL
 from kelpye.interfaces.plugins.repl import BINDINGS as REPL_BINDINGS
+from kelpye.interfaces.plugins.terminal import BINDINGS as TERMINAL_BINDINGS
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer_type import SPECIAL
 from kelpye.interfaces.ui.keymap import KeyBind, KeyPrefix
@@ -38,6 +39,7 @@ from kelpye_core_plugins import (
     RegistersPicker,
     ReplPlugin,
     SettingsPicker,
+    TerminalPlugin,
     WhichKeyPlugin,
 )
 
@@ -134,6 +136,19 @@ def activate(api: UserApi) -> None:
         FileSyncPlugin,
         prompt="on-conflict",            # on-conflict (only changes overlapping unsaved edits), always, or never
         max_diff_bytes=2 * 1024 * 1024,  # larger files aren't diffed
+    )
+    # Terminals (SPC o t): every key goes to the program except C-g and C-\ (C-\ C-n: copy mode,
+    # evil's normal state over the scrollback; i, a or q: back). Any of these can be set per Host
+    # with api.at(ScopeRef(ScopeKind.HOST, "<host>")).values.set(...).
+    api.enable(
+        TerminalPlugin,
+        shell=(),                        # the shell's argv; () for the Host's login shell
+        env={},                          # environment variables added for the shell
+        shell_integration=True,          # bash, zsh and fish report commands and exit codes (history, agent tools)
+        clipboard_write="allow",         # programs setting the clipboard (OSC 52): allow, prompt or deny
+        clipboard_read="prompt",         # programs reading the clipboard: allow, prompt or deny
+        scrollback_lines=10_000,         # lines kept above the screen
+        agent_output_max=20_000,         # characters of output agent-terminal-run returns
     )
 
     # What Agent Sessions may do (runtime/agent_scopes.py, findandpick picker=agent-scopes).
@@ -282,6 +297,16 @@ def activate(api: UserApi) -> None:
         "file-sync-next-hunk": "allow",
         "file-sync-previous-hunk": "allow",
         # image: show-image reads a file: prompt.
+        # terminal: copy mode and back only change a View; reading a terminal's screen and
+        # command history is like reading any Buffer. Prompt: starting terminals, keys and
+        # pastes into them (they run programs), opening links, and agent-terminal-run and
+        # agent-terminal-send-keys. A program's clipboard read in a terminal an agent has
+        # used never goes past agent-read-clipboard (prompt).
+        "agent-terminal-read-screen": "allow",
+        "agent-terminal-history": "allow",
+        "terminal-copy-mode": "allow",
+        "terminal-mode": "allow",
+        "terminal-read-only": "allow",
     })
 
     # Which-key shows each command's label or the first line of its doc,
@@ -338,6 +363,7 @@ def activate(api: UserApi) -> None:
         KeyBind("] q", "findandpick-next-result"),
         KeyBind("[ q", "findandpick-previous-result"),
         *(KeyBind(keys, command) for keys, command in REPL_BINDINGS.items()),  # SPC e e/r/b/l, SPC o p
+        *(KeyBind(keys, command) for keys, command in TERMINAL_BINDINGS.items()),  # SPC o t
     )
     for state in (NORMAL, VISUAL):
         api.state_keymap(state).bind(*leader)

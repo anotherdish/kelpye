@@ -704,7 +704,7 @@ async def test_pass_through_rejects_an_instance_outside_this_layout():
             client(api).keyboard.pass_through(EmbedInstance(e.id, ViewId("no-such-view")))
 
 
-EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind))
+EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})  # the core draws Terminals
 
 
 def embedded_page(api):  # type: ignore[no-untyped-def]

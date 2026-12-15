@@ -551,7 +551,7 @@ class Line:
     """
 
     row: int
-    number: int  # Buffer line index, or -1 for a row the core draws in a Floating View
+    number: int  # Buffer line index, or -1 for a row the core draws (a Floating View or Terminal row)
     runs: tuple[Run, ...]
     gutter: tuple[Run, ...] = ()
 

@@ -132,6 +132,15 @@ FACE_OWNER_LABEL: Setting[Style] = Setting(
 )
 FACE_UNSAFE = face("unsafe", Style(reverse=True), "Characters shown in caret or <U+...> notation.")
 
+# The 16 ANSI colours of Terminal Embeds (ui/embed.py), xterm's by default.
+_ANSI = ("#000000", "#cd0000", "#00cd00", "#cdcd00", "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5",
+         "#7f7f7f", "#ff0000", "#00ff00", "#ffff00", "#5c5cff", "#ff00ff", "#00ffff", "#ffffff")
+FACE_TERMINAL_ANSI: tuple[Setting[Style], ...] = tuple(
+    face(f"terminal.ansi-{n}", Style(fg=c), f"ANSI colour {n} in terminals: its fg is used for that colour as fg or bg.")
+    for n, c in enumerate(_ANSI)
+)
+FACE_TERMINAL_LINK = face("terminal.link", Style(underline=True), "Hyperlinks in terminals, drawn over their own style.")
+
 CURSOR_SHAPE: Setting[CursorShapeName] = Setting(
     "ui.cursor_shape", str, "block", "The primary cursor's shape.", workspace="always",
     validate=lambda v: _one_of(v, ("block", "bar", "underline", "block-within")),

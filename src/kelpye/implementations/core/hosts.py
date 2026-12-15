@@ -5,20 +5,25 @@ Status: ``LocalHost`` is implemented; ``watch`` polls with ``stat`` every
 ``provide_hosts`` factories are WP3's.
 
 Spans are ``host.<op>`` with only ``kelpye.host``: never paths or arguments.
+Each pseudo-terminal also has a ``host.pty`` span for its whole life, with
+counts only: ``bytes_in`` (input written), ``bytes_out`` (output read),
+``resizes``, ``exit_status`` and ``killed``.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import hashlib
 import os
+import secrets
 import stat as stat_mod
-import tempfile
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from kelpye.implementations.core import pty as local_pty
 from kelpye.implementations.core.owners import Owner
 from kelpye.interfaces.config.scope import USER, ScopeKind, ScopeRef
 from kelpye.interfaces.hosts.host import (
@@ -33,6 +38,7 @@ from kelpye.interfaces.hosts.host import (
     HostError,
     HostFactory,
     HostUnavailable,
+    PtySize,
     WriteConflict,
 )
 from kelpye.interfaces.hosts.location import LOCAL, HostId
@@ -46,6 +52,13 @@ class HostManager:
         self.core = core
         self._hosts: dict[HostId, Host] = {}
         self._factories: dict[str, list[tuple[HostFactory, Owner]]] = {}
+        # A configured Host's Scope is open whether or not it is connected, so
+        # per-Host values (``Registrar.at``) can be set before it connects.
+        self._open_scope(LOCAL)
+
+    def _open_scope(self, id: HostId) -> None:
+        ref = ScopeRef(ScopeKind.HOST, id)
+        self.core.scopes.open(ref, lambda: (ref, USER, ScopeRef(ScopeKind.DEFAULT)))
 
     async def get(self, id: HostId) -> Host:
         host = self._hosts.get(id)
@@ -54,7 +67,6 @@ class HostManager:
         if id == LOCAL:
             host = LocalHost(self.core)
             self._hosts[id] = host
-            self.core.scopes.open(ScopeRef(ScopeKind.HOST, id), lambda: (ScopeRef(ScopeKind.HOST, id), USER, ScopeRef(ScopeKind.DEFAULT)))
             return host
         raise HostUnavailable(f"host {id!r} isn't configured")
 
@@ -114,7 +126,33 @@ def _current(path: str) -> FileStat | None:
         return None
 
 
-def _write(path: str, data: bytes, expect: Expect) -> FileStat:
+def _check_mode(mode: int) -> None:
+    if isinstance(mode, bool) or not isinstance(mode, int) or not 0 <= mode <= 0o777:
+        raise ValueError(f"mode {mode!r} is outside 0..0o777")
+
+
+def _check_spawn(argv: Sequence[str], env: Mapping[str, str] | None) -> None:
+    if not argv:
+        raise ValueError("argv is empty")
+    if any("\0" in a for a in argv):
+        raise ValueError("argv contains NUL")
+    for name, value in (env or {}).items():
+        if not name or "=" in name or "\0" in name or "\0" in value:
+            raise ValueError("an env name is empty or contains '=' or NUL, or a value contains NUL")
+
+
+def _temp_file(directory: str, mode: int) -> tuple[int, str]:
+    """A new file beside the target, created with ``mode`` less the umask."""
+    for _ in range(100):
+        path = os.path.join(directory, f".kelpye-{secrets.token_hex(8)}")
+        try:
+            return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, mode), path
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"no free temporary name in {directory}")
+
+
+def _write(path: str, data: bytes, expect: Expect, new_mode: int | None) -> FileStat:
     target = os.path.realpath(path)
     if expect is not None:
         actual = _current(target)
@@ -126,18 +164,23 @@ def _write(path: str, data: bytes, expect: Expect) -> FileStat:
         ):
             raise WriteConflict(actual)
     directory = os.path.dirname(target)
-    try:
-        mode: int | None = stat_mod.S_IMODE(os.stat(target).st_mode)
-    except FileNotFoundError:
-        mode = None
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".kelpye-")
+    mode = new_mode
+    if mode is None:
+        try:
+            mode = stat_mod.S_IMODE(os.stat(target).st_mode)
+        except FileNotFoundError:
+            pass
+    # A new file with no mode given follows the umask, as the kernel applies
+    # it at creation. Otherwise the data is written under 0o600 and the
+    # final mode set before the rename, so it's never readable more widely.
+    fd, tmp = _temp_file(directory, 0o666 if mode is None else 0o600)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
+            if mode is not None:
+                os.fchmod(f.fileno(), mode)
             os.fsync(f.fileno())
-        if mode is not None:
-            os.chmod(tmp, mode)
         os.replace(tmp, target)
     except BaseException:
         if os.path.exists(tmp):
@@ -149,6 +192,34 @@ def _write(path: str, data: bytes, expect: Expect) -> FileStat:
     finally:
         os.close(dfd)
     return _stat(os.stat(target), hashlib.sha256(data).hexdigest())
+
+
+def _mkdir(path: str, mode: int) -> None:
+    missing: list[str] = []
+    cur = path
+    while True:
+        try:
+            st = os.stat(cur)
+        except FileNotFoundError:
+            parent = os.path.dirname(cur)
+            if parent == cur:
+                raise
+            missing.append(cur)
+            cur = parent
+            continue
+        if not stat_mod.S_ISDIR(st.st_mode):
+            raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), cur)
+        break
+    for d in reversed(missing):
+        try:
+            os.mkdir(d, mode)  # mode less the umask: never wider than mode
+        except FileExistsError:
+            if not os.path.isdir(d):
+                raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), d) from None
+            continue  # made by someone else meanwhile: leave it alone
+        if d != path:
+            os.chmod(d, mode)
+    os.chmod(path, mode)
 
 
 POLL_INTERVAL = 1.0
@@ -263,7 +334,9 @@ class LocalHost:
     def __init__(self, core: Core) -> None:
         self.core = core
         self._closed: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-        self._processes: set[LocalProcess] = set()
+        # Each running process or pseudo-terminal, with the task that forgets it once it ends.
+        self._processes: dict[LocalProcess, asyncio.Task[None]] = {}
+        self._ptys: dict[local_pty.LocalPty, asyncio.Task[None]] = {}
         self._streams: set[TcpStream] = set()
 
     @property
@@ -283,13 +356,22 @@ class LocalHost:
         with self._span("read"):
             return await asyncio.to_thread(_read, str(path), max_bytes)
 
-    async def write(self, path: PurePosixPath, data: bytes, *, expect: Expect) -> FileStat:
+    async def write(
+        self, path: PurePosixPath, data: bytes, *, expect: Expect, mode: int | None = None
+    ) -> FileStat:
+        if mode is not None:
+            _check_mode(mode)
         with self._span("write"):
-            return await asyncio.to_thread(_write, str(path), data, expect)
+            return await asyncio.to_thread(_write, str(path), data, expect, mode)
 
     async def stat(self, path: PurePosixPath) -> FileStat:
         with self._span("stat"):
             return _stat(await asyncio.to_thread(os.stat, str(path)))
+
+    async def mkdir(self, path: PurePosixPath, *, mode: int = 0o700) -> None:
+        _check_mode(mode)
+        with self._span("mkdir"):
+            await asyncio.to_thread(_mkdir, str(path), mode)
 
     async def list_dir(self, path: PurePosixPath) -> Sequence[DirEntry]:
         def scan() -> list[DirEntry]:
@@ -320,8 +402,7 @@ class LocalHost:
     async def spawn(
         self, argv: Sequence[str], *, cwd: PurePosixPath | None = None, env: Mapping[str, str] | None = None
     ) -> LocalProcess:
-        if not argv:
-            raise ValueError("argv is empty")
+        _check_spawn(argv, env)
         with self._span("spawn"):
             proc = await asyncio.create_subprocess_exec(
                 *argv,
@@ -332,8 +413,48 @@ class LocalHost:
                 stderr=asyncio.subprocess.PIPE,
             )
         p = LocalProcess(proc)
-        self._processes.add(p)
+
+        async def forget() -> None:
+            try:
+                await proc.wait()
+            finally:
+                self._processes.pop(p, None)
+
+        self._processes[p] = asyncio.create_task(forget())
         return p
+
+    async def spawn_pty(
+        self,
+        argv: Sequence[str],
+        *,
+        size: PtySize,
+        cwd: PurePosixPath | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> local_pty.LocalPty:
+        _check_spawn(argv, env)
+        with self._span("spawn-pty"):
+            pty = await local_pty.spawn(
+                argv, size=size, cwd=str(cwd if cwd is not None else self.home), env={**os.environ, **(env or {})}
+            )
+        if self._closed.done():  # closed while starting
+            await pty.kill()
+            raise HostUnavailable("the local Host is closed")
+        # Outside ``host.spawn-pty``, so the span's parent is whatever spawned it.
+        self._ptys[pty] = asyncio.create_task(self._pty_span(pty))
+        return pty
+
+    async def _pty_span(self, pty: local_pty.LocalPty) -> None:
+        with self.core.tracer.span("host.pty", **{"kelpye.host": str(LOCAL)}) as span:
+            try:
+                await pty.done
+            finally:
+                self._ptys.pop(pty, None)
+                span.set("bytes_in", pty.bytes_in)
+                span.set("bytes_out", pty.bytes_out)
+                span.set("resizes", pty.resizes)
+                span.set("killed", pty.killed)
+                if pty.done.done():
+                    span.set("exit_status", await pty.wait())
 
     async def connect_tcp(self, port: int) -> TcpStream:
         if not isinstance(port, int) or not 1 <= port <= 65535:
@@ -361,7 +482,7 @@ class LocalHost:
             await stream.close()
         for p in list(self._processes):
             await p.kill()
-        self._processes.clear()
+        await asyncio.gather(*(pty.kill() for pty in list(self._ptys)))
 
     async def closed(self) -> str:
         return await asyncio.shield(self._closed)

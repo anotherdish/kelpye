@@ -21,7 +21,7 @@ from tests.unit.interfaces.harness import Driver, HELLO, WIRE, agent, allow_agen
 from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import until
 
-EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind))
+EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})  # the core draws Terminals
 
 
 def setup(api: UserApi) -> None:

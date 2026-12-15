@@ -95,6 +95,7 @@ enum EmbedKind {
   EMBED_KIND_PAGE = 2;
   EMBED_KIND_BROWSER = 3;
   EMBED_KIND_SCREENCAST = 4;
+  EMBED_KIND_TERMINAL = 5;  // drawn by the core; never in Hello.embeds
 }
 
 message Hello {

@@ -8,6 +8,7 @@ dependencies = [
     # The Python Shell relies on IPython internals (implementations/core/ipython.py).
     "ipython>=9.19,<10",
     "opentelemetry-sdk>=1.46.1",
+    "par-term-emu-core-rust>=0.99,<0.100",
     "pathspec>=1.1.1",
     "protobuf>=7.36.2,<8",
     "regex>=2025.1",
@@ -33,6 +34,7 @@ agent = "kelpye_core_plugins.agent:AgentPlugin"
 repl = "kelpye_core_plugins.repl:ReplPlugin"
 image = "kelpye_core_plugins.image:ImagePlugin"
 file-sync = "kelpye_core_plugins.file_sync:FileSyncPlugin"
+terminal = "kelpye_core_plugins.terminal:TerminalPlugin"
 
 [build-system]
 requires = ["maturin==1.14.1"]

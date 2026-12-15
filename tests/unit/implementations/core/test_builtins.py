@@ -14,6 +14,7 @@ import pytest
 from kelpye.implementations.core.core import Core, start_core
 from kelpye.interfaces.runtime.command import Unattended
 from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.client import CloseRequested, Exit
 from kelpye.interfaces.ui.keymap import Key, parse_keys
@@ -127,3 +128,86 @@ async def test_exit_kelpye_with_nothing_modified_exits_every_client() -> None:
         assert await exits(first) == [Exit("kelpye exited")]
         assert await exits(second) == [Exit("kelpye exited")]
         assert core.exit_requested.is_set()
+
+
+def job_running(api: UserApi) -> None:
+    """A Buffer whose owner guards its close, as the terminal Plugin does for
+    a running job.
+    """
+    owner = api.child("t-job-owner")
+    with owner.acting():
+        b = api.buffers.create("*t-job*")
+
+        async def check(_: Buffer) -> str | None:
+            return "*t-job* is running sleep"
+
+        api.buffers.guard_close(b, check)
+
+
+@pytest.mark.parametrize(("moves", "exited"), [("", True), ("C-n", False)], ids=["exit-anyway", "cancel"])
+@async_test
+async def test_exiting_with_a_guarded_buffer_asks_first(moves: str, exited: bool) -> None:
+    async with served() as (core, api):
+        job_running(api)
+        d = Driver(await core.attach(HELLO))
+        await d.send(CloseRequested())
+        assert "*t-job* is running sleep" in d.echo()
+        if moves:
+            await d.press(moves)
+        if exited:
+            await d.session.send(RET)
+            await exits(d)
+        else:
+            await d.send(RET)
+            assert d.echo() == "exit cancelled"
+            await d.close()
+        assert core.exit_requested.is_set() is exited
+
+
+@async_test
+async def test_one_question_covers_modified_and_guarded_buffers(tmp_path: Path) -> None:
+    async with served() as (core, api):
+        await modified(api, tmp_path)
+        job_running(api)
+        d = Driver(await core.attach(HELLO))
+        await d.send(CloseRequested())
+        echo = d.echo()
+        assert "1 modified buffer" in echo and "*t-job* is running sleep" in echo
+        assert echo.count("unsaved") == 0  # the save question covers unsaved changes
+        await d.press("C-n C-n")
+        await d.send(RET)
+        assert not core.exit_requested.is_set()
+        await d.close()
+
+
+@pytest.mark.security
+@async_test
+async def test_an_unattended_exit_with_a_guarded_buffer_never_exits() -> None:
+    async with served() as (core, api):
+        job_running(api)
+        d = Driver(await core.attach(HELLO))
+        with pytest.raises(Unattended):
+            await api.commands.run("exit-kelpye", unattended=True)
+        assert not core.exit_requested.is_set()
+        await d.close()
+
+
+def evil_job(api: UserApi) -> None:
+    api.system_init()
+    job_running(api)
+
+
+@async_test
+async def test_evil_quit_refuses_with_a_guarded_buffer_unless_forced() -> None:
+    async with served(setup=evil_job) as (core, api):
+        d = Driver(await core.attach(HELLO))
+        client = api.active_client()
+        assert client is not None
+        view = client.view
+        with pytest.raises(ValueError, match=r"\*t-job\* is running sleep \(add ! to override\)"):
+            await api.commands.run("evil-ex", view=view, line="q")
+        # With ! it goes on to exit-kelpye, which asks, like with unsaved changes.
+        with pytest.raises(Unattended):
+            await api.commands.run("evil-ex", view=view, line="q!", unattended=True)
+        assert not core.exit_requested.is_set()
+        await d.close()

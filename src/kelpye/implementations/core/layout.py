@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import running
@@ -31,6 +32,8 @@ if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
     from kelpye.implementations.core.clients import ClientState
     from kelpye.implementations.core.core import Core
+
+_FOCUS_CLOCK = count(1)  # orders focus across Clients (``ViewImpl.focused_at``)
 
 _AXIS = {
     Direction.LEFT: (Mode.SPLIT_H, Mode.TABBED),
@@ -238,6 +241,7 @@ class LayoutImpl:
         if view in self._history:
             self._history.remove(view)
         self._history.insert(0, view)
+        view.focused_at = next(_FOCUS_CLOCK)
         self._mark_focused(view)
         changed = view is not self._active
         self._active = view

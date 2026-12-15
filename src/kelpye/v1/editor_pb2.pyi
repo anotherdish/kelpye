@@ -14,6 +14,7 @@ class EmbedKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     EMBED_KIND_PAGE: _ClassVar[EmbedKind]
     EMBED_KIND_BROWSER: _ClassVar[EmbedKind]
     EMBED_KIND_SCREENCAST: _ClassVar[EmbedKind]
+    EMBED_KIND_TERMINAL: _ClassVar[EmbedKind]
 
 class MouseKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -60,6 +61,7 @@ EMBED_KIND_IMAGE: EmbedKind
 EMBED_KIND_PAGE: EmbedKind
 EMBED_KIND_BROWSER: EmbedKind
 EMBED_KIND_SCREENCAST: EmbedKind
+EMBED_KIND_TERMINAL: EmbedKind
 MOUSE_KIND_UNSPECIFIED: MouseKind
 MOUSE_KIND_PRESS: MouseKind
 MOUSE_KIND_RELEASE: MouseKind

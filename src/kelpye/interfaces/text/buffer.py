@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NewType, Protocol
@@ -258,6 +258,9 @@ class Buffer(Protocol):
         ...
 
 
+CLOSE_CHECK_SECONDS = 2.0
+
+
 class Buffers(Protocol):
     """The registry of open Buffers."""
 
@@ -379,6 +382,29 @@ class Buffers(Protocol):
         (``BufferType.owned``), since an owned type is given only at
         creation, or if ``buffer`` was created by another Plugin
         (``Buffer.owner``): a Plugin's generated Buffer is typed by it.
+        """
+        ...
+
+    def guard_close(self, buffer: Buffer, check: Callable[[Buffer], Awaitable[str | None]]) -> None:
+        """Give a reason to ask before ``buffer`` closes: ``check`` returns
+        one line for the user ("sleep is running"), or None when closing
+        needs no question. A Buffer has at most one guard: this replaces
+        the earlier one, and it goes when the Buffer closes.
+
+        Raises PermissionError unless the caller owns the Buffer
+        (``Buffer.owner``).
+        """
+        ...
+
+    async def close_reasons(self, buffer: Buffer) -> Sequence[str]:
+        """Why closing ``buffer`` should be confirmed: unsaved changes,
+        then the guard's reason. Empty when it can close without asking,
+        or is already closed. A guard that raises or takes longer than
+        ``CLOSE_CHECK_SECONDS`` gives a reason saying so, so a broken
+        guard can't make a Buffer close silently or hang the asker.
+
+        Every command that closes a Buffer on the user's or an agent's
+        behalf asks with these first, unless told to force.
         """
         ...
 

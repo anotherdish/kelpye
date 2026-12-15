@@ -20,7 +20,9 @@ mouse keys and committed text all go through its ``Keyboard``, in this order:
    Text of one code point is handled exactly like the key that types it.
 6. The Scope chain of the active View in its Key State (``KeyResolver``);
    an unbound key falls back through ``KEY_FALLBACKS`` and is otherwise
-   reported.
+   reported. A Key State's Keymap whose default takes every key
+   (``set_default(..., keys="all")``) decides every chord, so nothing in a
+   later layer is reached: how a terminal sends keys to its program.
 
 A command started from input runs as its own task with the input's actor as
 its source, takes the Pending Arguments for its View, and the queue waits
@@ -408,14 +410,25 @@ class Keymap(Protocol):
         """Remove the binding or prefix name at ``keys``, if any."""
         ...
 
-    def set_default(self, command: str | Callable[..., object] | None) -> None:
-        """The command to run for a single printable chord, or committed
-        text, that this Keymap doesn't bind (a name or an ``@command``
-        function, see ``command_name``). The run reads what to insert from
-        ``CommandContext.text``. The editing Plugin uses this for
-        self-insert.
+    def set_default(self, command: str | Callable[..., object] | None, *, keys: DefaultKeys = "text") -> None:
+        """The command to run for keys this Keymap doesn't bind or prefix (a
+        name or an ``@command`` function, see ``command_name``); None
+        removes it. The run reads the key from ``CommandContext.key`` and
+        committed text from ``CommandContext.text``.
+
+        ``keys`` says which keys reach it:
+        - ``"text"``: a single printable chord, or committed text. The
+          editing Plugin uses this for self-insert.
+        - ``"all"``: that, and also every other single chord except mouse
+          keys: control, Meta and named keys (``RET``, ``<up>``, ``<f5>``).
+          C-g never reaches it (it can't be bound). Only for a Keymap with
+          a Key State; raises ValueError on a stateless one, so no Keymap
+          can take every key in every state.
         """
         ...
+
+
+type DefaultKeys = Literal["text", "all"]
 
 
 type BindingLayer = Literal["transient", "keymap", "default"]
@@ -481,6 +494,7 @@ class KeymapInfo:
     bindings: tuple[tuple[KeyBind, str | None], ...]
     prefixes: tuple[KeyPrefix, ...]
     default: str | None
+    default_keys: DefaultKeys = "text"
 
 
 class KeyResolver(Protocol):
@@ -494,9 +508,11 @@ class KeyResolver(Protocol):
 
         In each layer, the first Keymap in owner order that has ``seq`` as
         an exact binding or as a proper prefix of one decides it (Bound or
-        Prefix). Failing that, for a single printable chord, the first
-        Keymap in owner order with a default gives
-        ``Bound(layer="default")``. The first layer that decides wins.
+        Prefix). Failing that, for a single chord, the first Keymap in
+        owner order with a default that takes it (any printable chord, or
+        any non-mouse chord for ``keys="all"``) gives
+        ``Bound(layer="default")``. The first layer that decides wins, so a
+        default taking every key shadows every later layer.
 
         Owner order between Plugins is fixed, never the order Keymaps
         happened to be made: the ``user`` Plugin's first, then each
@@ -520,7 +536,8 @@ class KeyResolver(Protocol):
 
     def describe(self, prefix: KeySequence, at: ScopePath, state: KeyState | None = None) -> Sequence[KeyChoice]:
         """Every chord that can follow ``prefix`` and how the sequence
-        resolves, in layer order, leaving out what is shadowed. Empty when
+        resolves, in layer order, leaving out what is shadowed (all a
+        later layer binds, after a default taking every key). Empty when
         ``prefix`` isn't itself a prefix here. Takes time in proportion to
         the choices, not to every binding.
         """

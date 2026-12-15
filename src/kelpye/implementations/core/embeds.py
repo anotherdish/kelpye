@@ -1,10 +1,17 @@
 """Embeds, core side (ui/embed.py, ui/client.py, ADR 0010).
 
 Handles: ``EmbedImpl`` for Images, and ``PageEmbedImpl``,
-``ScreencastEmbedImpl`` and ``BrowserEmbedImpl`` for the kinds with their
-own methods. Content is validated on ``create`` and ``update``; Image data
-is checked structurally (type, header, dimensions) and never decoded in
-the core, since decoding untrusted images belongs to the Client.
+``ScreencastEmbedImpl``, ``BrowserEmbedImpl`` and ``TerminalEmbedImpl`` for
+the kinds with their own methods. Content is validated on ``create`` and
+``update``; Image data is checked structurally (type, header, dimensions)
+and never decoded in the core, since decoding untrusted images belongs to
+the Client.
+
+A Terminal is drawn by the core (frame.py), so it never reaches a Client:
+its instances exist only in the core, ready as soon as they are placed,
+with no ``EmbedOpen``/``EmbedClose`` and no reports. ``show`` checks and
+converts each new row once (``TermLine``), keyed by the row's identity, so
+rows a screen shares with the previous one cost nothing.
 
 Lifecycle, per Client (``sync``, run before every Frame is built):
 
@@ -41,6 +48,7 @@ next waiting ask. Tunnel reports go to ``core.tunnels`` from the Session.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import inspect
 import json
@@ -58,7 +66,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from kelpye.implementations.core.owners import Owner
-from kelpye.implementations.textsafe import sanitize
+from kelpye.implementations.textsafe import joins_emoji, render_char, sanitize
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import DEFAULT, USER
 from kelpye.interfaces.ui.client import (
@@ -86,12 +94,16 @@ from kelpye.interfaces.ui.client import (
     OpenScreencast,
     ScreencastFrame,
 )
+from kelpye.interfaces.ui.cells import graphemes
+from kelpye.interfaces.ui.client import CursorShape
 from kelpye.interfaces.ui.embed import (
     IMAGE_TYPES,
     MAX_EMBED_BYTES,
     MAX_IMAGE_PIXELS,
     MAX_MESSAGE_JSON_BYTES,
     MAX_OWNER_EMBED_BYTES,
+    MAX_TERMINAL_STYLES,
+    TERMINAL_RESIZE_DELAY,
     Browser,
     BrowserAction,
     BrowserState,
@@ -104,6 +116,11 @@ from kelpye.interfaces.ui.embed import (
     Pointer,
     PointerKind,
     Screencast,
+    Terminal,
+    TermRow,
+    TermScreen,
+    TermSpan,
+    TermStyle,
 )
 from kelpye.interfaces.ui.keymap import Key
 from kelpye.interfaces.ui.view import ViewId
@@ -203,7 +220,7 @@ def validate(content: Any) -> int:
         if not _http(content.url):
             raise ValueError("a Browser url must be http or https")
         return 0
-    if isinstance(content, Screencast):
+    if isinstance(content, (Screencast, Terminal)):
         return 0
     raise TypeError(f"not Embed content: {type(content).__name__}")
 
@@ -215,6 +232,8 @@ def _kind(content: Any) -> EmbedKind:
         return EmbedKind.PAGE
     if isinstance(content, Browser):
         return EmbedKind.BROWSER
+    if isinstance(content, Terminal):
+        return EmbedKind.TERMINAL
     return EmbedKind.SCREENCAST
 
 
@@ -248,6 +267,8 @@ class EmbedImpl:
             self.open_content = OpenPage(content.entry, tuple(refs), content.scripts)
         elif isinstance(content, Browser):
             self.open_content = OpenBrowser(content.url)
+        elif isinstance(content, Terminal):
+            self.open_content = None  # drawn by the core, never opened in a Client
         else:
             self.open_content = OpenScreencast()
 
@@ -343,11 +364,163 @@ class BrowserEmbedImpl(EmbedImpl):
         return inst.browser if inst is not None and inst.embed is self else None
 
 
+MAX_CLUSTER_CHARS = 32
+"""A grapheme cluster longer than this (stacked combining marks) is drawn
+as U+FFFD, so untrusted output can't make one Cell arbitrarily costly.
+"""
+_REPLACEMENT = "�"
+
+
+@dataclass(frozen=True, slots=True)
+class TermLine:
+    """One TermRow made safe to draw: ``spans`` keep the row's Cells exactly
+    (unsafe clusters became U+FFFD padded to their width), ``text`` is
+    what ``read_embed`` gives for it.
+    """
+
+    spans: tuple[tuple[str, TermStyle], ...]
+    text: str
+    styles: tuple[TermStyle, ...]  # its distinct styles, in order
+
+
+def _unsafe_cluster(cluster: str) -> bool:
+    if len(cluster) > MAX_CLUSTER_CHARS:
+        return True
+    return any(render_char(ch)[1] and not joins_emoji(cluster, i) for i, ch in enumerate(cluster))
+
+
+def _term_line(row: TermRow, cols: int) -> TermLine:
+    """Check that ``row`` is ``cols`` Cells wide and convert it."""
+    if not isinstance(row, tuple):
+        raise TypeError("a TermRow is a tuple of TermSpans")
+    spans: list[tuple[str, TermStyle]] = []
+    width = 0
+    for span in row:
+        if not isinstance(span, TermSpan) or not isinstance(span.text, str) or not isinstance(span.style, TermStyle):
+            raise TypeError("a TermRow is a tuple of TermSpans")
+        text = span.text
+        if text.isascii() and text.isprintable():
+            width += len(text)
+        else:
+            parts: list[str] = []
+            for cluster, w in graphemes(text):
+                parts.append(_REPLACEMENT + " " * (w - 1) if _unsafe_cluster(cluster) else cluster)
+                width += w
+            text = "".join(parts)
+        if width > cols:
+            break
+        if text:
+            spans.append((text, span.style))
+    if width != cols:
+        raise ValueError(f"a terminal row isn't {cols} cells wide")
+    styles = tuple(dict.fromkeys(style for _, style in spans))
+    return TermLine(tuple(spans), "".join(t for t, _ in spans).rstrip(" "), styles)
+
+
+class TerminalEmbedImpl(EmbedImpl):
+    """Implements ``TerminalEmbed``. ``lines`` are the current screen's
+    rows, converted; ``styles`` are the TermStyles drawn as given (the
+    first ``MAX_TERMINAL_STYLES``), the rest use the base face.
+    """
+
+    screen: TermScreen | None = None
+    lines: tuple[TermLine, ...] = ()
+    styles: frozenset[TermStyle] = frozenset()
+    _target: tuple[ViewId, int, int] | None = None  # the size on_resize should report
+    _reported: tuple[ViewId, int, int] | None = None
+    _timer: asyncio.TimerHandle | None = None
+    _delivering = False
+
+    def __init__(self, registry: EmbedRegistry, owner: Owner, content: Any, handler: Any, size: int) -> None:
+        super().__init__(registry, owner, content, handler, size)
+        self._by_row: dict[int, tuple[TermRow, TermLine]] = {}  # id(row): (row, its line), for the current screen
+
+    def show(self, screen: TermScreen) -> None:
+        if not isinstance(screen, TermScreen):
+            raise TypeError("show takes a TermScreen")
+        rows, cols = screen.rows, screen.cols
+        if screen.cursor is not None:
+            r, c = screen.cursor
+            if not all(type(x) is int for x in (r, c)) or not (0 <= r < len(rows) and 0 <= c < cols):
+                raise ValueError(f"the cursor {screen.cursor} is outside the {cols}x{len(rows)} screen")
+        if screen.cursor_shape is not None and not isinstance(screen.cursor_shape, CursorShape):
+            raise TypeError("cursor_shape is a CursorShape or None")
+        old = self._by_row if self.screen is not None and self.screen.cols == cols else {}
+        by_row: dict[int, tuple[TermRow, TermLine]] = {}
+        lines: list[TermLine] = []
+        converted = 0
+        with self._registry.core.tracer.span("embed.terminal-show") as span:
+            for row in rows:
+                key = id(row)
+                hit = by_row.get(key) or old.get(key)
+                if hit is None or hit[0] is not row:
+                    hit = (row, _term_line(row, cols))
+                    converted += 1
+                by_row[key] = hit
+                lines.append(hit[1])
+            styles: dict[TermStyle, None] = {}
+            for line in lines:
+                for style in line.styles:
+                    if len(styles) >= MAX_TERMINAL_STYLES:
+                        break
+                    styles.setdefault(style)
+            span.set_core("kelpye.rows", len(rows))
+            span.set_core("kelpye.converted", converted)
+        if self.closed:
+            return
+        self.screen, self.lines, self.styles, self._by_row = screen, tuple(lines), frozenset(styles), by_row
+        self._registry.shown_screen(self)
+
+    def text(self) -> str | None:
+        """The screen as ``read_embed`` gives it."""
+        return "\n".join(line.text for line in self.lines) if self.screen is not None else None
+
+    # --- on_resize --------------------------------------------------------------------------
+
+    def want_size(self, view: ViewId, cols: int, rows: int) -> None:
+        """The size ``on_resize`` should report now; reported once it has
+        held for ``TERMINAL_RESIZE_DELAY`` (the newest wins).
+        """
+        target = (view, cols, rows)
+        if target == self._target or self.closed or not hasattr(self.handler, "on_resize"):
+            return
+        self._target = target
+        if self._timer is not None:
+            self._timer.cancel()
+        self._timer = asyncio.get_running_loop().call_later(TERMINAL_RESIZE_DELAY, self._fire)
+
+    def _fire(self) -> None:
+        self._timer = None
+        if not self.closed and not self._delivering and self._target != self._reported:
+            self._delivering = True
+            self._registry.core.spawn(self._deliver(), owner=self.owner_, name=f"on_resize of {self.id}")
+
+    async def _deliver(self) -> None:
+        try:
+            while not self.closed and self._target is not None and self._target != self._reported:
+                self._reported = target = self._target
+                try:
+                    result = self.handler.on_resize(target[1], target[2])
+                    if inspect.isawaitable(result):
+                        await result
+                except Exception:  # noqa: BLE001 - handled like an Event callback failure
+                    log.warning("on_resize of %s's Terminal handler failed", self.owner, exc_info=True)
+        finally:
+            self._delivering = False
+
+    def close(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        super().close()
+
+
 _HANDLES: dict[type[Any], type[EmbedImpl]] = {
     Image: EmbedImpl,
     Page: PageEmbedImpl,
     Screencast: ScreencastEmbedImpl,
     Browser: BrowserEmbedImpl,
+    Terminal: TerminalEmbedImpl,
 }
 
 
@@ -456,6 +629,9 @@ class EmbedRegistry:
         web = 0
         for embed, view in placed:
             key = (embed.id, view.id)
+            if isinstance(embed, TerminalEmbedImpl):
+                wanted[key] = (embed, view)  # drawn by the core, whatever the Client draws
+                continue
             if embed.kind not in drawable or key in state.refused:
                 continue
             if embed.kind in (EmbedKind.PAGE, EmbedKind.BROWSER):
@@ -464,7 +640,7 @@ class EmbedRegistry:
                 web += 1
             wanted[key] = (embed, view)
 
-        live = {eid for eid, _ in wanted}
+        live = {embed.id for embed, _ in wanted.values() if not isinstance(embed, TerminalEmbedImpl)}
         for key, inst in list(state.instances.items()):
             if key in wanted:
                 continue
@@ -478,6 +654,14 @@ class EmbedRegistry:
             client.output(EmbedClose(eid))
 
         for key, (embed, view) in wanted.items():
+            if isinstance(embed, TerminalEmbedImpl):
+                inst = state.instances.get(key)
+                if inst is None:
+                    inst = state.instances[key] = _Instance(embed, view, client)
+                if inst.ready != embed.revision:
+                    inst.ready = embed.revision
+                    self._call(inst, "on_ready", inst.ref)
+                continue
             if state.opened.get(embed.id) != embed.revision:
                 state.opened[embed.id] = embed.revision
                 client.output(self._open(embed))
@@ -492,6 +676,34 @@ class EmbedRegistry:
         ):
             client.keyboard.end_pass_through()
         self.core.browser_asks.pump(client)
+        self._terminal_sizes()
+
+    def _terminal_sizes(self) -> None:
+        """Give each Terminal the text area of the most recently focused
+        View showing it, across all Clients (``TerminalHandler.on_resize``).
+        Views laid out with no area (behind a tab) don't count.
+        """
+        from kelpye.implementations.core.geometry import compute
+
+        best: dict[TerminalEmbedImpl, tuple[int, ViewId, int, int]] = {}
+        for client in self.core.clients.all():
+            layout = client.layout
+            views = [v for v in [*layout.views(), *layout.floats()]
+                     if isinstance(v.embed, TerminalEmbedImpl) and not v.embed.closed]
+            if not views:
+                continue
+            boxes = compute(client).views
+            for view in views:
+                box = boxes.get(view.id)
+                if box is None:
+                    continue
+                cols, rows = box.text.width - box.gutter_width, box.text.height
+                term = view.embed
+                assert isinstance(term, TerminalEmbedImpl)
+                if cols > 0 and rows > 0 and (term not in best or view.focused_at > best[term][0]):
+                    best[term] = (view.focused_at, view.id, cols, rows)
+        for term, (_, view_id, cols, rows) in best.items():
+            term.want_size(view_id, cols, rows)
 
     def _open(self, embed: EmbedImpl) -> EmbedOpen:
         return EmbedOpen(embed.id, embed.revision, embed.alt[:MAX_ALT_CHARS], embed.open_content, embed.owner_.label)
@@ -530,6 +742,8 @@ class EmbedRegistry:
         if isinstance(embed, ScreencastEmbedImpl):
             latest = embed.latest
             return replace(snap, image=Image(latest.data, latest.media_type, embed.alt) if latest else None)
+        if isinstance(embed, TerminalEmbedImpl):
+            return replace(snap, text=embed.text())
         state = self.browser_state(embed.id, view.id)
         captured = await view.client.capture(embed.id, view.id)
         if captured is None:
@@ -580,6 +794,12 @@ class EmbedRegistry:
         for inst in self._instances_of(embed):
             if inst.ready == embed.revision and (to is None or to == inst.ref):
                 inst.client.output(EmbedPost(embed.id, inst.view.id, encoded))
+
+    def shown_screen(self, embed: TerminalEmbedImpl) -> None:
+        """A Terminal has a new screen: mark the Clients drawing it dirty."""
+        for client in {id(i.client): i.client for i in self._instances_of(embed)}.values():
+            if client.session is not None:
+                client.session.mark_dirty()
 
     def pushed(self, embed: ScreencastEmbedImpl) -> None:
         assert embed.latest is not None
@@ -640,7 +860,8 @@ class EmbedRegistry:
         state = self._clients.get(client.id)
         if state is None or not isinstance(embed, str) or not isinstance(view, str):
             return None
-        return state.instances.get((EmbedId(embed), ViewId(view)))
+        inst = state.instances.get((EmbedId(embed), ViewId(view)))
+        return None if inst is None or isinstance(inst.embed, TerminalEmbedImpl) else inst  # never sent to it
 
     def _message(self, inst: _Instance, encoded: Any) -> None:
         embed = inst.embed
@@ -733,7 +954,7 @@ class EmbedRegistry:
             raise ValueError("the instance isn't in this Client's Layout")
         if (embed.id, view.id) not in {(e.id, v.id) for e, v in self._placed(client)}:
             raise ValueError("the instance isn't in this Client's Layout")
-        if isinstance(embed.content, Image) or (isinstance(embed.content, Page) and not embed.content.keys):
+        if isinstance(embed.content, (Image, Terminal)) or (isinstance(embed.content, Page) and not embed.content.keys):
             raise ValueError("this Embed doesn't take keys")
 
 

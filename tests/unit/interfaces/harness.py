@@ -461,6 +461,18 @@ def isolate_state(monkeypatch: Any, tmp_path: Path) -> Path:
     return state
 
 
+def isolate_home(monkeypatch: Any, tmp_path: Path) -> Path:
+    """Point ``HOME`` at a fresh directory under ``tmp_path``, so what is
+    written under the Host's home (e.g. shell integration in
+    ``~/.cache/kelpye``) and what shells read there (dotfiles) is never the
+    user's own. Returns it.
+    """
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    return home
+
+
 def no_installed_plugins(monkeypatch: Any) -> None:
     """List no installed Plugins, so a Reload imports no package again."""
     import importlib.metadata

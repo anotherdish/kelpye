@@ -1,7 +1,7 @@
 """The Buffer registry: create, open, save, close and save transforms (WP3,
 text). ``UserApi.patch`` docs cite ``Buffers.save`` by this path.
 
-Status: create/create_unowned/get/find/all/close/touch, ``open`` (read,
+Status: create/create_unowned/get/find/all/close/touch, guard_close/close_reasons, ``open`` (read,
 decode, Workspace discovery, the Buffer Type, Activation Rules), ``set_type`` and a basic ``save`` are
 implemented, the file of every open Buffer is watched for
 ``FileChangedOnDisk``, and ``sync`` (and ``revert``, built on it) applies the
@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import asyncio
 import difflib
-from collections.abc import Sequence
+import logging
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from itertools import count
 from typing import TYPE_CHECKING
@@ -32,7 +33,7 @@ from kelpye.interfaces.runtime.events import (
     BufferTypeChanged,
     FileChangedOnDisk,
 )
-from kelpye.interfaces.text.buffer import Buffer, BufferId, DiskFile
+from kelpye.interfaces.text.buffer import CLOSE_CHECK_SECONDS, Buffer, BufferId, DiskFile
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from kelpye.interfaces.text.codec import CodecInfo, Newline
 from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
@@ -40,7 +41,13 @@ from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
 
+log = logging.getLogger("kelpye.core")
+
 NEW_FILE_CODEC = CodecInfo("utf-8", Newline.LF)
+
+type CloseCheck = Callable[[Buffer], Awaitable[str | None]]
+
+_REASON_MAX = 200  # a guard's reason is one short line in a confirm
 
 
 @dataclass(eq=False, slots=True)
@@ -62,6 +69,7 @@ class Buffers:
         self._opening: dict[Location, asyncio.Future[BufferImpl]] = {}
         self._transforms: list[_Transform] = []
         self._transform_seq = count()
+        self._guards: dict[BufferId, tuple[Owner, CloseCheck]] = {}
 
     # --- creating ------------------------------------------------------------------
 
@@ -392,6 +400,59 @@ class Buffers:
             raise PermissionError(f"an Agent Session can't close {b.name}")
         self._close(b)
 
+    def guard_close(self, buffer: Buffer, check: CloseCheck) -> None:
+        b = self._impl(buffer)
+        owner = running()
+        if owner is None or b.owner_ is not owner:
+            raise PermissionError(f"only {b.name}'s owner may guard its closing")
+        self._guards[b.id] = (owner, check)
+
+    async def close_reasons(self, buffer: Buffer) -> Sequence[str]:
+        b = self._buffers.get(buffer.id)
+        if b is None or b is not buffer:
+            return []
+        reasons: list[str] = []
+        if b.modified:
+            reasons.append(f"{b.name} has unsaved changes")
+        guard = self._guards.get(b.id)
+        with self.core.tracer.span("buffers.close-reasons", guarded=guard is not None) as span:
+            if guard is not None:
+                reason = await self._ask_guard(b, *guard)
+                if reason is not None:
+                    reasons.append(reason)
+            span.set("reasons", len(reasons))
+        return reasons
+
+    async def _ask_guard(self, b: BufferImpl, owner: Owner, check: CloseCheck) -> str | None:
+        """The guard's reason, run as its owner. A guard that fails or
+        doesn't answer within ``CLOSE_CHECK_SECONDS`` gives a reason saying
+        so; it is abandoned (cancelled), never awaited past the limit.
+        """
+
+        async def ask() -> str | None:
+            return await check(b)
+
+        with run_as(owner):
+            task = self.core.spawn(ask(), owner=owner, name=f"close guard of {b.name}")
+        done, _ = await asyncio.wait({task}, timeout=CLOSE_CHECK_SECONDS)
+        if not done:
+            task.cancel()
+            log.warning("the close guard of %s by %s took longer than %ss", b.name, owner.name, CLOSE_CHECK_SECONDS)
+            return f"{owner.name} didn't say within {CLOSE_CHECK_SECONDS:g}s whether {b.name} may close"
+        if task.cancelled():
+            return f"{owner.name}'s check of whether {b.name} may close was cancelled"
+        if task.exception() is not None:  # logged against the owner by Core.spawn
+            return f"{owner.name}'s check of whether {b.name} may close failed"
+        result = task.result()
+        if result is None:
+            return None
+        if not isinstance(result, str):
+            log.warning("the close guard of %s by %s returned %s, not str or None", b.name, owner.name,
+                        type(result).__name__)
+            return f"{owner.name}'s check of whether {b.name} may close gave no reason"
+        line = " ".join(result.split())[:_REASON_MAX]
+        return line or f"{owner.name} asks to confirm closing {b.name}"
+
     def close_silently(self, b: BufferImpl) -> None:
         """Close a Buffer made with ``create_unowned(silent=True)``."""
         self._close(b, silent=True)
@@ -405,6 +466,7 @@ class Buffers:
         self.core.clients.buffer_closing(b)
         b.closed = True
         b.untrack_owner()
+        self._guards.pop(b.id, None)
         b.stop_watching()
         self.core.scopes.close(b.ref)
         if not silent:

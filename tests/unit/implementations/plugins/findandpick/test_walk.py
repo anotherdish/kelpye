@@ -8,7 +8,7 @@ from collections.abc import Mapping
 import pytest
 
 from kelpye_core_plugins.findandpick.implementations.walk import WalkLimits, walk
-from tests.unit.implementations.plugins.findandpick.hosts import FakeHost, Link, P
+from tests.unit.fakes.hosts import FakeHost, Link, P
 
 
 def run(tree: Mapping[str, bytes | None | Link], **kw: object) -> tuple[list[str], FakeHost]:

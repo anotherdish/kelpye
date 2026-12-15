@@ -5,8 +5,10 @@
   Client, or, for the last Client of a core started to exit with its last
   Client, runs ``exit-kelpye``.
 - ``exit-kelpye``: offers to save modified Buffers (save all, discard,
-  cancel), then asks the core to exit. A failed save stops the exit. In an
-  unattended run with modified Buffers it raises ``Unattended``.
+  cancel), then asks the core to exit. Close-guard reasons, such as a
+  running terminal job, are asked about in the same question. A failed save
+  stops the exit. In an unattended run with anything to ask it raises
+  ``Unattended``.
 - ``visit-files``: opens the files a Client named in ``Hello.visit``. The
   session runs it as the Client's first input, from the user, so
   ``CommandInvoked`` records why those Buffers exist.
@@ -33,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import posixpath
 from pathlib import PurePosixPath
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from kelpye.implementations.core.agent_scopes import approval
@@ -74,7 +77,7 @@ def register(core: Core) -> None:
 
     @command(EXIT_KELPYE)
     async def exit_kelpye(ctx: CommandContext) -> None:
-        """Exit kelpye: offer to save modified Buffers, then close every Client and stop the core."""
+        """Exit kelpye: offer to save modified Buffers and confirm close-guard reasons (such as a running terminal job), then close every Client and stop the core."""
         await _exit(core, ctx)
 
     @command(VISIT_FILES)
@@ -203,14 +206,14 @@ async def _choose(ctx: CommandContext, label: str, labels: list[str], given: str
 
 
 async def _exit(core: Core, ctx: CommandContext) -> None:
-    modified = [b for b in core.buffers.all() if b.modified and b.location is not None]
-    if modified:
-        n = len(modified)
-        choice = await ctx.prompt.choose(
-            f"{n} modified buffer{'' if n == 1 else 's'}: ",
-            [Candidate("save all and exit", _SAVE), Candidate("exit without saving", _DISCARD),
-             Candidate("cancel", _CANCEL)],
-        )
+    buffers = core.buffers.all()
+    modified = [b for b in buffers if b.modified and b.location is not None]
+    others = await _guard_reasons(core, buffers)
+    if modified or others:
+        parts = [f"{len(modified)} modified buffer{'' if len(modified) == 1 else 's'}"] if modified else []
+        choices = [Candidate("save all and exit", _SAVE), Candidate("exit without saving", _DISCARD)] if modified \
+            else [Candidate("exit anyway", _DISCARD)]
+        choice = await ctx.prompt.choose("; ".join(parts + others) + ": ", [*choices, Candidate("cancel", _CANCEL)])
         if choice not in (_SAVE, _DISCARD):
             ctx.message("exit cancelled")
             return
@@ -218,3 +221,12 @@ async def _exit(core: Core, ctx: CommandContext) -> None:
             for b in modified:
                 await core.buffers.save(b)  # a failure stops the exit and is shown
     core.request_exit("kelpye exited")
+
+
+async def _guard_reasons(core: Core, buffers: Sequence[Buffer]) -> list[str]:
+    """Every open Buffer's close-guard reasons, such as a running terminal
+    job, asked together. A modified Buffer's first reason is its unsaved
+    changes, which the save question already covers.
+    """
+    asked = await asyncio.gather(*(core.buffers.close_reasons(b) for b in buffers))
+    return [r for b, reasons in zip(buffers, asked, strict=True) for r in reasons[1 if b.modified else 0:]]

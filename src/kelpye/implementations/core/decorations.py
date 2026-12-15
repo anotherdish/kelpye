@@ -36,7 +36,7 @@ from kelpye.interfaces.config.scope import DEFAULT, USER, ScopeRef
 from kelpye.interfaces.text.selection import map_position
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.decoration import Decoration, EmbedBlock, GutterMark, Span, ViewDecorator, VirtualText
-from kelpye.interfaces.ui.embed import Browser
+from kelpye.interfaces.ui.embed import Browser, Terminal
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
@@ -170,6 +170,8 @@ class DecorationLayerImpl:
             embed = self.core.embeds.get(d.embed)
             if embed is None or embed.closed:
                 raise ValueError(f"Embed {d.embed} is closed")
+            if isinstance(embed.content, Terminal):
+                raise ValueError("a Terminal can only be placed over a whole View")
             if embed.owner_ is not self.owner:
                 raise ValueError(f"Embed {d.embed} belongs to another owner")
 

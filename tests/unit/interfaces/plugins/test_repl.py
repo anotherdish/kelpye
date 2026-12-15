@@ -60,7 +60,7 @@ from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import client, until
 from kelpye.interfaces.plugins.evil import NORMAL
 
-EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind))
+EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})  # the core draws Terminals
 
 RICH = f"""
 class TRich:

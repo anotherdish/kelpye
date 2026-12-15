@@ -194,7 +194,7 @@ async def serve_connection(
 async def _handshake(core: Core, hello: Hello, writer: asyncio.StreamWriter) -> Session | None:
     try:
         session = await core.attach(hello)
-    except (ProtocolMismatch, RuntimeError) as e:
+    except (ProtocolMismatch, RuntimeError, ValueError) as e:
         log.info("refused a Hello: %s", e)
         await _try_write(writer, Exit(str(e), error=True))
         return None

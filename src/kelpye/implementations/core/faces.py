@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import DEFAULT, USER, ScopePath
 from kelpye.interfaces.ui.client import ResolvedStyle
+from kelpye.interfaces.ui.embed import TermColor, TermStyle
 from kelpye.interfaces.ui.style import Face, Style
 
 if TYPE_CHECKING:
@@ -121,6 +122,43 @@ class StyleTable:
                 style = dataclasses.replace(style, fg=fg, bg=bg)
             i = self._cache[key] = self._add(style)
         return i
+
+    def terminal(self, style: TermStyle, path: ScopePath, base: Face) -> int:
+        """The table index for a Terminal Embed's ``style`` drawn over
+        ``base`` (ui/embed.py ``TermColor``): an ANSI colour is the fg of
+        ``terminal.ansi-<n>``, hex is kept, None is the base face's colour;
+        ``reverse`` swaps them, then ``terminal.link`` is drawn over a link.
+        """
+        key = ("<terminal>", style, path, base)
+        i = self._cache.get(key)
+        if i is None:
+            under = self._resolve((), path, base)
+            acc: dict[str, Any] = {
+                "fg": self._term_colour(style.fg, path, under.fg),
+                "bg": self._term_colour(style.bg, path, under.bg),
+                "bold": style.bold or under.bold,
+                "italic": style.italic or under.italic,
+                "underline": style.underline or under.underline,
+                "reverse": style.reverse,
+            }
+            resolved = _finish(acc)
+            if style.link:
+                link: dict[str, Any] = {"fg": resolved.fg, "bg": resolved.bg, "bold": resolved.bold,
+                                        "italic": resolved.italic, "underline": resolved.underline}
+                self._apply(link, "terminal.link", path, set())
+                resolved = _finish(link)
+            i = self._cache[key] = self._add(resolved)
+        return i
+
+    def _term_colour(self, colour: TermColor, path: ScopePath, default: str) -> str:
+        if colour is None:
+            return default
+        if isinstance(colour, str):
+            return colour
+        acc: dict[str, Any] = {}
+        self._apply(acc, f"terminal.ansi-{colour}", path, set())
+        fg = acc.get("fg")
+        return fg if isinstance(fg, str) else core_settings.FACE_TERMINAL_ANSI[colour].default.fg or default
 
     def label_style(self) -> int:
         """The ``owner-label`` style the core draws labels with."""

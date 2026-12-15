@@ -114,6 +114,25 @@ async def test_at_target_that_isnt_open_raises() -> None:
 
 
 @async_test
+async def test_at_a_configured_host_works_before_it_connects() -> None:
+    from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
+
+    setting: Setting[int] = Setting("t.per-host", int, 1, "a per-Host value")
+    host = ScopeRef(ScopeKind.HOST, LOCAL)
+
+    def setup(api: UserApi) -> None:  # runs before anything has connected the local Host
+        api.declare_setting(setting)
+        api.at(host).values.set(setting, 2)
+
+    async with core(setup, attach=False) as (api, _):
+        assert api.settings.get(setting, (host, USER, DEFAULT)) == 2
+        await api.host(LOCAL)
+        assert api.settings.get(setting, (host, USER, DEFAULT)) == 2
+        with pytest.raises(ValueError):
+            api.at(ScopeRef(ScopeKind.HOST, "t-unconfigured"))  # type: ignore[arg-type]
+
+
+@async_test
 async def test_at_registrations_go_away_when_target_closes() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")

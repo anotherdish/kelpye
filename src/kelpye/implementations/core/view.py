@@ -108,6 +108,7 @@ class ViewImpl:
         self._left_col = 0
         self._embed: EmbedImpl | None = None
         self.gutter_width = 0  # what its GutterMarks want, from the latest Frame (see geometry)
+        self.focused_at = 0  # when it was last made active, on a clock shared by all Clients (0: never)
         self._unlisten = buffer.add_listener(self._edited)
         self._key_state: KeyState | None = None if prompt else self._initial_state()
 

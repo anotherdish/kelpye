@@ -478,12 +478,14 @@ def register(api: PluginApi, service: EditingService) -> None:
 
     @command("kill-buffer", label="kill buffer")
     async def kill_buffer(ctx: CommandContext, name: str | None = None, force: bool = False) -> None:
-        """Close the Buffer ``name`` (default: this View's), asking first if it has unsaved changes."""
+        """Close the Buffer ``name`` (default: this View's), first asking with
+        its close reasons (unsaved changes, a running job) unless ``force``."""
         b = ctx.view.buffer if name is None else next((b for b in api.buffers.all() if b.name == name), None)
         if b is None:
             raise ValueError(f"no buffer named {name!r}")
-        if b.modified and not force and not await ctx.prompt.confirm(f"{b.name} is modified; close anyway? "):
-            return
+        if not force and (reasons := await api.buffers.close_reasons(b)):
+            if not await ctx.prompt.confirm(f"{'; '.join(reasons)}. Close {b.name} anyway? "):
+                return
         api.buffers.close(b)
 
     def _cycle(view: View, step: int) -> None:

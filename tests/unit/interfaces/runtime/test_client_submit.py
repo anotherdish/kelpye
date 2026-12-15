@@ -19,7 +19,7 @@ from kelpye.interfaces.ui.keymap import KeyBind, Pending, parse_keys
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, clients_core, core, editing, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
 
-EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind))
+EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})  # the core draws Terminals
 
 
 def key(spec: str) -> Key:

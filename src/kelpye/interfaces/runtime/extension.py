@@ -50,6 +50,9 @@ from kelpye.interfaces.ui.embed import (
     Screencast,
     ScreencastEmbed,
     ScreencastHandler,
+    Terminal,
+    TerminalEmbed,
+    TerminalHandler,
 )
 from kelpye.interfaces.runtime.events import Callback, Event, Subscription
 from kelpye.interfaces.runtime.trace import Span, SpanValue
@@ -132,6 +135,8 @@ class Registrar(Protocol):
     @overload
     def embed(self, content: Screencast, handler: ScreencastHandler | None = None) -> ScreencastEmbed: ...
     @overload
+    def embed(self, content: Terminal, handler: TerminalHandler | None = None) -> TerminalEmbed: ...
+    @overload
     def embed(self, content: Browser, handler: BrowserHandler | None = None) -> BrowserEmbed:
         """Create an Embed owned by this owner (see ui/embed.py). It shows
         nothing until it is placed with ``View.set_embed`` or a
@@ -197,8 +202,10 @@ class Registrar(Protocol):
         A Buffer Type needn't be registered yet: what is contributed at an
         unregistered type waits, applies once a Plugin registers it, and is
         listed meanwhile (``describe-buffer-type``), so config that names
-        a disabled Plugin's type doesn't fail. Raises ValueError for a
-        VIEW, BUFFER, WORKSPACE or HOST target that isn't open, and for a
+        a disabled Plugin's type doesn't fail. A configured Host is open
+        whether or not it is connected, so per-Host values can be set
+        before it connects. Raises ValueError for a VIEW, BUFFER or
+        WORKSPACE target that isn't open or a Host that isn't configured, and for a
         ``ScopeRef`` of kind TYPE: name a type by its value, so
         find-references sees every use.
         """

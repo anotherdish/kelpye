@@ -32,7 +32,7 @@ from kelpye_core_plugins.findandpick.implementations.search import (
     records,
     resolve_root,
 )
-from tests.unit.implementations.plugins.findandpick.hosts import (
+from tests.unit.fakes.hosts import (
     FakeHost,
     FakeProcess,
     P,

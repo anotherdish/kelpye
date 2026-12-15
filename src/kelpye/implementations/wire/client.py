@@ -70,6 +70,7 @@ from kelpye.interfaces.ui.client import (
     ProtocolMismatch,
     ServerOutput,
 )
+from kelpye.interfaces.ui.embed import EmbedKind
 from kelpye.v1 import editor_pb2 as pb
 
 log = logging.getLogger("kelpye.wire")
@@ -379,6 +380,8 @@ class RemoteCore:
         return channel
 
     async def attach(self, hello: Hello) -> RemoteSession:
+        if EmbedKind.TERMINAL in hello.embeds:  # the core would refuse it too
+            raise ValueError("a Client can't draw Terminal Embeds: the core draws them")
         reader, writer = await self._open()
         try:
             writer.write(frame(encode_client(hello)))

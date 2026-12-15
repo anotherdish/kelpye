@@ -12,6 +12,7 @@ exists.
 - ``Cells`` sizes come first, then ``Share`` weights; Shares shrink first.
 - A TABBED Container has one row of tabs and a STACKED one a title row per
   child, above the focused child, which is the only one shown.
+- A View showing a Terminal has no gutter: the screen fills its text area.
 - Header rows are drawn by the core at the top of a View, outside its text
   and Embeds: the owner label of a Floating View, the Pass-through row,
   and a Browser's address row. (A tree View shows its label at the start
@@ -43,7 +44,7 @@ from kelpye.implementations.textsafe import TAB, sanitize, units
 from kelpye.interfaces.ui.cells import cell_width
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.ui.client import MAX_COLS, MAX_ROWS, Rect
-from kelpye.interfaces.ui.embed import Browser
+from kelpye.interfaces.ui.embed import Browser, Terminal
 from kelpye.interfaces.ui.view import AtCenter, AtCorner, Cells, Corner, Mode, Share, ViewId
 
 if TYPE_CHECKING:
@@ -274,7 +275,8 @@ def _box(view: ViewImpl, area: Rect, *, is_float: bool) -> ViewBox:
     bottom = 1 if mode_line else 0
     text_h = max(area.height - top - bottom, 0)
     text = Rect(area.top + top, area.left, area.width, text_h)
-    gutter = clamp_gutter(getattr(view, "gutter_width", 0), area.width)
+    terminal = view.embed is not None and isinstance(view.embed.content, Terminal)  # drawn edge to edge
+    gutter = 0 if terminal else clamp_gutter(getattr(view, "gutter_width", 0), area.width)
     return ViewBox(area, text, gutter, mode_line, headers[:top])
 
 

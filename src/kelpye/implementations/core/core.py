@@ -52,6 +52,7 @@ from kelpye.interfaces.runtime.events import Event, EventId, PromptChanged
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import AgentHello, AgentRefused, Peer
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION, Hello, ProtocolMismatch, Session
+from kelpye.interfaces.ui.embed import EmbedKind
 
 log = logging.getLogger("kelpye.core")
 
@@ -216,6 +217,8 @@ class Core:
     async def attach(self, hello: Hello) -> Session:
         if hello.protocol_version != PROTOCOL_VERSION:
             raise ProtocolMismatch(f"protocol {hello.protocol_version} isn't {PROTOCOL_VERSION}")
+        if EmbedKind.TERMINAL in hello.embeds:
+            raise ValueError("a Client can't draw Terminal Embeds: the core draws them")
         if self.closed:
             raise RuntimeError("the core is closed")
         return await self.clients.attach(hello)
@@ -248,7 +251,11 @@ class Core:
 def _core_settings() -> list[Any]:
     from kelpye.interfaces.config.settings import Setting
 
-    return [v for v in vars(core_settings).values() if isinstance(v, Setting)]
+    found: list[Any] = []
+    for v in vars(core_settings).values():
+        group = v if isinstance(v, tuple) else (v,)  # e.g. FACE_TERMINAL_ANSI
+        found += [s for s in group if isinstance(s, Setting)]
+    return found
 
 
 async def start_core(

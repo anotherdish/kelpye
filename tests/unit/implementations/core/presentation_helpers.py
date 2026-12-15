@@ -26,7 +26,7 @@ from kelpye.interfaces.ui.client import (
 from kelpye.interfaces.ui.embed import EmbedKind
 from tests.unit.interfaces.harness import HELLO, Driver, Setup, clients_core, core
 
-ALL_KINDS = frozenset(EmbedKind)
+ALL_KINDS = frozenset(EmbedKind) - {EmbedKind.TERMINAL}  # the core draws Terminals
 HELLO_EMBEDS = Hello(**{**{f: getattr(HELLO, f) for f in HELLO.__dataclass_fields__}, "embeds": ALL_KINDS})
 
 

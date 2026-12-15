@@ -10,6 +10,7 @@ sequences: recorded from the user's own typed keys and replayed with
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -161,9 +162,15 @@ def register(api: PluginApi, ev: EvilState) -> None:
             await api.commands.run("close-view", view=view, chosen=True)
             return
         if not bang:
-            modified = [b.name for b in api.buffers.all() if b.modified and b.location is not None]
-            if modified:
-                raise ValueError(f"unsaved changes in {', '.join(modified[:3])} (add ! to override)")
+            buffers = api.buffers.all()
+            modified = [b.name for b in buffers if b.modified and b.location is not None]
+            # Close-guard reasons, such as a running terminal job; a modified
+            # Buffer's first reason is its unsaved changes, listed above.
+            asked = await asyncio.gather(*(api.buffers.close_reasons(b) for b in buffers))
+            others = [r for b, rs in zip(buffers, asked, strict=True) for r in rs[1 if b.modified else 0:]]
+            if modified or others:
+                parts = [f"unsaved changes in {', '.join(modified[:3])}"] if modified else []
+                raise ValueError(f"{'; '.join(parts + others[:3])} (add ! to override)")
         await api.commands.run("exit-kelpye", view=view, chosen=True)
 
     async def run_command(ctx: CommandContext, view: View, name: str, args: str) -> None:

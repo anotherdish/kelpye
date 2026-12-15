@@ -33,6 +33,11 @@ For each showing View, from ``top_line``/``top_row`` down (``geometry.walk``):
 - The Echo Area: a message, or the active prompt, each prefixed with the
   asker's ``[label]`` in ``owner-label`` when it has an Owner Label.
 
+A View showing a Terminal Embed draws its screen instead of Buffer text
+(``_terminal``): the rows ``TerminalEmbedImpl.show`` already made safe,
+clipped to the text area, with the screen's cursor when the View is active.
+Its styles come from ``StyleTable.terminal``.
+
 Core rows inside a tree View (labels, the Pass-through row, a Browser's
 address, block labels and alt text) are ``Bar``s. Inside a Floating View
 they are ``Line``s with ``number`` -1, because Bars are drawn beneath every
@@ -55,6 +60,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.decorations import Block, Source
+from kelpye.implementations.core.embeds import TerminalEmbedImpl
 from kelpye.implementations.core.faces import GLOBAL, StyleTable, plain
 from kelpye.implementations.core.geometry import (
     BROWSER,
@@ -94,7 +100,7 @@ from kelpye.interfaces.ui.client import (
     ViewFrame,
 )
 from kelpye.interfaces.ui.decoration import GutterMark, Placement, Span, VirtualText
-from kelpye.interfaces.ui.embed import Browser
+from kelpye.interfaces.ui.embed import Browser, TermStyle
 from kelpye.interfaces.ui.keymap import format_keys
 from kelpye.interfaces.ui.style import Face, StyledRun
 from kelpye.interfaces.ui.view import ViewId
@@ -206,6 +212,7 @@ class _Build:
         self.table = StyleTable(core)
         self.bars: list[Bar] = []
         self.cursor: Cursor | None = None
+        self.cursor_shape: CursorShape | None = None  # a Terminal's own shape for ``cursor``
         self.active = client.layout.active
         self._prepared: dict[ViewId, _Prepared] = {}
         self.geometry: Geometry = self._layout()
@@ -239,6 +246,8 @@ class _Build:
         return geometry
 
     def _prepare(self, view: ViewImpl, box: ViewBox) -> _Prepared:
+        if isinstance(view.embed, TerminalEmbedImpl):  # no Buffer text, so nothing to decorate
+            return _Prepared(box.text.height, [], view.top_line, view.top_line - 1, [], [], 0)
         decorations = self.core.decorations
         rows = walk(view, decorations.blocks(view), box.text.height)
         text_lines = [r.line for r in rows if r.block is None]
@@ -266,8 +275,8 @@ class _Build:
         initial_size = Size(*settings.get(core_settings.INITIAL_SIZE, GLOBAL))
         if self.cursor is not None:
             shape = self._shape(self.active)
-            self.cursor = Cursor(self.cursor.row, self.cursor.col,
-                                 CursorShape.BLOCK if shape == "block-within" else CursorShape(shape))
+            self.cursor = Cursor(self.cursor.row, self.cursor.col, self.cursor_shape
+                                 or (CursorShape.BLOCK if shape == "block-within" else CursorShape(shape)))
         return Frame(
             frame_id=frame_id,
             last_input_seq=last_input_seq,
@@ -320,6 +329,13 @@ class _Build:
         for i, kind in enumerate(box.headers):
             core_rows.add(box.area.top + i, *self._header(view, kind, path))
 
+        if isinstance(view.embed, TerminalEmbedImpl):
+            lines = self._terminal(view, view.embed, box, path, base_face)
+            lines.extend(core_rows.lines())
+            lines.sort(key=lambda line: line.row)
+            mode_line = self._mode_line(view, box, path) if box.mode_line else None
+            return ViewFrame(view.id, box.area, base, tuple(lines), 0, mode_line)
+
         # Text rows and blocks
         spans, inline, eol = _by_line(sources, first, last)
         sels = view.selections
@@ -366,6 +382,56 @@ class _Build:
         lines.sort(key=lambda line: line.row)
         mode_line = self._mode_line(view, box, path) if box.mode_line else None
         return ViewFrame(view.id, box.area, base, tuple(lines), gutter_width, mode_line, tuple(embeds))
+
+    # --- a Terminal ------------------------------------------------------------------------
+
+    def _terminal(self, view: ViewImpl, term: TerminalEmbedImpl, box: ViewBox, path: ScopePath,
+                  base_face: Face) -> list[Line]:
+        """``term``'s screen as ``view``'s lines: clipped to the text area,
+        and narrower or shorter screens leave the rest to the base face.
+        """
+        screen = term.screen
+        if screen is None:
+            return []
+        width, height = box.text.width, box.text.height
+        top = box.text.top - box.area.top
+        styles = term.styles
+        plain = TermStyle()
+        memo: dict[TermStyle, int] = {}
+
+        def index(style: TermStyle) -> int:
+            i = memo.get(style)
+            if i is None:
+                i = memo[style] = self.table.terminal(style if style in styles else plain, path, base_face)
+            return i
+
+        lines: list[Line] = []
+        fits = screen.cols <= width
+        with self.core.tracer.span("frame.terminal", owner="core") as span:
+            for r, line in enumerate(term.lines[:height]):
+                if fits:  # each span's Cells are already exact: no clipping
+                    runs: list[list[Any]] = []
+                    for text, style in line.spans:
+                        i = index(style)
+                        if runs and runs[-1][1] == i and not _joined(runs[-1][0], text):
+                            runs[-1][0] += text
+                        else:
+                            runs.append([text, i])
+                    lines.append(Line(top + r, -1, tuple(Run(t, i) for t, i in runs)))
+                    continue
+                clip = _Clip(0, width)
+                for text, style in line.spans:
+                    if clip.full:
+                        break
+                    clip.put(text, index(style))
+                lines.append(Line(top + r, -1, clip.result()))
+            span.set_core("kelpye.rows", len(lines))
+            span.set_core("kelpye.styles", len(memo))
+        cursor = screen.cursor
+        if view is self.active and cursor is not None and cursor[0] < height and cursor[1] < width:
+            self.cursor = Cursor(box.text.top + cursor[0], box.text.left + cursor[1])
+            self.cursor_shape = screen.cursor_shape
+        return lines
 
     # --- a line of text ------------------------------------------------------------------
 
