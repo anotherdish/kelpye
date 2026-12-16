@@ -23,7 +23,7 @@ Per connection:
    ProtocolError is answered with ``Exit(reason, error=True)`` if the
    writer is free.
 
-Spans (ADR 0012), owned by ``"core"``, go to the served core's Tracer:
+Spans, owned by ``"core"``, go to the served core's Tracer:
 ``wire.handshake``, ``wire.connection`` for an attached Client's whole
 connection, ``wire.agent`` for an Agent Session's, and ``wire.decode`` and ``wire.encode`` for each message. Each
 is a root, so the Profile shows them while the connection is still open.

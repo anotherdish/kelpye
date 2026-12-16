@@ -3,7 +3,7 @@ and interaction).
 
 Commands started from a Client's input run as tracked tasks
 (``ClientState.runs``); the input loop waits for them to settle, that is to
-finish or park on the user (ADR 0015).
+finish or park on the user.
 """
 
 from __future__ import annotations

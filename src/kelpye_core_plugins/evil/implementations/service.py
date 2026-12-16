@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 
 from kelpye_core_plugins.evil.implementations.registers import Registers
 from kelpye_core_plugins.evil.implementations.state import EvilState
-from kelpye.interfaces.plugins.evil import Evil, Mark, RegisterValue
+from kelpye_core_plugins.evil.interfaces import Evil, Mark, RegisterValue
 from kelpye.interfaces.text.buffer import BufferId
 
 LOCAL_MARKS = frozenset("abcdefghijklmnopqrstuvwxyz<>[].^")

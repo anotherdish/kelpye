@@ -220,7 +220,7 @@ async def test_files_named_in_hello_open_before_any_input(tmp_path: Path) -> Non
 
 @async_test
 async def test_each_input_span_carries_the_inputs_sequence_number() -> None:
-    # A Client's own spans join the core's on kelpye.client and kelpye.input.seq (ADR 0012).
+    # A Client's own spans join the core's on kelpye.client and kelpye.input.seq.
     async with core() as (api, d):
         assert d is not None
         api.profile.start()
@@ -231,7 +231,7 @@ async def test_each_input_span_carries_the_inputs_sequence_number() -> None:
         assert {a["kelpye.client"] for a in inputs} == {str(d.session.id)}
 
 
-# --- the task model (ADR 0015) ----------------------------------------------------
+# --- the task model ---------------------------------------------------------------
 
 
 @async_test

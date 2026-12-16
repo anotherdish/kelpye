@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from kelpye.interfaces.plugins.terminal import PLUGIN
+from kelpye_core_plugins.terminal.interfaces import PLUGIN
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye_core_plugins.evil import EvilPlugin
 
@@ -24,8 +24,8 @@ class TerminalPlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
-        from kelpye.interfaces.plugins.evil import NORMAL
-        from kelpye.interfaces.plugins.terminal import (
+        from kelpye_core_plugins.evil.interfaces import NORMAL
+        from kelpye_core_plugins.terminal.interfaces import (
             COPY_MODE_KEYS,
             SETTINGS,
             TERMINAL,

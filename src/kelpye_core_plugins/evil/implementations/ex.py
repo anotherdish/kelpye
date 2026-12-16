@@ -1,4 +1,4 @@
-"""The ex command line's grammar (ADR 0016): a fixed set of commands over
+"""The ex command line's grammar: a fixed set of commands over
 an optional line range. Arguments are strings, never evaluated; there is
 no ``:!``, ``:set``, ``:normal`` or expression syntax.
 

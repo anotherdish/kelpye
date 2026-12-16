@@ -1,4 +1,4 @@
-"""vim registers, kept in memory for the life of the core (ADR 0016).
+"""vim registers, kept in memory for the life of the core.
 
 The unnamed register follows the system clipboard when ``evil.clipboard``
 is ``"unnamedplus"``: writes go to the clipboard too, and a read takes the
@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from kelpye.interfaces.config.scope import GLOBAL_PATH
-from kelpye.interfaces.plugins.evil import RegisterChanged, RegisterValue, register_names
+from kelpye_core_plugins.evil.interfaces import RegisterChanged, RegisterValue, register_names
 
 
 NAMES = frozenset(register_names()) | frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ")

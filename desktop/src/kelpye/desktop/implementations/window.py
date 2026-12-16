@@ -1,5 +1,5 @@
 """The window: one Client's lifecycle, its hand-off with the wire thread, and
-what the desktop tells the core (ADR 0014).
+what the desktop tells the core.
 
 - Startup: the wire thread attaches with a provisional ``Hello`` (80 by 24
   Cells of the system's fixed font). The window stays hidden until the
@@ -17,13 +17,13 @@ what the desktop tells the core (ADR 0014).
   "disconnected" overlay while the wire thread retries; when that gives up
   the window offers to start a new core and names the core's log.
 - Clipboard reads are answered with the system clipboard's text: limits on
-  who may read it belong at the agent boundary (ADR 0013). Only the
+  who may read it belong at the agent boundary. Only the
   system clipboard is used, never the primary selection. Tunnels aren't
   offered by this Client: ``TunnelListen`` is refused.
 - This Client shows no Browser, so ``EmbedCapture`` is answered with
   nothing captured.
 
-Profiling (ADR 0012): spans ``client.apply``, ``client.paint`` and
+Profiling: spans ``client.apply``, ``client.paint`` and
 ``client.image.decode``, owned by ``desktop``, with numbers only. A paint
 records ``kelpye.input.seq`` (the Frame's ``last_input_seq``) and
 ``kelpye.input.latency_us``, the age of the oldest input that Frame covers,

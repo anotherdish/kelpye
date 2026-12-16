@@ -1,4 +1,4 @@
-"""``kelpye-core`` (``python -m kelpye``): run a headless core (ADR 0014).
+"""``kelpye-core`` (``python -m kelpye``): run a headless core.
 
 ``kelpye-core serve [--socket PATH] [--config-dir DIR | --no-init] [--exit-with-last-client]``
 ``kelpye-core mcp [--socket PATH]``

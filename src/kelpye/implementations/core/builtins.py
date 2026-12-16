@@ -1,5 +1,5 @@
-"""The core's own Commands, registered under the owner ``core`` at start
-(ADR 0014). A Plugin can shadow any of them by name, as with any Command.
+"""The core's own Commands, registered under the owner ``core`` at start.
+A Plugin can shadow any of them by name, as with any Command.
 
 - ``close-window``: the default ``input.close_command``. It detaches the
   Client, or, for the last Client of a core started to exit with its last
@@ -13,7 +13,7 @@
   session runs it as the Client's first input, from the user, so
   ``CommandInvoked`` records why those Buffers exist.
 - ``describe-plugins``: lists installed Plugins, whether each is enabled,
-  and where it comes from (ADR 0017). Installed isn't enabled.
+  and where it comes from. Installed isn't enabled.
 - ``reload-config``: loads the configuration again (Reload, see
   ``plugins.PluginManager``) and shows the Init Report. For an Agent
   Session it is an ordinary Agent Permission; the core's ask for it lists the

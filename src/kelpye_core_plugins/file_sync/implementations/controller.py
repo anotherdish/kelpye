@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from kelpye.interfaces.hosts.host import FileTooLarge, HostError, WriteConflict
-from kelpye.interfaces.plugins.file_sync import (
+from kelpye_core_plugins.file_sync.interfaces import (
     ACCEPT,
     ACCEPT_ALL,
     DEFER,

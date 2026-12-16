@@ -12,10 +12,10 @@ one, set it again in init.py, e.g. ``api.enable(EvilPlugin, escape_keys="jj")``.
 from __future__ import annotations
 
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
-from kelpye.interfaces.plugins.bufferline import BINDINGS as BUFFERLINE_BINDINGS
-from kelpye.interfaces.plugins.evil import NORMAL, VISUAL
-from kelpye.interfaces.plugins.repl import BINDINGS as REPL_BINDINGS
-from kelpye.interfaces.plugins.terminal import BINDINGS as TERMINAL_BINDINGS
+from kelpye_core_plugins.bufferline.interfaces import BINDINGS as BUFFERLINE_BINDINGS
+from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL
+from kelpye_core_plugins.repl.interfaces import BINDINGS as REPL_BINDINGS
+from kelpye_core_plugins.terminal.interfaces import BINDINGS as TERMINAL_BINDINGS
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer_type import SPECIAL
 from kelpye.interfaces.ui.keymap import KeyBind, KeyPrefix

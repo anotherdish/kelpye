@@ -1,4 +1,4 @@
-"""The contract of ``Codec`` (core-internal, ADR 0007)."""
+"""The contract of ``Codec`` (core-internal)."""
 
 from abc import ABC, abstractmethod
 

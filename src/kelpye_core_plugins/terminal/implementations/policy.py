@@ -13,7 +13,7 @@ import base64
 import itertools
 import unicodedata
 
-from kelpye.interfaces.plugins.terminal import MAX_CLIPBOARD_BYTES, MAX_TITLE, Permission
+from kelpye_core_plugins.terminal.interfaces import MAX_CLIPBOARD_BYTES, MAX_TITLE, Permission
 from kelpye_core_plugins.terminal.interfaces.engine import Reply
 
 AGENT_READ_CLIPBOARD = "agent-read-clipboard"

@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any, ClassVar
 
 from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
-from kelpye.interfaces.plugins.findandpick import SOURCE, Entry, FindContext, Picker, Preview
+from kelpye_core_plugins.findandpick.interfaces import SOURCE, Entry, FindContext, Picker, Preview
 from kelpye.interfaces.ui.keymap import MAX_SEQUENCE, ArgValue, Bound, KeySequence, KeyState, format_keys
 from kelpye.interfaces.ui.prompt import Answerer
 from kelpye_core_plugins.findandpick.implementations.search import clean

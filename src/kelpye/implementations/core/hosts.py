@@ -1,4 +1,4 @@
-"""The Host registry and the local Host (WP3, hosts; ADR 0004).
+"""The Host registry and the local Host (WP3, hosts).
 
 ``LocalHost``'s ``watch`` polls with ``stat`` every ``POLL_INTERVAL``
 seconds. Other Hosts come from the ``hosts`` Setting: each config's

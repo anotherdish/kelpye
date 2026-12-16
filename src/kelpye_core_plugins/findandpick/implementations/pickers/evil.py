@@ -8,8 +8,8 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
-from kelpye.interfaces.plugins.evil import Evil
-from kelpye.interfaces.plugins.findandpick import (
+from kelpye_core_plugins.evil.interfaces import Evil
+from kelpye_core_plugins.findandpick.interfaces import (
     Entry,
     FindContext,
     KeyTable,

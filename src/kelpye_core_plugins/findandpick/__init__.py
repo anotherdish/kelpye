@@ -3,7 +3,7 @@ more, and pick from them with a preview (Telescope-style).
 
 ``findandpick picker=<name>`` opens a picker: a centred results pane and a
 preview pane, with the query in the Echo Area. Pickers are Extensions
-(``kelpye.interfaces.plugins.findandpick.Picker``), so any Plugin can add one
+(``kelpye_core_plugins.findandpick.interfaces.Picker``), so any Plugin can add one
 by registering it. ``TAB`` marks, ``C-q`` exports the results to a Buffer
 (then ``]q`` / ``[q`` step through them), ``C-SPC`` freezes the results and
 filters them again, ``C-v`` / ``C-s`` open in a split, ``C-u`` / ``C-d``

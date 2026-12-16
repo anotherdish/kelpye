@@ -1,4 +1,4 @@
-"""evil's commands (ADR 0016): typed, so agents drive them without keys.
+"""evil's commands: typed, so agents drive them without keys.
 Keys reach them through the state Keymaps of ``keymaps.py`` and Pending
 Arguments (``count``, ``register``, ``operator``, ``operator_count``).
 """
@@ -17,8 +17,8 @@ from kelpye_core_plugins.evil.implementations.state import (
     actor,
 )
 from kelpye.interfaces.core_settings import FOCUSABLE
-from kelpye.interfaces.plugins.editing import CannotMove
-from kelpye.interfaces.plugins.evil import INSERT, NORMAL, OPERATOR_PENDING, STATES, VISUAL, MotionKind, RegisterValue
+from kelpye_core_plugins.editing.interfaces import CannotMove
+from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL, OPERATOR_PENDING, STATES, VISUAL, MotionKind, RegisterValue
 from kelpye.interfaces.runtime.command import CommandContext, PendingArg, Region, command
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
 from kelpye.interfaces.text.text import Position, Range, TextEdit

@@ -1,4 +1,4 @@
-"""The grid widget: paints Frames and turns input into wire messages (ADR 0014).
+"""The grid widget: paints Frames and turns input into wire messages.
 
 Painting walks the Frame in draw order (Views, Bars, Floating Views, the
 Echo Area), skipping elements outside the region being repainted. Each

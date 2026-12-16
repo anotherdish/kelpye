@@ -10,7 +10,7 @@ import json
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
-from kelpye.interfaces.plugins.agent import MAX_READ_LINES, command_schema
+from kelpye_core_plugins.agent.interfaces import MAX_READ_LINES, command_schema
 from kelpye.interfaces.runtime.agent import MAX_WAIT_SECONDS, AgentTool, FeedPage, ToolContext
 from kelpye.interfaces.runtime.command import CommandSpec
 from kelpye.interfaces.runtime.events import EventId

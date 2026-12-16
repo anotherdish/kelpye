@@ -1,5 +1,5 @@
 """Decoding Image Embeds, which may come from agents or any Plugin, so they
-are untrusted input (ADR 0014).
+are untrusted input.
 
 - Only ``embed.IMAGE_TYPES``, each with its own decoder named and format
   detection off, so Qt's other installed decoders (PDF, SVG, TIFF, ...) are

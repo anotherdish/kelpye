@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from kelpye.interfaces.core_settings import DEDICATED, FOCUSABLE
-from kelpye.interfaces.plugins.bufferline import AUTO_HIDE, BUFFERLINE, TabState
+from kelpye_core_plugins.bufferline.interfaces import AUTO_HIDE, BUFFERLINE, TabState
 from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi

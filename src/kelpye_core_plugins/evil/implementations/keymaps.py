@@ -1,4 +1,4 @@
-"""evil's default Keymaps, as data: one table per Key State (ADR 0016).
+"""evil's default Keymaps, as data: one table per Key State.
 
 Each entry is ``keys: (command, args)``. ``count``, ``register``,
 ``operator`` and ``operator_count`` come from Pending Arguments.
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from kelpye.interfaces.plugins.evil import EMACS, NORMAL
+from kelpye_core_plugins.evil.interfaces import EMACS, NORMAL
 from kelpye.interfaces.ui.keymap import KeyBind
 
 type Table = dict[str, tuple[str, dict[str, Any]]]

@@ -1,4 +1,4 @@
-"""The Python reference TextStorage: a tuple of lines (ADR 0007).
+"""The Python reference TextStorage: a tuple of lines.
 
 Each ``apply`` builds a new tuple, sharing the line strings it didn't touch,
 so a snapshot is just the current tuple.

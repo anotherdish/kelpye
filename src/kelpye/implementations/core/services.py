@@ -1,4 +1,4 @@
-"""Service stacks per (interface class, Scope) (WP1, runtime kernel; ADR 0011).
+"""Service stacks per (interface class, Scope) (WP1, runtime kernel).
 
 At one Scope the newest provider wins; when it goes away the one it replaced
 is back. Lookup walks a Scope path, most specific first.

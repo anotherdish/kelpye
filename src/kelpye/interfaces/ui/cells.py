@@ -1,4 +1,4 @@
-"""How many Cells text takes on the grid (ADR 0014).
+"""How many Cells text takes on the grid.
 
 The core and every Client place text with these same functions, so the
 cursor, the mouse and what is drawn agree about where text is. Text is

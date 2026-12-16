@@ -1,4 +1,4 @@
-"""Embeds, core side (ui/embed.py, ui/client.py, ADR 0010).
+"""Embeds, core side (ui/embed.py, ui/client.py).
 
 Handles: ``EmbedImpl`` for Images, and ``PageEmbedImpl``,
 ``ScreencastEmbedImpl``, ``BrowserEmbedImpl`` and ``TerminalEmbedImpl`` for

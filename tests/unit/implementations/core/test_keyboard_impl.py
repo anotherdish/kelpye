@@ -1,4 +1,4 @@
-"""The core keyboard's ``key.dispatch`` spans (ADR 0015): which layer decided
+"""The core keyboard's ``key.dispatch`` spans: which layer decided
 each key and what it did, with names and numbers but never a chord or text.
 """
 

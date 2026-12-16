@@ -1,4 +1,4 @@
-"""Text values and the read-only text view (ADR 0007).
+"""Text values and the read-only text view.
 
 Positions count code points (Python ``str`` indices). Inside a Buffer, every
 line break is ``"\\n"``; a lone ``"\\r"`` is an ordinary character. Text

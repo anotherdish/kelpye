@@ -1,4 +1,4 @@
-//! Native data engines for kelpye (ADR 0008).
+//! Native data engines for kelpye.
 //!
 //! Nothing is implemented yet. Engines added here sit behind the
 //! interfaces in `kelpye.implementations.core.interfaces`.

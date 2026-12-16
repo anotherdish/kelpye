@@ -1,4 +1,4 @@
-"""Turning key presses into wire input (ADR 0014). Qt-free.
+"""Turning key presses into wire input. Qt-free.
 
 The window system reports a press as a ``KeyPress``; ``translate`` decides
 what, if anything, goes to the core. Keys always go to the core first, so

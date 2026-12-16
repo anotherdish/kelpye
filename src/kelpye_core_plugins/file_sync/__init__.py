@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from kelpye.interfaces.plugins.file_sync import PLUGIN
+from kelpye_core_plugins.file_sync.interfaces import PLUGIN
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 
 
@@ -18,7 +18,7 @@ class FileSyncPlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
-        from kelpye.interfaces.plugins.file_sync import MAX_DIFF_BYTES, PROMPT, REVIEW_BUFFER, REVIEW_KEYS
+        from kelpye_core_plugins.file_sync.interfaces import MAX_DIFF_BYTES, PROMPT, REVIEW_BUFFER, REVIEW_KEYS
         from kelpye.interfaces.runtime.events import (
             BufferChanged,
             BufferClosed,

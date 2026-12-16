@@ -1,4 +1,4 @@
-"""The contract of ``TextStorage`` (core-internal, ADR 0007/0008). The
+"""The contract of ``TextStorage`` (core-internal). The
 Python reference and the Rust rope both subclass ``TextStorageContract`` and
 ``TextStorageSnapshotContract``.
 """

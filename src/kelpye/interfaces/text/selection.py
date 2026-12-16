@@ -1,4 +1,4 @@
-"""Selections and Selection Sets (ADR 0007).
+"""Selections and Selection Sets.
 
 These are shared value types, so their behaviour is implemented in this
 module. Its contract tests define that behaviour.

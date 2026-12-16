@@ -1,5 +1,5 @@
 """Display and text-safety rules: caret notation, visible format
-characters, display units, and the output backstop (ui/client.py, ADR 0001).
+characters, display units, and the output backstop (ui/client.py).
 Shared by the core and the wire's client side, which re-applies
 ``safe_output`` to what it receives.
 

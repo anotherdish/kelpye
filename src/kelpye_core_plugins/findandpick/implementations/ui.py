@@ -14,7 +14,7 @@ from typing import Any
 
 from kelpye.interfaces.hosts.host import FileKind, FileTooLarge, HostError
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.plugins.findandpick import Preview
+from kelpye_core_plugins.findandpick.interfaces import Preview
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId

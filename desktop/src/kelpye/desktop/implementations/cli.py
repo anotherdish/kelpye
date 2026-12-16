@@ -6,7 +6,7 @@ The window attaches to the core serving ``--socket`` (by default
 Each FILE is visited by the core relative to this directory.
 
 ``--profile`` writes this process's spans to PATH, one JSON object per
-line (ADR 0012). They join the core's own spans on ``kelpye.client`` and
+line. They join the core's own spans on ``kelpye.client`` and
 ``kelpye.input.seq``.
 
 Exit status: 0 when the window closed, 1 when no core could be reached,

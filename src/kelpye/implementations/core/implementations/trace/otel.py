@@ -1,4 +1,4 @@
-"""The Tracer, recording through the OpenTelemetry SDK (ADR 0012).
+"""The Tracer, recording through the OpenTelemetry SDK.
 
 OpenTelemetry is imported the first time recording starts or a processor is
 added. Each kelpye span is one SDK span on a private ``TracerProvider``: the SDK

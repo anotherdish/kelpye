@@ -10,7 +10,7 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from kelpye.interfaces.plugins.bufferline import FILTER, INSERT, PICK_LETTERS, TabState
+from kelpye_core_plugins.bufferline.interfaces import FILTER, INSERT, PICK_LETTERS, TabState
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.cells import cell_width

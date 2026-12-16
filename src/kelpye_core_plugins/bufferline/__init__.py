@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from kelpye.interfaces.plugins.bufferline import PLUGIN
+from kelpye_core_plugins.bufferline.interfaces import PLUGIN
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye_core_plugins.editing import EditingPlugin
 
@@ -20,7 +20,7 @@ class BufferlinePlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces.core_settings import SHOW_MODE_LINE
-        from kelpye.interfaces.plugins.bufferline import (
+        from kelpye_core_plugins.bufferline.interfaces import (
             AUTO_HIDE,
             BAR_KEYS,
             BUFFERLINE,

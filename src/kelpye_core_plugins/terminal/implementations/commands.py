@@ -9,8 +9,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from kelpye.interfaces.hosts.location import LOCAL, HostId, host_id
-from kelpye.interfaces.plugins.evil import NORMAL
-from kelpye.interfaces.plugins.terminal import (
+from kelpye_core_plugins.evil.interfaces import NORMAL
+from kelpye_core_plugins.terminal.interfaces import (
     OPEN_FILE_IN,
     TERMINAL,
     TERMINAL_COPY_MODE,

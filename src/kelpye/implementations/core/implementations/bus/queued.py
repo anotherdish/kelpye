@@ -1,5 +1,5 @@
-"""The EventBus: a FIFO queue drained in publish order, plus the event log
-(ADR 0003). The delivery rules are documented in ``kelpye.interfaces.runtime.events``.
+"""The EventBus: a FIFO queue drained in publish order, plus the event log.
+The delivery rules are documented in ``kelpye.interfaces.runtime.events``.
 
 An Event's depth travels with its cause rather than being looked up in the
 log: each queued Event carries its depth into its delivery, and ``handling``
@@ -215,7 +215,7 @@ class QueuedEventBus:
                     # Started inside the delivery, so the task inherits its cause and span.
                     self._spawn(sub.owner, self._finish(sub, result))
                     return
-        except Exception as exc:  # noqa: BLE001 - isolated per subscriber (ADR 0003)
+        except Exception as exc:  # noqa: BLE001 - isolated per subscriber
             self._failed(sub.owner, exc)
         else:
             self._failures.pop(sub.owner, None)
@@ -223,7 +223,7 @@ class QueuedEventBus:
     async def _finish(self, sub: _Sub, awaitable: Awaitable[None]) -> None:
         try:
             await awaitable
-        except Exception as exc:  # noqa: BLE001 - isolated per subscriber (ADR 0003)
+        except Exception as exc:  # noqa: BLE001 - isolated per subscriber
             self._failed(sub.owner, exc)
         else:
             self._failures.pop(sub.owner, None)

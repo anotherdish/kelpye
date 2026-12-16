@@ -1051,7 +1051,7 @@ impl CursorShape {
         }
     }
 }
-/// Zero-based. col counts Unicode code points (ADR 0007).
+/// Zero-based. col counts Unicode code points.
 #[derive(pyo3::FromPyObject)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Position {

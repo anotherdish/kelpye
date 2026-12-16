@@ -1,4 +1,4 @@
-"""What the Client shows, built from the core's messages (ADR 0014). Qt-free.
+"""What the Client shows, built from the core's messages. Qt-free.
 
 Messages are applied one at a time, in the order received; painting reads
 the newest state. A Frame replaced before a paint is never drawn, while

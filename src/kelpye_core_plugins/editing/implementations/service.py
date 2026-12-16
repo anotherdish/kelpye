@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from kelpye_core_plugins.editing.implementations import search as _search
 from kelpye_core_plugins.editing.implementations import text as _text
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.plugins.editing import Case, Editing, FindAll, Replacements, SearchResult, TextObject, Unit
+from kelpye_core_plugins.editing.interfaces import Case, Editing, FindAll, Replacements, SearchResult, TextObject, Unit
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, Text
 from kelpye.interfaces.ui.view import View, ViewId
@@ -44,7 +44,7 @@ SETTINGS = (INDENT_UNIT, PROMPT_HISTORY, MAX_PATTERN, SEARCH_TIMEOUT)
 
 
 class EditingService(Editing):
-    """Implements ``kelpye.interfaces.plugins.editing.Editing``."""
+    """Implements ``kelpye_core_plugins.editing.interfaces.Editing``."""
 
     def __init__(self, api: PluginApi) -> None:
         self._api = api

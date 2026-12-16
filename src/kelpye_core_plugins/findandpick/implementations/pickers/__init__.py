@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from kelpye.interfaces.plugins.findandpick import Picker
+from kelpye_core_plugins.findandpick.interfaces import Picker
 from kelpye_core_plugins.findandpick.implementations.pickers.agents import AgentPermissionsPicker
 from kelpye_core_plugins.findandpick.implementations.pickers.buffers import BuffersPicker, LinesPicker
 from kelpye_core_plugins.findandpick.implementations.pickers.evil import MarksPicker, RegistersPicker

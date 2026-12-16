@@ -1,5 +1,5 @@
 """Keyboard: Transient Keymaps, read_key, C-g, Pending input, Pass-through,
-feed and describe (ui/keymap.py, ADR 0015).
+feed and describe (ui/keymap.py).
 """
 
 from __future__ import annotations

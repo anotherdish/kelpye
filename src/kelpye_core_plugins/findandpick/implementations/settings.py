@@ -15,7 +15,7 @@ from typing import Any
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.settings import Setting, Settings
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.plugins.findandpick import FindOptions, KeyTable, check_keys
+from kelpye_core_plugins.findandpick.interfaces import FindOptions, KeyTable, check_keys
 from kelpye.interfaces.ui.style import Style
 from kelpye_core_plugins.findandpick.implementations.search import check_rg_args
 

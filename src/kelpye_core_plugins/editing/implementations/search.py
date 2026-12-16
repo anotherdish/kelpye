@@ -17,7 +17,7 @@ from typing import Any, TypeVar
 
 import regex
 
-from kelpye.interfaces.plugins.editing import Case, FindAll, Replacements, SearchResult
+from kelpye_core_plugins.editing.interfaces import Case, FindAll, Replacements, SearchResult
 from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
 
 T = TypeVar("T")

@@ -1,4 +1,4 @@
-"""``kelpye-core serve`` as a process (src/kelpye/__main__.py, ADR 0014)."""
+"""``kelpye-core serve`` as a process (src/kelpye/__main__.py)."""
 
 from __future__ import annotations
 

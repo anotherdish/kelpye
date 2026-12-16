@@ -1,4 +1,4 @@
-"""The ``completion`` Plugin (ADR 0016): while a prompt offers candidates,
+"""The ``completion`` Plugin: while a prompt offers candidates,
 a Floating View lists them vertically, narrowing as you type; C-n / C-p
 (or the arrows) move the selection and RET takes it.
 

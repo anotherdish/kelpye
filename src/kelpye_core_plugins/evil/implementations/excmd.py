@@ -27,8 +27,8 @@ from kelpye_core_plugins.evil.implementations.state import (
     view_of_scope,
 )
 from kelpye.interfaces.core_settings import FOCUSABLE
-from kelpye.interfaces.plugins.editing import CannotMove
-from kelpye.interfaces.plugins.evil import NORMAL, VISUAL, MacroRecording, RegisterValue
+from kelpye_core_plugins.editing.interfaces import CannotMove
+from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL, MacroRecording, RegisterValue
 from kelpye.interfaces.runtime.command import CommandContext, PendingArg, command
 from kelpye.interfaces.runtime.events import KeyInput
 from kelpye.interfaces.text.text import Position, Range, TextEdit

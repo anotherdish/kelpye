@@ -1,5 +1,5 @@
 """Embeds: content that isn't Buffer text, drawn by the Client in a rectangle
-the core assigns (CONTEXT.md, ADR 0010).
+the core assigns (CONTEXT.md).
 
 An Embed is created with ``Registrar.embed`` and then placed: over a whole
 View with ``View.set_embed``, or in rows reserved between lines with a
@@ -92,7 +92,7 @@ class Image:
 
 @dataclass(frozen=True, slots=True)
 class Page:
-    """HTML and its assets, shown in a sandboxed web view (ADR 0010).
+    """HTML and its assets, shown in a sandboxed web view.
 
     ``files`` maps relative paths such as ``"index.html"`` or
     ``"js/plot.js"`` to Assets; ``entry`` is the one loaded first. A Page
@@ -124,7 +124,7 @@ class Page:
 
 @dataclass(frozen=True, slots=True)
 class Browser:
-    """The live web, for the user's own browsing (ADR 0010).
+    """The live web, for the user's own browsing.
 
     It uses the Client's persistent browsing profile and has no message
     channel: Plugins can't drive it. What it shows (address, title, text, a
@@ -335,7 +335,7 @@ class EmbedHandler:
     default and may be sync or async.
 
     Callbacks run as the Embed's owner, outside the input loop. An exception
-    is handled like one from an Event callback (ADR 0003).
+    is handled like one from an Event callback.
     """
 
     def on_ready(self, instance: EmbedInstance) -> None | Awaitable[None]:

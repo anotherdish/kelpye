@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from kelpye.interfaces.plugins.agent import PLUGIN
+from kelpye_core_plugins.agent.interfaces import PLUGIN
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 
 

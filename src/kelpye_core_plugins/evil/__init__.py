@@ -1,4 +1,4 @@
-"""The ``evil`` Plugin (ADR 0016): vim's modal editing on top of the
+"""The ``evil`` Plugin: vim's modal editing on top of the
 ``editing`` Plugin's commands, as Key States with their own Keymaps.
 
 Views start in ``NORMAL`` (``keys.initial_state`` at GLOBAL) and prompts in
@@ -28,7 +28,7 @@ class EvilPlugin(Plugin):
         from kelpye_core_plugins.evil.implementations.service import EvilService
         from kelpye_core_plugins.evil.implementations.state import CURSOR_SHAPES, ESCAPE_KEYS, SETTINGS, EvilState
         from kelpye.interfaces import core_settings
-        from kelpye.interfaces.plugins.evil import EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL, Evil
+        from kelpye_core_plugins.evil.interfaces import EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL, Evil
         from kelpye.interfaces.runtime.events import (
             BufferChanged,
             CommandCompleted,

@@ -2,7 +2,7 @@
 call it; what spans mean is documented in ``kelpye.interfaces.runtime.trace``.
 
 Recording uses the OpenTelemetry SDK, imported the first time recording
-starts (ADR 0012). Nothing outside this seam imports OpenTelemetry.
+starts. Nothing outside this seam imports OpenTelemetry.
 """
 
 from __future__ import annotations

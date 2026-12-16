@@ -1,4 +1,4 @@
-"""Converting file bytes to Buffer text and back (ADR 0007)."""
+"""Converting file bytes to Buffer text and back."""
 
 from __future__ import annotations
 

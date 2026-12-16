@@ -1,5 +1,5 @@
 """The core's own Commands: closing a window, exiting with or without
-saving (implementations/core/builtins.py, ADR 0014).
+saving (implementations/core/builtins.py).
 """
 
 from __future__ import annotations

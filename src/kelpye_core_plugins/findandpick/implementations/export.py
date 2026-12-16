@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, ClassVar
 
-from kelpye.interfaces.plugins.findandpick import Entry, KeyTable, bind_keys, go_to, keys_field
+from kelpye_core_plugins.findandpick.interfaces import Entry, KeyTable, bind_keys, go_to, keys_field
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.plugin import PluginApi

@@ -1,4 +1,4 @@
-// The kelpye Client contract (ADR 0001, ADR 0010). It is the wire form of
+// The kelpye Client contract. It is the wire form of
 // src/kelpye/interfaces/ui/client.py, which is the one place each message's
 // meaning, ordering and limits are documented. Comments here cover only
 // what is particular to the encoding.

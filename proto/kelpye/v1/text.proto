@@ -1,4 +1,4 @@
-// Text values shared by the Python core and the Rust engines (ADR 0008).
+// Text values shared by the Python core and the Rust engines.
 // This file is the schema of record for the dataclasses of the same names
 // in src/kelpye/interfaces/text/text.py; a test keeps the two in step.
 //
@@ -12,7 +12,7 @@ syntax = "proto3";
 
 package kelpye.v1;
 
-// Zero-based. col counts Unicode code points (ADR 0007).
+// Zero-based. col counts Unicode code points.
 message Position {
   uint32 line = 1;
   uint32 col = 2;

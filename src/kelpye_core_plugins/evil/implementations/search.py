@@ -1,6 +1,6 @@
 """``/ ? n N * #``: Python regular expressions through the ``editing``
 Service (timeout, off the event loop), with an incremental preview while
-the pattern is typed and a highlight layer per View (ADR 0016).
+the pattern is typed and a highlight layer per View.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ from kelpye_core_plugins.evil.implementations.state import (
     SEARCH_WRAP,
     EvilState,
 )
-from kelpye.interfaces.plugins.editing import CannotMove
-from kelpye.interfaces.plugins.evil import NORMAL, VISUAL, SearchChanged
+from kelpye_core_plugins.editing.interfaces import CannotMove
+from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL, SearchChanged
 from kelpye.interfaces.runtime.command import CommandContext, PendingArg, command
 from kelpye.interfaces.runtime.events import BufferChanged
 from kelpye.interfaces.text.text import Position

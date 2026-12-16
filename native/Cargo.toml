@@ -15,5 +15,5 @@ pyo3 = { version = "0.30", features = ["abi3-py313"] }
 prost = "0.14"
 
 [profile.release]
-# Never "abort": a panic must reach Python as an exception (ADR 0008).
+# Never "abort": a panic must reach Python as an exception.
 panic = "unwind"

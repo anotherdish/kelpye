@@ -1,5 +1,5 @@
 """Core interfaces. Plugins may import only from here; the user's own
-``init.py`` may import anything (ADR 0006). ``core_settings`` holds the
+``init.py`` may import anything. ``core_settings`` holds the
 Settings the core itself declares.
 
 - ``text``: text, Selections, Buffers, decorations

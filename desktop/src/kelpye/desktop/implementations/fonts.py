@@ -1,4 +1,4 @@
-"""The base font and the Cell size (ADR 0014).
+"""The base font and the Cell size.
 
 A Cell is the width of "M" and the font's line spacing, each rounded to
 whole device pixels, so fractional scaling leaves no seams between rows or

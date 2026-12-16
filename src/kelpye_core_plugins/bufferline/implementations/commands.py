@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from typing import Annotated, ClassVar
 
-from kelpye.interfaces.plugins.bufferline import (
+from kelpye_core_plugins.bufferline.interfaces import (
     AGENT_LIST,
     BUFFERLINE,
     CLICK,
@@ -27,7 +27,7 @@ from kelpye.interfaces.plugins.bufferline import (
     TOGGLE,
     Tab,
 )
-from kelpye.interfaces.plugins.editing import CannotMove
+from kelpye_core_plugins.editing.interfaces import CannotMove
 from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
 from kelpye.interfaces.runtime.command import Ask, CommandContext, Unattended, command
 from kelpye.interfaces.runtime.plugin import PluginApi

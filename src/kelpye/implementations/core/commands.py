@@ -1,9 +1,9 @@
 """The command registry and command runs: middleware chain, Ask and
-injection (WP2, commands and keys; ADR 0003).
+injection (WP2, commands and keys).
 
 Runs from code and from input share one path. A run from input carries
 the keys that ran it, its binding, the Pending Arguments it took and its
-actor (ADR 0015).
+actor.
 """
 
 from __future__ import annotations

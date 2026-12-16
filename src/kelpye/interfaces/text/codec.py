@@ -1,4 +1,4 @@
-"""How a Buffer's file is encoded on disk (ADR 0007). Decoding and encoding
+"""How a Buffer's file is encoded on disk. Decoding and encoding
 themselves are core-only (``kelpye.implementations.core.interfaces.codec``).
 """
 

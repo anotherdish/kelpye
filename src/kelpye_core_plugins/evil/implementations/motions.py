@@ -1,6 +1,6 @@
 """vim motions, operator ranges and visual Selections as functions of Text.
 
-Positions stay between characters (ADR 0007). In normal and visual state a
+Positions stay between characters. In normal and visual state a
 vim cursor *names* the character after its position. Operator range
 normalisation follows vim's documented rules (``:help exclusive``,
 ``:help exclusive-linewise``, ``cw``), as codemirror-vim (MIT) implements
@@ -12,8 +12,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from kelpye.interfaces.plugins.editing import CannotMove, Editing, TextObject, Unit
-from kelpye.interfaces.plugins.evil import MotionKind
+from kelpye_core_plugins.editing.interfaces import CannotMove, Editing, TextObject, Unit
+from kelpye_core_plugins.evil.interfaces import MotionKind
 from kelpye.interfaces.text.selection import Selection
 from kelpye.interfaces.text.text import Position, Range, Text
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Sequence
 from typing import ClassVar
 
-from kelpye.interfaces.plugins.findandpick import Entry, FindContext, Picker, Preview
+from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker, Preview
 from kelpye.interfaces.runtime.agent_permissions import Decision
 from kelpye.interfaces.ui.prompt import USER, Answerer
 from kelpye_core_plugins.findandpick.implementations.search import clean

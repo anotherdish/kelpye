@@ -1,4 +1,4 @@
-"""The UTF-8 Codec (ADR 0007)."""
+"""The UTF-8 Codec."""
 
 from __future__ import annotations
 

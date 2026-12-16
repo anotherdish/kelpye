@@ -1,12 +1,12 @@
 """kelpye's bundled Plugins. This package exports their classes, for
-``init.py`` to pass to ``UserApi.enable`` (ADR 0017), and the classes
+``init.py`` to pass to ``UserApi.enable``, and the classes
 ``UserApi.configure`` takes: findandpick's Pickers and the ``Picker``
 contract for writing new ones. Importing one only defines the class;
 nothing runs until it is enabled. Like any installed Plugin's package,
 ``reload-config`` imports it again.
 """
 
-from kelpye.interfaces.plugins.findandpick import Entry, FindContext, Picker, PickerConfig, Preview, keys_field
+from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker, PickerConfig, Preview, keys_field
 from kelpye_core_plugins.agent import AgentPlugin
 from kelpye_core_plugins.bufferline import BufferlinePlugin
 from kelpye_core_plugins.completion import CompletionPlugin

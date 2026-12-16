@@ -1,4 +1,4 @@
-"""The wire thread and its hand-off to the GUI thread (ADR 0014).
+"""The wire thread and its hand-off to the GUI thread.
 
 Qt's loop and asyncio run in separate threads. The wire thread runs
 asyncio: it attaches through the Launcher and reads ``Session.output``
@@ -10,7 +10,7 @@ stay in order, and a Frame is dropped only when the message after it is a
 newer Frame. It wakes the GUI thread once per batch (``put`` returns True
 when it goes from empty to not empty), and it has a high-water mark: past
 it the reader stops reading until the GUI thread drains it, so the core
-sees a slow Client and coalesces Frames in its own queue (ADR 0001) while
+sees a slow Client and coalesces Frames in its own queue while
 keys and C-g still go out.
 
 Besides the core's messages the Mailbox carries the session's lifecycle,

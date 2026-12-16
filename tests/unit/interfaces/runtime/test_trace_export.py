@@ -1,4 +1,4 @@
-"""Interface contract for exporting Spans through OpenTelemetry (ADR 0012).
+"""Interface contract for exporting Spans through OpenTelemetry.
 
 ``init.py`` attaches an OpenTelemetry ``SpanProcessor`` through
 ``UserApi.core.tracer``. What it receives has to agree with ``api.profile``

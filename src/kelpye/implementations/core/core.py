@@ -1,6 +1,6 @@
 """The composition root: ``Core`` and ``start_core`` (WP1, runtime kernel).
 
-Services are plain attributes (ADR 0006). Every component keeps only
+Services are plain attributes. Every component keeps only
 ``self.core`` and looks its siblings up at each use, so replacing or
 wrapping ``core.buffers`` (or patching a method) takes effect everywhere.
 Agent Sessions are the core's (``agents``), so they outlive a Reload.

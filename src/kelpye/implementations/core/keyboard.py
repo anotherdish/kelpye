@@ -1,6 +1,6 @@
 """One Client's keyboard: the dispatch order of ``ui/keymap.py``, Transient
 Keymaps (``read_key`` among them), Pending input, Pass-through, ``feed``,
-submitted commands (``ClientContext.submit``) and ``describe`` (ADR 0015).
+submitted commands (``ClientContext.submit``) and ``describe``.
 
 ``handle`` decides what one input does and starts at most one command run
 (``ClientState.start_run``); it never waits for the run. The input loop

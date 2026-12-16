@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from kelpye.interfaces.plugins.repl import (
+from kelpye_core_plugins.repl.interfaces import (
     CONSOLE_CANCEL,
     CONSOLE_COMPLETE,
     CONSOLE_HISTORY,

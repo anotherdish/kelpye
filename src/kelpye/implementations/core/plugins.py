@@ -1,6 +1,6 @@
 """Installed and enabled Plugins, the ``user`` Plugin, ``system-init.py``,
 the starter ``init.py``, loading and reloading the configuration, the
-``*init*`` Init Report and ``UserApi.patch`` (ADR 0002, ADR 0005, ADR 0017).
+``*init*`` Init Report and ``UserApi.patch``.
 
 Installed isn't enabled: ``kelpye.plugins`` entry points are listed by name
 without importing them, for describe-plugins. A Plugin runs only when
@@ -68,7 +68,7 @@ RESERVED = frozenset({"user", "core"})
 """Owner names no Plugin may take: the user's config and the core's own Commands."""
 INIT_REPORT = "*init*"
 SYSTEM_INIT = Path(__file__).resolve().parents[2] / "system-init.py"
-"""The default configuration shipped in the core package (ADR 0017)."""
+"""The default configuration shipped in the core package."""
 
 STARTER = '''"""Your kelpye configuration: kelpye runs activate(api) when it starts, and
 again on M-x reload-config.
@@ -82,7 +82,7 @@ Later settings win, and describe-setting shows which file set a value.
 
 from __future__ import annotations
 
-from kelpye.interfaces.plugins.evil import NORMAL  # noqa: F401 - for the binding below
+from kelpye_core_plugins.evil.interfaces import NORMAL  # noqa: F401 - for the binding below
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.keymap import KeyBind  # noqa: F401 - for the binding below
 from kelpye_core_plugins import EvilPlugin, WhichKeyPlugin

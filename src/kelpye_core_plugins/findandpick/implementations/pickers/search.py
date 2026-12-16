@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Sequence
 from typing import Any, ClassVar
 
 from kelpye.interfaces.hosts.location import HostId, Location
-from kelpye.interfaces.plugins.findandpick import Entry, FindContext, FindOptions, Picker, Preview
+from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, FindOptions, Picker, Preview
 from kelpye.interfaces.text.text import Position, Range
 from kelpye_core_plugins.findandpick.implementations.search import Hit, SearchOptions, find_files, grep
 

@@ -1,4 +1,4 @@
-"""Changeable text storage: the swappable backend behind a Buffer (ADR 0007)."""
+"""Changeable text storage: the swappable backend behind a Buffer."""
 
 from __future__ import annotations
 

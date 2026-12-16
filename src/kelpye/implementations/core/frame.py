@@ -1,4 +1,4 @@
-"""Building Frames (ui/client.py ``Frame``, ADR 0001, ADR 0010).
+"""Building Frames (ui/client.py ``Frame``).
 
 For each showing View, from ``top_line``/``top_row`` down (``geometry.walk``):
 
@@ -667,7 +667,7 @@ class _Build:
     def _transient_indicator(self, clip: _Clip, path: ScopePath, face: Face) -> None:
         """The newest labelled Transient Keymap, drawn by the core ahead of
         any mode line, with its owner's Owner Label, so a modal layer is
-        never invisible (ADR 0015).
+        never invisible.
         """
         for t in reversed(self.client.keyboard.transients):
             if t.label is None:

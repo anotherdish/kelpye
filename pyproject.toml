@@ -66,6 +66,7 @@ dev = [
     "pyrefly>=1.5.3",
     "pytest>=9.2.0",
     "pytest-xdist>=3.9.0",
+    "ruff>=0.17.7",
     "types-protobuf>=7.35.1.20261122",
     "types-regex>=2026.12.8.20261209",
 ]
@@ -75,6 +76,15 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "--strict-markers --import-mode=importlib"
 markers = ["security: guards a trust or safety boundary"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["native/src/gen"]
+
+[tool.ruff.lint]
+# Ruff's defaults, plus import order and blind-except (deliberate catches are
+# marked with BLE001).
+extend-select = ["I", "BLE"]
 
 [tool.pyrefly]
 project-includes = ["src"]

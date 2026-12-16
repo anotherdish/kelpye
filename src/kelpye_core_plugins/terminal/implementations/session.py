@@ -25,8 +25,8 @@ from typing import TYPE_CHECKING, Any
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.host import HostUnavailable, PtyProcess, PtySize
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
-from kelpye.interfaces.plugins.evil import NORMAL
-from kelpye.interfaces.plugins.terminal import (
+from kelpye_core_plugins.evil.interfaces import NORMAL
+from kelpye_core_plugins.terminal.interfaces import (
     CLIPBOARD_READ,
     CLIPBOARD_WRITE,
     ENV,

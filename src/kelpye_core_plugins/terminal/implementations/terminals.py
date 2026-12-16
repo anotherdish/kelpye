@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Iterable
 from pathlib import PurePosixPath
 from kelpye.interfaces.hosts.host import Host, HostError
 from kelpye.interfaces.hosts.location import LOCAL, HostId
-from kelpye.interfaces.plugins.terminal import TERMINAL, TERMINAL_TYPE
+from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_TYPE
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.decoration import Decoration

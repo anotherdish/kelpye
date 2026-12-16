@@ -29,7 +29,7 @@ from typing import Annotated, Any
 
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.plugins.findandpick import (
+from kelpye_core_plugins.findandpick.interfaces import (
     NAVIGATION,
     OPEN_ACTIONS,
     SOURCE,
@@ -536,7 +536,7 @@ class FindAndPick:
     def register(self, pickers: Sequence[type[AnyPicker]]) -> None:
         """Register findandpick's commands, and one command per Picker in
         ``pickers`` named after it, so each shows by name in which-key and
-        M-x (ADR 0019). Another Plugin's Picker is reached with
+        M-x. Another Plugin's Picker is reached with
         ``findandpick picker=<name>`` or a command of that Plugin's own."""
         api = self.api
 

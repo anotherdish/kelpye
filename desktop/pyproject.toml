@@ -1,7 +1,7 @@
 [project]
 name = "kelpye-desktop"
 version = "0.1.0"
-description = "The desktop Client for kelpye (ADR 0014)"
+description = "The desktop Client for kelpye"
 requires-python = ">=3.13"
 dependencies = [
     # Exact: the Client and the core share cell widths (kelpye.interfaces.ui.cells).

@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 from typing import Annotated, ClassVar
 
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.plugins.image import IMAGE, PLUGIN, SHOW_IMAGE, SIDE, SIDES, WHERE, WHERES, one_of
+from kelpye_core_plugins.image.interfaces import IMAGE, PLUGIN, SHOW_IMAGE, SIDE, SIDES, WHERE, WHERES, one_of
 from kelpye.interfaces.runtime.command import Ask, CommandContext, command
 from kelpye.interfaces.runtime.events import EventRecord, ViewClosed
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi

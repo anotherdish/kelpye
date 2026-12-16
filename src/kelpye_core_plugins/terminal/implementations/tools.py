@@ -12,7 +12,7 @@ from pathlib import PurePosixPath
 from typing import ClassVar
 
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.plugins.terminal import (
+from kelpye_core_plugins.terminal.interfaces import (
     AGENT_HISTORY,
     AGENT_OUTPUT_MAX,
     AGENT_READ_SCREEN,

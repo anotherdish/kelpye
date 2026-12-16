@@ -18,7 +18,7 @@ from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from kelpye.interfaces.plugins.repl import CONSOLE, REPL
+from kelpye_core_plugins.repl.interfaces import CONSOLE, REPL
 from kelpye.interfaces.runtime.agent import AgentPermissionChanged
 from kelpye.interfaces.runtime.command import Invocation, Next
 from kelpye.interfaces.runtime.events import EventRecord

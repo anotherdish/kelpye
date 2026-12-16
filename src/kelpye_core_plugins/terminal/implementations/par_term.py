@@ -29,7 +29,7 @@ from par_term_emu_core_rust import NormalizationForm as _NormalizationForm
 from par_term_emu_core_rust import Terminal as _Library
 
 from kelpye.interfaces.hosts.host import PTY_MAX
-from kelpye.interfaces.plugins.terminal import MAX_CLIPBOARD_BYTES, MAX_SCROLLBACK_BYTES
+from kelpye_core_plugins.terminal.interfaces import MAX_CLIPBOARD_BYTES, MAX_SCROLLBACK_BYTES
 from kelpye.interfaces.ui.cells import cell_width
 from kelpye.interfaces.ui.client import CursorShape, MouseKind
 from kelpye.interfaces.ui.embed import TermColor, TermRow, TermScreen, TermSpan, TermStyle

@@ -1,7 +1,7 @@
-"""The ``which-key`` Plugin (ADR 0016): after a pause in the middle of a
+"""The ``which-key`` Plugin: after a pause in the middle of a
 key sequence, a Floating View lists the keys that can follow and what each
-runs: the command's label, else the first line of its doc, else its name
-(ADR 0019), and prefix names from ``KeyPrefix``. Works for every Plugin's keys.
+runs: the command's label, else the first line of its doc, else its name,
+and prefix names from ``KeyPrefix``. Works for every Plugin's keys.
 """
 
 from __future__ import annotations

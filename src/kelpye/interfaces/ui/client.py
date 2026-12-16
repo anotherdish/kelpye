@@ -1,4 +1,4 @@
-"""The Client contract, as core-side types (ADR 0001, ADR 0010).
+"""The Client contract, as core-side types.
 
 ``proto/kelpye/v1/editor.proto`` is the wire form of these types. The two are
 converted only at the wire, the user-only Unix socket behind ``serve`` and
@@ -1078,7 +1078,7 @@ async def start_core(
 ) -> Core:
     """Start a core in this process. It loads ``config_dir/init.py`` as the
     ``user`` Plugin (see ``plugin.UserApi``), first writing a starter
-    ``init.py`` there if there is none (ADR 0017). Used by tests and,
+    ``init.py`` there if there is none. Used by tests and,
     through ``serve``, by Clients in other processes.
 
     ``init``, when given, is the ``user`` Plugin's ``activate`` in place of

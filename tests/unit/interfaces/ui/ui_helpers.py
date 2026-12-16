@@ -30,7 +30,7 @@ def client(api: PluginApi) -> ClientContext:
 
 
 def agent(api: PluginApi, name: str = "agent", label: str = "Agent") -> ChildRegistrar:
-    """A labelled owner, as an Agent Session would use (ADR 0009)."""
+    """A labelled owner, as an Agent Session would use."""
     return api.child(name, label=label)
 
 

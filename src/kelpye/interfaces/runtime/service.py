@@ -1,5 +1,5 @@
 """Services: objects one Plugin or Extension provides for others to call,
-keyed by the abstract class they implement (ADR 0011). Provided and looked
+keyed by the abstract class they implement. Provided and looked
 up through ``Registrar``.
 """
 

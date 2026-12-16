@@ -1,5 +1,5 @@
 """evil's runtime state: Key States, insert sessions, dot repeat, marks,
-jumps and visual Selections, per View and per actor (ADR 0016).
+jumps and visual Selections, per View and per actor.
 
 Nothing here is configuration: it lives for the core's life and is open to
 agents, whose runs carry their own actor, so an agent's ``.`` repeats the
@@ -22,8 +22,8 @@ from kelpye_core_plugins.evil.implementations import motions as m
 from kelpye_core_plugins.evil.implementations.registers import Registers, clipboard_text
 from kelpye.interfaces.config.scope import ScopeKind
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.plugins.editing import Editing
-from kelpye.interfaces.plugins.evil import EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL, RegisterValue
+from kelpye_core_plugins.editing.interfaces import Editing
+from kelpye_core_plugins.evil.interfaces import EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL, RegisterValue
 from kelpye.interfaces.runtime.command import CommandContext, Invocation, Next
 from kelpye.interfaces.text.buffer import Buffer, BufferId, UndoHold
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position

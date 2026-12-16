@@ -1,4 +1,4 @@
-"""The ``editing`` Plugin's commands (ADR 0016): text, motion, undo, files,
+"""The ``editing`` Plugin's commands: text, motion, undo, files,
 Buffers, Views, arguments and prompts.
 
 Every text command acts on each Selection of the target View in one batch
@@ -23,7 +23,7 @@ from kelpye_core_plugins.editing.implementations import text as _text
 from kelpye_core_plugins.editing.implementations.service import INDENT_UNIT, PROMPT_HISTORY
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.plugins.editing import CannotMove, TextObject, Unit
+from kelpye_core_plugins.editing.interfaces import CannotMove, TextObject, Unit
 from kelpye.interfaces.runtime.command import Ask, CommandContext, PendingArg, command
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position

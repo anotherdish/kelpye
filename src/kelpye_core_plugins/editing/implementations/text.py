@@ -1,4 +1,4 @@
-"""Motions and text objects as pure functions of ``Text`` (ADR 0016).
+"""Motions and text objects as pure functions of ``Text``.
 
 Word scanning (``_find_word``, ``_move_to_word``) and the word text object
 (``_word_object``) are ported from codemirror-vim's ``findWord``,
@@ -13,7 +13,7 @@ from __future__ import annotations
 import unicodedata
 from collections.abc import Callable
 
-from kelpye.interfaces.plugins.editing import CannotMove, TextObject, Unit
+from kelpye_core_plugins.editing.interfaces import CannotMove, TextObject, Unit
 from kelpye.interfaces.text.text import Position, Range, Text
 from kelpye.interfaces.ui.cells import graphemes
 

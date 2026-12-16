@@ -1,1 +1,1 @@
-"""Core-internal seams. Plugins must not import these (ADR 0006)."""
+"""Core-internal seams. Plugins must not import these."""

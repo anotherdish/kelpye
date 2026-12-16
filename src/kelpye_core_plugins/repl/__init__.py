@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from kelpye.interfaces.plugins.repl import PLUGIN
+from kelpye_core_plugins.repl.interfaces import PLUGIN
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye_core_plugins.editing import EditingPlugin
 
@@ -22,7 +22,7 @@ class ReplPlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
-        from kelpye.interfaces.plugins.repl import CONSOLE_KEYS, IPYTHON, REPL
+        from kelpye_core_plugins.repl.interfaces import CONSOLE_KEYS, IPYTHON, REPL
         from kelpye.interfaces.runtime.agent import AgentPermissionChanged
         from kelpye.interfaces.ui.keymap import KeyBind
         from kelpye_core_plugins.repl.implementations import commands

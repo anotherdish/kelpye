@@ -1,4 +1,4 @@
-"""Reaching a core, starting one if needed (ADR 0014). Qt-free, asyncio.
+"""Reaching a core, starting one if needed. Qt-free, asyncio.
 
 The Launcher attaches to the core serving at the socket. When nothing is
 listening there and the caller allows it, it starts ``kelpye-core serve

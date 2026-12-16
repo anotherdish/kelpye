@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.plugins.repl import PLUGIN, ReplConfig
+from kelpye_core_plugins.repl.interfaces import PLUGIN, ReplConfig
 from kelpye.interfaces.runtime.plugin import PluginApi
 
 

@@ -49,7 +49,7 @@ type CommandLookup = Callable[[str], CommandSpec | None]
 def bound_to(lookup: CommandLookup, command: str, args: tuple[tuple[str, ArgValue], ...] = (), *, owner: str, layer: BindingLayer,
              scope: ScopeRef | None = None, state: KeyState | None = None, file: str | None = None) -> Bound:
     """A ``Bound`` for ``command``, with the label and the first doc line of
-    the command registered under that name now (ADR 0019)."""
+    the command registered under that name now."""
     spec = lookup(command)
     label, doc = (spec.label, spec.doc.partition("\n")[0][:MAX_ARG_TEXT]) if spec is not None else (None, "")
     return Bound(command, args, label, doc, owner, scope, state, layer, file)
