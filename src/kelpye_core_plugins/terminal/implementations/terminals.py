@@ -74,15 +74,22 @@ class Terminals:
         raise ValueError(f"no terminal named {name!r}")
 
     async def start(self, host: HostId, cwd: PurePosixPath | None, agent: str | None,
-                    size: tuple[int, int] | None = None) -> Session:
+                    size: tuple[int, int] | None = None, name: str | None = None) -> Session:
         """A new terminal Buffer running the shell, for ``agent`` (an Agent
-        Session's label) or the user (None). Runs as the Plugin, so the
-        Buffer is the Plugin's whoever asked."""
-        return await self.as_plugin(self._start(host, cwd, agent, size))
+        Session's label) or the user (None), named ``name`` (default: the
+        next free ``*terminal<n>*``). Runs as the Plugin, so the Buffer is
+        the Plugin's whoever asked. If a terminal named ``name`` exists by
+        then, returns it instead; raises ValueError if another Buffer has
+        that name."""
+        return await self.as_plugin(self._start(host, cwd, agent, size, name))
 
     async def _start(self, host: HostId, cwd: PurePosixPath | None, agent: str | None,
-                     size: tuple[int, int] | None) -> Session:
-        b = self.api.buffers.create(self._free_name(), type=TERMINAL_TYPE, read_only=True)
+                     size: tuple[int, int] | None, name: str | None) -> Session:
+        if name is not None and (taken := self.api.buffers.named(name)) is not None:
+            if (existing := self.of(taken)) is not None:
+                return existing  # started while this one awaited its directory
+            raise ValueError(f"{name!r:.80} is open and isn't a terminal")
+        b = self.api.buffers.create(name or self._free_name(), type=TERMINAL_TYPE, read_only=True)
         s = Session(self, b, host, agent, size or DEFAULT_SIZE)
         self.sessions[b.id] = s
         self.api.buffers.guard_close(b, s.close_reason)

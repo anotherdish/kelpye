@@ -470,8 +470,8 @@ def register(api: PluginApi, service: EditingService) -> None:
 
     @command("switch-buffer", label="switch buffer")
     def switch_buffer(view: View, name: Annotated[str, Ask("Switch to buffer: ", using=choose_buffer)]) -> None:
-        """Show the Buffer named ``name`` in this View, creating an empty one if none has that name."""
-        found = next((b for b in api.buffers.all() if b.name == name), None)
+        """Show the Buffer named ``name`` in this View."""
+        found = api.buffers.named(name)
         if found is None:
             raise ValueError(f"no buffer named {name!r}")
         view.show(found)
@@ -480,7 +480,7 @@ def register(api: PluginApi, service: EditingService) -> None:
     async def kill_buffer(ctx: CommandContext, name: str | None = None, force: bool = False) -> None:
         """Close the Buffer ``name`` (default: this View's), first asking with
         its close reasons (unsaved changes, a running job) unless ``force``."""
-        b = ctx.view.buffer if name is None else next((b for b in api.buffers.all() if b.name == name), None)
+        b = ctx.view.buffer if name is None else api.buffers.named(name)
         if b is None:
             raise ValueError(f"no buffer named {name!r}")
         if not force and (reasons := await api.buffers.close_reasons(b)):

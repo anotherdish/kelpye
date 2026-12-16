@@ -398,6 +398,10 @@ class Buffers(Protocol):
 
     def find(self, location: Location) -> Buffer | None: ...
 
+    def named(self, name: str) -> Buffer | None:
+        """The open Buffer named exactly ``name``, listed or not."""
+        ...
+
     def all(self) -> Sequence[Buffer]:
         """Listed Buffers, most recently shown first."""
         ...

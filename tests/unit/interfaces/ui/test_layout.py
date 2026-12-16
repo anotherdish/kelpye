@@ -426,6 +426,63 @@ async def test_focus_makes_active_and_publishes_view_focused():
 
 
 @async_test
+async def test_show_buffer_focuses_the_most_recently_focused_view_showing_it():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        other = layout.open(api.buffers.create("other"), beside=b)
+        layout.focus(v)
+        layout.focus(other)
+        assert layout.show_buffer(v.buffer).id == v.id
+        assert layout.active.id == v.id and other.buffer.name == "other"
+
+
+@async_test
+async def test_show_buffer_brings_a_hidden_tab_forward():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        t = layout.open_tab(api.buffers.create("t"), beside=v)
+        layout.focus(v)
+        assert layout.show_buffer(t.buffer).id == t.id
+        root = layout.root
+        assert isinstance(root, Container) and root.children[root.focused] == Leaf(t.id)
+
+
+@async_test
+async def test_show_buffer_raises_and_focuses_a_float_showing_it():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        f = layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=10, max_height=5)
+        layout.float(api.buffers.create("g"), TOP_RIGHT, max_width=10, max_height=5)
+        layout.focus(v)
+        assert layout.show_buffer(f.buffer).id == f.id
+        assert layout.active.id == f.id and layout.floats()[-1].id == f.id
+
+
+@async_test
+async def test_show_buffer_shows_an_unshown_buffer_in_the_given_view():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, focus=False)
+        new = api.buffers.create("new")
+        assert layout.show_buffer(new, view=b).id == b.id
+        assert b.buffer is new and layout.active.id == b.id
+        assert layout.show_buffer(api.buffers.create("newer")).id == b.id  # default: the last focused
+
+
+@async_test
+async def test_show_buffer_command_goes_to_the_buffer_by_name():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, focus=False)
+        b.show(api.buffers.create("target"))
+        await api.commands.run("show-buffer", name="target")
+        assert layout.active.id == b.id
+        with pytest.raises(ValueError):
+            await api.commands.run("show-buffer", name="t-missing")
+
+
+@async_test
 async def test_close_collapses_a_container_left_with_one_child():
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)

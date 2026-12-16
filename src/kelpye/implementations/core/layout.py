@@ -256,6 +256,19 @@ class LayoutImpl:
             raise ValueError(f"View {view.id} isn't focusable (ui.focusable)")
         self._set_active(view)
 
+    def show_buffer(self, buffer: Any, *, view: Any = None) -> ViewImpl:
+        showing = [v for v in (*self.views(), *self._floats) if v.buffer is buffer and v.focusable and not v.closed]
+        if showing:
+            target = max(showing, key=lambda v: v.focused_at)
+            if target in self._floats:  # drawn last is on top
+                self._floats.remove(target)
+                self._floats.append(target)
+        else:
+            target = view if view is not None and view is not self.prompt_view else self._history_view()
+            target.show(buffer)
+        self.focus(target)
+        return target
+
     def recheck_focus(self) -> None:
         """If the active View has become unfocusable, make the most recently
         active focusable tree View active (``ui.focusable``)."""

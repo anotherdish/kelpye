@@ -243,6 +243,7 @@ def activate(api: UserApi) -> None:
         "shift-lines": "allow",
         "split-view": "allow",
         "switch-buffer": "allow",
+        "show-buffer": "allow",
         "transpose-chars": "allow",
         "undo": "allow",
         "undo-travel": "allow",

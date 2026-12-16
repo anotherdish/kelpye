@@ -25,6 +25,9 @@ A Plugin can shadow any of them by name, as with any Command.
   to choosing it by rules. It asks which type when none is given. Owned
   types are refused, as ``set_type`` refuses them. Runtime, so Agent
   Sessions may run it under their Agent Permissions.
+- ``show-buffer``: goes to the Buffer with a given name: focuses a View of
+  this Client's Layout already showing it, else shows it in this View
+  (``Layout.show_buffer``).
 - ``agent-stop`` and ``show-agent-log``: end an Agent Session and show its
   Agent Log (runtime/agent.py). Each takes the session's label, and asks
   which one only when there is more than one to choose from.
@@ -59,6 +62,7 @@ RELOAD_CONFIG = "reload-config"
 CLOSE_INIT_REPORT = "close-init-report"
 SET_BUFFER_TYPE = "set-buffer-type"
 AUTO_TYPE = "auto"
+SHOW_BUFFER = "show-buffer"
 
 _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
 
@@ -162,6 +166,15 @@ def register(core: Core) -> None:
             core.buffers.set_type(buffer, t)
         return buffer.type.name
 
+    @command(SHOW_BUFFER, label="show buffer")
+    def show_buffer(ctx: CommandContext, name: str) -> None:
+        """Go to the Buffer named ``name``: focus a View already showing it,
+        else show it in this View."""
+        buffer = core.buffers.named(name)
+        if buffer is None:
+            raise ValueError(f"no buffer named {name!r:.80}")
+        ctx.layout.show_buffer(buffer, view=ctx.view)
+
     @command(STOP_COMMAND)
     async def agent_stop(ctx: CommandContext, session: str | None = None) -> str:
         """End an Agent Session, chosen from those attached by its label. An
@@ -188,7 +201,7 @@ def register(core: Core) -> None:
         ctx.view.show(logs[label].open())
 
     for fn in (close_window, exit_kelpye, visit_files, describe_plugins, reload_config, close_init_report,
-               set_buffer_type, agent_stop, show_agent_log):
+               set_buffer_type, show_buffer, agent_stop, show_agent_log):
         core.commands.register(fn, core.owner)
 
 

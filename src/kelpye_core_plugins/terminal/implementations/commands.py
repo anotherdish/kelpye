@@ -78,18 +78,30 @@ def register(api: PluginApi, terms: Terminals) -> None:
             AGENT.reset(token)
 
     @command(TERMINAL_NEW, label="terminal")
-    async def terminal_new(ctx: CommandContext, host: str | None = None, cwd: str | None = None) -> str:
+    async def terminal_new(ctx: CommandContext, host: str | None = None, cwd: str | None = None,
+                           name: str | None = None) -> str:
         """Start a terminal running ``terminal.shell`` on ``host`` (default:
         this Buffer's Host) in ``cwd`` (default: the Workspace root, else the
-        Buffer's directory, else home), show it here and return its name."""
+        Buffer's directory, else home), go to it and return its name.
+
+        With ``name``, the terminal's Buffer is named exactly that, and if
+        that terminal exists it is gone to instead (``host`` and ``cwd``
+        ignored), its shell restarted first if it ended."""
         view = ctx.view if ctx.has_client else None
-        where: HostId = host_id(host) if host is not None else terms.default_host(view)
-        start = await _cwd(api, where, cwd) if cwd is not None else await terms.default_cwd(where, view)
-        size = (view.width, view.height) if view is not None and view.width > 0 and view.height > 0 else None
-        s = await terms.start(where, start, AGENT.get(), size)
+        existing = api.buffers.named(name) if name is not None else None
+        if existing is not None:
+            s = terms.of(existing)
+            if s is None:
+                raise ValueError(f"{name!r:.80} is open and isn't a terminal")
+            if s.state == "ended":
+                await restart(s)
+        else:
+            where: HostId = host_id(host) if host is not None else terms.default_host(view)
+            start = await _cwd(api, where, cwd) if cwd is not None else await terms.default_cwd(where, view)
+            size = (view.width, view.height) if view is not None and view.width > 0 and view.height > 0 else None
+            s = await terms.start(where, start, AGENT.get(), size, name)
         if view is not None:
-            view.show(s.buffer)
-            terms.sync(view)
+            terms.sync(ctx.layout.show_buffer(s.buffer, view=view))
         return s.buffer.name
 
     @command(TERMINAL_INPUT, label="to the program")
@@ -155,6 +167,9 @@ def register(api: PluginApi, terms: Terminals) -> None:
         s = of_view(view)
         if s.state != "ended":
             raise ValueError(f"{s.buffer.name}: the shell is still running")
+        await restart(s)
+
+    async def restart(s: Session) -> None:
         await terms.as_plugin(s.start(None))
         for v in list(s.views()):
             if v.key_state == NORMAL:

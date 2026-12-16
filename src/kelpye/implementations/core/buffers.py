@@ -432,6 +432,9 @@ class Buffers:
                 return b
         return None
 
+    def named(self, name: str) -> BufferImpl | None:
+        return next((b for b in self._buffers.values() if b.name == name), None)
+
     def all(self) -> Sequence[BufferImpl]:
         return [b for b in self._mru if b.listed]
 

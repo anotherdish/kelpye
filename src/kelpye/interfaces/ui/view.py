@@ -306,6 +306,15 @@ class Layout(Protocol):
         ValueError for a View that isn't focusable (``ui.focusable``)."""
         ...
 
+    def show_buffer(self, buffer: Buffer, *, view: View | None = None) -> View:
+        """Go to ``buffer``: focus the most recently focused focusable View
+        of this Layout showing it (in the tree, behind a tab, or floating;
+        never the prompt), bringing it forward; else show it in ``view``
+        (default: the most recently focused tree View) and focus that.
+        Returns the focused View. Raises ViewDedicated as ``View.show``.
+        """
+        ...
+
     def open(
         self,
         buffer: Buffer,

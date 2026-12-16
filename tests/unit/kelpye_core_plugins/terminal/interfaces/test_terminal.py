@@ -415,6 +415,40 @@ async def test_terminal_new_shows_the_buffer_in_the_current_view() -> None:
 
 
 @async_test
+async def test_terminal_new_with_a_name_starts_it_once_then_goes_to_it() -> None:
+    async with core(sh()) as (api, _):
+        layout = client(api).layout
+        name, v = await new_terminal(api, name="*main-term*")
+        assert name == "*main-term*"
+        other = layout.split(v)
+        other.show(api.buffers.create("t-other"))
+        assert await api.commands.run(TERMINAL_NEW, name="*main-term*") == name
+        assert layout.active.id == v.id
+        assert [b.name for b in api.buffers.all()].count(name) == 1
+
+
+@async_test
+async def test_terminal_new_with_a_name_restarts_an_ended_shell() -> None:
+    async with core(sh()) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api, name="*main-term*")
+        await shows(d, v, r"\S")
+        await command(d, "exit")
+        await until(lambda: v.key_state == NORMAL)
+        await api.commands.run(TERMINAL_NEW, name="*main-term*")
+        await until(lambda: v.key_state == TERMINAL)
+
+
+@async_test
+async def test_terminal_new_refuses_a_name_a_non_terminal_buffer_has() -> None:
+    async with core(sh()) as (api, _):
+        api.buffers.create("t-notes")
+        with pytest.raises(ValueError):
+            await api.commands.run(TERMINAL_NEW, name="t-notes")
+        assert len(api.buffers.all()) == len({b.name for b in api.buffers.all()})
+
+
+@async_test
 async def test_shell_output_appears_in_the_view() -> None:
     async with core(sh()) as (api, d):
         assert d is not None

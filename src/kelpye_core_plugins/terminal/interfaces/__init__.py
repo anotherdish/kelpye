@@ -17,7 +17,11 @@ Host's login shell when empty) on ``host`` (else the current Buffer's Host),
 in ``cwd`` (``~`` expanded), else the Workspace root, else the Buffer's
 directory, else home. The shell gets ``TERM=xterm-256color``,
 ``COLORTERM=truecolor`` and ``KELPYE_TERMINAL=1``, then ``terminal.env``.
-It shows the new Buffer in the current View and returns its name. With ``terminal.shell_integration`` on, bash,
+It shows the new Buffer in the current View and returns its name. With
+``name``, the Buffer is named exactly that, and a later ``terminal-new``
+with the same ``name`` goes to that terminal instead (``Layout.show_buffer``),
+restarting its shell first if it ended; ``host`` and ``cwd`` are then
+ignored. A non-terminal Buffer with that name is a ValueError. With ``terminal.shell_integration`` on, bash,
 zsh and fish start through wrapper startup files that load the user's own
 first, then report prompts, commands, exit codes and the working directory
 (OSC 133 and OSC 7); the user's dotfiles are never edited.
@@ -147,7 +151,7 @@ TERMINAL_TYPE = BufferType(
 )
 TERMINAL = KeyState("terminal")
 
-TERMINAL_NEW = "terminal-new"  # (host: str | None, cwd: str | None) -> Buffer name
+TERMINAL_NEW = "terminal-new"  # (host: str | None, cwd: str | None, name: str | None) -> Buffer name
 TERMINAL_INPUT = "terminal-input"  # the TERMINAL Keymap's default: the key or text, to the program
 TERMINAL_SEND_KEY = "terminal-send-key"  # (keys: str) Emacs notation, to the program
 TERMINAL_PASTE = "terminal-paste"  # the clipboard, bracketed if the program asked; multi-line confirms otherwise

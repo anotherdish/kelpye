@@ -60,6 +60,16 @@ async def test_create_makes_names_unique() -> None:
 
 
 @async_test
+async def test_named_finds_listed_and_unlisted_buffers_by_exact_name() -> None:
+    async with core() as (api, _):
+        a = api.buffers.create("notes")
+        hidden = api.buffers.create("hidden", listed=False)
+        assert api.buffers.named("notes") is a
+        assert api.buffers.named("hidden") is hidden
+        assert api.buffers.named("note") is None
+
+
+@async_test
 async def test_unlisted_buffer_is_left_out_of_all() -> None:
     async with core() as (api, _):
         listed = api.buffers.create("listed")
