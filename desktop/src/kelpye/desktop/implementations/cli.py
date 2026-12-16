@@ -1,38 +1,60 @@
-"""``kelpye [--socket PATH] [--profile PATH] [FILE ...]``: open a window.
+"""``kelpye [--socket PATH] [--profile PATH] [--wait] [--new-window] [FILE ...]``.
 
-The window attaches to the core serving ``--socket`` (by default
-``client.default_socket()``) and starts one if none is, with
-``--exit-with-last-client``, so the core goes away with its last window.
-Each FILE is visited by the core relative to this directory.
+With FILEs, and a core with a window already serving ``--socket``, else
+``$KELPYE_SOCKET``, else ``client.default_socket()``, the FILEs open in that
+window (a Visit, ``ui/visit.py``) and no window opens: beside the terminal
+named by ``$KELPYE_TERMINAL`` when the socket is ``$KELPYE_SOCKET``, else
+in the most recently active window. This is checked before Qt loads.
+
+Otherwise a window opens. It attaches to the core serving the socket and
+starts one if none is, with ``--exit-with-last-client``, so the core goes
+away with its last window. Each FILE is visited by the core relative to
+this directory. ``--new-window`` always opens a window.
+
+``--wait`` returns once every FILE is finished (``visit-done``, or closing
+it) or aborted (``visit-abort``), for ``EDITOR``; a window it opened then
+closes. Ctrl-C stops waiting and leaves the FILEs open.
 
 ``--profile`` writes this process's spans to PATH, one JSON object per
 line. They join the core's own spans on ``kelpye.client`` and
 ``kelpye.input.seq``.
 
-Exit status: 0 when the window closed, 1 when no core could be reached,
-2 for bad arguments.
+Exit status: 0 when the window closed or the FILEs were opened (with
+``--wait``: finished); 1 when no core could be reached, or with ``--wait``
+when a FILE was aborted or the window or core went away; 2 for bad
+arguments; 130 for Ctrl-C while waiting.
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
+import logging
 import os
 import signal
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import IO
 
-from kelpye.interfaces.ui.client import MAX_PATH_BYTES, MAX_VISIT
+from kelpye.interfaces.ui.client import MAX_PATH_BYTES, MAX_VISIT, PROTOCOL_VERSION, connect, default_socket
+from kelpye.interfaces.ui.visit import SOCKET_ENV, TERMINAL_ENV, Visit
+
+log = logging.getLogger("kelpye.desktop.cli")
 
 
 def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="kelpye", description="Open a kelpye window.")
     parser.add_argument("--socket", type=Path, help="the core's socket (default: the per-user socket)")
     parser.add_argument("--profile", type=Path, help="write this window's spans to this file")
+    parser.add_argument("--wait", action="store_true", help="return once the files are finished (for EDITOR)")
+    parser.add_argument("--new-window", action="store_true", help="open a new window even if one is open")
     parser.add_argument("files", nargs="*", help="files to visit")
     args = parser.parse_args(argv)
     if len(args.files) > MAX_VISIT:
         parser.error(f"at most {MAX_VISIT} files")
+    if args.wait and not args.files:
+        parser.error("--wait needs files")
     for f in args.files:
         try:
             size = len(f.encode("utf-8"))
@@ -50,15 +72,69 @@ def _profile_file(path: Path) -> IO[str]:
     return os.fdopen(fd, "w", encoding="utf-8", buffering=1)
 
 
+def working_directory() -> str:
+    try:
+        return os.getcwd()
+    except OSError:
+        return ""
+
+
+def target(socket: Path | None, env: Mapping[str, str]) -> tuple[Path, str | None]:
+    """The socket to visit through, and the terminal hint to send: only
+    when that socket is ``$KELPYE_SOCKET``, whose terminal the hint names."""
+    ours = env.get(SOCKET_ENV) or None
+    chosen = socket if socket is not None else Path(ours) if ours is not None else default_socket()
+    terminal = env.get(TERMINAL_ENV) or None
+    return chosen, terminal if ours is not None and Path(ours) == chosen else None
+
+
+async def forward(socket: Path, terminal: str | None, files: list[str], cwd: str, *, wait: bool) -> int | None:
+    """Visit ``files`` in a window of the core at ``socket``. Returns the
+    exit status, or None when no window took them (no core, none attached,
+    or a refusal), for the caller to open one.
+    """
+    try:
+        request = Visit(PROTOCOL_VERSION, cwd, tuple(files), terminal, wait)
+        core = await connect(socket)
+    except (OSError, ValueError):
+        return None
+    try:
+        try:
+            visiting = await core.visit(request)
+        except Exception as e:  # noqa: BLE001 - no core, or a refusal: a window shows why
+            log.debug("the Visit didn't go through: %s", e)
+            return None
+        if visiting.client is None:
+            return None
+        if not wait:
+            return 0
+        print("kelpye: waiting for you to finish (visit-done) or abort (visit-abort)", file=sys.stderr)
+        try:
+            return 0 if await visiting.wait() else 1
+        finally:
+            await visiting.close()
+    finally:
+        await core.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _arguments(argv)
+    socket = args.socket
+    if args.files and not args.new_window:
+        socket, terminal = target(args.socket, os.environ)
+        try:
+            status = asyncio.run(forward(socket, terminal, args.files, working_directory(), wait=args.wait))
+        except KeyboardInterrupt:
+            return 130
+        if status is not None:
+            return status
 
     from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication, QMessageBox
 
     from kelpye.desktop.implementations.images import install_limits
-    from kelpye.desktop.implementations.window import OWNER, MainWindow, working_directory
+    from kelpye.desktop.implementations.window import OWNER, MainWindow
     from kelpye.desktop.interfaces.launcher import new_launcher
     from kelpye.implementations.core.implementations.trace.otel import OtelTracer
 
@@ -80,7 +156,8 @@ def main(argv: list[str] | None = None) -> int:
         tracer.add_processor(SimpleSpanProcessor(exporter))
         tracer.start()
 
-    window = MainWindow(new_launcher(args.socket), visit=args.files, cwd=working_directory(), tracer=tracer)
+    window = MainWindow(new_launcher(socket), visit=args.files, cwd=working_directory(), wait=args.wait,
+                        tracer=tracer)
     status = 0
 
     def fatal(message: str) -> None:
@@ -108,6 +185,8 @@ def main(argv: list[str] | None = None) -> int:
         if profile is not None:
             tracer.stop()
             profile.close()
+    if args.wait and not window.visit_ok:
+        return status or 1
     return status or code
 
 

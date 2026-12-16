@@ -62,6 +62,8 @@ def test_a_started_core_gets_a_clean_environment_and_runs_from_root(
     monkeypatch.setenv("PYTHONPATH", "/hostile")
     monkeypatch.setenv("LD_PRELOAD", "hostile.so")
     monkeypatch.setenv("KELPYE_TEST_KEPT", "yes")
+    monkeypatch.setenv("KELPYE_SOCKET", "/another/core.sock")  # another core's terminal
+    monkeypatch.setenv("KELPYE_TERMINAL", "b7")
     out = tmp_path / "env.json"
     launcher = new_launcher(socket, argv=recorder(out))
     with pytest.raises(CoreUnavailable) as e:  # the recorder exits without serving
@@ -70,6 +72,7 @@ def test_a_started_core_gets_a_clean_environment_and_runs_from_root(
     env, cwd = json.loads(out.read_text())
     assert cwd == "/"
     assert "PYTHONPATH" not in env and "LD_PRELOAD" not in env and env["KELPYE_TEST_KEPT"] == "yes"
+    assert "KELPYE_SOCKET" not in env and "KELPYE_TERMINAL" not in env
     assert launcher.log.stat().st_mode & 0o777 == 0o600
     assert launcher.log.parent.stat().st_mode & 0o777 == 0o700
 

@@ -26,7 +26,8 @@ Sessions:
   counts up for the core's life) with the Owner Label
   ``agent:<name>#<n>``. What it may do is decided by Agent Permissions
   (``runtime/agent_permissions.py``). It can't change the running Configuration
-  (``ConfigurationRefused``), even through ``agent-python-eval``: it can
+  (``ConfigurationRefused``), even through ``agent-python-eval``, except
+  for the chrome of its own Views (``ui/chrome.py``, ``AGENT_SETTINGS``): it can
   edit config files, which take effect only through ``reload-config``,
   whose ask lists the config files changed since the last load; its
   refusal is a ``PermissionDenied`` that is also a ``ConfigurationRefused``.

@@ -24,6 +24,7 @@ from kelpye.interfaces.ui.view import (
     Leaf,
     LayoutNode,
     Mode,
+    Placement,
     Share,
     Size,
 )
@@ -41,6 +42,7 @@ _AXIS = {
     Direction.UP: (Mode.SPLIT_V, Mode.STACKED),
     Direction.DOWN: (Mode.SPLIT_V, Mode.STACKED),
 }
+_SIDES = {"right": Direction.RIGHT, "left": Direction.LEFT, "below": Direction.DOWN, "above": Direction.UP}
 
 
 @dataclass(eq=False)
@@ -202,6 +204,31 @@ class LayoutImpl:
         target.parent = wrapper
         leaf.parent = wrapper
 
+    def place(self, buffer: Any, placement: Placement, *, beside: Any) -> ViewImpl:
+        b = self._check_buffer(buffer)
+        if beside not in self._leaf or beside.closed:
+            raise ValueError("beside must be a View in this Layout's tree")
+        shown = [v for v in self.views() if v.buffer is b and v.focusable and not v.closed]
+        if shown:
+            target = max(shown, key=lambda v: v.focused_at)
+        elif placement == "tab":
+            return self.open_tab(b, beside=beside)
+        elif placement in _SIDES:
+            return self.open(b, beside=beside, side=_SIDES[placement])
+        elif placement == "replace" and not beside.dedicated:
+            target = beside
+            target.show(b)
+        else:
+            others = [*self._history, *self.views()]
+            target = next((v for v in others if v is not beside and v in self._leaf and not v.closed
+                           and v.focusable and not v.dedicated), None)
+            if target is None:
+                return self.open(b, beside=beside, side=Direction.RIGHT)
+            target.show(b)
+        if target.focusable:
+            self._set_active(target)
+        return target
+
     def split(self, view: Any, side: Direction = Direction.RIGHT, *, focus: bool = True) -> ViewImpl:
         new = self.open(view.buffer, beside=view, side=side, focus=False)
         new.set_selections_silently(view.selections)
@@ -310,10 +337,17 @@ class LayoutImpl:
         return before
 
     def restore_focus(self, view: ViewImpl | None) -> None:
+        """A prompt ended: give focus back to ``view``, unless it already left the prompt View."""
+        if self._active is not self.prompt_view:
+            return
         if view is not None and self.contains(view) and view.focusable:
             self._set_active(view)
         elif self._active is self.prompt_view:
             self._set_active(self._history_view())
+
+    def recent_tree_view(self) -> ViewImpl:
+        """The most recently active focusable tree View (see ``_history_view``)."""
+        return self._history_view()
 
     def _history_view(self) -> ViewImpl:
         """The most recently active focusable tree View; else any focusable

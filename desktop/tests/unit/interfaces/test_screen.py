@@ -57,7 +57,7 @@ def test_changing_one_line_damages_only_its_row() -> None:
 
 def test_a_moved_float_damages_its_old_and_new_areas() -> None:
     def float_at(left: int) -> ViewFrame:
-        return ViewFrame(V2, Rect(3, left, 10, 2), 1, (Line(0, -1, (Run("hi", 1),)),))
+        return ViewFrame(V2, Rect(3, left, 10, 2), 1, (Line(0, -1, (Run("hi", 1),)),), Rect(3, left, 10, 2))
 
     s = new_screen()
     s.apply(frame(floats=(float_at(5),)))
@@ -104,7 +104,7 @@ def test_placing_a_decoded_image_in_another_view_is_ready_at_once() -> None:
     fetched(s)
     s.decoded(SHA, None)
     assert s.apply(frame(id=3, embeds=(("e1", V1, CLIP), ("e1", V2, CLIP)), floats=(
-        ViewFrame(V2, Rect(0, 0, 5, 5), 0, ()),))) == [EmbedReady(E, V2, 1)]
+        ViewFrame(V2, Rect(0, 0, 5, 5), 0, (), Rect(0, 0, 5, 5)),))) == [EmbedReady(E, V2, 1)]
 
 
 def test_a_higher_revision_abandons_the_old_one() -> None:

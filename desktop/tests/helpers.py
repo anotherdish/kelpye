@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import struct
 import zlib
+from dataclasses import replace
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from kelpye.interfaces.ui.client import (
     Frame,
     Line,
     OpenImage,
+    Outline,
     Rect,
     ResolvedStyle,
     Run,
@@ -64,22 +66,30 @@ def frame(
     area: Rect = Rect(0, 0, 80, 23),
     cursor: object = None,
     floats: tuple[ViewFrame, ...] = (),
+    text: Rect | None = None,
+    outline: Outline | None = None,
+    styles: tuple[ResolvedStyle, ...] = STYLES,
+    backdrop: int = 0,
 ) -> Frame:
-    """A Frame with one View ``v1`` of ``lines`` (row: text) and an empty Echo Area."""
+    """A Frame with one View ``v1`` of ``lines`` (row: text, relative to
+    ``text``, which defaults to ``area``) and an empty Echo Area."""
     placements = {}
     for embed, view, clip in embeds:
         placements.setdefault(view, []).append(EmbedPlacement(EmbedId(embed), clip, clip))
     view = ViewFrame(
         V1, area, 0,
         tuple(Line(row, row, (Run(text, 0),)) for row, text in sorted((lines or {}).items())),
+        text or area,
         embeds=tuple(placements.get(V1, ())),
+        outline=outline,
     )
     floats = tuple(
-        f if f.view not in placements else ViewFrame(f.view, f.area, f.base, f.lines, embeds=tuple(placements[f.view]))
+        f if f.view not in placements else replace(f, embeds=tuple(placements[f.view]))
         for f in floats
     )
-    echo = ViewFrame(ECHO, Rect(area.top + area.height, 0, area.width, 1), 0, ())
-    return Frame(id, seq, STYLES, (view,), echo, V1, Font("monospace", 11.0), floats=floats,
+    echo_area = Rect(area.top + area.height, 0, area.width, 1)
+    echo = ViewFrame(ECHO, echo_area, 0, (), echo_area)
+    return Frame(id, seq, styles, (view,), echo, V1, Font("monospace", 11.0), backdrop=backdrop, floats=floats,
                  cursor=cursor)  # type: ignore[arg-type]
 
 

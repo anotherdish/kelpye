@@ -640,3 +640,39 @@ async def test_evil_service_clears_registers_without_the_clipboard() -> None:
             ev.clear_register("/")
         with pytest.raises(ValueError):
             ev.clear_register("!")
+
+
+# --- a Visit waiting (kelpye --wait) ---------------------------------------------------------
+
+
+async def ex(d: Driver, line: str) -> None:
+    await d.press(":")
+    await d.type(line)
+    await d.press("RET")
+
+
+@pytest.mark.parametrize("line, ok, saved", [("wq", True, "new"), ("x", True, "new"), ("q!", True, "old"),
+                                              ("cq", False, "old")])
+def test_ex_quits_finish_or_abort_a_waiting_visit(tmp_path: Path, line: str, ok: bool, saved: str) -> None:
+    from kelpye.interfaces.ui.client import PROTOCOL_VERSION
+    from kelpye.interfaces.ui.visit import Visit
+    from tests.unit.interfaces.harness import clients_core
+
+    async def go() -> None:
+        file(tmp_path, "msg.txt", "old")
+        async with evil() as (api, d, _):
+            visiting = await clients_core(api).visit(Visit(PROTOCOL_VERSION, str(tmp_path), ("msg.txt",), wait=True))
+            v = view(api)
+            assert v.buffer.name == "msg.txt" and api.visit_waiting(v.buffer)
+            await d.press("c c")
+            await d.type("new")
+            await d.press("ESC")
+            if line == "q!":
+                await ex(d, "q")  # unsaved changes: refused, still waiting
+                assert api.visit_waiting(v.buffer)
+            await ex(d, line)
+            assert await asyncio.wait_for(visiting.wait(), 5) is ok
+            assert (tmp_path / "msg.txt").read_text() == saved
+            assert not api.core.exit_requested.is_set()  # type: ignore[attr-defined]  # one View, yet kelpye stays
+
+    run(go())

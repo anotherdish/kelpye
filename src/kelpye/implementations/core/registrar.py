@@ -327,6 +327,9 @@ class PluginApiImpl(RegistrarImpl):
     def view(self, id: ViewId) -> View | None:
         return self._core.clients.view(id)
 
+    def visit_waiting(self, buffer: Buffer) -> bool:
+        return self._core.visits.waiting(buffer)
+
     def client_for(self, view: View) -> ClientContext | None:
         client = self._core.clients.client_of(view.id)
         return client.context if client is not None else None

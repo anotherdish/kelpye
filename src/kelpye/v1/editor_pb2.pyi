@@ -90,12 +90,14 @@ CURSOR_SHAPE_BAR: CursorShape
 CURSOR_SHAPE_UNDERLINE: CursorShape
 
 class Opening(_message.Message):
-    __slots__ = ("hello", "agent_hello")
+    __slots__ = ("hello", "agent_hello", "visit")
     HELLO_FIELD_NUMBER: _ClassVar[int]
     AGENT_HELLO_FIELD_NUMBER: _ClassVar[int]
+    VISIT_FIELD_NUMBER: _ClassVar[int]
     hello: Hello
     agent_hello: AgentHello
-    def __init__(self, hello: _Optional[_Union[Hello, _Mapping]] = ..., agent_hello: _Optional[_Union[AgentHello, _Mapping]] = ...) -> None: ...
+    visit: Visit
+    def __init__(self, hello: _Optional[_Union[Hello, _Mapping]] = ..., agent_hello: _Optional[_Union[AgentHello, _Mapping]] = ..., visit: _Optional[_Union[Visit, _Mapping]] = ...) -> None: ...
 
 class ClientMsg(_message.Message):
     __slots__ = ("hello", "key", "resize", "mouse", "text_input", "window_focus", "close_requested", "clipboard_text", "asset_request", "embed_ready", "embed_gone", "embed_message", "embed_link", "embed_input", "browser_report", "browser_ask", "tunnel_listening", "tunnel_connected", "tunnel_data", "tunnel_closed", "tunnel_ack", "embed_captured")
@@ -146,7 +148,7 @@ class ClientMsg(_message.Message):
     def __init__(self, hello: _Optional[_Union[Hello, _Mapping]] = ..., key: _Optional[_Union[KeyEvent, _Mapping]] = ..., resize: _Optional[_Union[Resize, _Mapping]] = ..., mouse: _Optional[_Union[MouseEvent, _Mapping]] = ..., text_input: _Optional[_Union[TextInput, _Mapping]] = ..., window_focus: _Optional[_Union[WindowFocus, _Mapping]] = ..., close_requested: _Optional[_Union[CloseRequested, _Mapping]] = ..., clipboard_text: _Optional[_Union[ClipboardText, _Mapping]] = ..., asset_request: _Optional[_Union[AssetRequest, _Mapping]] = ..., embed_ready: _Optional[_Union[EmbedReady, _Mapping]] = ..., embed_gone: _Optional[_Union[EmbedGone, _Mapping]] = ..., embed_message: _Optional[_Union[EmbedMessage, _Mapping]] = ..., embed_link: _Optional[_Union[EmbedLink, _Mapping]] = ..., embed_input: _Optional[_Union[EmbedInputReport, _Mapping]] = ..., browser_report: _Optional[_Union[BrowserReport, _Mapping]] = ..., browser_ask: _Optional[_Union[BrowserAsk, _Mapping]] = ..., tunnel_listening: _Optional[_Union[TunnelListening, _Mapping]] = ..., tunnel_connected: _Optional[_Union[TunnelConnected, _Mapping]] = ..., tunnel_data: _Optional[_Union[TunnelData, _Mapping]] = ..., tunnel_closed: _Optional[_Union[TunnelClosed, _Mapping]] = ..., tunnel_ack: _Optional[_Union[TunnelAck, _Mapping]] = ..., embed_captured: _Optional[_Union[EmbedCaptured, _Mapping]] = ...) -> None: ...
 
 class Hello(_message.Message):
-    __slots__ = ("protocol_version", "client_name", "width", "height", "cell_width", "cell_height", "scale", "dark", "embeds", "cwd", "visit")
+    __slots__ = ("protocol_version", "client_name", "width", "height", "cell_width", "cell_height", "scale", "dark", "embeds", "cwd", "visit", "wait")
     PROTOCOL_VERSION_FIELD_NUMBER: _ClassVar[int]
     CLIENT_NAME_FIELD_NUMBER: _ClassVar[int]
     WIDTH_FIELD_NUMBER: _ClassVar[int]
@@ -158,6 +160,7 @@ class Hello(_message.Message):
     EMBEDS_FIELD_NUMBER: _ClassVar[int]
     CWD_FIELD_NUMBER: _ClassVar[int]
     VISIT_FIELD_NUMBER: _ClassVar[int]
+    WAIT_FIELD_NUMBER: _ClassVar[int]
     protocol_version: int
     client_name: str
     width: int
@@ -169,7 +172,8 @@ class Hello(_message.Message):
     embeds: _containers.RepeatedScalarFieldContainer[EmbedKind]
     cwd: str
     visit: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, protocol_version: _Optional[int] = ..., client_name: _Optional[str] = ..., width: _Optional[int] = ..., height: _Optional[int] = ..., cell_width: _Optional[float] = ..., cell_height: _Optional[float] = ..., scale: _Optional[float] = ..., dark: _Optional[bool] = ..., embeds: _Optional[_Iterable[_Union[EmbedKind, str]]] = ..., cwd: _Optional[str] = ..., visit: _Optional[_Iterable[str]] = ...) -> None: ...
+    wait: bool
+    def __init__(self, protocol_version: _Optional[int] = ..., client_name: _Optional[str] = ..., width: _Optional[int] = ..., height: _Optional[int] = ..., cell_width: _Optional[float] = ..., cell_height: _Optional[float] = ..., scale: _Optional[float] = ..., dark: _Optional[bool] = ..., embeds: _Optional[_Iterable[_Union[EmbedKind, str]]] = ..., cwd: _Optional[str] = ..., visit: _Optional[_Iterable[str]] = ..., wait: _Optional[bool] = ...) -> None: ...
 
 class KeyEvent(_message.Message):
     __slots__ = ("key", "modifiers", "text")
@@ -404,7 +408,7 @@ class TunnelClosed(_message.Message):
     def __init__(self, tunnel: _Optional[int] = ..., conn: _Optional[int] = ..., reset: _Optional[bool] = ...) -> None: ...
 
 class ServerMsg(_message.Message):
-    __slots__ = ("welcome", "frame", "clipboard", "exit", "clipboard_read", "embed_open", "embed_close", "asset_chunk", "asset_error", "embed_post", "screencast_frame", "browser_command", "browser_answer", "tunnel_listen", "tunnel_data", "tunnel_closed", "tunnel_stop", "tunnel_ack", "embed_capture")
+    __slots__ = ("welcome", "frame", "clipboard", "exit", "clipboard_read", "embed_open", "embed_close", "asset_chunk", "asset_error", "embed_post", "screencast_frame", "browser_command", "browser_answer", "tunnel_listen", "tunnel_data", "tunnel_closed", "tunnel_stop", "tunnel_ack", "embed_capture", "visit_done")
     WELCOME_FIELD_NUMBER: _ClassVar[int]
     FRAME_FIELD_NUMBER: _ClassVar[int]
     CLIPBOARD_FIELD_NUMBER: _ClassVar[int]
@@ -424,6 +428,7 @@ class ServerMsg(_message.Message):
     TUNNEL_STOP_FIELD_NUMBER: _ClassVar[int]
     TUNNEL_ACK_FIELD_NUMBER: _ClassVar[int]
     EMBED_CAPTURE_FIELD_NUMBER: _ClassVar[int]
+    VISIT_DONE_FIELD_NUMBER: _ClassVar[int]
     welcome: Welcome
     frame: Frame
     clipboard: Clipboard
@@ -443,7 +448,8 @@ class ServerMsg(_message.Message):
     tunnel_stop: TunnelStop
     tunnel_ack: TunnelAck
     embed_capture: EmbedCapture
-    def __init__(self, welcome: _Optional[_Union[Welcome, _Mapping]] = ..., frame: _Optional[_Union[Frame, _Mapping]] = ..., clipboard: _Optional[_Union[Clipboard, _Mapping]] = ..., exit: _Optional[_Union[Exit, _Mapping]] = ..., clipboard_read: _Optional[_Union[ClipboardRead, _Mapping]] = ..., embed_open: _Optional[_Union[EmbedOpen, _Mapping]] = ..., embed_close: _Optional[_Union[EmbedClose, _Mapping]] = ..., asset_chunk: _Optional[_Union[AssetChunk, _Mapping]] = ..., asset_error: _Optional[_Union[AssetError, _Mapping]] = ..., embed_post: _Optional[_Union[EmbedPost, _Mapping]] = ..., screencast_frame: _Optional[_Union[ScreencastFrame, _Mapping]] = ..., browser_command: _Optional[_Union[BrowserCommand, _Mapping]] = ..., browser_answer: _Optional[_Union[BrowserAnswer, _Mapping]] = ..., tunnel_listen: _Optional[_Union[TunnelListen, _Mapping]] = ..., tunnel_data: _Optional[_Union[TunnelData, _Mapping]] = ..., tunnel_closed: _Optional[_Union[TunnelClosed, _Mapping]] = ..., tunnel_stop: _Optional[_Union[TunnelStop, _Mapping]] = ..., tunnel_ack: _Optional[_Union[TunnelAck, _Mapping]] = ..., embed_capture: _Optional[_Union[EmbedCapture, _Mapping]] = ...) -> None: ...
+    visit_done: VisitDone
+    def __init__(self, welcome: _Optional[_Union[Welcome, _Mapping]] = ..., frame: _Optional[_Union[Frame, _Mapping]] = ..., clipboard: _Optional[_Union[Clipboard, _Mapping]] = ..., exit: _Optional[_Union[Exit, _Mapping]] = ..., clipboard_read: _Optional[_Union[ClipboardRead, _Mapping]] = ..., embed_open: _Optional[_Union[EmbedOpen, _Mapping]] = ..., embed_close: _Optional[_Union[EmbedClose, _Mapping]] = ..., asset_chunk: _Optional[_Union[AssetChunk, _Mapping]] = ..., asset_error: _Optional[_Union[AssetError, _Mapping]] = ..., embed_post: _Optional[_Union[EmbedPost, _Mapping]] = ..., screencast_frame: _Optional[_Union[ScreencastFrame, _Mapping]] = ..., browser_command: _Optional[_Union[BrowserCommand, _Mapping]] = ..., browser_answer: _Optional[_Union[BrowserAnswer, _Mapping]] = ..., tunnel_listen: _Optional[_Union[TunnelListen, _Mapping]] = ..., tunnel_data: _Optional[_Union[TunnelData, _Mapping]] = ..., tunnel_closed: _Optional[_Union[TunnelClosed, _Mapping]] = ..., tunnel_stop: _Optional[_Union[TunnelStop, _Mapping]] = ..., tunnel_ack: _Optional[_Union[TunnelAck, _Mapping]] = ..., embed_capture: _Optional[_Union[EmbedCapture, _Mapping]] = ..., visit_done: _Optional[_Union[VisitDone, _Mapping]] = ...) -> None: ...
 
 class Welcome(_message.Message):
     __slots__ = ("protocol_version", "client_id")
@@ -670,7 +676,7 @@ class EmbedPlacement(_message.Message):
     def __init__(self, embed: _Optional[str] = ..., area: _Optional[_Union[Rect, _Mapping]] = ..., clip: _Optional[_Union[Rect, _Mapping]] = ...) -> None: ...
 
 class ViewFrame(_message.Message):
-    __slots__ = ("view", "area", "base", "lines", "gutter_width", "mode_line", "embeds")
+    __slots__ = ("view", "area", "base", "lines", "gutter_width", "mode_line", "embeds", "text", "outline")
     VIEW_FIELD_NUMBER: _ClassVar[int]
     AREA_FIELD_NUMBER: _ClassVar[int]
     BASE_FIELD_NUMBER: _ClassVar[int]
@@ -678,6 +684,8 @@ class ViewFrame(_message.Message):
     GUTTER_WIDTH_FIELD_NUMBER: _ClassVar[int]
     MODE_LINE_FIELD_NUMBER: _ClassVar[int]
     EMBEDS_FIELD_NUMBER: _ClassVar[int]
+    TEXT_FIELD_NUMBER: _ClassVar[int]
+    OUTLINE_FIELD_NUMBER: _ClassVar[int]
     view: str
     area: Rect
     base: int
@@ -685,7 +693,19 @@ class ViewFrame(_message.Message):
     gutter_width: int
     mode_line: ModeLine
     embeds: _containers.RepeatedCompositeFieldContainer[EmbedPlacement]
-    def __init__(self, view: _Optional[str] = ..., area: _Optional[_Union[Rect, _Mapping]] = ..., base: _Optional[int] = ..., lines: _Optional[_Iterable[_Union[Line, _Mapping]]] = ..., gutter_width: _Optional[int] = ..., mode_line: _Optional[_Union[ModeLine, _Mapping]] = ..., embeds: _Optional[_Iterable[_Union[EmbedPlacement, _Mapping]]] = ...) -> None: ...
+    text: Rect
+    outline: Outline
+    def __init__(self, view: _Optional[str] = ..., area: _Optional[_Union[Rect, _Mapping]] = ..., base: _Optional[int] = ..., lines: _Optional[_Iterable[_Union[Line, _Mapping]]] = ..., gutter_width: _Optional[int] = ..., mode_line: _Optional[_Union[ModeLine, _Mapping]] = ..., embeds: _Optional[_Iterable[_Union[EmbedPlacement, _Mapping]]] = ..., text: _Optional[_Union[Rect, _Mapping]] = ..., outline: _Optional[_Union[Outline, _Mapping]] = ...) -> None: ...
+
+class Outline(_message.Message):
+    __slots__ = ("width", "radius", "style")
+    WIDTH_FIELD_NUMBER: _ClassVar[int]
+    RADIUS_FIELD_NUMBER: _ClassVar[int]
+    STYLE_FIELD_NUMBER: _ClassVar[int]
+    width: int
+    radius: int
+    style: int
+    def __init__(self, width: _Optional[int] = ..., radius: _Optional[int] = ..., style: _Optional[int] = ...) -> None: ...
 
 class Cursor(_message.Message):
     __slots__ = ("row", "col", "shape")
@@ -726,7 +746,7 @@ class PassThrough(_message.Message):
     def __init__(self, embed: _Optional[str] = ..., view: _Optional[str] = ..., escape: _Optional[_Iterable[_Union[KeyEvent, _Mapping]]] = ...) -> None: ...
 
 class Frame(_message.Message):
-    __slots__ = ("frame_id", "last_input_seq", "styles", "views", "echo", "active", "bars", "floats", "cursor", "font", "pass_through", "initial_size")
+    __slots__ = ("frame_id", "last_input_seq", "styles", "views", "echo", "active", "bars", "floats", "cursor", "font", "pass_through", "initial_size", "backdrop")
     FRAME_ID_FIELD_NUMBER: _ClassVar[int]
     LAST_INPUT_SEQ_FIELD_NUMBER: _ClassVar[int]
     STYLES_FIELD_NUMBER: _ClassVar[int]
@@ -739,6 +759,7 @@ class Frame(_message.Message):
     FONT_FIELD_NUMBER: _ClassVar[int]
     PASS_THROUGH_FIELD_NUMBER: _ClassVar[int]
     INITIAL_SIZE_FIELD_NUMBER: _ClassVar[int]
+    BACKDROP_FIELD_NUMBER: _ClassVar[int]
     frame_id: int
     last_input_seq: int
     styles: _containers.RepeatedCompositeFieldContainer[Style]
@@ -751,7 +772,8 @@ class Frame(_message.Message):
     font: Font
     pass_through: PassThrough
     initial_size: Size
-    def __init__(self, frame_id: _Optional[int] = ..., last_input_seq: _Optional[int] = ..., styles: _Optional[_Iterable[_Union[Style, _Mapping]]] = ..., views: _Optional[_Iterable[_Union[ViewFrame, _Mapping]]] = ..., echo: _Optional[_Union[ViewFrame, _Mapping]] = ..., active: _Optional[str] = ..., bars: _Optional[_Iterable[_Union[Bar, _Mapping]]] = ..., floats: _Optional[_Iterable[_Union[ViewFrame, _Mapping]]] = ..., cursor: _Optional[_Union[Cursor, _Mapping]] = ..., font: _Optional[_Union[Font, _Mapping]] = ..., pass_through: _Optional[_Union[PassThrough, _Mapping]] = ..., initial_size: _Optional[_Union[Size, _Mapping]] = ...) -> None: ...
+    backdrop: int
+    def __init__(self, frame_id: _Optional[int] = ..., last_input_seq: _Optional[int] = ..., styles: _Optional[_Iterable[_Union[Style, _Mapping]]] = ..., views: _Optional[_Iterable[_Union[ViewFrame, _Mapping]]] = ..., echo: _Optional[_Union[ViewFrame, _Mapping]] = ..., active: _Optional[str] = ..., bars: _Optional[_Iterable[_Union[Bar, _Mapping]]] = ..., floats: _Optional[_Iterable[_Union[ViewFrame, _Mapping]]] = ..., cursor: _Optional[_Union[Cursor, _Mapping]] = ..., font: _Optional[_Union[Font, _Mapping]] = ..., pass_through: _Optional[_Union[PassThrough, _Mapping]] = ..., initial_size: _Optional[_Union[Size, _Mapping]] = ..., backdrop: _Optional[int] = ...) -> None: ...
 
 class Size(_message.Message):
     __slots__ = ("width", "height")
@@ -884,3 +906,39 @@ class ToolResult(_message.Message):
     content: _containers.RepeatedCompositeFieldContainer[Content]
     is_error: bool
     def __init__(self, request: _Optional[int] = ..., content: _Optional[_Iterable[_Union[Content, _Mapping]]] = ..., is_error: _Optional[bool] = ...) -> None: ...
+
+class Visit(_message.Message):
+    __slots__ = ("protocol_version", "cwd", "files", "terminal", "wait")
+    PROTOCOL_VERSION_FIELD_NUMBER: _ClassVar[int]
+    CWD_FIELD_NUMBER: _ClassVar[int]
+    FILES_FIELD_NUMBER: _ClassVar[int]
+    TERMINAL_FIELD_NUMBER: _ClassVar[int]
+    WAIT_FIELD_NUMBER: _ClassVar[int]
+    protocol_version: int
+    cwd: str
+    files: _containers.RepeatedScalarFieldContainer[str]
+    terminal: str
+    wait: bool
+    def __init__(self, protocol_version: _Optional[int] = ..., cwd: _Optional[str] = ..., files: _Optional[_Iterable[str]] = ..., terminal: _Optional[str] = ..., wait: _Optional[bool] = ...) -> None: ...
+
+class VisitReply(_message.Message):
+    __slots__ = ("visited", "done", "exit")
+    VISITED_FIELD_NUMBER: _ClassVar[int]
+    DONE_FIELD_NUMBER: _ClassVar[int]
+    EXIT_FIELD_NUMBER: _ClassVar[int]
+    visited: Visited
+    done: VisitDone
+    exit: Exit
+    def __init__(self, visited: _Optional[_Union[Visited, _Mapping]] = ..., done: _Optional[_Union[VisitDone, _Mapping]] = ..., exit: _Optional[_Union[Exit, _Mapping]] = ...) -> None: ...
+
+class Visited(_message.Message):
+    __slots__ = ("client",)
+    CLIENT_FIELD_NUMBER: _ClassVar[int]
+    client: str
+    def __init__(self, client: _Optional[str] = ...) -> None: ...
+
+class VisitDone(_message.Message):
+    __slots__ = ("ok",)
+    OK_FIELD_NUMBER: _ClassVar[int]
+    ok: bool
+    def __init__(self, ok: _Optional[bool] = ...) -> None: ...

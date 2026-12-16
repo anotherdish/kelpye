@@ -31,7 +31,9 @@ Input loop:
 - A ``WindowFocus`` publishes ``WindowFocusChanged``. A ``Resize`` whose
   ``dark`` differs from the Client's last one publishes ``AppearanceChanged``.
 - Files named in ``Hello.visit`` are opened by the ``visit-files`` Command,
-  run as the Client's first input, before anything it sends.
+  run as the Client's first input, before anything it sends. With
+  ``Hello.wait`` the core then waits for them as for a ``Visit`` with
+  ``wait`` (``ui/visit.py``) and sends ``VisitDone``.
 
 Reports (``ClientReport``) are about Embeds, Tunnels and the clipboard. They
 aren't numbered and are handled outside the input loop, so a busy command
@@ -105,8 +107,9 @@ from kelpye.interfaces.ui.view import ViewId
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import UserApi
     from kelpye.interfaces.ui.agent import AgentChannel, AgentHello, Peer
+    from kelpye.interfaces.ui.visit import Visit, Visiting
 
-PROTOCOL_VERSION = 7
+PROTOCOL_VERSION = 9
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 MAX_COLS, MAX_ROWS = 1024, 512
 """The largest window, in Cells. The core lays out no more than this
@@ -121,9 +124,9 @@ MAX_PENDING_OUTPUTS = 4096
 """The most outputs a Session holds unwritten. A Client that falls further
 behind gets ``Exit`` and is detached."""
 MAX_VISIT = 64
-"""The most files one ``Hello`` may name in ``visit``."""
+"""The most files one ``Hello`` or ``Visit`` may name."""
 MAX_PATH_BYTES = 4096
-"""The longest path in ``Hello``, in UTF-8 bytes."""
+"""The longest path in ``Hello`` or ``Visit``, in UTF-8 bytes."""
 HANDSHAKE_SECONDS = 5.0
 """How long the wire waits for ``Hello`` or ``AgentHello``, and then for
 its answer; an ``AgentHello``'s answer may take ``agent.ATTACH_SECONDS``
@@ -177,7 +180,9 @@ class Hello:
     relative to ``cwd``, the Client's working directory on the core's
     local Host. At most ``MAX_VISIT``; each path, and ``cwd``, at most
     ``MAX_PATH_BYTES`` with no NUL; ``cwd`` must be absolute when ``visit``
-    isn't empty. A Hello that breaks these raises ValueError.
+    isn't empty. ``wait`` (only with ``visit``) asks for ``VisitDone`` once
+    the files are finished, as for ``Visit.wait``. A Hello that breaks
+    these raises ValueError.
     """
 
     protocol_version: int
@@ -191,17 +196,25 @@ class Hello:
     embeds: frozenset[EmbedKind] = frozenset()
     cwd: str = ""
     visit: tuple[str, ...] = ()
+    wait: bool = False
 
     def __post_init__(self) -> None:
-        if len(self.visit) > MAX_VISIT:
-            raise ValueError(f"more than {MAX_VISIT} files to visit")
-        for path in (self.cwd, *self.visit):
-            if "\0" in path or len(path.encode("utf-8", "surrogatepass")) > MAX_PATH_BYTES:
-                raise ValueError("a path holds NUL or is longer than MAX_PATH_BYTES")
-        if any(not p for p in self.visit):
-            raise ValueError("an empty path to visit")
-        if self.visit and not self.cwd.startswith("/"):
-            raise ValueError("cwd must be absolute when there are files to visit")
+        check_paths(self.cwd, self.visit)
+        if self.wait and not self.visit:
+            raise ValueError("wait needs files to visit")
+
+
+def check_paths(cwd: str, files: tuple[str, ...]) -> None:
+    """Raise ValueError unless ``files`` and ``cwd`` keep the limits of ``Hello.visit``."""
+    if len(files) > MAX_VISIT:
+        raise ValueError(f"more than {MAX_VISIT} files to visit")
+    for path in (cwd, *files):
+        if "\0" in path or len(path.encode("utf-8", "surrogatepass")) > MAX_PATH_BYTES:
+            raise ValueError("a path holds NUL or is longer than MAX_PATH_BYTES")
+    if any(not p for p in files):
+        raise ValueError("an empty path to visit")
+    if files and not cwd.startswith("/"):
+        raise ValueError("cwd must be absolute when there are files to visit")
 
 
 @dataclass(frozen=True, slots=True)
@@ -543,7 +556,7 @@ class Rect:
 
 @dataclass(frozen=True, slots=True)
 class Line:
-    """One visible line of text, drawn at ``row`` within the View's area.
+    """One visible line of text, drawn at ``row`` within the View's ``text``.
     Rows between Lines are reserved for Embeds. ``runs`` cover only the
     visible columns; Selections, secondary cursors and Virtual Text are
     already applied. ``gutter`` is padded by the core to exactly the View's
@@ -572,21 +585,51 @@ class EmbedPlacement:
 
 
 @dataclass(frozen=True, slots=True)
+class Outline:
+    """A line stroked just inside a View's ``area`` (ui/chrome.py).
+    ``width`` and ``radius`` are logical pixels; the colour is
+    ``Frame.styles[style].fg``. The Client rounds ``width`` to at least one
+    device pixel and draws at most half a cell of it, and clamps
+    ``radius`` to half the area's shorter side. A Client that can't draw
+    pixels draws box characters in the View's outermost padding cells
+    instead (rounded corners when ``radius > 0``), or nothing where there
+    is no padding.
+    """
+
+    width: int
+    radius: int
+    style: int
+
+
+@dataclass(frozen=True, slots=True)
 class ViewFrame:
-    """Everything needed to draw one View. Fill ``area`` with
-    ``Frame.styles[base]``, then draw each Line at its row: its gutter in
-    the first ``gutter_width`` cells and its runs after them, clipped to
-    ``area``. Then draw ``embeds``. The mode line, if there is one, is the
-    last row of ``area``.
+    """Everything needed to draw one View. With an Outline, clip what
+    follows to ``area`` with its corners rounded by ``outline.radius``,
+    leaving what is beneath the corners as it is. Fill ``area`` with
+    ``Frame.styles[base]``, then draw each Line at ``text.top + row``: its
+    gutter in the first ``gutter_width`` cells from ``text.left`` and its
+    runs after them, clipped to ``text``. Then draw ``embeds``. The mode
+    line, if there is one, is the last row of ``area``, at its full
+    width. Draw ``outline`` last, over everything in ``area``. A native
+    Embed widget that ignores the clip may square a corner it reaches.
+
+    ``text`` lies inside ``area``; it equals ``area`` minus header rows
+    and the mode line when the View has no padding. A Floating View's
+    header rows are its own Lines, so its ``text`` includes them. Only ``Line.row`` is
+    relative to ``text``: ``area``, ``EmbedPlacement``, ``Cursor`` and
+    ``Bar`` positions are in window Cells. A decoder rejects a ViewFrame
+    without ``text``.
     """
 
     view: ViewId
     area: Rect
     base: int
     lines: tuple[Line, ...]  # top to bottom
+    text: Rect
     gutter_width: int = 0
     mode_line: tuple[Run, ...] | None = None
     embeds: tuple[EmbedPlacement, ...] = ()
+    outline: Outline | None = None
 
 
 class CursorShape(StrEnum):
@@ -663,8 +706,12 @@ class Frame:
     draw it without having seen any earlier Frame, and needs no knowledge
     of Layouts, faces or prompts.
 
-    Draw order: ``views``, ``bars``, ``floats`` (in order), ``echo``. A
-    Floating View is drawn above every Embed beneath it.
+    Draw order: ``backdrop``, ``views``, ``bars``, ``floats`` (in order),
+    ``echo``. A Floating View is drawn above every Embed beneath it.
+
+    - ``backdrop`` fills the whole window first: ``Frame.styles[backdrop]``'s
+      bg shows in gaps, margins and outside rounded corners
+      (``separator`` face, ui/chrome.py).
 
     - ``views`` holds only Views that are showing; a View behind another
       tab is left out.
@@ -703,6 +750,7 @@ class Frame:
     echo: ViewFrame
     active: ViewId
     font: Font
+    backdrop: int = 0
     bars: tuple[Bar, ...] = ()
     floats: tuple[ViewFrame, ...] = ()  # hidden floats are left out
     cursor: Cursor | None = None
@@ -912,6 +960,15 @@ class Exit:
 
 
 @dataclass(frozen=True, slots=True)
+class VisitDone:
+    """The files of ``Hello.visit`` with ``wait`` are finished: ``ok`` is
+    False if any was aborted (``visit-abort``). Sent once, on the main queue.
+    """
+
+    ok: bool
+
+
+@dataclass(frozen=True, slots=True)
 class EmbedCapture:
     """Ask what one Browser instance shows, for an Agent Session's
     ``PluginApi.read_embed``. Answered by ``EmbedCaptured`` within
@@ -943,6 +1000,7 @@ type ServerOutput = (
     | TunnelClosed
     | TunnelStop
     | EmbedCapture
+    | VisitDone
     | Exit
 )
 """The core writes these from two queues, each in the order it was filled.
@@ -1061,6 +1119,15 @@ class Core(Protocol):
         """
         ...
 
+    async def visit(self, request: Visit, *, peer: Peer | None = None) -> Visiting:
+        """Open files in an attached Client's window (``ui/visit.py``), as
+        the user. ``serve`` passes the connecting process as ``peer``.
+
+        Raises ProtocolMismatch if ``request.protocol_version`` isn't
+        supported, or, through ``connect``, if the core refused the Visit.
+        """
+        ...
+
     async def close(self) -> None:
         """Shut the core down: detach every Client, end every Agent Session, unload Plugins in
         reverse activation order (undoing ``UserApi.patch`` patches and
@@ -1147,11 +1214,13 @@ class Server(Protocol):
 
 async def serve(core: Core, socket: Path) -> Server:
     """Expose ``core`` on a Unix socket only this user can reach. One
-    connection is one Session or one Agent Session, chosen by its first
-    message: ``Hello``, then ``Welcome`` or ``Exit``, then the two streams;
-    or ``AgentHello``, then ``AgentWelcome`` once the user approves or
-    ``Exit`` (``proto/kelpye/v1/editor.proto``, ``ui/agent.py``). An agent
-    connection's peer process is looked up for ``Core.attach_agent``.
+    connection is one Session, one Agent Session or one Visit, chosen by
+    its first message: ``Hello``, then ``Welcome`` or ``Exit``, then the two
+    streams; ``AgentHello``, then ``AgentWelcome`` once the user approves or
+    ``Exit`` (``proto/kelpye/v1/editor.proto``, ``ui/agent.py``); or
+    ``Visit``, then ``Visited`` or ``Exit`` (``ui/visit.py``). An agent's or
+    a Visit's peer process is looked up for ``Core.attach_agent`` and
+    ``Core.visit``.
 
     ``socket`` must be absolute. Its directory is created with mode 0700 if
     missing, and must be a directory owned by this user with no group or
@@ -1178,9 +1247,9 @@ async def serve(core: Core, socket: Path) -> Server:
 
 
 async def connect(socket: Path) -> Core:
-    """Connect to a core serving at ``socket``. Each ``attach`` or
-    ``attach_agent`` opens one connection, which is one Session or one
-    Agent Session. Clients can't tell the result from an
+    """Connect to a core serving at ``socket``. Each ``attach``,
+    ``attach_agent`` or ``visit`` opens one connection, which is one
+    Session, one Agent Session or one Visit. Clients can't tell the result from an
     in-process core, except that ``Session.output`` can be iterated only
     once.
 

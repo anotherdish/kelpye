@@ -36,6 +36,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kelpye-native"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "pyo3",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -83,14 +91,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "kelpye-native"
-version = "0.1.0"
-dependencies = [
- "prost",
- "pyo3",
 ]
 
 [[package]]

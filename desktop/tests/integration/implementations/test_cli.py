@@ -18,9 +18,9 @@ TIMEOUT = 30
 
 
 def env(tmp: Path) -> dict[str, str]:
-    e = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+    e = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "KELPYE_"))}
     runtime = tmp / "run"
-    runtime.mkdir(mode=0o700)
+    runtime.mkdir(mode=0o700, exist_ok=True)
     e.update(QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=str(tmp / "config"), XDG_STATE_HOME=str(tmp / "state"),
              XDG_RUNTIME_DIR=str(runtime))
     return e
@@ -65,6 +65,24 @@ def test_opens_a_window_paints_a_frame_and_exits_with_its_core(tmp_path: Path) -
         wait_for(lambda: not socket.exists())
         log = tmp_path / "state" / "kelpye" / "core.log"
         assert log.stat().st_mode & 0o777 == 0o600
+    finally:
+        if p.poll() is None:
+            p.kill()
+
+
+def test_files_go_to_the_open_window_without_a_second_one(tmp_path: Path) -> None:
+    (tmp_path / "b.txt").write_text("second\n")
+    socket = tmp_path / "run" / "kelpye" / "core.sock"
+    profile = tmp_path / "spans.jsonl"
+    p = kelpye(tmp_path, "--socket", str(socket), "--profile", str(profile))
+    try:
+        wait_for(lambda: any(s["name"] == "client.paint" for s in spans(profile)))
+        second = kelpye(tmp_path, "--socket", str(socket), "b.txt")
+        out, err = second.communicate(timeout=TIMEOUT)
+        assert second.returncode == 0, err
+        p.send_signal(signal.SIGTERM)
+        p.communicate(timeout=TIMEOUT)
+        assert p.returncode == 0
     finally:
         if p.poll() is None:
             p.kill()

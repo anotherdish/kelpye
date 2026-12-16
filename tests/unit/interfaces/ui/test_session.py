@@ -170,6 +170,35 @@ async def test_a_click_maps_cells_to_positions_through_wide_characters_and_tabs(
 
 
 @async_test
+async def test_clicking_into_another_view_cancels_the_prompt_and_keeps_the_click_focus() -> None:
+    def setup(api: UserApi) -> None:
+        editing(api)
+
+        def t_click(ctx: CommandContext) -> None:
+            assert ctx.mouse is not None
+            ctx.layout.focus(ctx.mouse.view)
+
+        register(api, t_click, "t-click")
+        api.keymap.bind(KeyBind("<mouse-1>", "t-click"))
+
+    async with core(setup) as (api, d):
+        assert d is not None
+        c = client(api)
+        v = view(api)
+        other = c.layout.split(v, focus=False)
+        await d.send(WindowFocus(True))
+        task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Name: "))
+        vf = d.view_frame(other.id)
+        assert vf is not None
+        await d.send(Mouse(MouseKind.PRESS, vf.area.top, vf.area.left + vf.gutter_width, button=1))
+        await until(task.done)
+        assert c.prompt.active is None
+        assert c.layout.active is other  # the prompt ending doesn't take focus back
+        await start_prompt(api, lambda ctx: ctx.prompt.read_text("Again: "))  # the next ask isn't blocked
+        c.prompt.cancel()
+
+
+@async_test
 async def test_a_resize_with_a_new_appearance_updates_dark_and_publishes_once() -> None:
     async with core() as (api, d):
         assert d is not None and HELLO.dark is None

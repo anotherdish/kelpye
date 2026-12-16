@@ -121,8 +121,12 @@ A frontend process or task connected to the core. It receives Frames and sends i
 _Avoid_: UI, frontend instance
 
 **Wire**:
-The user-only Unix socket that carries a Client's messages to and from a core in another process, as length-prefixed protobuf. One connection is one Client, or one Agent Session, chosen by its first message.
+The user-only Unix socket that carries a Client's messages to and from a core in another process, as length-prefixed protobuf. One connection is one Client, one Agent Session or one Visit, chosen by its first message.
 _Avoid_: transport (that is a Host's byte stream), RPC, gRPC
+
+**Visit**:
+Files opened in an attached Client from outside it, such as `kelpye FILE` in a kelpye terminal: beside that terminal, else in the most recently active Client, placed by `visit.placement`. With wait (`kelpye --wait`, the terminal's `EDITOR`), the opener blocks until each Buffer is finished (`visit-done`) or aborted (`visit-abort`).
+_Avoid_: open request, server-edit, emacsclient
 
 ### Scopes and behaviour
 

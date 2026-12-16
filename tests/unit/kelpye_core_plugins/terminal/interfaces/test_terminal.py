@@ -510,7 +510,31 @@ async def test_the_shell_gets_term_colorterm_kelpye_terminal_then_terminal_env()
         assert d is not None
         _, v = await new_terminal(api)
         await command(d, 'echo "t-env:$TERM:$COLORTERM:$KELPYE_TERMINAL:$T_VAR"')
-        await shows(d, v, "t-env:xterm-256color:t-mine:1:t-val")
+        await shows(d, v, f"t-env:xterm-256color:t-mine:{v.buffer.id}:t-val")
+
+
+@async_test
+async def test_editor_and_visual_come_from_terminal_editor_when_its_program_is_on_path() -> None:
+    async with core(sh(editor="sh -c true")) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await command(d, 'echo "t-ed:$EDITOR:$VISUAL"')
+        await shows(d, v, "t-ed:sh -c true:sh -c true")
+
+
+@async_test
+async def test_terminal_editor_is_skipped_when_its_program_is_missing_and_terminal_env_overrides_it() -> None:
+    inherited = os.environ.get("EDITOR", "")
+    async with core(sh(editor="t-no-such-program --wait")) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await command(d, 'echo "t-ed:$EDITOR."')
+        await shows(d, v, re.escape(f"t-ed:{inherited}."))
+    async with core(sh(editor="sh", env={"EDITOR": "t-mine"})) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await command(d, 'echo "t-ed:$EDITOR:$VISUAL"')
+        await shows(d, v, "t-ed:t-mine:sh")
 
 
 @async_test

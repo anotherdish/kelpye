@@ -33,6 +33,12 @@
 // object gets an error result. Other breaches of ui/agent.py are protocol
 // errors, as above.
 //
+// Visit (src/kelpye/interfaces/ui/visit.py): the opener sends one Visit, in
+// an Opening, within 5 seconds; the core answers Visited, or Exit if it
+// refuses, then, when wait is set, done once the files are finished. Then
+// it closes. Any further message from the opener is a protocol error; the
+// opener closing its end stops the wait.
+//
 // Positions and sizes are in Cells unless a field says otherwise.
 syntax = "proto3";
 
@@ -43,17 +49,20 @@ service Editor {
   rpc Attach(stream ClientMsg) returns (stream ServerMsg);
   // Chosen by the connection's first frame, which the core decodes as
   // Opening: AgentMsg fields start at 64 and ClientMsg reserves 64-127, so
-  // the first frame of either rpc decodes unambiguously. A first frame
-  // with neither hello set is a protocol error. AgentReply shares welcome = 1
-  // and exit = 4 with ServerMsg, so an Exit written before the connection's
-  // kind is known reads correctly in either.
+  // the first frame of either rpc decodes unambiguously; Visit is 128, which
+  // both reserve. A first frame with none of them set is a protocol error.
+  // AgentReply shares welcome = 1 and exit = 4 with ServerMsg, and
+  // VisitReply exit = 4, so an Exit written before the connection's kind is
+  // known reads correctly in any of them.
   rpc Agent(stream AgentMsg) returns (stream AgentReply);
+  rpc Visit(Opening) returns (stream VisitReply);
 }
 
 message Opening {
   oneof first {
     Hello hello = 1;
     AgentHello agent_hello = 64;
+    Visit visit = 128;
   }
 }
 
@@ -87,6 +96,7 @@ message ClientMsg {
     EmbedCaptured embed_captured = 22;
   }
   reserved 64 to 127;  // AgentMsg's fields, see Opening
+  reserved 128 to 191;  // Opening.visit
 }
 
 enum EmbedKind {
@@ -110,6 +120,7 @@ message Hello {
   repeated EmbedKind embeds = 9;  // the kinds the Client can draw
   string cwd = 10;                // absolute when visit isn't empty
   repeated string visit = 11;     // files to open, absolute or relative to cwd
+  bool wait = 12;                 // answered with visit_done; only with visit
 }
 
 message KeyEvent {
@@ -303,6 +314,7 @@ message ServerMsg {
     TunnelStop tunnel_stop = 17;
     TunnelAck tunnel_ack = 18;
     EmbedCapture embed_capture = 19;
+    VisitDone visit_done = 20;
   }
 }
 
@@ -461,6 +473,16 @@ message ViewFrame {
   uint32 gutter_width = 5;
   optional ModeLine mode_line = 6;
   repeated EmbedPlacement embeds = 7;
+  Rect text = 8;
+  optional Outline outline = 9;
+}
+
+// Stroked just inside a ViewFrame's area. width and radius in logical pixels;
+// the colour is styles[style].fg.
+message Outline {
+  uint32 width = 1;
+  uint32 radius = 2;
+  uint32 style = 3;
 }
 
 enum CursorShape {
@@ -506,6 +528,7 @@ message Frame {
   Font font = 10;
   optional PassThrough pass_through = 11;
   Size initial_size = 12;
+  uint32 backdrop = 13;            // style filling the window first: gaps, margins, rounded corners
 }
 
 message Size {
@@ -532,6 +555,7 @@ message EmbedCaptured {
 
 message AgentMsg {
   reserved 1 to 63;  // ClientMsg's fields, see Opening
+  reserved 128 to 191;  // Opening.visit
   oneof msg {
     AgentHello hello = 64;
     ToolCall call = 65;
@@ -599,4 +623,30 @@ message ToolResult {
   uint64 request = 1;
   repeated Content content = 2;
   bool is_error = 3;
+}
+
+// --- visit -------------------------------------------------------------------
+
+message Visit {
+  uint32 protocol_version = 1;
+  string cwd = 2;                // absolute
+  repeated string files = 3;     // absolute or relative to cwd
+  optional string terminal = 4;  // $KELPYE_TERMINAL: a hint, never verified
+  bool wait = 5;
+}
+
+message VisitReply {
+  oneof msg {
+    Visited visited = 1;
+    VisitDone done = 2;
+    Exit exit = 4;
+  }
+}
+
+message Visited {
+  optional string client = 1;  // unset: no Client is attached and nothing was opened
+}
+
+message VisitDone {
+  bool ok = 1;  // false: aborted, or the Client or core went away
 }

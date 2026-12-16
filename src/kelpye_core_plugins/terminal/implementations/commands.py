@@ -44,7 +44,6 @@ from kelpye_core_plugins.terminal.interfaces.links import FileLink, UrlLink
 WHEEL_LINES = 3
 _MOUSE = re.compile(r"(double-|triple-)?mouse-([0-9]+)(-release|-drag)?|wheel-(up|down|left|right)")
 _WORD = re.compile(r"\S+")
-_SIDES = {"right": Direction.RIGHT, "left": Direction.LEFT, "below": Direction.DOWN, "above": Direction.UP}
 
 # Commands that start a terminal or send its program input: run for an Agent Session, they set
 # ``session.AGENT`` to its label.
@@ -251,21 +250,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
             raise FileNotFoundError(f"{name} doesn't exist (in {where})") from None
         except IsADirectoryError:
             raise IsADirectoryError(f"{name} is a directory (in {where})") from None
-        layout = ctx.layout
-        opened = next((v for v in layout.views() if v.buffer is b), None)
-        if opened is not None:
-            layout.focus(opened)
-        else:
-            placement = api.settings.get(OPEN_FILE_IN, view)
-            if placement == "replace":
-                view.show(b)
-                opened = view
-                if layout.active is not view:
-                    layout.focus(view)
-            elif placement == "tab":
-                opened = layout.open_tab(b, beside=view)
-            else:
-                opened = layout.open(b, beside=view, side=_SIDES[placement])
+        opened = ctx.layout.place(b, api.settings.get(OPEN_FILE_IN, view), beside=view)
         if link.line is not None:
             text = b.text
             pos = text.clamp(Position(min(link.line, text.line_count) - 1, (link.col or 1) - 1))

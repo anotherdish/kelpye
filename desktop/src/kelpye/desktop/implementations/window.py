@@ -22,6 +22,8 @@ what the desktop tells the core.
   offered by this Client: ``TunnelListen`` is refused.
 - This Client shows no Browser, so ``EmbedCapture`` is answered with
   nothing captured.
+- With ``wait``, the first ``Hello`` asks for ``VisitDone``; on it the
+  window records ``visit_ok`` and closes.
 
 Profiling: spans ``client.apply``, ``client.paint`` and
 ``client.image.decode``, owned by ``desktop``, with numbers only. A paint
@@ -33,7 +35,6 @@ which joins the core's ``input`` spans on ``kelpye.client`` and
 
 from __future__ import annotations
 
-import os
 import time
 from collections import deque
 from collections.abc import Generator, Sequence
@@ -69,6 +70,7 @@ from kelpye.interfaces.ui.client import (
     Resize,
     TunnelListen,
     TunnelListening,
+    VisitDone,
     WindowFocus,
 )
 from kelpye.interfaces.ui.embed import EmbedKind
@@ -100,7 +102,7 @@ class MainWindow(QWidget):
     closed = Signal()
     """The window has closed for good."""
 
-    def __init__(self, launcher: Launcher, *, visit: Sequence[str] = (), cwd: str = "",
+    def __init__(self, launcher: Launcher, *, visit: Sequence[str] = (), cwd: str = "", wait: bool = False,
                  tracer: OtelTracer | None = None) -> None:
         super().__init__()
         self.setWindowTitle("kelpye")
@@ -109,7 +111,9 @@ class MainWindow(QWidget):
         self._screen: Screen = new_screen()
         self.client: ClientId | None = None
         self.state = "connecting"  # attached, disconnected, closing
-        self._visit, self._cwd = tuple(visit), cwd
+        self._visit, self._cwd, self._wait = tuple(visit), cwd, wait
+        self.visit_ok = False
+        """With ``wait``: the core reported every visited file finished."""
         self._ever_attached = False
         self._shown = False
         self._last_resize: tuple[Any, ...] | None = None
@@ -146,6 +150,7 @@ class MainWindow(QWidget):
         return Hello(
             PROTOCOL_VERSION, "kelpye-desktop", cols, rows, m.cell_w, m.cell_h, m.scale, dark_mode(),
             frozenset({EmbedKind.IMAGE}), cwd=self._cwd if first else "", visit=self._visit if first else (),
+            wait=self._wait and first,
         )
 
     def _attached(self, msg: Attached) -> None:
@@ -224,6 +229,9 @@ class MainWindow(QWidget):
                     reports.append(TunnelListening(msg.tunnel, None))
                 elif isinstance(msg, EmbedCapture):
                     reports.append(EmbedCaptured(msg.request, None, None))
+                elif isinstance(msg, VisitDone):
+                    self.visit_ok = msg.ok
+                    self.close()
                 elif not isinstance(msg, Exit):
                     reports.extend(self._screen.apply(msg))
         for r in reports:
@@ -343,9 +351,3 @@ def _clipboard_text() -> str | None:
         return None
     return text
 
-
-def working_directory() -> str:
-    try:
-        return os.getcwd()
-    except OSError:
-        return ""

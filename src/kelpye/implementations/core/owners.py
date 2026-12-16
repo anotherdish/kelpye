@@ -225,14 +225,30 @@ def command_function() -> Generator[None]:
         _in_command.reset(token)
 
 
-def check_configuration_write(what: str) -> None:
+def session_of(owner: Owner) -> Owner | None:
+    """The Agent Session ``owner`` is or acts for: its outermost ancestor
+    marked ``agent_session``. None for an owner outside any session."""
+    found = None
+    node: Owner | None = owner
+    while node is not None and node.agent_session:
+        found, node = node, node.parent
+    return found
+
+
+def check_configuration_write(what: str, exception: Callable[[Owner], bool] | None = None) -> None:
     """The Configuration layer's one check: raises
     ConfigurationRefused when the actor is an Agent Session or acts for
-    one, whatever its Agent Permissions allow (runtime/agent.py).
+    one, whatever its Agent Permissions allow (runtime/agent.py), unless
+    ``exception(session)`` allows this write (the agent exception,
+    ui/chrome.py).
     """
     a = actor()
-    if a is not None and a.agent_session:
-        raise ConfigurationRefused(f"{a.name} is an Agent Session and can't change the configuration ({what})")
+    if a is None or not a.agent_session:
+        return
+    session = session_of(a)
+    if exception is not None and session is not None and exception(session):
+        return
+    raise ConfigurationRefused(f"{a.name} is an Agent Session and can't change the configuration ({what})")
 
 
 def check_may_ask() -> None:

@@ -30,6 +30,14 @@ For each showing View, from ``top_line``/``top_row`` down (``geometry.walk``):
   the Buffer's name, modified and read-only flags and its Buffer Type's label),
   which starts with the Owner Labels of whoever opened the View, made its
   Buffer or made its Embed.
+- View chrome (ui/chrome.py): ``ViewFrame.text`` is ``ViewBox.origin``
+  and ``Line.row`` counts from its top. A View gets an ``Outline`` from
+  ``ui.view.border``/``ui.view.radius`` in ``view-border-active`` or
+  ``view-border`` while its ``ui.view.chrome`` is on; a View with a
+  sub-owner (``geometry.owners_of``) always gets one, in
+  ``view-border-agent`` (``StyleTable.agent_border_style``).
+  ``Frame.backdrop`` is the ``separator`` style; each SPLIT_H gap's
+  first column draws ``SEPARATOR`` while ``ui.view.border`` is 0 at GLOBAL.
 - The Echo Area: a message, or the active prompt, each prefixed with the
   asker's ``[label]`` in ``owner-label`` when it has an Owner Label.
 
@@ -74,6 +82,7 @@ from kelpye.implementations.core.geometry import (
     clamp_gutter,
     compute,
     label_text,
+    owners_of,
     walk,
 )
 from kelpye.implementations.core.keyboard import escape_chords
@@ -94,12 +103,14 @@ from kelpye.interfaces.ui.client import (
     Font,
     Frame,
     Line,
+    Outline,
     PassThrough,
     Rect,
     Run,
     Size,
     ViewFrame,
 )
+from kelpye.interfaces.ui.chrome import SEPARATOR
 from kelpye.interfaces.ui.decoration import GutterMark, Placement, Span, VirtualText
 from kelpye.interfaces.ui.embed import Browser, TermStyle
 from kelpye.interfaces.ui.keymap import format_keys
@@ -115,7 +126,6 @@ if TYPE_CHECKING:
 log = logging.getLogger("kelpye.frame")
 
 MAX_MARK_CELLS = 32
-SEPARATOR = "│"
 
 
 # --- clipping ---------------------------------------------------------------------------
@@ -287,6 +297,7 @@ class _Build:
             echo=echo,
             active=self.active.id,
             font=font,
+            backdrop=self.table.style((), GLOBAL_PATH, "separator"),
             bars=tuple(self.bars),
             floats=tuple(floats),
             cursor=self.cursor,
@@ -326,17 +337,20 @@ class _Build:
         text_left = box.text.left + gutter_width
         text_width = max(box.text.width - gutter_width, 0)
         core_rows = _CoreRows(self, box, tree=tree, base=base)
+        outline = self._outline(view, base)
+        origin = box.origin
 
         # Header rows
-        for i, kind in enumerate(box.headers):
-            core_rows.add(box.area.top + i, *self._header(view, kind, path))
+        if box.head is not None:
+            for i, kind in enumerate(box.headers):
+                core_rows.add(box.head.top + i, *self._header(view, kind, path), header=True)
 
         if isinstance(view.embed, TerminalEmbedImpl):
             lines = self._terminal(view, view.embed, box, path, base_face)
             lines.extend(core_rows.lines())
             lines.sort(key=lambda line: line.row)
             mode_line = self._mode_line(view, box, path) if box.mode_line else None
-            return ViewFrame(view.id, box.area, base, tuple(lines), 0, mode_line)
+            return ViewFrame(view.id, box.area, base, tuple(lines), origin, 0, mode_line, outline=outline)
 
         # Text rows and blocks
         spans, inline, eol = _by_line(sources, first, last)
@@ -364,7 +378,7 @@ class _Build:
                                spans.get(r.line, ()), inline.get(r.line, ()), eol.get(r.line, ()), head,
                                heads=heads)
                 gutter = self._gutter(columns, r.line, gutter_width, path, base_face, base)
-                lines.append(Line(top + i - box.area.top, r.line, clip.result(), gutter))
+                lines.append(Line(top + i - origin.top, r.line, clip.result(), gutter))
                 if x is not None and not shown_embed and self.client.keyboard.passing_through is None:
                     col = x - view.left_col
                     if 0 <= col < max(text_width, 1):
@@ -383,7 +397,22 @@ class _Build:
         lines.extend(core_rows.lines())
         lines.sort(key=lambda line: line.row)
         mode_line = self._mode_line(view, box, path) if box.mode_line else None
-        return ViewFrame(view.id, box.area, base, tuple(lines), gutter_width, mode_line, tuple(embeds))
+        return ViewFrame(view.id, box.area, base, tuple(lines), origin, gutter_width, mode_line, tuple(embeds),
+                         outline)
+
+    def _outline(self, view: ViewImpl, base: int) -> Outline | None:
+        """``view``'s Outline (ui/chrome.py), the agent floor first."""
+        settings = self.core.settings
+        path = view.scope
+        border = settings.get_path(core_settings.VIEW_BORDER, path)
+        chrome = settings.get_path(core_settings.VIEW_CHROME, path)
+        radius = settings.get_path(core_settings.VIEW_RADIUS, path) if chrome else 0
+        if owners_of(view):
+            return Outline(max(border, 1), radius, self.table.agent_border_style(self.table.styles[base].bg))
+        if not chrome or border <= 0:
+            return None
+        face = "view-border-active" if view is self.active else "view-border"
+        return Outline(border, radius, self.table.style((face,), path))
 
     # --- a Terminal ------------------------------------------------------------------------
 
@@ -396,7 +425,7 @@ class _Build:
         if screen is None:
             return []
         width, height = box.text.width, box.text.height
-        top = box.text.top - box.area.top
+        top = box.text.top - box.origin.top
         styles = term.styles
         plain = TermStyle()
         memo: dict[TermStyle, int] = {}
@@ -723,8 +752,15 @@ class _Build:
         self._styled(clip, (StyledRun(" "), *runs, StyledRun(" ")), view.scope, face)
 
     def _separators(self) -> None:
+        """``SEPARATOR`` down each SPLIT_H gap's first column, while no
+        Outline is set for every View (``ui.view.border`` 0 at GLOBAL)."""
+        if self.core.settings.get(core_settings.VIEW_BORDER) > 0:
+            return
         style = self.table.style((), GLOBAL_PATH, "separator")
-        for rect in self.geometry.separators:
+        for gap in self.geometry.gaps:
+            if not gap.columns:
+                continue
+            rect = gap.area
             for r in range(rect.height):
                 self.bars.append(Bar(Rect(rect.top + r, rect.left, 1, 1), style, (Run(SEPARATOR, style),)))
 
@@ -738,7 +774,7 @@ class _Build:
         path = view.scope
         base = self.table.style((), path, "default")
         if area.height == 0:
-            return ViewFrame(view.id, area, base, ())
+            return ViewFrame(view.id, area, base, (), area)
         prompt = client.prompt.active
         if prompt is None:
             clip = _Clip(0, area.width)
@@ -751,7 +787,7 @@ class _Build:
                 clip.put_unsafe_aware(run.text, style, self.table.unsafe_style(faces, path, "default"))
                 if clip.full:
                     break
-            return ViewFrame(view.id, area, base, (Line(0, 0, clip.result()),))
+            return ViewFrame(view.id, area, base, (Line(0, 0, clip.result()),), area)
         label = sanitize(prompt.label)
         owner = f"[{sanitize(prompt.owner_label)}] " if prompt.owner_label is not None else ""
         answering = client.prompt.answering_label
@@ -774,7 +810,7 @@ class _Build:
         runs.extend(input_clip.result())
         if x is not None and 0 <= x - view.left_col < max(width, 1):
             self.cursor = Cursor(area.top, area.left + label_width + x - view.left_col)
-        return ViewFrame(view.id, area, base, (Line(0, 0, tuple(runs)),))
+        return ViewFrame(view.id, area, base, (Line(0, 0, tuple(runs)),), area)
 
 
 class _CoreRows:
@@ -789,14 +825,17 @@ class _CoreRows:
         self.base = base
         self._rows: dict[int, tuple[bool, tuple[Run, ...] | None, tuple[Run, ...]]] = {}  # row: (full, gutter, runs)
 
-    def add(self, row: int, runs: tuple[Run, ...], style: int, *, text: bool = False) -> None:
-        """A row at screen row ``row``: the whole width, or only the text
-        area (right of the gutter) when ``text``.
+    def add(self, row: int, runs: tuple[Run, ...], style: int, *, text: bool = False, header: bool = False) -> None:
+        """A row at screen row ``row``: a header row (``ViewBox.head``), the
+        text area's whole width, or only right of the gutter when ``text``.
         """
         box = self.box
         gutter = box.gutter_width
-        left = box.text.left + gutter if text else box.area.left
-        width = max(box.area.width - (left - box.area.left), 0)
+        if header and box.head is not None:
+            left, width = box.head.left, box.head.width
+        else:
+            left = box.text.left + (gutter if text else 0)
+            width = max(box.text.width - (left - box.text.left), 0)
         clip = _Clip(0, width)
         for run in runs:
             clip.put(run.text, run.style)
@@ -827,7 +866,7 @@ class _CoreRows:
         for row, (_, g, runs) in self._rows.items():
             if g is None and gutter:
                 g = (Run(" " * gutter, self.base),)
-            out.append(Line(row - self.box.area.top, -1, runs, g or ()))
+            out.append(Line(row - self.box.origin.top, -1, runs, g or ()))
         return out
 
 

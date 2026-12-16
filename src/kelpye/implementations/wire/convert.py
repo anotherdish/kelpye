@@ -79,6 +79,7 @@ from kelpye.interfaces.ui.client import (
     OpenImage,
     OpenPage,
     OpenScreencast,
+    Outline,
     PassThrough,
     Rect,
     Resize,
@@ -97,8 +98,10 @@ from kelpye.interfaces.ui.client import (
     TunnelListening,
     TunnelStop,
     ViewFrame,
+    VisitDone,
     WindowFocus,
 )
+from kelpye.interfaces.ui.visit import Visit
 from kelpye.interfaces.ui.agent import (
     AgentHello,
     Content,
@@ -297,6 +300,7 @@ def _hello_in(m: pb.Hello) -> Hello:
         frozenset(_member(_EMBED_KIND, k, "EmbedKind") for k in m.embeds),
         m.cwd,
         tuple(m.visit),
+        m.wait,
     )
 
 
@@ -415,6 +419,7 @@ def _client_out(x: Hello | ClientInput | ClientReport) -> pb.ClientMsg:
                 embeds=sorted(_EMBED_KIND[1][k] for k in x.embeds),
                 cwd=x.cwd,
                 visit=x.visit,
+                wait=x.wait,
             ))
         case Key():
             return pb.ClientMsg(key=_key_out(x))
@@ -510,6 +515,7 @@ class _FrameReader:
         return tuple(Run(r.text, self.style(r.style)) for r in runs)
 
     def view(self, m: pb.ViewFrame) -> ViewFrame:
+        outline = _opt(m, "outline")
         return ViewFrame(
             view=ViewId(m.view),
             area=_rect_in(_has(m, "area")),
@@ -521,6 +527,8 @@ class _FrameReader:
                 EmbedPlacement(EmbedId(p.embed), _rect_in(_has(p, "area")), _rect_in(_has(p, "clip")))
                 for p in m.embeds
             ),
+            text=_rect_in(_has(m, "text")),
+            outline=None if outline is None else Outline(outline.width, outline.radius, self.style(outline.style)),
         )
 
     def bar(self, m: pb.Bar) -> Bar:
@@ -549,6 +557,7 @@ def _frame_in(m: pb.Frame) -> Frame:
             EmbedId(pt.embed), ViewId(pt.view), tuple(_build(KeyChord, k.key, _mods(k.modifiers)) for k in pt.escape)
         ),
         initial_size=_build(Size, size.width, size.height),
+        backdrop=r.style(m.backdrop),
     )
 
 
@@ -593,6 +602,7 @@ _SERVER_IN: dict[str, Callable[[Any], ServerOutput | Welcome]] = {
     "tunnel_ack": _tunnel_ack_in,
     "tunnel_stop": lambda m: TunnelStop(TunnelId(m.tunnel)),
     "embed_capture": lambda m: EmbedCapture(m.request, EmbedId(m.embed), ViewId(m.view)),
+    "visit_done": lambda m: VisitDone(m.ok),
 }
 
 
@@ -608,6 +618,7 @@ def _runs_out(runs: Iterable[Run]) -> list[pb.Run]:
 
 
 def _view_out(v: ViewFrame) -> pb.ViewFrame:
+    o = v.outline
     return pb.ViewFrame(
         view=v.view,
         area=_rect_out(v.area),
@@ -617,6 +628,8 @@ def _view_out(v: ViewFrame) -> pb.ViewFrame:
         gutter_width=v.gutter_width,
         mode_line=None if v.mode_line is None else pb.ModeLine(runs=_runs_out(v.mode_line)),
         embeds=[pb.EmbedPlacement(embed=p.embed, area=_rect_out(p.area), clip=_rect_out(p.clip)) for p in v.embeds],
+        text=_rect_out(v.text),
+        outline=None if o is None else pb.Outline(width=o.width, radius=o.radius, style=o.style),
     )
 
 
@@ -637,6 +650,7 @@ def _frame_out(f: Frame) -> pb.Frame:
             embed=pt.embed, view=pt.view, escape=[_chord_out(k) for k in pt.escape]
         ),
         initial_size=pb.Size(width=f.initial_size.width, height=f.initial_size.height),
+        backdrop=f.backdrop,
     )
 
 
@@ -702,6 +716,8 @@ def _server_out(x: ServerOutput | Welcome) -> pb.ServerMsg:
             return pb.ServerMsg(tunnel_stop=pb.TunnelStop(tunnel=x.tunnel))
         case EmbedCapture():
             return pb.ServerMsg(embed_capture=pb.EmbedCapture(request=x.request, embed=x.embed, view=x.view))
+        case VisitDone():
+            return pb.ServerMsg(visit_done=pb.VisitDone(ok=x.ok))
     raise ProtocolError(f"not a core message: {type(x).__name__}")
 
 
@@ -741,14 +757,61 @@ def _agent_hello_in(m: pb.AgentHello) -> AgentHello:
     return _build(AgentHello, m.protocol_version, m.name, m.version)
 
 
-def decode_opening(msg: pb.Opening) -> Hello | AgentHello:
+def decode_opening(msg: pb.Opening) -> Hello | AgentHello | Visit:
     """A connection's first message (proto ``Opening``)."""
     kind = msg.WhichOneof("first")
     if kind == "hello":
         return _hello_in(msg.hello)
     if kind == "agent_hello":
         return _agent_hello_in(msg.agent_hello)
-    raise ProtocolError("expected Hello")  # or AgentHello; Clients are told what they expect
+    if kind == "visit":
+        v = msg.visit
+        return _build(Visit, v.protocol_version, v.cwd, tuple(v.files), _opt(v, "terminal"), v.wait)
+    raise ProtocolError("expected Hello")  # or AgentHello or Visit; Clients are told what they expect
+
+
+def encode_visit(x: Visit) -> pb.Opening:
+    return _encoded(x, lambda: pb.Opening(visit=pb.Visit(  # type: ignore[return-value]
+        protocol_version=x.protocol_version, cwd=x.cwd, files=x.files, terminal=x.terminal, wait=x.wait)))
+
+
+# --- the Visit rpc -------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Visited:
+    """The core's answer to a Visit. Exists only on the wire."""
+
+    client: ClientId | None
+
+
+type VisitReply = Visited | VisitDone | Exit
+
+
+def decode_visit_reply(msg: pb.VisitReply) -> VisitReply:
+    kind = msg.WhichOneof("msg")
+    if kind == "visited":
+        return Visited(ClientId(msg.visited.client) if msg.visited.HasField("client") else None)
+    if kind == "done":
+        return VisitDone(msg.done.ok)
+    if kind == "exit":
+        return Exit(msg.exit.reason, msg.exit.error)
+    raise ProtocolError("empty or unknown VisitReply")
+
+
+def _visit_reply_out(x: VisitReply) -> pb.VisitReply:
+    match x:
+        case Visited():
+            return pb.VisitReply(visited=pb.Visited(client=x.client))
+        case VisitDone():
+            return pb.VisitReply(done=pb.VisitDone(ok=x.ok))
+        case Exit():
+            return pb.VisitReply(exit=pb.Exit(reason=x.reason, error=x.error))
+    raise ProtocolError(f"not a Visit reply: {type(x).__name__}")
+
+
+def encode_visit_reply(x: VisitReply) -> pb.VisitReply:
+    return _encoded(x, lambda: _visit_reply_out(x))  # type: ignore[return-value]
 
 
 def decode_agent(msg: pb.AgentMsg) -> AgentMsg:

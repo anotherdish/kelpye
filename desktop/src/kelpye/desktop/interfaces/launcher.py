@@ -9,7 +9,8 @@ another core wouldn't help.
 
 The started core gets a cleaned environment (no ``PYTHON*`` or dynamic
 loader variables, which a project's environment could set and a
-long-lived core would otherwise keep for every later window), runs from
+long-lived core would otherwise keep for every later window, and no
+``KELPYE_SOCKET`` or ``KELPYE_TERMINAL`` of another core), runs from
 ``/``, and writes its log to ``log``.
 """
 

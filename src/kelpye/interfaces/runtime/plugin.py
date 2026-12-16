@@ -186,6 +186,13 @@ class PluginApi(Registrar, Protocol):
         """
         ...
 
+    def visit_waiting(self, buffer: Buffer) -> bool:
+        """A Visit is waiting for ``buffer`` (``ui/visit.py``): ``visit-done``
+        and ``visit-abort`` finish it. Lets a Plugin's quit commands finish
+        the Visit rather than leave the opener waiting.
+        """
+        ...
+
     def client_for(self, view: View) -> ClientContext | None:
         """The Client whose Layout holds ``view``, or None if the View has
         closed. Event callbacks use this, since "most recently active" is

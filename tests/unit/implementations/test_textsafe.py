@@ -73,7 +73,7 @@ def test_sanitize_is_idempotent_and_leaves_nothing_invisible(s: str) -> None:
 
 def _frame(text: str) -> Frame:
     vf = ViewFrame(ViewId("v1"), Rect(0, 0, 10, 2), 0, (Line(0, 0, (Run(text, 0),), (Run(text, 0),)),),
-                   mode_line=(Run(text, 0),))
+                   Rect(0, 0, 10, 1), mode_line=(Run(text, 0),))
     return Frame(1, 0, (ResolvedStyle("#000000", "#ffffff"),), (vf,), vf, ViewId("v1"), Font(text, 11.0))
 
 

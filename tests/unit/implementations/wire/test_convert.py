@@ -20,6 +20,7 @@ from kelpye.interfaces.ui import client as c
 from kelpye.interfaces.ui.embed import BrowserAction, BrowserState, EmbedId, EmbedKind, Pointer, PointerKind
 from kelpye.interfaces.ui.keymap import Key, KeyChord, Mod
 from kelpye.interfaces.ui.view import ViewId
+from kelpye.interfaces.ui.visit import Visit
 from kelpye.v1 import editor_pb2 as pb
 
 u32 = st.integers(0, 2**32 - 1)
@@ -52,12 +53,14 @@ window = {"width": st.integers(0, c.MAX_COLS), "height": st.integers(0, c.MAX_RO
 metrics = {"cell_width": metric, "cell_height": metric, "scale": metric}
 
 CLIENT: dict[type, st.SearchStrategy[Any]] = {
-    c.Hello: st.builds(
+    c.Hello: st.tuples(
+        st.lists(st.text(min_size=1, max_size=8).filter(lambda p: "\0" not in p), max_size=3).map(tuple),
+        st.booleans(),
+    ).flatmap(lambda vw: st.builds(
         c.Hello, protocol_version=u32, client_name=text, dark=st.none() | st.booleans(),
         embeds=st.frozensets(st.sampled_from(EmbedKind)), cwd=st.just("/home/u"),
-        visit=st.lists(st.text(min_size=1, max_size=8).filter(lambda p: "\0" not in p), max_size=3).map(tuple),
-        **window, **metrics,
-    ),
+        visit=st.just(vw[0]), wait=st.just(vw[1] and bool(vw[0])), **window, **metrics,
+    )),
     Key: keys,
     c.Mouse: st.builds(c.Mouse, st.sampled_from(c.MouseKind), i32, i32, small, mods, st.integers(1, 3)),
     c.Resize: st.builds(c.Resize, **window, **metrics, dark=st.none() | st.booleans()),
@@ -100,6 +103,8 @@ def frames(draw: st.DrawFn) -> c.Frame:
         gutter_width=u32,
         mode_line=st.none() | runs,
         embeds=st.lists(st.builds(c.EmbedPlacement, embed_ids, rects, rects), max_size=2).map(tuple),
+        text=rects,
+        outline=st.none() | st.builds(c.Outline, u32, u32, style),
     )
     return draw(st.builds(
         c.Frame,
@@ -117,6 +122,7 @@ def frames(draw: st.DrawFn) -> c.Frame:
             c.PassThrough, embed_ids, view_ids, st.lists(chords, max_size=2).map(tuple)
         ),
         initial_size=st.builds(c.Size, st.integers(1, c.MAX_COLS), st.integers(1, c.MAX_ROWS)),
+        backdrop=style,
     ))
 
 
@@ -148,6 +154,7 @@ SERVER: dict[type, st.SearchStrategy[Any]] = {
     c.TunnelAck: CLIENT[c.TunnelAck],
     c.TunnelStop: st.builds(c.TunnelStop, u64.map(c.TunnelId)),
     c.EmbedCapture: st.builds(c.EmbedCapture, u64, embed_ids, view_ids),
+    c.VisitDone: st.builds(c.VisitDone, st.booleans()),
     c.Exit: st.builds(c.Exit, text, st.booleans()),
     Welcome: st.builds(Welcome, u32, text.map(c.ClientId)),
 }
@@ -204,7 +211,7 @@ def hello(**fields: Any) -> pb.ClientMsg:
 
 
 def frame(**fields: Any) -> pb.ServerMsg:
-    view = pb.ViewFrame(area=pb.Rect())
+    view = pb.ViewFrame(area=pb.Rect(), text=pb.Rect())
     base: dict[str, Any] = {
         "styles": [pb.Style(fg="#000000", bg="#ffffff")], "echo": view, "font": pb.Font(size=11),
         "initial_size": pb.Size(width=80, height=24),
@@ -266,9 +273,12 @@ def test_the_core_refuses(msg: pb.ClientMsg) -> None:
         frame(echo=None),
         frame(font=None),
         frame(font=pb.Font(size=float("nan"))),
-        frame(echo=pb.ViewFrame(area=pb.Rect(), base=1)),
+        frame(echo=pb.ViewFrame(area=pb.Rect(), text=pb.Rect(), base=1)),
         frame(echo=pb.ViewFrame()),
-        frame(echo=pb.ViewFrame(area=pb.Rect(), lines=[pb.Line(runs=[pb.Run(style=1)])])),
+        frame(echo=pb.ViewFrame(area=pb.Rect())),
+        frame(echo=pb.ViewFrame(area=pb.Rect(), text=pb.Rect(), lines=[pb.Line(runs=[pb.Run(style=1)])])),
+        frame(echo=pb.ViewFrame(area=pb.Rect(), text=pb.Rect(), outline=pb.Outline(style=1))),
+        frame(backdrop=1),
         frame(bars=[pb.Bar(area=pb.Rect(), style=5)]),
         frame(cursor=pb.Cursor(shape=0)),
         frame(pass_through=pb.PassThrough(escape=[pb.KeyEvent(key="Bad Key")])),
@@ -334,6 +344,52 @@ def test_the_first_frame_of_either_rpc_decodes_as_opening() -> None:
     assert isinstance(convert.decode_opening(via_bytes(hello(), pb.Opening)), c.Hello)
     with pytest.raises(ProtocolError):
         convert.decode_opening(via_bytes(pb.ClientMsg(text_input=pb.TextInput(text="x")), pb.Opening))
+
+
+# --- the Visit rpc ---------------------------------------------------------------------
+
+paths = st.text(min_size=1, max_size=8).filter(lambda p: "\0" not in p)
+VISITS = st.builds(
+    Visit, u32, st.just("/home/u"), st.lists(paths, min_size=1, max_size=3).map(tuple),
+    st.none() | st.from_regex(r"[!-~]{1,8}", fullmatch=True), st.booleans(),
+)
+VISIT_REPLIES = st.one_of(
+    st.builds(convert.Visited, st.none() | text.map(c.ClientId)), st.builds(c.VisitDone, st.booleans()),
+    st.builds(c.Exit, text, st.booleans()),
+)
+
+
+@given(VISITS)
+def test_a_visit_round_trips_as_the_first_frame(x: Visit) -> None:
+    assert convert.decode_opening(via_bytes(convert.encode_visit(x), pb.Opening)) == x
+
+
+@given(VISIT_REPLIES)
+def test_visit_replies_round_trip(x: Any) -> None:
+    assert convert.decode_visit_reply(via_bytes(convert.encode_visit_reply(x), pb.VisitReply)) == x
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("fields", [
+    {"cwd": "/u"},  # no files
+    {"cwd": "relative", "files": ["a"]},
+    {"cwd": "/u", "files": [""]},
+    {"cwd": "/u", "files": ["a\0b"]},
+    {"cwd": "/u", "files": ["a"] * (c.MAX_VISIT + 1)},
+    {"cwd": "/u", "files": ["a"], "terminal": "has space"},
+    {"cwd": "/u", "files": ["a"], "terminal": "\x1b[31m"},
+    {"cwd": "/u", "files": ["a"], "terminal": "t" * 65},
+])
+def test_a_visit_breaking_its_limits_is_a_protocol_error(fields: dict[str, Any]) -> None:
+    with pytest.raises(ProtocolError):
+        convert.decode_opening(via_bytes(pb.Opening(visit=pb.Visit(protocol_version=1, **fields)), pb.Opening))
+
+
+def test_hello_wait_needs_files() -> None:
+    with pytest.raises(ProtocolError):
+        decode_client(via_bytes(hello(wait=True), pb.ClientMsg))
+    with pytest.raises(ValueError):
+        c.Hello(c.PROTOCOL_VERSION, "t", 80, 24, 8.0, 16.0, wait=True)
 
 
 def test_an_exit_reads_the_same_as_server_msg_and_agent_reply() -> None:

@@ -162,7 +162,9 @@ class SettingValues(Protocol):
         Setting, its ``read_at`` and its declarer), or if the caller is an
         Extension instance setting its own Config Settings (see
         ``Extension``). Raises ConfigurationRefused when the actor is an
-        Agent Session: Setting values are Configuration. Raises
+        Agent Session: Setting values are Configuration, except the one
+        exception in ``ui/chrome.py`` (``AGENT_SETTINGS`` at the Scope of a
+        View the session owns). Raises
         PermissionError for a ``user_only`` Setting unless the caller is the
         user's config code (``runtime/agent_permissions.py`` defines it); an
         Agent Session gets ConfigurationRefused first.

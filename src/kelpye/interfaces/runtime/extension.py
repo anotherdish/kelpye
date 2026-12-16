@@ -272,7 +272,8 @@ class Registrar(Protocol):
         powers as any other owner. ``agent_session=True`` marks the child,
         and everything under it, as an Agent Session: any
         Configuration write whose actor it is, such as ``Keymap.bind``,
-        raises ``ConfigurationRefused``. The core marks each Agent Session
+        raises ``ConfigurationRefused``, except the chrome of its own Views
+        (``ui/chrome.py``). The core marks each Agent Session
         this way (``runtime/agent.py``).
 
         What a labelled owner puts on screen can't pass for the editor's own

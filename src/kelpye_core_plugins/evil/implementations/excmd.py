@@ -6,6 +6,10 @@ dispatcher (runtime/agent_permissions.py): every Command a line runs is run
 ``chosen``, so an agent's ``:w`` is checked as ``save-buffer``. Macros are key
 sequences: recorded from the user's own typed keys and replayed with
 ``Keyboard.feed`` as the actor who runs ``@``.
+
+In a Buffer a Visit waits for (``kelpye --wait``, ui/visit.py), ``:wq`` and
+``:x`` save and finish it (``visit-done``), ``:q`` finishes it unsaved, and
+``:cq`` aborts it (``visit-abort``), as vim does for ``git commit``.
 """
 
 from __future__ import annotations
@@ -35,16 +39,17 @@ from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.keymap import KeyChord, format_keys, parse_keys
 from kelpye.interfaces.ui.prompt import USER, Candidate
 from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.visit import VISIT_ABORT, VISIT_DONE
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
 
 Count = Annotated[int | None, PendingArg()]
 
-EX_NAMES = ("w", "write", "wa", "wall", "q", "quit", "qa", "qall", "wq", "x", "e", "edit", "b", "buffer", "bd",
-            "bdelete", "bn", "bnext", "bp", "bprevious", "s", "substitute", "g", "global", "v", "vglobal", "d",
-            "delete", "y", "yank", "j", "join", "noh", "nohlsearch", "reg", "registers", "marks", "sp", "split",
-            "vs", "vsplit", "on", "only", "u", "undo", "red", "redo")
+EX_NAMES = ("w", "write", "wa", "wall", "q", "quit", "qa", "qall", "wq", "x", "cq", "cquit", "e", "edit", "b",
+            "buffer", "bd", "bdelete", "bn", "bnext", "bp", "bprevious", "s", "substitute", "g", "global", "v",
+            "vglobal", "d", "delete", "y", "yank", "j", "join", "noh", "nohlsearch", "reg", "registers", "marks", "sp",
+            "split", "vs", "vsplit", "on", "only", "u", "undo", "red", "redo")
 
 
 def register(api: PluginApi, ev: EvilState) -> None:
@@ -83,10 +88,16 @@ def register(api: PluginApi, ev: EvilState) -> None:
                         await api.commands.run("save-buffer", view=view, chosen=True, force=bang)
                 case "wa" | "wall":
                     await api.commands.run("save-all", view=view, chosen=True)
+                case "q" | "quit" if api.visit_waiting(view.buffer):
+                    if view.buffer.modified and not bang:
+                        raise ValueError("no write since last change (add ! to override)")
+                    await api.commands.run(VISIT_DONE, view=view, chosen=True, save=False)
                 case "q" | "quit":
                     await quit_view(ctx, view, bang)
                 case "qa" | "qall":
                     await api.commands.run("exit-kelpye", view=view, chosen=True)
+                case "wq" | "x" if api.visit_waiting(view.buffer):
+                    await api.commands.run(VISIT_DONE, view=view, chosen=True)
                 case "wq":
                     await api.commands.run("save-buffer", view=view, chosen=True, force=bang)
                     await quit_view(ctx, view, bang)
@@ -94,6 +105,10 @@ def register(api: PluginApi, ev: EvilState) -> None:
                     if view.buffer.modified:
                         await api.commands.run("save-buffer", view=view, chosen=True)
                     await quit_view(ctx, view, bang)
+                case "cq" | "cquit":
+                    if not api.visit_waiting(view.buffer):
+                        raise ValueError("no Visit is waiting for this buffer (kelpye --wait)")
+                    await api.commands.run(VISIT_ABORT, view=view, chosen=True)
                 case "e" | "edit":
                     if args:
                         await api.commands.run("find-file", view=view, chosen=True, path=args)

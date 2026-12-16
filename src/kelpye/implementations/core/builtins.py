@@ -9,9 +9,13 @@ A Plugin can shadow any of them by name, as with any Command.
   running terminal job, are asked about in the same question. A failed save
   stops the exit. In an unattended run with anything to ask it raises
   ``Unattended``.
-- ``visit-files``: opens the files a Client named in ``Hello.visit``. The
-  session runs it as the Client's first input, from the user, so
+- ``visit-files``: opens the files of ``Hello.visit`` or a Visit
+  (``ui/visit.py``). The core runs it as the Client's input, from the user,
+  with ``cwd``, the paths and the Visit's ``origin`` as args, so
   ``CommandInvoked`` records why those Buffers exist.
+- ``visit-done`` and ``visit-abort``: finish or abort this View's Buffer
+  for the Visit waiting for it, and close it; ``visit-done`` saves it first
+  unless ``save`` is false. Bound by ``visit.keys`` while a Visit waits.
 - ``describe-plugins``: lists installed Plugins, whether each is enabled,
   and where it comes from. Installed isn't enabled.
 - ``reload-config``: loads the configuration again (Reload, see
@@ -28,6 +32,9 @@ A Plugin can shadow any of them by name, as with any Command.
 - ``show-buffer``: goes to the Buffer with a given name: focuses a View of
   this Client's Layout already showing it, else shows it in this View
   (``Layout.show_buffer``).
+- ``set-view-chrome``: sets ``ui/chrome.py``'s ``AGENT_SETTINGS`` at this
+  View's own Scope, as the Agent Session running it (only at a View it is
+  a sub-owner of: the agent exception) or else as the ``user`` Owner.
 - ``agent-stop`` and ``show-agent-log``: end an Agent Session and show its
   Agent Log (runtime/agent.py). Each takes the session's label, and asks
   which one only when there is more than one to choose from.
@@ -39,23 +46,30 @@ import asyncio
 import posixpath
 from pathlib import PurePosixPath
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.agent_permissions import approval
-from kelpye.implementations.core.owners import actor
+from kelpye.implementations.core.geometry import owners_of
+from kelpye.implementations.core.owners import actor, session_of
+from kelpye.implementations.core.settings import validate
+from kelpye.interfaces import core_settings
+from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
+from kelpye.interfaces.runtime.agent_permissions import PermissionDenied
+from kelpye.interfaces.ui.chrome import SET_VIEW_CHROME
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.agent import LOG_COMMAND, STOP_COMMAND
 from kelpye.interfaces.runtime.command import CommandContext, command
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.prompt import Candidate
+from kelpye.interfaces.ui.view import PLACEMENTS
+from kelpye.interfaces.ui.visit import VISIT_ABORT, VISIT_DONE, VISIT_FILES
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
 
 CLOSE_WINDOW = "close-window"
 EXIT_KELPYE = "exit-kelpye"
-VISIT_FILES = "visit-files"
 DESCRIBE_PLUGINS = "describe-plugins"
 PLUGINS_BUFFER = "*plugins*"
 RELOAD_CONFIG = "reload-config"
@@ -65,6 +79,13 @@ AUTO_TYPE = "auto"
 SHOW_BUFFER = "show-buffer"
 
 _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
+
+
+def _waited(core: Core, ctx: CommandContext) -> Buffer:
+    buffer = ctx.view.buffer
+    if not core.visits.waiting(buffer):
+        raise ValueError(f"no Visit is waiting for {buffer.name}")
+    return buffer
 
 
 def register(core: Core) -> None:
@@ -85,13 +106,18 @@ def register(core: Core) -> None:
         await _exit(core, ctx)
 
     @command(VISIT_FILES)
-    async def visit_files(ctx: CommandContext, paths: list[str], cwd: str) -> None:
+    async def visit_files(ctx: CommandContext, paths: list[str], cwd: str, placement: str = "replace",
+                          origin: str = "") -> dict[str, Any]:
         """Open ``paths`` on the local Host, each absolute or relative to
-        ``cwd``. The first is shown in this View; the others are opened and
-        listed. A missing file gives an empty Buffer. Errors go to the Echo
-        Area.
+        ``cwd``. The first is shown by ``Layout.place`` beside this View
+        (``placement``); the others are opened and listed. A missing file
+        gives an empty Buffer. Errors go to the Echo Area. ``origin`` says
+        where the request came from, for provenance. Returns the Buffers
+        opened and the View it created, if any.
         """
-        shown: Buffer | None = None
+        if placement not in PLACEMENTS:
+            raise ValueError(f"placement must be one of {', '.join(PLACEMENTS)}")
+        opened: list[Buffer] = []
         errors: list[str] = []
         for path in paths:
             try:
@@ -100,12 +126,33 @@ def register(core: Core) -> None:
             except (ValueError, OSError, HostError) as e:
                 errors.append(f"{path}: {e}")
                 continue
-            if shown is None:
-                shown = buffer
-        if shown is not None:
-            ctx.view.show(shown)
+            if buffer not in opened:
+                opened.append(buffer)
+        created = None
+        if opened:
+            layout = ctx.layout
+            before = set(layout.views())
+            shown = layout.place(opened[0], placement, beside=ctx.view)
+            created = shown.id if shown not in before else None
         if errors:
             ctx.message("; ".join(errors))
+        return {"buffers": [b.id for b in opened], "view": created}
+
+    @command(VISIT_DONE)
+    async def visit_done(ctx: CommandContext, save: bool = True) -> None:
+        """Finish this Buffer for the Visit waiting for it (kelpye --wait): save it unless ``save`` is false, then close it."""
+        buffer = _waited(core, ctx)
+        if save and buffer.modified:
+            await core.buffers.save(buffer)
+        core.visits.finish(buffer, True)
+        core.buffers.close(buffer)
+
+    @command(VISIT_ABORT)
+    def visit_abort(ctx: CommandContext) -> None:
+        """Abort this Buffer for the Visit waiting for it (kelpye --wait exits 1): close it without saving."""
+        buffer = _waited(core, ctx)
+        core.visits.finish(buffer, False)
+        core.buffers.close(buffer)
 
     @command(DESCRIBE_PLUGINS)
     def describe_plugins(ctx: CommandContext) -> str:
@@ -175,6 +222,41 @@ def register(core: Core) -> None:
             raise ValueError(f"no buffer named {name!r:.80}")
         ctx.layout.show_buffer(buffer, view=ctx.view)
 
+    @command(SET_VIEW_CHROME, consequence="changes the padding, Outline and rounding of this View")
+    def set_view_chrome(ctx: CommandContext, padding_columns: int | None = None, padding_rows: int | None = None,
+                        border: int | None = None, radius: int | None = None, clear: bool = False) -> None:
+        """Set this View's padding (columns and rows, 0 to 4 each), Outline
+        width (0 to 4) and corner radius (0 to 24); None leaves one as it is.
+        ``clear`` first removes the values this writer set here. An Agent
+        Session may style only Views it opened or whose Buffer or Embed it
+        made; the user's values outrank its own."""
+        view = core.clients.view(ctx.view.id)
+        if view is None:
+            raise ValueError(f"{ctx.view.id} isn't open")
+        who = actor()
+        session = session_of(who) if who is not None else None
+        if session is not None and not any(o.within(session) for o in owners_of(view)):
+            raise PermissionDenied(SET_VIEW_CHROME, f"{session.name} may style only its own Views")
+        writer = session if session is not None else core.user
+        at = ScopeRef(ScopeKind.VIEW, view.id)
+        settings = core.settings
+        padding = None
+        if padding_columns is not None or padding_rows is not None:
+            cols, rows = settings.get(core_settings.VIEW_PADDING, view)
+            padding = (cols if padding_columns is None else padding_columns,
+                       rows if padding_rows is None else padding_rows)
+        values = ((core_settings.VIEW_PADDING, padding), (core_settings.VIEW_BORDER, border),
+                  (core_settings.VIEW_RADIUS, radius))
+        for setting, value in values:  # all valid before any changes
+            if value is not None:
+                validate(setting, value)
+        if clear:
+            for setting, _ in values:
+                settings.unset_value(writer, setting, at)
+        for setting, value in values:
+            if value is not None:
+                settings.set_value(writer, setting, value, at)
+
     @command(STOP_COMMAND)
     async def agent_stop(ctx: CommandContext, session: str | None = None) -> str:
         """End an Agent Session, chosen from those attached by its label. An
@@ -200,8 +282,8 @@ def register(core: Core) -> None:
         label = await _choose(ctx, "Agent Log: ", list(logs), session)
         ctx.view.show(logs[label].open())
 
-    for fn in (close_window, exit_kelpye, visit_files, describe_plugins, reload_config, close_init_report,
-               set_buffer_type, show_buffer, agent_stop, show_agent_log):
+    for fn in (close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, reload_config,
+               close_init_report, set_buffer_type, show_buffer, set_view_chrome, agent_stop, show_agent_log):
         core.commands.register(fn, core.owner)
 
 

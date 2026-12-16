@@ -45,6 +45,7 @@ from kelpye.implementations.core.scopes import ScopeTargets
 from kelpye.implementations.core.services import Services
 from kelpye.implementations.core.settings import SettingsStore
 from kelpye.implementations.core.tunnels import TunnelManager
+from kelpye.implementations.core.visits import Visits, VisitingImpl
 from kelpye.implementations.core.workspaces import WorkspacesImpl
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.runtime.events import Event, EventId, PromptChanged
@@ -52,6 +53,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import AgentHello, AgentRefused, Peer
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION, Hello, ProtocolMismatch, Session
 from kelpye.interfaces.ui.embed import EmbedKind
+from kelpye.interfaces.ui.visit import Visit
 
 log = logging.getLogger("kelpye.core")
 
@@ -113,6 +115,7 @@ class Core:
         self.embeds = EmbedRegistry(self)
         self.browser_asks = BrowserAsks(self)
         self.tunnels = TunnelManager(self)
+        self.visits = Visits(self)
         self.frames = FrameBuilder(self)
         self.python = PythonShellImpl(self)
         """The Python Shell; IPython itself is created on first use."""
@@ -228,10 +231,19 @@ class Core:
             raise AgentRefused("the core is closed")
         return await self.agents.attach(hello, peer)
 
+    async def visit(self, request: Visit, *, peer: Peer | None = None) -> VisitingImpl:
+        if request.protocol_version != PROTOCOL_VERSION:
+            raise ProtocolMismatch(f"protocol {request.protocol_version} isn't {PROTOCOL_VERSION}")
+        if self.closed:
+            raise RuntimeError("the core is closed")
+        await self.plugins.idle.wait()  # a Reload finishes first
+        return await self.visits.visit(request, peer)
+
     async def close(self) -> None:
         if self.closed:
             return
         self.closed = True
+        self.visits.close()
         await self.clients.close_all()
         self.agents.close_all()
         self.plugins.close()

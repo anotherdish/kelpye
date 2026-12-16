@@ -12,11 +12,11 @@ from typing import Any, Literal
 
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.style import Style, StyledRun
-from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import KeyState, parse_keys
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.view import PLACEMENTS, Placement, View
 
 type ModeLine = Callable[[View], tuple[StyledRun, ...]]
 type ViewTitle = Callable[[View], tuple[StyledRun, ...]]
@@ -132,6 +132,62 @@ FACE_OWNER_LABEL: Setting[Style] = Setting(
     validate=_style_from_config,
 )
 FACE_UNSAFE = face("unsafe", Style(reverse=True), "Characters shown in caret or <U+...> notation.")
+
+# View chrome (ui/chrome.py): an Outline's colour is its face's resolved fg.
+FACE_VIEW_BORDER = face("view-border", Style(fg="#3c3c3c"), "Outlines of Views that aren't active.")
+FACE_VIEW_BORDER_ACTIVE = face(
+    "view-border-active", Style(inherit=("view-border",), fg="#569cd6"), "The active View's Outline."
+)
+FACE_VIEW_BORDER_AGENT: Setting[Style] = Setting(
+    "face.view-border-agent",
+    Style,
+    Style(fg="#d7ba7d"),
+    "The Outline of a View with a sub-owner such as an Agent Session, focused or not (ui/chrome.py: the "
+    "agent floor). Only its GLOBAL value counts.",
+    read_at="global",
+    validate=_style_from_config,
+)
+
+
+def _cells_pair(value: Any) -> tuple[int, int]:
+    if not isinstance(value, (tuple, list)) or len(value) != 2:
+        raise ValueError("must be [columns, rows]")
+    return _int_in(value[0], 0, 4), _int_in(value[1], 0, 4)
+
+
+VIEW_GAP: Setting[tuple[int, int]] = Setting(
+    "ui.view.gap", tuple, (1, 0),
+    "[columns, rows] between neighbouring Views of a split, 0 to 4 each (ui/chrome.py).",
+    read_at="global", validate=_cells_pair,
+)
+VIEW_MARGIN: Setting[tuple[int, int]] = Setting(
+    "ui.view.margin", tuple, (0, 0),
+    "[columns, rows] between the Container tree and the window's edges, 0 to 4 each.",
+    read_at="global", validate=_cells_pair,
+)
+VIEW_PADDING: Setting[tuple[int, int]] = Setting(
+    "ui.view.padding", tuple, (0, 0),
+    "[columns, rows] between a View's edges and its text, 0 to 4 each. Header rows and the mode line "
+    "keep the View's full width. It shrinks so the text keeps at least one column and row.",
+    read_at="view", workspace="always", validate=_cells_pair,
+)
+VIEW_BORDER: Setting[int] = Setting(
+    "ui.view.border", int, 0,
+    "Width in logical pixels, 0 to 4, of the Outline drawn just inside a View's edges; 0 draws none. "
+    "A View with a sub-owner such as an Agent Session always gets at least 1 (ui/chrome.py: the agent floor).",
+    read_at="view", workspace="always", validate=lambda v: _int_in(v, 0, 4),
+)
+VIEW_RADIUS: Setting[int] = Setting(
+    "ui.view.radius", int, 0,
+    "Corner radius in logical pixels, 0 to 24, of a View's background and Outline.",
+    read_at="view", workspace="always", validate=lambda v: _int_in(v, 0, 24),
+)
+VIEW_CHROME: Setting[bool] = Setting(
+    "ui.view.chrome", bool, True,
+    "Whether a View gets padding, an Outline and rounding; off, it is a plain rectangle, e.g. a tab bar. "
+    "A View with a sub-owner such as an Agent Session keeps its Outline either way.",
+    read_at="view", workspace="always",
+)
 
 # The 16 ANSI colours of Terminal Embeds (ui/embed.py), xterm's by default.
 _ANSI = ("#000000", "#cd0000", "#00cd00", "#cdcd00", "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5",
@@ -284,6 +340,30 @@ INITIAL_SIZE: Setting[tuple[int, int]] = Setting(
     "ui.initial_size", tuple, (100, 36),
     "Columns and rows of a new Client window, before the user resizes it.",
     read_at="global", validate=_window_size,
+)
+def _visit_keys(value: Any) -> dict[str, str]:
+    if not isinstance(value, Mapping) or len(value) > 16:
+        raise ValueError("a table of at most 16 keys = command names")
+    for keys, name in value.items():
+        if not isinstance(keys, str) or not isinstance(name, str) or not name:
+            raise ValueError("a table of keys = command names")
+        parse_keys(keys)
+    return dict(value)
+
+
+VISIT_PLACEMENT: Setting[Placement] = Setting(
+    "visit.placement", str, "other",
+    "Where a Visit (kelpye FILE from outside the window, ui/visit.py) shows its first file, relative to the "
+    "terminal's View or else the most recently focused one: other (another View, split right if there is "
+    "none), replace (that View), tab, or a new View right, below, left or above. A file already shown is "
+    "focused there instead.",
+    read_at="view", validate=lambda v: _one_of(v, PLACEMENTS),
+)
+VISIT_KEYS: Setting[dict[str, str]] = Setting(
+    "visit.keys", dict, {"C-c C-c": "visit-done", "C-c C-k": "visit-abort"},
+    "Keys bound at a Buffer while a Visit waits for it (kelpye --wait, e.g. for git commit): visit-done saves, "
+    "closes and finishes it; visit-abort closes it unsaved and aborts.",
+    read_at="global", validate=_visit_keys,
 )
 CLOSE_COMMAND: Setting[str] = Setting(
     "input.close_command", str, "close-window", "Command run when the user closes a Client's window.", read_at="global"

@@ -722,6 +722,7 @@ def _facts(hello: AgentHello, peer: Peer | None) -> str:
         if peer.parent_command:
             lines.append(fact("parent command", " ".join(peer.parent_command), "reported"))
     lines += ["", "If you allow it, the agent can use what agent.permissions allows; for anything",
-              "set to prompt it asks you first. It can never change kelpye's running configuration.",
+              "set to prompt it asks you first. It can't change kelpye's running configuration,",
+              "beyond the padding, outline and rounding of its own views.",
               "Answer by typing: y RET or n RET."]
     return "\n".join(lines) + "\n"

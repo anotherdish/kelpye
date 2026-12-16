@@ -1,13 +1,13 @@
-"""The core's side of the wire: one connection is one Session or one
-Agent Session (ui/client.py ``serve``).
+"""The core's side of the wire: one connection is one Session, one Agent
+Session or one Visit (ui/client.py ``serve``).
 
 Per connection:
 
 1. The peer's user id must be ours, or the connection closes with no reply.
 2. The first message, decoded as ``Opening``, must arrive within
    ``HANDSHAKE_SECONDS``. An ``AgentHello`` hands the connection to
-   ``wire/agent.py``, with the peer process looked up (``unix.peer``). A
-   ``Hello`` is answered by attaching the Client, with ``Welcome``, or by
+   ``wire/agent.py``, and a ``Visit`` to ``wire/visit.py``, each with the
+   peer process looked up (``unix.peer``). A ``Hello`` is answered by attaching the Client, with ``Welcome``, or by
    refusing it, with ``Exit``.
 3. Two tasks then run until either ends. The reader decodes each message
    and never waits for the Session: each input's ``Session.send`` starts
@@ -25,7 +25,8 @@ Per connection:
 
 Spans, owned by ``"core"``, go to the served core's Tracer:
 ``wire.handshake``, ``wire.connection`` for an attached Client's whole
-connection, ``wire.agent`` for an Agent Session's, and ``wire.decode`` and ``wire.encode`` for each message. Each
+connection, ``wire.agent`` for an Agent Session's, ``wire.visit`` for a
+Visit's, and ``wire.decode`` and ``wire.encode`` for each message. Each
 is a root, so the Profile shows them while the connection is still open.
 With profiling off they cost one check.
 
@@ -47,6 +48,7 @@ from kelpye.implementations.core.implementations.trace.otel import OtelTracer
 from kelpye.implementations.core.interfaces.trace import Tracer
 from kelpye.implementations.wire import unix
 from kelpye.implementations.wire.agent import serve_agent
+from kelpye.implementations.wire.visit import serve_visit
 from kelpye.implementations.wire.convert import Welcome, decode_client, decode_opening, encode_server
 from kelpye.implementations.wire.framing import ProtocolError, frame, parse, read_body
 from kelpye.interfaces.runtime.events import DetachReason
@@ -70,6 +72,7 @@ from kelpye.interfaces.ui.client import (
     WindowFocus,
 )
 from kelpye.interfaces.ui.keymap import Key
+from kelpye.interfaces.ui.visit import Visit
 from kelpye.v1 import editor_pb2 as pb
 
 log = logging.getLogger("kelpye.wire")
@@ -181,6 +184,9 @@ async def serve_connection(
         if isinstance(first, AgentHello):
             with _span(tracer, "wire.agent"):
                 await serve_agent(core, first, unix.peer(sock), reader, writer)
+        elif isinstance(first, Visit):
+            with _span(tracer, "wire.visit"):
+                await serve_visit(core, first, unix.peer(sock), reader, writer)
         elif session is not None:
             with _span(tracer, "wire.connection", **{"kelpye.client": str(session.id)}):
                 await _run(session, reader, writer, tracer)

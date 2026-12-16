@@ -116,15 +116,26 @@ def test_limit_settings_are_read_globally() -> None:
             assert s.read_at == "global", s.name
 
 
+GLOBAL_FACES = {cs.FACE_OWNER_LABEL, cs.FACE_VIEW_BORDER_AGENT}
+"""Faces that mark what a labelled owner shows: only their GLOBAL value
+counts, so neither a directory file nor the labelled owner restyles them."""
+
+
 @pytest.mark.security
-def test_owner_label_face_is_read_globally() -> None:
-    assert cs.FACE_OWNER_LABEL.read_at == "global"
+@pytest.mark.parametrize("setting", sorted(GLOBAL_FACES, key=lambda s: s.name), ids=lambda s: s.name)
+def test_owner_marking_faces_are_read_globally(setting: Setting[Any]) -> None:
+    assert setting.read_at == "global"
+
+
+def test_only_owner_marking_faces_are_read_globally() -> None:
+    assert {f for f in FACES if f.read_at == "global"} == GLOBAL_FACES
 
 
 VIEW_READ = {
     s.name for s in (cs.CURSOR_SHAPE, cs.CURSOR_SHAPE_BY_STATE, cs.VIEW_TITLE, cs.MODE_LINE, cs.INITIAL_KEY_STATE,
-                     cs.PROMPT_RANK, cs.SHOW_MODE_LINE, cs.FOCUSABLE, cs.DEDICATED, cs.COMMANDS_DISABLED, *FACES)
-} - {cs.FACE_OWNER_LABEL.name}
+                     cs.PROMPT_RANK, cs.SHOW_MODE_LINE, cs.FOCUSABLE, cs.DEDICATED, cs.COMMANDS_DISABLED,
+                     cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS, cs.VIEW_CHROME, cs.VISIT_PLACEMENT, *FACES)
+} - {f.name for f in GLOBAL_FACES}
 BUFFER_READ = {s.name for s in (cs.TAB_WIDTH, cs.INDENT_FUNCTION)}
 DIRECTORY_READ = {cs.TYPE_FILES.name}  # read at a file's directory, before its type is known
 
@@ -198,7 +209,7 @@ def test_commands_disabled_rejects_anything_else(bad: Any) -> None:
 
 @pytest.mark.security
 @pytest.mark.parametrize(
-    "setting", [f for f in FACES if f is not cs.FACE_OWNER_LABEL], ids=lambda s: s.name
+    "setting", [f for f in FACES if f not in GLOBAL_FACES], ids=lambda s: s.name
 )
 def test_faces_need_a_trusted_workspace(setting: Setting[Any]) -> None:
     assert setting.workspace in (None, "trusted")  # None means "trusted"
@@ -238,3 +249,94 @@ def test_agent_feed_size_rejects_anything_else(size: Any) -> None:
 @pytest.mark.parametrize("setting", [cs.AGENT_FOCUS, cs.AGENT_FEED_SIZE], ids=lambda s: s.name)
 def test_agent_session_settings_are_read_globally(setting: Setting[Any]) -> None:
     assert setting.read_at == "global"
+
+
+# --- view chrome (ui/chrome.py) ----------------------------------------------------------------------
+
+PAIRS = [cs.VIEW_GAP, cs.VIEW_MARGIN, cs.VIEW_PADDING]
+
+
+@pytest.mark.parametrize("setting", PAIRS, ids=lambda s: s.name)
+@pytest.mark.parametrize("value", [(0, 0), (4, 4), [1, 2], (0, 3)])
+def test_chrome_pairs_accept_columns_and_rows_from_0_to_4(setting: Setting[Any], value: Any) -> None:
+    assert validate(setting, value) == tuple(value)
+
+
+@pytest.mark.parametrize("setting", PAIRS, ids=lambda s: s.name)
+@pytest.mark.parametrize(
+    "value", [(5, 0), (0, 5), (-1, 0), (1,), (1, 2, 3), 1, "1,2", (True, 0), (1.0, 0), None, {"columns": 1}]
+)
+def test_chrome_pairs_reject_anything_else(setting: Setting[Any], value: Any) -> None:
+    with pytest.raises(ValueError):
+        validate(setting, value)
+
+
+@pytest.mark.parametrize("value", [0, 1, 4])
+def test_view_border_accepts_0_to_4(value: int) -> None:
+    assert validate(cs.VIEW_BORDER, value) == value
+
+
+@pytest.mark.parametrize("value", [-1, 5, True, 1.0, "1", None])
+def test_view_border_rejects_anything_else(value: Any) -> None:
+    with pytest.raises(ValueError):
+        validate(cs.VIEW_BORDER, value)
+
+
+@pytest.mark.parametrize("value", [0, 8, 24])
+def test_view_radius_accepts_0_to_24(value: int) -> None:
+    assert validate(cs.VIEW_RADIUS, value) == value
+
+
+@pytest.mark.parametrize("value", [-1, 25, False, 8.0, "8", None])
+def test_view_radius_rejects_anything_else(value: Any) -> None:
+    with pytest.raises(ValueError):
+        validate(cs.VIEW_RADIUS, value)
+
+
+@async_test
+async def test_view_chrome_takes_only_a_bool() -> None:
+    async with core(attach=False) as (api, _):
+        api.values.set(cs.VIEW_CHROME, False)
+        assert api.settings.get(cs.VIEW_CHROME) is False
+        for bad in (0, 1, "false", None):
+            with pytest.raises(ValueError):
+                api.values.set(cs.VIEW_CHROME, bad)
+
+
+def test_chrome_defaults_lay_out_as_before_chrome() -> None:
+    """One column between split neighbours (its separator), and nothing else."""
+    assert (cs.VIEW_GAP.default, cs.VIEW_MARGIN.default, cs.VIEW_PADDING.default) == ((1, 0), (0, 0), (0, 0))
+    assert (cs.VIEW_BORDER.default, cs.VIEW_RADIUS.default, cs.VIEW_CHROME.default) == (0, 0, True)
+
+
+def test_view_border_faces_defaults() -> None:
+    assert cs.FACE_VIEW_BORDER.default == Style(fg="#3c3c3c")
+    assert cs.FACE_VIEW_BORDER_ACTIVE.default == Style(inherit=("view-border",), fg="#569cd6")
+    assert cs.FACE_VIEW_BORDER_AGENT.default == Style(fg="#d7ba7d")
+    assert cs.FACE_VIEW_BORDER_AGENT.name == "face.view-border-agent"
+
+
+def test_view_border_agent_validates_like_any_face() -> None:
+    assert validate(cs.FACE_VIEW_BORDER_AGENT, {"fg": "#ffffff"}) == Style(fg="#ffffff")
+    with pytest.raises(ValueError):
+        validate(cs.FACE_VIEW_BORDER_AGENT, {"fg": "red"})
+
+
+@pytest.mark.parametrize("setting", [cs.VIEW_GAP, cs.VIEW_MARGIN], ids=lambda s: s.name)
+def test_gap_and_margin_are_read_globally(setting: Setting[Any]) -> None:
+    """They belong to the window, not to a View."""
+    assert setting.read_at == "global" and setting.workspace is None
+
+
+@pytest.mark.parametrize(
+    "setting", [cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS, cs.VIEW_CHROME], ids=lambda s: s.name
+)
+def test_per_view_chrome_is_read_at_the_view_and_any_directory_may_set_it(setting: Setting[Any]) -> None:
+    """Cosmetic and bounded, and the agent floor holds whatever they say,
+    so a hostile repository gains nothing by setting them."""
+    assert setting.read_at == "view" and setting.workspace == "always"
+
+
+@pytest.mark.parametrize("setting", [cs.FACE_VIEW_BORDER, cs.FACE_VIEW_BORDER_ACTIVE], ids=lambda s: s.name)
+def test_view_border_faces_are_read_per_view(setting: Setting[Any]) -> None:
+    assert setting.read_at == "view"

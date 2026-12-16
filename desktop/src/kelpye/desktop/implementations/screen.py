@@ -254,7 +254,7 @@ class ScreenImpl:
         self._add(clip for (e, _), clip in _placed(self._frame).items() if e == embed)
 
     def _damage_between(self, old: Frame | None, new: Frame) -> None:
-        if old is None or old.styles != new.styles or old.font != new.font:
+        if old is None or old.styles != new.styles or old.font != new.font or old.backdrop != new.backdrop:
             self._full = True
             return
         old_views = {v.view: v for v in (*old.views, *old.floats, old.echo)}
@@ -277,14 +277,14 @@ class ScreenImpl:
 
 
 def _view_damage(a: ViewFrame, b: ViewFrame) -> list[Rect]:
-    if a.area != b.area or a.base != b.base or a.gutter_width != b.gutter_width:
+    if (a.area, a.text, a.base, a.gutter_width, a.outline) != (b.area, b.text, b.base, b.gutter_width, b.outline):
         return [a.area, b.area]
-    area = b.area
+    area, text = b.area, b.text
     out: list[Rect] = []
     old, new = {ln.row: ln for ln in a.lines}, {ln.row: ln for ln in b.lines}
     for row in old.keys() | new.keys():
         if old.get(row) != new.get(row):
-            out.append(Rect(area.top + row, area.left, area.width, 1))
+            out.append(Rect(text.top + row, text.left, text.width, 1))
     if a.mode_line != b.mode_line and area.height > 0:
         out.append(Rect(area.top + area.height - 1, area.left, area.width, 1))
     if a.embeds != b.embeds:

@@ -346,6 +346,7 @@ class ClientRegistry:
         return session
 
     def detached(self, client: ClientState) -> None:
+        self.core.visits.detached(client)
         if client in self._clients:
             self._clients.remove(client)
         if client in self._attached:

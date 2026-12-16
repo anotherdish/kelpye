@@ -66,7 +66,7 @@ def _view(kind: str, vf: ViewFrame, frame: Frame, info: ViewInfo | None) -> list
         out.append("  selections: " + _selections(info.selections))
     cursor_row = frame.cursor.row if frame.cursor is not None and vf.view == frame.active else None
     for line in vf.lines:
-        row = a.top + line.row
+        row = vf.text.top + line.row
         mark = ">" if row == cursor_row else " "
         text = safe_text(_text(line.gutter), buffer_text=True) + safe_text(_text(line.runs), buffer_text=True)
         out.append(f"{row:>4} {mark}|{text.rstrip()}")

@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, NewType, Protocol
+from typing import TYPE_CHECKING, Literal, NewType, Protocol
 
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.config.scope import Provenance, ScopePath
@@ -38,6 +38,10 @@ if TYPE_CHECKING:
     from kelpye.interfaces.ui.keymap import KeyState
 
 ViewId = NewType("ViewId", str)
+
+type Placement = Literal["other", "replace", "tab", "right", "below", "left", "above"]
+"""Where ``Layout.place`` shows a Buffer, relative to a View."""
+PLACEMENTS: tuple[Placement, ...] = ("other", "replace", "tab", "right", "below", "left", "above")
 
 
 class ViewDedicated(ValueError):
@@ -354,6 +358,22 @@ class Layout(Protocol):
         it isn't focusable (``ui.focusable``); otherwise the shown tab and
         the active View don't change. Raises ValueError if ``beside`` is a
         float or isn't in this Layout.
+        """
+        ...
+
+    def place(self, buffer: Buffer, placement: Placement, *, beside: View) -> View:
+        """Show ``buffer`` relative to ``beside`` and focus it. A focusable
+        tree View already showing it is focused instead.
+
+        - ``other``: in the most recently focused other focusable,
+          undedicated tree View, else a new View right of ``beside``.
+        - ``replace``: in ``beside``; as ``other`` when ``beside`` is
+          dedicated.
+        - ``tab``: ``open_tab``. ``right``, ``below``, ``left``, ``above``:
+          ``open`` on that side.
+
+        Returns the View showing it. Raises ValueError if ``beside`` isn't
+        in this Layout's tree.
         """
         ...
 

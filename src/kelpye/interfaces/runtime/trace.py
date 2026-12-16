@@ -78,6 +78,7 @@ CORE_TEXT_ATTRS = frozenset(
         "kelpye.key.reason",  # why a Transient Keymap ended (keymap.EndReason)
         "kelpye.reload.asked_by",  # the owner name that ran reload-config
         "kelpye.reload.approved_by",  # who allowed an Agent Session's reload-config
+        "kelpye.visit.placement",  # a Visit's visit.placement value (ui/visit.py)
     }
 )
 """The only attribute keys whose values may be ``str``. Each holds a name

@@ -48,7 +48,6 @@ from dataclasses import dataclass, field
 from itertools import count
 from typing import TYPE_CHECKING, Any
 
-from kelpye.implementations.core.builtins import VISIT_FILES
 from kelpye.implementations.core.commands import KEYBOARD_QUIT
 from kelpye.implementations.core.owners import Owner, secret_input
 from kelpye.implementations.textsafe import safe_output
@@ -90,9 +89,11 @@ from kelpye.interfaces.ui.client import (
     TunnelData,
     TunnelId,
     TunnelListening,
+    VisitDone,
     WindowFocus,
 )
 from kelpye.interfaces.ui.keymap import C_G, MAX_FEED, Key, KeyChord
+from kelpye.interfaces.ui.visit import VISIT_FILES
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState
@@ -420,18 +421,25 @@ class SessionImpl:
             secret_input.reset(token)
 
     async def _visit(self) -> None:
-        """Open the files the Client named in ``Hello.visit``, ahead of its first input."""
+        """Open the files the Client named in ``Hello.visit``, ahead of its
+        first input; with ``Hello.wait``, send ``VisitDone`` once they are finished."""
         client = self.client
         hello = client.hello
+        outcome: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         try:
             with self.core.tracer.span("input", owner="core", **{"kelpye.client": str(self.id), "kelpye.input.kind": "visit"}):
                 client.start_run(self.core.commands.run_from_input(
                     VISIT_FILES, client=client, view=client.layout.active, actor=self.core.user,
-                    args={"paths": list(hello.visit), "cwd": hello.cwd}))
+                    args={"paths": list(hello.visit), "cwd": hello.cwd, "origin": "kelpye FILE (this window)"},
+                    outcome=outcome))
                 await client.settle()
                 await self.core.bus.drain()
         except Exception:  # noqa: BLE001 - the Client still gets its window
             log.exception("visiting files for %s failed", self.id)
+        if hello.wait:
+            opened = outcome.result() if outcome.done() and not outcome.cancelled() and not outcome.exception() else {}
+            wait = self.core.visits.wait(client, opened if isinstance(opened, dict) else {})
+            wait.result.add_done_callback(lambda f: self.queue(VisitDone(f.result())))
         if not self._inputs:
             self.queue(self._build())
 
@@ -499,6 +507,10 @@ class SessionImpl:
             region = Region.MODE_LINE if box.mode_line and row == a.height - 1 else Region.TEXT
             pos = _text_position(view, box, m) if region is Region.TEXT else None
             target = MouseTarget(view, region, pos, row, col)
+            if m.kind is MouseKind.PRESS and not view.is_prompt and view.focusable:
+                # Clicking into another View leaves the prompt, as in Vim: cancel it
+                # rather than leave it active with no focus (it would block the next ask).
+                self.client.prompt.quit()
             self.client.keyboard.handle(Key(KeyChord(_mouse_key(m), m.mods)), mouse=target, actor=actor)
             return
 
@@ -675,20 +687,22 @@ class SessionImpl:
 def _text_position(view: ViewImpl, box: ViewBox, m: Mouse) -> Position:
     """The Buffer position drawn at ``m``'s cell: rows through ``geometry.walk``
     (an EmbedBlock's rows count as its line), columns through the line's
-    grapheme clusters and tabs, as the Frame draws them.
+    grapheme clusters and tabs, as the Frame draws them. A cell in the
+    View's padding counts as the nearest text cell (ui/chrome.py).
     """
     from kelpye.implementations.core.geometry import col_at, joins_emoji, tab_width, walk
 
     text = view.buffer.text
-    rows = walk(view, view.core.decorations.blocks(view), box.text.height)
-    r = m.row - box.text.top
+    t = box.text
+    rows = walk(view, view.core.decorations.blocks(view), t.height)
+    r = min(m.row - t.top, t.height - 1)
     if r < 0:
         line = view.top_line
     elif r < len(rows):
         line = rows[r].line
     else:
         return text.clamp(Position(text.line_count, 0))  # below the text: its end
-    x = view.left_col + max(m.col - box.text.left - box.gutter_width, 0)
+    x = view.left_col + max(min(m.col, t.left + t.width - 1) - t.left - box.gutter_width, 0)
     return Position(line, col_at(text.line(line), x, tab_width(view), joins_emoji(view)))
 
 

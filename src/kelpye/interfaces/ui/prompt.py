@@ -120,7 +120,8 @@ class Prompt(Protocol):
     """One active prompt at a time per Client. The asking methods
     (``read_text``, ``confirm``, ``choose``, ``pick``):
 
-    - raise PromptCancelled on C-g or ``cancel``;
+    - raise PromptCancelled on C-g, ``cancel``, or the user clicking into
+      another focusable View;
     - raise RuntimeError if this Client already has an active prompt,
       except the core's own question for a Browser (``embed.Browser``),
       which gives way: it is put back to be asked again later;

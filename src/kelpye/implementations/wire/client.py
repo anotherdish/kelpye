@@ -21,6 +21,10 @@ until their result arrives, so cancelling one (``CancelCall``) never lets
 the core count more. Tool results are passed on unchanged: they are for
 the agent, not for display. An ``Exit`` reason and the label get the
 text-safety rules.
+
+A Visit's connection (``visit``) is read only for ``Visited`` and then,
+by ``Visiting.wait``, for ``done``; ``close`` closes it, which stops the
+core's wait.
 """
 
 from __future__ import annotations
@@ -40,12 +44,15 @@ from kelpye.implementations.wire.convert import (
     CallResult,
     CancelCall,
     ToolCall,
+    Visited,
     Welcome,
     decode_reply,
     decode_server,
+    decode_visit_reply,
     dump_json,
     encode_agent,
     encode_client,
+    encode_visit,
 )
 from kelpye.implementations.wire.framing import ProtocolError, frame, read_message
 from kelpye.interfaces.ui import agent as agent_contract
@@ -69,8 +76,10 @@ from kelpye.interfaces.ui.client import (
     Hello,
     ProtocolMismatch,
     ServerOutput,
+    VisitDone,
 )
 from kelpye.interfaces.ui.embed import EmbedKind
+from kelpye.interfaces.ui.visit import Visit
 from kelpye.v1 import editor_pb2 as pb
 
 log = logging.getLogger("kelpye.wire")
@@ -333,6 +342,42 @@ class RemoteAgentChannel:
                 await self._writer.wait_closed()
 
 
+class RemoteVisiting:
+    """Implements ``visit.Visiting`` over one connection."""
+
+    def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, client: ClientId | None,
+                 wait: bool) -> None:
+        self._reader = reader
+        self._writer = writer
+        self._client = client
+        self._wait = wait and client is not None
+        if not self._wait:
+            writer.close()
+
+    @property
+    def client(self) -> ClientId | None:
+        return self._client
+
+    async def wait(self) -> bool:
+        if not self._wait:
+            raise ValueError("this Visit doesn't wait")
+        try:
+            msg = await read_message(self._reader, pb.VisitReply)
+            reply = None if msg is None else decode_visit_reply(msg)
+        except (ProtocolError, ConnectionError) as e:
+            log.warning("the core broke the protocol: %s", e)
+            reply = None
+        finally:
+            self._writer.close()
+        return isinstance(reply, VisitDone) and reply.ok
+
+    async def close(self) -> None:
+        self._writer.close()
+        with contextlib.suppress(Exception):
+            async with asyncio.timeout(CLOSE_SECONDS):
+                await self._writer.wait_closed()
+
+
 class RemoteCore:
     """Implements ``client.Core`` for a core reached through ``connect``."""
 
@@ -403,6 +448,25 @@ class RemoteCore:
         session = RemoteSession(reader, writer, reply.client_id)
         self._sessions.add(session)
         return session
+
+    async def visit(self, request: Visit, *, peer: Peer | None = None) -> RemoteVisiting:
+        reader, writer = await self._open()
+        try:
+            writer.write(frame(encode_visit(request)))
+            await writer.drain()
+            async with asyncio.timeout(contract.HANDSHAKE_SECONDS):
+                msg = await read_message(reader, pb.VisitReply)
+            if msg is None:
+                raise ConnectionResetError("the core closed the connection without answering the Visit")
+            reply = decode_visit_reply(msg)
+            if isinstance(reply, Exit):
+                raise ProtocolMismatch(sanitize(reply.reason))
+            if not isinstance(reply, Visited):
+                raise ProtocolError("expected Visited")
+        except BaseException:
+            writer.transport.abort()
+            raise
+        return RemoteVisiting(reader, writer, reply.client, request.wait)
 
     async def close(self) -> None:
         if self._closed:

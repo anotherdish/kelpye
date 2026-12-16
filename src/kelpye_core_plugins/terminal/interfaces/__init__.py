@@ -16,7 +16,11 @@ Starting: ``terminal-new(host=None, cwd=None)`` runs ``terminal.shell`` (the
 Host's login shell when empty) on ``host`` (else the current Buffer's Host),
 in ``cwd`` (``~`` expanded), else the Workspace root, else the Buffer's
 directory, else home. The shell gets ``TERM=xterm-256color``,
-``COLORTERM=truecolor`` and ``KELPYE_TERMINAL=1``, then ``terminal.env``.
+``COLORTERM=truecolor`` and ``KELPYE_TERMINAL=<the Buffer's id>``
+(``ui/visit.py``); on the local Host, ``EDITOR`` and ``VISUAL`` from
+``terminal.editor`` when its program is on ``PATH``; then ``terminal.env``.
+A local shell also inherits the core's ``KELPYE_SOCKET``, so ``kelpye
+FILE`` there opens FILE beside the terminal (a Visit).
 It shows the new Buffer in the current View and returns its name. With
 ``name``, the Buffer is named exactly that, and a later ``terminal-new``
 with the same ``name`` goes to that terminal instead (``Layout.show_buffer``),
@@ -143,6 +147,7 @@ from typing import Literal
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
 from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.view import PLACEMENTS, Placement
 
 PLUGIN = "terminal"
 TERMINAL_TYPE = BufferType(
@@ -242,8 +247,6 @@ class CommandRecord:
 
 
 type Permission = Literal["allow", "prompt", "deny"]
-type Placement = Literal["tab", "replace", "right", "below", "left", "above"]
-PLACEMENTS: tuple[Placement, ...] = ("tab", "replace", "right", "below", "left", "above")
 
 
 def _permission(value: object) -> Permission:
@@ -311,12 +314,19 @@ SCROLLBACK_LINES: Setting[int] = Setting(
 AGENT_OUTPUT_MAX: Setting[int] = Setting(
     f"{PLUGIN}.agent_output_max", int, 20_000, "Characters of output agent-terminal-run returns.",
     read_at="directory", user_only=True, validate=_bounded(1, 1_000_000))
+EDITOR: Setting[str] = Setting(
+    f"{PLUGIN}.editor", str, "kelpye --wait",
+    "EDITOR and VISUAL for a local shell, so git and others edit in this window (a Visit with wait); set "
+    "only when its program is on PATH. Empty: leave them alone. terminal.env and the shell's own startup "
+    "files override it.",
+    read_at="directory", user_only=True)
 OPEN_FILE_IN: Setting[Placement] = Setting(
     f"{PLUGIN}.open_file_in", str, "tab",
-    "Where terminal-open-link opens a file, relative to the terminal's View: tab (a new tab of a TABBED "
-    "Container around that View, not a bufferline tab), replace (in that View), or a new View right, below, "
-    "left or above. The new View is focused. A file already shown in this Layout is focused there instead.",
+    "Where terminal-open-link opens a file, relative to the terminal's View (Layout.place): tab (a new tab of "
+    "a TABBED Container around that View, not a bufferline tab), replace (in that View), other (another "
+    "View), or a new View right, below, left or above. A file already shown in this Layout is focused there "
+    "instead.",
     read_at="view", user_only=True, validate=_placement)
 
-SETTINGS = (SHELL, ENV, SHELL_INTEGRATION, CLIPBOARD_WRITE, CLIPBOARD_READ, SCROLLBACK_LINES, AGENT_OUTPUT_MAX,
-            OPEN_FILE_IN)
+SETTINGS = (SHELL, ENV, EDITOR, SHELL_INTEGRATION, CLIPBOARD_WRITE, CLIPBOARD_READ, SCROLLBACK_LINES,
+            AGENT_OUTPUT_MAX, OPEN_FILE_IN)

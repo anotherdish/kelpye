@@ -5,11 +5,17 @@ nothing, so ``View.height`` and ``View.width`` can use it before any Frame
 exists.
 
 - The screen is the Client's size (at most ``MAX_COLS`` by ``MAX_ROWS``)
-  minus one Echo Area row.
+  minus one Echo Area row. The Container tree is inset from it by
+  ``ui.view.margin``; Floating Views use the whole screen.
 - A View in the tree has a mode line as its last row, unless
-  ``ui.show_mode_line`` is off. Side-by-side children of a SPLIT_H
-  Container are separated by one-column separators; children above one
-  another are separated by their mode lines.
+  ``ui.show_mode_line`` is off. Neighbouring children of a split are
+  ``ui.view.gap`` apart (``Gap``), narrowed so each child keeps a cell.
+- View chrome (ui/chrome.py): ``ui.view.padding`` insets a View's text
+  area from what its header rows and mode line leave, shrunk so the text
+  keeps at least one column and row. A tree View's header rows keep the
+  area's full width; a Floating View's sit inside its padding, above its
+  text, since they are drawn as its Lines. ``ui.view.chrome`` off drops
+  padding.
 - ``Cells`` sizes come first, then ``Share`` weights; Shares shrink first.
 - A TABBED Container has one row of tabs and a STACKED one a title row per
   child, above the focused child, which is the only one shown.
@@ -19,11 +25,11 @@ exists.
   Pass-through row, and a Browser's address row. (A tree View with a mode
   line shows its label at the start of it instead.)
 - Floats are as large as their content (gutter and header rows included)
-  up to their maxima and the screen, or as large as allowed with an Embed
-  set; an axis with a fixed size (cells, or a fraction of the anchor's
-  base) has that size, clamped to the screen. A float is moved in to stay
-  on screen. A float whose anchor View isn't shown (behind a tab) is
-  hidden.
+  up to their maxima, plus twice their padding, up to the screen, or as
+  large as allowed with an Embed set; an axis with a fixed size (cells, or
+  a fraction of the anchor's base) has that size, clamped to the screen. A
+  float is moved in to stay on screen. A float whose anchor View isn't
+  shown (behind a tab) is hidden.
 
 A View's gutter is as wide as its GutterMarks want (``View.gutter_width``,
 set by the Frame builder, since view decorators run only while a Frame is
@@ -52,6 +58,7 @@ if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState
     from kelpye.implementations.core.decorations import Block
     from kelpye.implementations.core.layout import _Node
+    from kelpye.implementations.core.owners import Owner
     from kelpye.implementations.core.view import ViewImpl
 
 LABEL, PASS_THROUGH, BROWSER = "label", "pass-through", "browser"
@@ -59,11 +66,25 @@ LABEL, PASS_THROUGH, BROWSER = "label", "pass-through", "browser"
 
 @dataclass(frozen=True, slots=True)
 class ViewBox:
-    area: Rect  # the whole View: header rows, text area and mode line
+    area: Rect  # the whole View: header rows, padding, text area and mode line
     text: Rect  # the rows that show lines and Embeds, gutter included
     gutter_width: int = 0
     mode_line: bool = False
-    headers: tuple[str, ...] = ()  # header rows from the top of ``area``
+    headers: tuple[str, ...] = ()  # header rows, from ``head.top`` down
+    head: Rect | None = None  # where the header rows are drawn (None: none)
+    lines_at: Rect | None = None  # ``ViewFrame.text``, which ``Line.row`` counts from; None: ``text``
+
+    @property
+    def origin(self) -> Rect:
+        return self.lines_at if self.lines_at is not None else self.text
+
+
+@dataclass(frozen=True, slots=True)
+class Gap:
+    """Space a split leaves between two children; ``columns`` for SPLIT_H."""
+
+    area: Rect
+    columns: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +100,7 @@ class Title:
 class Geometry:
     views: dict[ViewId, ViewBox]
     titles: tuple[Title, ...]
-    separators: tuple[Rect, ...]
+    gaps: tuple[Gap, ...]
     echo: Rect
 
 
@@ -193,16 +214,22 @@ def walk(view: ViewImpl, blocks: dict[int, list[Block]], height: int) -> list[Ro
 # --- labels ----------------------------------------------------------------------------
 
 
-def labels_of(view: ViewImpl) -> tuple[str, ...]:
-    """The Owner Labels of the owners that opened ``view``, made its Buffer
-    or made its Embed, each once.
+def owners_of(view: ViewImpl) -> tuple[Owner, ...]:
+    """The labelled owners that opened ``view``, made its Buffer or made
+    its Embed, each once: its sub-owners, whose labels it shows and whose
+    Agent Session may style it (ui/chrome.py).
     """
-    out: list[str] = []
+    out: list[Owner] = []
     embed = view.embed
     for owner in (view.opener, view.buffer.owner_, embed.owner_ if embed is not None else None):
-        if owner is not None and owner.label is not None and owner.label not in out:
-            out.append(owner.label)
+        if owner is not None and owner.label is not None and all(o is not owner for o in out):
+            out.append(owner)
     return tuple(out)
+
+
+def labels_of(view: ViewImpl) -> tuple[str, ...]:
+    """The Owner Labels of ``owners_of(view)``, each once."""
+    return tuple(dict.fromkeys(o.label for o in owners_of(view) if o.label is not None))
 
 
 def label_text(view: ViewImpl) -> str:
@@ -234,18 +261,22 @@ def headers_of(view: ViewImpl, *, is_float: bool) -> tuple[str, ...]:
 def compute(client: ClientState) -> Geometry:
     width = min(max(client.size[0], 0), MAX_COLS)
     height = min(max(client.size[1], 0), MAX_ROWS)
-    tree = Rect(0, 0, width, max(height - 1, 0))
-    g = _Layout()
+    screen = Rect(0, 0, width, max(height - 1, 0))
+    settings = client.core.settings
+    mx, my = settings.get(core_settings.VIEW_MARGIN)
+    mx, my = min(mx, screen.width // 2), min(my, screen.height // 2)
+    tree = Rect(my, mx, screen.width - 2 * mx, screen.height - 2 * my)
+    g = _Layout(settings.get(core_settings.VIEW_GAP))
     layout = client.layout
     g.place(layout.root_node, tree)
     for f in layout.floats():
-        box = _float(f, tree, g.views)
+        box = _float(f, screen, g.views)
         if box is not None:
             g.views[f.id] = box
     echo = Rect(max(height - 1, 0), 0, width, 1 if height > 0 else 0)
     if layout.prompt_view is not None:
         g.views[layout.prompt_view.id] = ViewBox(echo, echo)
-    return Geometry(g.views, tuple(g.titles), tuple(g.separators), echo)
+    return Geometry(g.views, tuple(g.titles), tuple(g.gaps), echo)
 
 
 def _split(total: int, sizes: list[object]) -> list[int]:
@@ -274,23 +305,45 @@ def clamp_gutter(wanted: int, width: int) -> int:
     return min(wanted, width // 2 if width > 1 else width)
 
 
+def padding_of(view: ViewImpl) -> tuple[int, int]:
+    """``ui.view.padding`` as set, or none with ``ui.view.chrome`` off."""
+    settings = view.core.settings
+    if not settings.get(core_settings.VIEW_CHROME, view):
+        return 0, 0
+    return settings.get(core_settings.VIEW_PADDING, view)
+
+
 def _box(view: ViewImpl, area: Rect, *, is_float: bool) -> ViewBox:
     headers = headers_of(view, is_float=is_float)
     mode_line = area.height > 0 and has_mode_line(view, is_float=is_float)
     top = min(len(headers), area.height)
     bottom = 1 if mode_line else 0
-    text_h = max(area.height - top - bottom, 0)
-    text = Rect(area.top + top, area.left, area.width, text_h)
+    px, py = padding_of(view)
+    inner = area.height - top - bottom
+    px = min(px, max((area.width - 1) // 2, 0))  # the text keeps a column and a row
+    py = min(py, max((inner - 1) // 2, 0))
+    if is_float:  # header rows are Lines, so inside the padding, just above the text
+        head_top, text_top = area.top + py, area.top + py + top
+    else:
+        head_top, text_top = area.top, area.top + top + py
+    text = Rect(text_top, area.left + px, area.width - 2 * px, max(inner - 2 * py, 0))
+    head = lines_at = None
+    if top and is_float:  # a float's header rows are its Lines
+        head = Rect(head_top, text.left, text.width, top)
+        lines_at = Rect(head_top, text.left, text.width, top + text.height)
+    elif top:
+        head = Rect(head_top, area.left, area.width, top)
     terminal = view.embed is not None and isinstance(view.embed.content, Terminal)  # drawn edge to edge
-    gutter = 0 if terminal else clamp_gutter(getattr(view, "gutter_width", 0), area.width)
-    return ViewBox(area, text, gutter, mode_line, headers[:top])
+    gutter = 0 if terminal else clamp_gutter(getattr(view, "gutter_width", 0), text.width)
+    return ViewBox(area, text, gutter, mode_line, headers[:top], head, lines_at)
 
 
 class _Layout:
-    def __init__(self) -> None:
+    def __init__(self, gap: tuple[int, int]) -> None:
+        self.gap = gap
         self.views: dict[ViewId, ViewBox] = {}
         self.titles: list[Title] = []
-        self.separators: list[Rect] = []
+        self.gaps: list[Gap] = []
 
     def place(self, node: _Node, area: Rect) -> None:
         if node.view is not None:
@@ -310,23 +363,24 @@ class _Layout:
             return
         horizontal = node.mode is Mode.SPLIT_H
         k = len(node.children)
-        if horizontal:
-            seps = min(k - 1, max(area.width - k, 0)) if k > 1 else 0
-            lengths = _split(area.width - seps, list(node.sizes))
+        total = area.width if horizontal else area.height
+        gap = self.gap[0] if horizontal else self.gap[1]
+        if k > 1:  # narrowed so each child keeps a cell
+            gap = min(gap, max(total - k, 0) // (k - 1))
         else:
-            seps = 0
-            lengths = _split(area.height, list(node.sizes))
+            gap = 0
+        lengths = _split(total - gap * (k - 1), list(node.sizes))
         offset = 0
         for i, (child, n) in enumerate(zip(node.children, lengths)):
             if horizontal:
                 self.place(child, Rect(area.top, area.left + offset, n, area.height))
-                offset += n
-                if i < seps:
-                    self.separators.append(Rect(area.top, area.left + offset, 1, area.height))
-                    offset += 1
             else:
                 self.place(child, Rect(area.top + offset, area.left, area.width, n))
-                offset += n
+            offset += n
+            if gap and i < k - 1:
+                self.gaps.append(Gap(Rect(area.top, area.left + offset, gap, area.height) if horizontal
+                                     else Rect(area.top + offset, area.left, area.width, gap), horizontal))
+                offset += gap
 
 
 def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBox | None:
@@ -343,6 +397,7 @@ def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBo
     max_h = fixed_h if fixed_h is not None else min(view.max_height or screen.height, screen.height)
     headers = headers_of(view, is_float=True)
     gutter = getattr(view, "gutter_width", 0)
+    px, py = padding_of(view)
     if view.embed is not None:
         w, h = max_w, max_h
     else:
@@ -358,11 +413,11 @@ def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBo
                 )
                 if LABEL in headers:  # the label row is as wide as the label, so it can't be cut
                     widest = max(widest, cell_width(label_text(view)) - gutter)
-                w = min(max(widest + gutter, 1), max_w)
+                w = min(min(max(widest + gutter, 1), max_w) + 2 * px, screen.width)
             if fixed_h is None:
                 blocks = view.core.decorations.blocks(view)
                 rows = text.line_count + sum(b.total for bs in blocks.values() for b in bs)
-                h = min(rows + len(headers), max_h)
+                h = min(min(rows + len(headers), max_h) + 2 * py, screen.height)
     if isinstance(anchor, AtCorner):
         top = base.top if anchor.corner in (Corner.TOP_LEFT, Corner.TOP_RIGHT) else base.top + base.height - h
         left = base.left if anchor.corner in (Corner.TOP_LEFT, Corner.BOTTOM_LEFT) else base.left + base.width - w

@@ -9,9 +9,18 @@ from pytestqt.qtbot import QtBot
 
 from kelpye.desktop.implementations.fonts import MAX_POINTS, MIN_POINTS, metrics
 from kelpye.desktop.implementations.grid import GridWidget
-from kelpye.interfaces.ui.client import ClientInput, Cursor, Mouse, MouseKind, Rect, TextInput
+from kelpye.interfaces.ui.client import (
+    ClientInput,
+    Cursor,
+    Mouse,
+    MouseKind,
+    Outline,
+    Rect,
+    ResolvedStyle,
+    TextInput,
+)
 from kelpye.interfaces.ui.keymap import Key, KeyChord, Mod
-from tests.helpers import frame
+from tests.helpers import STYLES, frame
 
 
 @pytest.fixture
@@ -173,3 +182,67 @@ def test_quick_presses_at_one_cell_count_as_double_and_triple_clicks(
     press(1000 + 5 * interval + 1, col=7)  # another cell
     clicks = [e.clicks for e in sent if isinstance(e, Mouse) and e.kind is MouseKind.PRESS]
     assert clicks == [1, 2, 3, 1, 1]
+
+
+# --- view chrome ---------------------------------------------------------------------
+
+CHROME = (*STYLES, ResolvedStyle("#00ff00", "#ff0000"))
+BACKDROP, BASE, LINE = QColor("#ff0000"), QColor("#1e1e1e"), QColor("#00ff00")
+
+
+def test_the_backdrop_fills_what_no_view_covers(grid: tuple[GridWidget, list[ClientInput]]) -> None:
+    g, _ = grid
+    g.frame = frame(area=Rect(1, 1, 10, 5), styles=CHROME, backdrop=2)
+    g.update()
+    img, m = grab(g), g.metrics
+    assert img.pixelColor(1, 1) == BACKDROP
+    assert img.pixelColor(int(5 * m.cell_w), int(3 * m.cell_h)) == BASE
+
+
+def test_lines_are_drawn_relative_to_the_text_area(grid: tuple[GridWidget, list[ClientInput]]) -> None:
+    g, _ = grid
+    g.frame = frame({0: "MMMM"}, text=Rect(2, 4, 20, 5))
+    g.update()
+    img, m = grab(g), g.metrics
+
+    def inked(row: int, col: int) -> bool:
+        return any(img.pixelColor(x, y) != BASE for x in range(int(col * m.cell_w), int((col + 4) * m.cell_w))
+                   for y in range(int(row * m.cell_h), int((row + 1) * m.cell_h)))
+
+    assert inked(2, 4)
+    assert not inked(0, 0)
+
+
+def test_a_rounded_outline_is_stroked_inside_the_area(grid: tuple[GridWidget, list[ClientInput]]) -> None:
+    g, _ = grid
+    area = Rect(1, 1, 20, 8)
+    g.frame = frame(area=area, outline=Outline(2, 8, 2), styles=CHROME, backdrop=2)
+    g.update()
+    img, m = grab(g), g.metrics
+    left, top = round(area.left * m.cell_w), round(area.top * m.cell_h)
+    right, bottom = round((area.left + area.width) * m.cell_w), round((area.top + area.height) * m.cell_h)
+    mid_x, mid_y = (left + right) // 2, (top + bottom) // 2
+    for x, y in ((mid_x, top), (mid_x, top + 1), (left, mid_y), (right - 1, mid_y), (mid_x, bottom - 1)):
+        assert img.pixelColor(x, y) == LINE, (x, y)
+    assert img.pixelColor(mid_x, top + 2) == BASE  # 2 px wide, inside the area
+    assert img.pixelColor(mid_x, top - 1) == BACKDROP
+    assert img.pixelColor(left, top) == BACKDROP  # the corner is rounded off
+    assert img.pixelColor(left + 5, top + 5) != BACKDROP
+
+
+def test_an_outline_is_at_least_one_pixel_and_at_most_half_a_cell(
+    grid: tuple[GridWidget, list[ClientInput]],
+) -> None:
+    g, _ = grid
+    area = Rect(1, 1, 20, 8)
+    m = g.metrics
+    top, mid_x = round(area.top * m.cell_h), round((area.left + 10) * m.cell_w)
+    g.frame = frame(area=area, outline=Outline(0, 0, 2), styles=CHROME, backdrop=2)
+    g.update()
+    img = grab(g)
+    assert img.pixelColor(mid_x, top) == LINE and img.pixelColor(mid_x, top + 1) == BASE
+    g.frame = frame(area=area, outline=Outline(1000, 0, 2), styles=CHROME, backdrop=2)
+    g.update()
+    img = grab(g)
+    half = int(min(m.cell_w, m.cell_h) // 2)
+    assert img.pixelColor(mid_x, top + half - 1) == LINE and img.pixelColor(mid_x, top + half) == BASE

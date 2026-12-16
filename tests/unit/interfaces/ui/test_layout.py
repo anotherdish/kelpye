@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from kelpye.interfaces.core_settings import DEDICATED
 from kelpye.interfaces.runtime.events import ViewClosed, ViewCreated, ViewFocused
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
@@ -178,6 +179,65 @@ async def test_split_without_focus_keeps_the_active_view():
         layout, v = client(api).layout, view(api)
         layout.split(v, Direction.DOWN, focus=False)
         assert layout.active.id == v.id
+
+
+# --- place ------------------------------------------------------------------------
+
+
+@async_test
+async def test_place_other_splits_right_when_there_is_no_other_view():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = api.buffers.create("b")
+        placed = layout.place(b, "other", beside=v)
+        assert shape(layout.root) == (Mode.SPLIT_H, (v.id, placed.id))
+        assert placed.buffer is b and layout.active.id == placed.id
+
+
+@async_test
+async def test_place_other_reuses_the_most_recently_focused_other_undedicated_view():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        older = layout.open(api.buffers.create("x"), beside=v)
+        newer = layout.open(api.buffers.create("y"), beside=v, side=Direction.DOWN)
+        api.at(newer).values.set(DEDICATED, True)
+        layout.focus(v)
+        b = api.buffers.create("b")
+        assert layout.place(b, "other", beside=v).id == older.id
+        assert older.buffer is b and len(layout.views()) == 3
+
+
+@async_test
+async def test_place_replace_shows_in_beside_unless_it_is_dedicated():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = api.buffers.create("b")
+        assert layout.place(b, "replace", beside=v).id == v.id and v.buffer is b
+        api.at(v).values.set(DEDICATED, True)
+        c = api.buffers.create("c")
+        placed = layout.place(c, "replace", beside=v)
+        assert placed.id != v.id and placed.buffer is c and v.buffer is b
+
+
+@async_test
+async def test_place_tab_and_sides_open_new_views():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        tab = layout.place(api.buffers.create("t"), "tab", beside=v)
+        assert shape(layout.root) == (Mode.TABBED, (v.id, tab.id))
+        below = layout.place(api.buffers.create("d"), "below", beside=tab)
+        assert layout.active.id == below.id and len(layout.views()) == 3
+
+
+@async_test
+async def test_place_focuses_a_view_already_showing_the_buffer():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = api.buffers.create("b")
+        shown = layout.open(b, beside=v)
+        layout.focus(v)
+        assert layout.place(b, "below", beside=v).id == shown.id
+        assert layout.active.id == shown.id and len(layout.views()) == 2
 
 
 # --- open_tab ---------------------------------------------------------------------

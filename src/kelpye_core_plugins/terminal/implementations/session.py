@@ -14,6 +14,8 @@ import asyncio
 import contextlib
 import contextvars
 import logging
+import shlex
+import shutil
 import socket
 import time
 from collections import deque
@@ -29,6 +31,7 @@ from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.interfaces import (
     CLIPBOARD_READ,
     CLIPBOARD_WRITE,
+    EDITOR,
     ENV,
     MAX_HISTORY,
     SCROLLBACK_LINES,
@@ -46,6 +49,7 @@ from kelpye.interfaces.ui.embed import Terminal, TerminalEmbed, TerminalHandler,
 from kelpye.interfaces.ui.prompt import USER as ONLY_USER
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.visit import TERMINAL_ENV
 from kelpye_core_plugins.terminal.implementations import policy, shell
 from kelpye_core_plugins.terminal.implementations.capture import Capture
 from kelpye_core_plugins.terminal.interfaces.engine import (
@@ -156,6 +160,17 @@ class Session:
 
     # --- settings and display ---------------------------------------------------------------------
 
+    def _editor(self) -> dict[str, str]:
+        """``EDITOR`` and ``VISUAL`` from ``terminal.editor``, if its program is on this core's ``PATH``."""
+        editor = self.setting(EDITOR)
+        try:
+            program = shlex.split(editor)[:1]
+        except ValueError:
+            return {}
+        if not program or shutil.which(program[0]) is None:
+            return {}
+        return {"EDITOR": editor, "VISUAL": editor}
+
     def setting[T](self, setting: Setting[T]) -> T:
         """A terminal Setting as resolved when the shell started, at the
         directory it started in: a directory the program reports later
@@ -208,7 +223,8 @@ class Session:
             directory = None
             if self.setting(SHELL_INTEGRATION) and kind is not None:
                 directory = await self.terms.integration(host)
-            env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "KELPYE_TERMINAL": "1", **self.setting(ENV)}
+            env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", TERMINAL_ENV: str(self.buffer.id),
+                   **(self._editor() if self.host_id == LOCAL else {}), **self.setting(ENV)}
             launch = shell.launch(configured, login, env, directory)
             cols, rows = self.size
             engine = self.terms.factory(cols, rows, self.setting(SCROLLBACK_LINES))

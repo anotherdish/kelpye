@@ -33,8 +33,8 @@ def frame(**kw: object) -> Frame:
     base: dict[str, object] = {
         "frame_id": 1, "last_input_seq": 0, "styles": (ResolvedStyle("#ffffff", "#000000"),),
         "views": (ViewFrame(V1, Rect(0, 0, 40, 3), 0, (line(0, "hello"), line(1, "world  ")),
-                            mode_line=(Run(" NORMAL  *scratch*", 0),)),),
-        "echo": ViewFrame(E1, Rect(3, 0, 40, 1), 0, (line(0, "Saved"),)),
+                            Rect(0, 0, 40, 2), mode_line=(Run(" NORMAL  *scratch*", 0),)),),
+        "echo": ViewFrame(E1, Rect(3, 0, 40, 1), 0, (line(0, "Saved"),), Rect(3, 0, 40, 1)),
         "active": V1, "font": Font("monospace", 12.0), "cursor": Cursor(1, 2),
     }
     base.update(kw)
@@ -62,12 +62,12 @@ def test_one_view_and_the_echo_area() -> None:
 def test_splits_bars_floats_and_embeds_in_draw_order() -> None:
     f = frame(
         views=(
-            ViewFrame(V1, Rect(0, 0, 20, 2), 0, (line(0, "left", " 1 "),), gutter_width=3),
-            ViewFrame(V2, Rect(0, 21, 19, 2), 0, (),
+            ViewFrame(V1, Rect(0, 0, 20, 2), 0, (line(0, "left", " 1 "),), Rect(0, 0, 20, 2), gutter_width=3),
+            ViewFrame(V2, Rect(0, 21, 19, 2), 0, (), Rect(0, 21, 19, 2),
                       embeds=(EmbedPlacement(EmbedId("e1"), Rect(0, 21, 19, 2), Rect(0, 21, 19, 2)),)),
         ),
         bars=(Bar(Rect(0, 20, 1, 2), 0, (Run("│", 0),)), Bar(Rect(2, 0, 40, 1), 0, (Run("  ", 0),))),
-        floats=(ViewFrame(F1, Rect(1, 5, 10, 1), 0, (Line(0, -1, (Run("popup", 0),)),)),),
+        floats=(ViewFrame(F1, Rect(1, 5, 10, 1), 0, (Line(0, -1, (Run("popup", 0),)),), Rect(1, 5, 10, 1)),),
         cursor=None,
     )
     infos = {**INFOS, V1: ViewInfo("b1", "a.py", None, SelectionSet((Selection(P(0, 0), P(0, 3)),
@@ -92,7 +92,7 @@ def test_pass_through_is_said_last() -> None:
 
 
 def test_hidden_characters_are_shown() -> None:
-    f = frame(views=(ViewFrame(V1, Rect(0, 0, 40, 1), 0, (line(0, "a‮b\x1b"),)),))
+    f = frame(views=(ViewFrame(V1, Rect(0, 0, 40, 1), 0, (line(0, "a‮b\x1b"),), Rect(0, 0, 40, 1)),))
     infos = {**INFOS, V1: ViewInfo("b1", "evil​name")}
     out = render_screen(f, infos)
     assert "a<U+202E>b^[" in out and '"evil<U+200B>name"' in out

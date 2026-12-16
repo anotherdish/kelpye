@@ -14,6 +14,7 @@ from pathlib import Path
 
 from kelpye.desktop.interfaces.launcher import START_SECONDS, CoreUnavailable
 from kelpye.interfaces.ui.client import Hello, Session, connect
+from kelpye.interfaces.ui.visit import SOCKET_ENV, TERMINAL_ENV
 
 log = logging.getLogger("kelpye.desktop.launcher")
 
@@ -25,6 +26,7 @@ MAX_LOG_BYTES = 10 * 1024 * 1024
 _UNSAFE_ENV = frozenset({
     "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE", "PYTHONINSPECT", "PYTHONSAFEPATH",
     "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT",
+    SOCKET_ENV, TERMINAL_ENV,  # another core's, when started from one of its terminals
 })
 
 

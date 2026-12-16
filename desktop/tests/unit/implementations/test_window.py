@@ -66,6 +66,20 @@ def test_visit_and_cwd_go_in_the_first_hello_only(make, qtbot: QtBot, tmp_path) 
     assert w._hello(first=False).visit == ()
 
 
+def test_wait_asks_in_the_first_hello_and_visit_done_closes_the_window(make, qtbot: QtBot, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    (tmp_path / "msg.txt").write_text("")
+    w, launcher = make(visit=["msg.txt"], cwd=str(tmp_path), wait=True)
+    shown(qtbot, w)
+    assert launcher.attached[0].wait and not w._hello(first=False).wait
+    core = launcher.core
+    qtbot.waitUntil(lambda: any(b.name == "msg.txt" and core.visits.waiting(b) for b in core.buffers.all()),
+                    timeout=WAIT)
+    buffer = next(b for b in core.buffers.all() if b.name == "msg.txt")
+    w.wire._call(lambda: core.visits.finish(buffer, True))  # as visit-done does, in the core's loop
+    qtbot.waitUntil(lambda: not w.isVisible(), timeout=WAIT)
+    assert w.visit_ok
+
+
 def test_closing_asks_the_core_and_closes_on_exit(make, qtbot: QtBot) -> None:  # type: ignore[no-untyped-def]
     w, _ = make()
     shown(qtbot, w)

@@ -16,12 +16,15 @@ from itertools import count
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from kelpye.implementations.core.geometry import owners_of
 from kelpye.implementations.core.owners import Owner, check_configuration_write, config_file, running
 from kelpye.interfaces import core_settings
 from kelpye.implementations.core.scopes import path_of_at
 from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopePath, ScopeRef
 from kelpye.interfaces.config.settings import ReadAt, Resolved, Setting
 from kelpye.interfaces.runtime.events import SettingChanged
+from kelpye.interfaces.ui.chrome import AGENT_SETTINGS
+from kelpye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
@@ -284,7 +287,7 @@ class SettingsStore:
         self._put(owner, setting, merged, at, {k: keys[k] for k in merged if k in keys})
 
     def _check_write(self, owner: Owner, setting: Setting[Any], what: str, at: ScopeRef) -> Setting[Any]:
-        check_configuration_write(what)
+        check_configuration_write(what, lambda session: self._agent_may_write(session, owner, setting, at))
         self._check_own_config(owner, setting)
         decl = self._declaration(setting)
         setting = decl.setting
@@ -295,6 +298,17 @@ class SettingsStore:
         if setting.user_only and not _users_config_code(owner):
             raise PermissionError(f"{setting.name} is set only by the user's system-init.py and init.py")
         return setting
+
+    def _agent_may_write(self, session: Owner, owner: Owner, setting: Setting[Any], at: ScopeRef) -> bool:
+        """The agent exception (ui/chrome.py): ``session`` may write, as
+        itself or a descendant, a Setting of ``AGENT_SETTINGS`` at the Scope
+        of a View one of whose sub-owners is ``session`` or a descendant."""
+        if not owner.within(session) or at.kind is not ScopeKind.VIEW:
+            return False
+        if all(setting.name != s.name for s in AGENT_SETTINGS):
+            return False
+        view = self.core.clients.view(ViewId(at.key))
+        return view is not None and any(o.within(session) for o in owners_of(view))
 
     def _put(self, owner: Owner, setting: Setting[Any], value: Any, at: ScopeRef,
                keys: Mapping[str, Provenance] | None) -> None:

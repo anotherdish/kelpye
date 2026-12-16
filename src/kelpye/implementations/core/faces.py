@@ -7,10 +7,12 @@ colours once the stack is resolved. Each face is looked up through the
 Scope path it is drawn in, so faces can differ per Workspace, Buffer or
 View. A face nobody declared contributes nothing.
 
-``owner-label`` is the core's own: it is stripped from any stack a Plugin
-supplies (``plain``) and ignored in ``inherit`` lists, and the core draws
-labels with ``label_style``, read globally only and never with the
-foreground equal to the background, so a label can't be made invisible.
+``owner-label`` and ``view-border-agent`` are the core's own: they are
+stripped from any stack a Plugin supplies (``plain``) and ignored in
+``inherit`` lists. The core draws labels with ``label_style`` and agent
+Outlines with ``agent_border_style`` (ui/chrome.py), each read globally
+only and never with the foreground equal to the background beneath, so
+neither can be made invisible.
 
 ``unsafe`` marks text-safety markers (caret notation, ``<U+...>``), so the
 core draws it with ``unsafe_style``, which never looks the same as the text
@@ -30,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL_PATH, ScopePath
+from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.ui.client import ResolvedStyle
 from kelpye.interfaces.ui.embed import TermColor, TermStyle
 from kelpye.interfaces.ui.style import Face, Style
@@ -38,6 +41,8 @@ if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
 
 OWNER_LABEL = "owner-label"
+VIEW_BORDER_AGENT = "view-border-agent"
+_CORE_ONLY = frozenset({OWNER_LABEL, VIEW_BORDER_AGENT})
 _FIELDS = ("fg", "bg", "bold", "italic", "underline", "reverse")
 _FALLBACK = core_settings.FACE_DEFAULT.default
 assert _FALLBACK.fg is not None and _FALLBACK.bg is not None
@@ -46,8 +51,8 @@ _FALLBACK_BG: str = _FALLBACK.bg
 
 
 def plain(faces: Iterable[Face]) -> tuple[Face, ...]:
-    """``faces`` without ``owner-label``, which only the core draws with."""
-    return tuple(f for f in faces if f != OWNER_LABEL)
+    """``faces`` without the faces only the core draws with."""
+    return tuple(f for f in faces if f not in _CORE_ONLY)
 
 
 class StyleTable:
@@ -70,7 +75,7 @@ class StyleTable:
         return self._faces[key]
 
     def _apply(self, acc: dict[str, Any], face: Face, path: ScopePath, seen: set[Face]) -> None:
-        if face in seen or face == OWNER_LABEL:
+        if face in seen or face in _CORE_ONLY:
             return
         seen.add(face)
         style = self._face(face, path)
@@ -161,13 +166,22 @@ class StyleTable:
 
     def label_style(self) -> int:
         """The ``owner-label`` style the core draws labels with."""
-        key = ("<label>",)
+        return self._core_face(core_settings.FACE_OWNER_LABEL, None)
+
+    def agent_border_style(self, bg: str) -> int:
+        """The ``view-border-agent`` style of an agent floor Outline drawn
+        over a View whose base bg is ``bg``; only its fg counts."""
+        return self._core_face(core_settings.FACE_VIEW_BORDER_AGENT, bg)
+
+    def _core_face(self, setting: Setting[Style], over: str | None) -> int:
+        """``setting`` read globally over ``face.default``; its declared
+        default instead where its fg would equal ``over`` (else its own bg)."""
+        key = ("<core>", setting.name, over)
         i = self._cache.get(key)
         if i is None:
-            label = self.core.settings.get(core_settings.FACE_OWNER_LABEL)
-            style = _label(label, self._face("default", GLOBAL_PATH) or _FALLBACK)
-            if style.fg == style.bg:  # an invisible label: use the declared defaults
-                style = _label(core_settings.FACE_OWNER_LABEL.default, _FALLBACK)
+            style = _label(self.core.settings.get(setting), self._face("default", GLOBAL_PATH) or _FALLBACK)
+            if style.fg == (style.bg if over is None else over):  # invisible: use the declared default
+                style = _label(setting.default, _FALLBACK)
             i = self._cache[key] = self._add(style)
         return i
 

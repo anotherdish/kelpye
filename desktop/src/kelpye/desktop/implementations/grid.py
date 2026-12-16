@@ -1,10 +1,13 @@
 """The grid widget: paints Frames and turns input into wire messages.
 
-Painting walks the Frame in draw order (Views, Bars, Floating Views, the
-Echo Area), skipping elements outside the region being repainted. Each
-element's area is filled with its base style, then its Lines are drawn,
-then the Image Embeds it places, so a Floating View drawn later covers an
-image beneath it. The cursor, input-method pre-edit text, a toast and the
+Painting fills the window with the Frame's backdrop, then walks the Frame
+in draw order (Views, Bars, Floating Views, the Echo Area), skipping
+elements outside the region being repainted. Each View's area (rounded
+when its Outline has a radius) is filled with its base style, then its
+Lines are drawn within its text area, then the Image Embeds it places and
+its mode line, and its Outline last, so a Floating View drawn later covers
+an image beneath it. Rounded areas and Outlines are snapped to device
+pixels so they stay sharp at fractional scales. The cursor, input-method pre-edit text, a toast and the
 disconnected overlay come last.
 
 Text: each Run is split into grapheme clusters with ``cells.graphemes``,
@@ -34,6 +37,7 @@ from PySide6.QtGui import (
     QKeyEvent,
     QMouseEvent,
     QPainter,
+    QPainterPath,
     QPaintEvent,
     QPixmap,
     QResizeEvent,
@@ -54,6 +58,7 @@ from kelpye.interfaces.ui.client import (
     Frame,
     Mouse,
     MouseKind,
+    Outline,
     Rect,
     ResolvedStyle,
     Run,
@@ -147,7 +152,7 @@ class GridWidget(QWidget):
         p = QPainter(self)
         region = QRectF(event.rect())
         frame = self.frame
-        p.fillRect(event.rect(), self._colour(self._style(0).bg))
+        p.fillRect(event.rect(), self._colour(self._style(frame.backdrop if frame is not None else 0).bg))
         if frame is not None:
             for v in frame.views:
                 self._view(p, region, v)
@@ -169,21 +174,61 @@ class GridWidget(QWidget):
         if not box.intersects(region):
             return
         p.save()
-        p.setClipRect(box)
-        p.fillRect(box, self._colour(self._style(v.base).bg))
+        o = v.outline
+        shape: QPainterPath | None = None
+        if o is not None and o.radius > 0:
+            box = self._snap(box)
+            shape = QPainterPath()
+            radius = min(o.radius, box.width() / 2, box.height() / 2)
+            shape.addRoundedRect(box, radius, radius)
+            p.setClipPath(shape)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.fillPath(shape, self._colour(self._style(v.base).bg))
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        else:
+            p.setClipRect(box)
+            p.fillRect(box, self._colour(self._style(v.base).bg))
+        t = v.text
+        p.save()
+        p.setClipRect(self.rect_of(t), Qt.ClipOperation.IntersectClip)
         for line in v.lines:
-            row = v.area.top + line.row
+            row = t.top + line.row
             if line.gutter:
-                self._runs(p, line.gutter, row, v.area.left, v.area.left + v.gutter_width)
-            self._runs(p, line.runs, row, v.area.left + v.gutter_width, v.area.left + v.area.width)
-        if v.mode_line is not None and v.area.height > 0:
-            self._runs(p, v.mode_line, v.area.top + v.area.height - 1, v.area.left, v.area.left + v.area.width)
+                self._runs(p, line.gutter, row, t.left, t.left + v.gutter_width)
+            self._runs(p, line.runs, row, t.left + v.gutter_width, t.left + t.width)
+        p.restore()
         for placement in v.embeds:
             sha = self.images.get(placement.embed)
             pixmap = self.pixmap(sha) if sha is not None else None
             if pixmap is not None:
                 self._image(p, pixmap, placement.area, placement.clip, box)
+        if v.mode_line is not None and v.area.height > 0:
+            self._runs(p, v.mode_line, v.area.top + v.area.height - 1, v.area.left, v.area.left + v.area.width)
+        if o is not None:
+            self._outline(p, box if shape is not None else self._snap(box), o)
         p.restore()
+
+    def _snap(self, r: QRectF) -> QRectF:
+        """``r`` with its edges on device pixels."""
+        k = self.metrics.scale
+        left, top = round(r.left() * k) / k, round(r.top() * k) / k
+        return QRectF(left, top, round(r.right() * k) / k - left, round(r.bottom() * k) / k - top)
+
+    def _outline(self, p: QPainter, box: QRectF, o: Outline) -> None:
+        """Fill the ring just inside ``box``: whole device pixels wide, at
+        least one, at most half a cell."""
+        m = self.metrics
+        k = m.scale
+        most = max(math.floor(min(m.cell_w, m.cell_h) * k / 2), 1)
+        width = min(max(round(o.width * k), 1), most) / k
+        radius = min(o.radius, box.width() / 2, box.height() / 2)
+        ring = QPainterPath()
+        ring.setFillRule(Qt.FillRule.OddEvenFill)
+        ring.addRoundedRect(box, radius, radius)
+        inner = max(radius - width, 0.0)
+        ring.addRoundedRect(box.adjusted(width, width, -width, -width), inner, inner)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, radius > 0)
+        p.fillPath(ring, self._colour(self._style(o.style).fg))
 
     def _image(self, p: QPainter, pixmap: QPixmap, area: Rect, clip: Rect, box: QRectF) -> None:
         target = self.rect_of(area)

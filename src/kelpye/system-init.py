@@ -38,6 +38,7 @@ from kelpye_core_plugins import (
     LinesPicker,
     LiveGrepPicker,
     MarksPicker,
+    PrettyviewPlugin,
     RegistersPicker,
     ReplPlugin,
     SettingsPicker,
@@ -162,6 +163,13 @@ def activate(api: UserApi) -> None:
         filter=None,                     # code only: a function of a Buffer, True to give it a tab; None: all listed
         auto_hide=False,                 # hide the bar while there is at most one tab
     )
+    # The look of View chrome (gaps, margins, padding, borders, rounding): default, minimal,
+    # rounded or spacious. prettyview-preset picks one until the next load; your own ui.view.*
+    # values and view-border faces win over a preset's.
+    api.enable(
+        PrettyviewPlugin,
+        preset="default",                # default (the core's look), minimal, rounded or spacious
+    )
 
     # What Agent Sessions may do (runtime/agent_permissions.py, findandpick picker=agent-permissions).
     # Every Command and Agent Tool is a Permission named by its own name. A key is a Permission name, a
@@ -198,11 +206,13 @@ def activate(api: UserApi) -> None:
         "console-history": "allow",
         "console-cancel": "allow",
         # core: agent-stop stops only the agent itself. Prompt: reload-config (its ask lists the
-        # changed config files), exit-kelpye, close-window (detaches or exits), visit-files (opens files).
+        # changed config files), exit-kelpye, close-window (detaches or exits), visit-files (opens files),
+        # visit-done and visit-abort (save or close a Buffer a Visit waits for).
         "agent-stop": "allow",
         "show-agent-log": "allow",
         "describe-plugins": "allow",
         "close-init-report": "allow",
+        "set-view-chrome": "allow",             # padding, Outline and rounding of its own Views only
         # editing: text, Selections, Views, Buffers by name, prompts and help. Prompt: find-file,
         # revert-buffer (read files), save-buffer, save-all, write-file (write them), kill-buffer
         # (can drop unsaved changes).
