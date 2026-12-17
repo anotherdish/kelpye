@@ -41,7 +41,7 @@ async def test_system_init_enables_bundled_plugins_and_binds_the_leader() -> Non
     async with core(lambda api: api.system_init(), attach=False) as (api, _):
         bound = api.keys.resolve(parse_keys("SPC f F"), None, NORMAL)
         assert isinstance(bound, Bound)
-        assert (bound.command, bound.owner, bound.file) == ("find-file", "user", "system-init.py")
+        assert (bound.command, bound.file) == ("find-file", "system-init.py")  # owner: see config/test_layers.py
         bound = api.keys.resolve(parse_keys("SPC f f"), None, NORMAL)
         assert isinstance(bound, Bound)
         assert (bound.command, bound.args) == ("findandpick-files", ())
@@ -183,3 +183,14 @@ async def test_system_init_writes_out_every_bundled_plugin_setting() -> None:
             r = api.settings.resolve(setting)
             assert r.provenance.file == "system-init.py", setting.name
             assert r.value == setting.default, setting.name
+
+
+@pytest.mark.security
+@async_test
+async def test_system_init_denies_agents_the_commands_that_pick_a_preset() -> None:
+    """load-theme and prettyview-preset write Configuration, which agents are
+    refused anyway; deny says so up front rather than asking the user."""
+    async with core(lambda api: api.system_init(), attach=False) as (api, _):
+        for name in ("load-theme", "prettyview-preset"):
+            assert api.agent_permissions.decide(name).policy == "deny", name
+        assert api.agent_permissions.decide("list-themes").policy == "allow"

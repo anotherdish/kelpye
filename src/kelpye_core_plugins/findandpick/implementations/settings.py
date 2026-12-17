@@ -112,13 +112,13 @@ SETTINGS: tuple[Setting[Any], ...] = (
 )
 
 FACES: tuple[Setting[Style], ...] = (
-    core_settings.face("findandpick", Style(fg="#d4d4d4", bg="#252526"), "The picker's results and preview."),
-    core_settings.face("findandpick-selected", Style(reverse=True), "The selected result."),
-    core_settings.face("findandpick-marked", Style(fg="#e5c07b", bold=True), "The mark beside a marked result."),
-    core_settings.face("findandpick-match", Style(fg="#18a3ff", bold=True),
+    core_settings.face("findandpick", Style(inherit=("surface",)), "The picker's results and preview."),
+    core_settings.face("findandpick-selected", Style(inherit=("highlight",)), "The selected result."),
+    core_settings.face("findandpick-marked", Style(inherit=("accent",), bold=True), "The mark beside a marked result."),
+    core_settings.face("findandpick-match", Style(inherit=("match",)),
                        "The characters of a result that the query matched, and matches in the preview."),
-    core_settings.face("findandpick-preview-line", Style(bg="#3a3d41"), "The previewed result's line."),
-    core_settings.face("findandpick-status", Style(fg="#808080"), "The picker's status line."),
+    core_settings.face("findandpick-preview-line", Style(inherit=("highlight",)), "The previewed result's line."),
+    core_settings.face("findandpick-status", Style(inherit=("muted",)), "The picker's status line."),
 )
 
 

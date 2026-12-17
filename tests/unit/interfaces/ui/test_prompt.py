@@ -414,6 +414,18 @@ async def test_secret_prompt_buffer_reads_the_mask():
 
 @pytest.mark.security
 @async_test
+async def test_secret_prompt_buffer_has_no_shared_text():
+    """Neither the plaintext nor the mask reaches a Rust engine (a parser)."""
+    async with core(editing) as (api, d):
+        task, _ = await start_secret(api)
+        await d.type("pw1")
+        assert client(api).prompt.active.view.buffer.shared_text() is None
+        client(api).prompt.cancel()
+        await finish(task)
+
+
+@pytest.mark.security
+@async_test
 async def test_secret_prompt_frame_shows_the_mask():
     async with core(editing) as (api, d):
         task, _ = await start_secret(api)

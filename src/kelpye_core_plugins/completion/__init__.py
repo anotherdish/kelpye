@@ -64,11 +64,11 @@ class CompletionPlugin(Plugin):
         from kelpye.interfaces.ui.style import Style
         from kelpye.interfaces.ui.view import AtCorner, Corner
 
-        api.declare_setting(core_settings.face("completion", Style(fg="#d4d4d4", bg="#252526"),
+        api.declare_setting(core_settings.face("completion", Style(inherit=("surface",)),
                                                "The candidate list."))
-        api.declare_setting(core_settings.face("completion-selected", Style(reverse=True),
+        api.declare_setting(core_settings.face("completion-selected", Style(inherit=("highlight",)),
                                                "The selected candidate."))
-        api.declare_setting(core_settings.face("completion-match", Style(fg="#18a3ff", bold=True),
+        api.declare_setting(core_settings.face("completion-match", Style(inherit=("match",)),
                                                "The characters of a candidate that the input matched."))
         api.declare_setting(SHOW)
         api.values.set(core_settings.PROMPT_RANK, Ranker())

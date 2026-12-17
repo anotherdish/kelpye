@@ -20,7 +20,7 @@ from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.command import Ask, CommandContext, Invocation, Next, command
 from kelpye.interfaces.runtime.events import CommandInvoked, Event, EventRecord
 from kelpye.interfaces.runtime.plugin import UserApi
-from kelpye.interfaces.runtime.trace import CORE_TEXT_ATTRS, SpanRecord
+from kelpye.interfaces.runtime.trace import CORE_TEXT_ATTRS, LABEL, Label, SpanRecord
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.view import View
@@ -391,6 +391,146 @@ def test_engine_calls_are_spanned_with_sizes() -> None:
     run(go())
 
 
+# --- native spans (native/src/interfaces/trace.rs) -------------------------------
+
+def edit_command(api: UserApi) -> None:
+    @command("t-edit")
+    def fn(buffer: Buffer) -> None:
+        at = Position(0, 0)
+        buffer.apply([TextEdit(Range(at, at), "ab")])
+
+    api.register_command(fn)
+
+
+def native(api: UserApi) -> list[SpanRecord]:
+    return [r for r in records(api) if r.name.startswith("native.")]
+
+
+def test_native_spans_hang_under_the_python_span_that_called_in() -> None:
+    async def go() -> None:
+        async with core(edit_command) as (api, _):
+            api.profile.start()
+            await api.commands.run("t-edit")
+            [engine] = named(api, "engine.storage.apply")
+            [rope] = named(api, "native.rope.apply")
+            assert rope.parent == engine.id
+            assert rope.owner == "core"
+            assert all(not isinstance(value, str) for _, value in rope.attrs)  # the rope records no Labels
+
+    run(go())
+
+
+def test_native_spans_are_recorded_only_while_recording() -> None:
+    async def go() -> None:
+        async with core(edit_command) as (api, _):
+            api.profile.start()
+            await api.commands.run("t-edit")
+            api.profile.stop()
+            await api.commands.run("t-edit")
+            assert len(named(api, "native.rope.apply")) == 1
+
+    run(go())
+
+
+@pytest.mark.security
+def test_no_native_spans_while_a_secret_prompt_is_active() -> None:
+    async def go() -> None:
+        def setup(api: UserApi) -> None:
+            edit_command(api)
+
+            @command("t-secret")
+            async def secret(ctx: CommandContext) -> None:
+                await ctx.prompt.read_text("Password: ", secret=True)
+
+            @command("t-insert")
+            def insert(ctx: CommandContext, view: View) -> None:
+                assert ctx.key is not None and ctx.key.text is not None
+                at = view.selections.main.head
+                view.buffer.apply([TextEdit(Range(at, at), ctx.key.text)])
+
+            @command("t-accept")
+            def accept(ctx: CommandContext) -> None:
+                ctx.prompt.accept()
+
+            for fn in (secret, insert, accept):
+                api.register_command(fn)
+            api.keymap.bind(KeyBind("C-c s", "t-secret"))
+            api.keymap.bind(KeyBind("RET", "t-accept"))
+            api.keymap.set_default("t-insert")
+
+        async with core(setup) as (api, session):
+            api.profile.start()
+            await api.commands.run("t-edit")
+            await press(session, "C-c s")
+            before = len(native(api))
+            assert before > 0
+            await press(session, "k w 8")
+            assert len(native(api)) == before
+            await press(session, "RET")
+
+    run(go())
+
+
+def test_a_raising_anchor_leaves_the_call_unrecorded_and_is_reported_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``_native.trace_start``: an ``anchor()`` that raises never breaks the
+    instrumented call; its first error goes to ``sys.unraisablehook``."""
+    import sys
+    import time
+
+    from kelpye import _native
+
+    reported: list[type[BaseException] | None] = []
+    monkeypatch.setattr(sys, "unraisablehook", lambda u: reported.append(type(u.exc_value)))
+
+    def anchor() -> tuple[int, int] | None:
+        raise RuntimeError("anchor failed")
+
+    _native.trace_start(time.monotonic_ns(), 100, anchor)
+    try:
+        storage = _native.RopeStorage("")
+        at = Position(0, 0)
+        for _ in range(2):
+            storage.apply((TextEdit(Range(at, at), "a"),))
+        assert str(storage.snapshot()) == "aa"
+        assert _native.drain_spans() == []
+    finally:
+        _native.trace_stop()
+    assert reported == [RuntimeError]
+
+
+# --- Labels: the only text a Plugin records --------------------------------------
+
+
+@pytest.mark.parametrize("good", ["python", "Gruvbox-Dark", "c_sharp", "v1.2+rc", "a" * 48])
+def test_a_label_is_a_short_name(good: str) -> None:
+    assert Label(good) == good and Label.parse(good) == good
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    "bad", ["", "a" * 49, "two words", "line\n", "a/b", "/etc/passwd", "https://x", "me@host", "-x", ".x", "é"]
+)
+def test_text_that_is_not_a_name_is_never_a_label(bad: str) -> None:
+    with pytest.raises(ValueError):
+        Label(bad)
+    assert Label.parse(bad) is None
+
+
+def test_a_plugin_records_a_label_and_never_plain_text() -> None:
+    async def go() -> None:
+        async with core() as (api, _):
+            api.profile.start()
+            with api.span("t.x", theme=Label("modus")) as span:
+                span.set("grammar", Label("python"))
+                with pytest.raises(TypeError):
+                    span.set("text", "python")  # type: ignore[arg-type]  # plain str: must be deliberate
+            [record] = named(api, "t.x")
+            assert {("theme", "modus"), ("grammar", "python")} <= set(record.attrs)
+            assert all(type(v) is not Label for _, v in record.attrs)
+
+    run(go())
+
+
 # --- security: spans carry no content ------------------------------------------
 
 
@@ -408,7 +548,7 @@ def test_only_core_keys_carry_text() -> None:
             for record in records(api):
                 for key, value in record.attrs:
                     if isinstance(value, str):
-                        assert key in CORE_TEXT_ATTRS
+                        assert key in CORE_TEXT_ATTRS or LABEL.fullmatch(value)
 
     run(go())
 

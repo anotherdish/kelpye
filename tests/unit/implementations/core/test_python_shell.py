@@ -84,8 +84,9 @@ async def test_completion_kinds_come_from_what_the_name_holds() -> None:
 
 
 @async_test
-async def test_closing_the_core_puts_back_what_the_shell_changed(monkeypatch: pytest.MonkeyPatch,
-                                                                 tmp_path: Path) -> None:
+async def test_closing_the_core_puts_back_what_the_shell_changed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -114,7 +115,8 @@ async def test_the_ipython_profile_is_in_kelpyes_own_state_directory(state: Path
         profile = state / "kelpye" / "ipython"
         assert stat.S_IMODE(profile.stat().st_mode) == 0o700
         assert plain_text(await api.python.evaluate("get_ipython().profile_dir.location")) == repr(
-            str(profile / "profile"))
+            str(profile / "profile")
+        )
 
 
 def plain_text(ev: object) -> str:
@@ -166,8 +168,9 @@ def test_the_handler_is_installed_once_for_several_cores_and_asks_each() -> None
 # --- history ---------------------------------------------------------------------------------------
 
 
-def test_history_is_rewritten_to_its_newest_entries_when_it_doubles(monkeypatch: pytest.MonkeyPatch,
-                                                                     tmp_path: Path) -> None:
+def test_history_is_rewritten_to_its_newest_entries_when_it_doubles(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(python_shell, "HISTORY_SIZE", 3)
     path = tmp_path / "dir" / "python-history"
     history = History(path)

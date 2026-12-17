@@ -80,7 +80,7 @@ async def test_by_default_every_ancestors_file_is_read_innermost_winning(tmp_pat
         b = await api.buffers.open(file(tmp_path, "a/b/c.txt"))
         r = api.settings.resolve(ALWAYS, b)
         assert (r.value, r.provenance.scope) == (3, directory(LOCAL, str(tmp_path / "a" / "b")))
-        assert [s.value for s in r.shadowed] == [2]
+        assert [s.value for s in r.stack[1:]] == [2]
         r = api.settings.resolve(OTHER, b)
         assert (r.value, r.provenance.scope) == (2, directory(LOCAL, str(tmp_path / "a")))
 

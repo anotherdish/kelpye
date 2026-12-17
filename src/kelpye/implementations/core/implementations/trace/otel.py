@@ -6,6 +6,10 @@ carries the parent context (through ``contextvars``, so into tasks) and feeds
 any processors ``init.py`` attached, and each finished span becomes a
 ``SpanRecord`` in a ring buffer. Span ids are sequential, so the
 ``kelpye.span_id`` of an exported span is its SDK span id.
+
+While recording, the native engines' spans (``native.py``) are drained into
+the same provider when a root span closes, on ``stop`` and before every
+Profile question.
 """
 
 from __future__ import annotations
@@ -19,10 +23,13 @@ from functools import lru_cache
 from itertools import count
 from typing import TYPE_CHECKING, Any, Self
 
+from kelpye.implementations.core.implementations.trace import native
 from kelpye.interfaces.runtime.events import EventId
 from kelpye.interfaces.runtime.trace import (
     CORE_TEXT_ATTRS,
+    LABEL,
     Cost,
+    Label,
     SpanId,
     SpanRecord,
     SpanValue,
@@ -51,8 +58,19 @@ def _check_key(key: str) -> None:
 
 
 def _check_value(key: str, value: object) -> None:
-    if not isinstance(value, int | float):  # bool is an int
-        raise TypeError(f"span attribute {key!r} must be an int, float or bool, not {type(value).__name__}")
+    if isinstance(value, Label):
+        # Checked again: str.__new__(Label, ...) skips Label's own check.
+        if not LABEL.fullmatch(value):
+            raise ValueError(f"span attribute {key!r} isn't a valid Label")
+    elif not isinstance(value, int | float):  # bool is an int
+        raise TypeError(
+            f"span attribute {key!r} must be an int, float, bool or Label, not {type(value).__name__}"
+        )
+
+
+def _plain(value: SpanValue | str) -> int | float | bool | str:
+    """A Label as a plain str, so exporters and the Profile never see the subclass."""
+    return str(value) if isinstance(value, str) else value
 
 
 def check_attr(key: str, value: object) -> None:
@@ -67,7 +85,7 @@ def _check_core_attr(key: str, value: object) -> None:
     _check_key(key)
     if key in _RESERVED:
         raise ValueError(f"span attribute {key!r} is set by the tracer")
-    if isinstance(value, str):
+    if isinstance(value, str) and not isinstance(value, Label):
         if key not in CORE_TEXT_ATTRS:
             raise ValueError(f"span attribute {key!r} can't hold text")
     else:
@@ -104,12 +122,12 @@ class _LiveSpan:
 
     def set(self, key: str, value: SpanValue) -> None:
         check_attr(key, value)
-        self._span.set_attribute(key, value)
+        self._span.set_attribute(key, _plain(value))
 
     def set_core(self, key: str, value: SpanValue | str) -> None:
         """An attribute only the core sets (``CORE_TEXT_ATTRS`` may hold text)."""
         _check_core_attr(key, value)
-        self._span.set_attribute(key, value)
+        self._span.set_attribute(key, _plain(value))
 
 
 class OtelTracer:
@@ -133,6 +151,7 @@ class OtelTracer:
         self._records: deque[SpanRecord] = deque(maxlen=0)
         self._provider: TracerProvider | None = None
         self._otel: Any = None
+        self._offset = 0  # the tracer's clock minus time.monotonic_ns
         self._now: Callable[[], int] = time.monotonic_ns
 
     # --- Tracer ------------------------------------------------------------
@@ -177,14 +196,20 @@ class OtelTracer:
         if self._recording:
             return
         self._get_provider()
-        self._records = deque(maxlen=self._max_spans())
+        max_spans = self._max_spans()
+        self._records = deque(maxlen=max_spans)
         self._generation += 1
         self._recording = True
+        native.start(self, max_spans, self._native_anchor)
 
     def stop(self) -> None:
+        if self._recording:
+            native.stop(self)
+            self._drain_native()
         self._recording = False
 
     def costs(self) -> Sequence[Cost]:
+        self._drain_native()
         totals: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0])
         for r in self._records:
             t = totals[r.name, r.owner]
@@ -195,10 +220,12 @@ class OtelTracer:
         return sorted(costs, key=lambda c: c.total_ns, reverse=True)
 
     def turns(self, limit: int = 50) -> Sequence[SpanRecord]:
+        self._drain_native()
         roots = [r for r in self._records if r.parent is None]
         return sorted(roots, key=lambda r: r.duration_ns, reverse=True)[:limit]
 
     def tree(self, root: SpanId) -> Sequence[SpanRecord]:
+        self._drain_native()
         children: dict[SpanId | None, list[SpanRecord]] = defaultdict(list)
         top = None
         for r in self._records:
@@ -215,6 +242,7 @@ class OtelTracer:
         return sorted(out, key=lambda r: r.start_ns)
 
     def for_event(self, id: EventId) -> Sequence[SpanRecord]:
+        self._drain_native()
         return sorted((r for r in self._records if r.event == id), key=lambda r: r.start_ns)
 
     # --- internals ---------------------------------------------------------
@@ -227,7 +255,7 @@ class OtelTracer:
         from opentelemetry.trace import Status, StatusCode
 
         generation = self._generation
-        attributes: dict[str, Any] = {_OWNER: owner, **attrs}
+        attributes: dict[str, Any] = {_OWNER: owner, **{k: _plain(v) for k, v in attrs.items()}}
         if event is not None:
             attributes[_EVENT] = event
         span = self._otel.start_span(name, attributes=attributes, start_time=self._now())
@@ -244,6 +272,8 @@ class OtelTracer:
             span.end(end_time=self._now())
             if self._recording and generation == self._generation:
                 self._records.append(_record(span))
+                if span.parent is None:
+                    self._drain_native()
 
     @contextmanager
     def _attached(self, ctx: Any) -> Generator[None]:
@@ -255,12 +285,30 @@ class OtelTracer:
         finally:
             context.detach(token)
 
+    def _native_anchor(self) -> tuple[int, int] | None:
+        """The span native spans hang under: the active one, unless nothing
+        may be recorded."""
+        if not self._recording or (self._suppressed is not None and self._suppressed()):
+            return None
+        from opentelemetry import trace
+
+        ctx = trace.get_current_span().get_span_context()
+        return (ctx.trace_id, ctx.span_id) if ctx.is_valid else None
+
+    def _drain_native(self) -> None:
+        spans = native.drain(self)
+        if not spans:
+            return
+        for span in native.to_otel(spans, self._otel, self._offset, _OWNER, _SPAN_ID):
+            if self._recording:
+                self._records.append(_record(span))
+
     def _get_provider(self) -> TracerProvider:
         if self._provider is None:
             self._provider = _make_provider()
             self._otel = self._provider.get_tracer("kelpye")
             # Monotonic times for the records, anchored to the wall clock for exporters.
-            offset = time.time_ns() - time.monotonic_ns()
+            offset = self._offset = time.time_ns() - time.monotonic_ns()
             self._now = lambda: offset + time.monotonic_ns()
         return self._provider
 

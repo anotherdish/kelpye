@@ -14,13 +14,14 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from kelpye.interfaces.text.buffer import Buffer, Buffers
 from kelpye.interfaces.text.buffer_type import BufferType, BufferTypes
 from kelpye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
 from kelpye.interfaces.runtime.events import EventLog
-from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
+from kelpye.interfaces.runtime.extension import ActivationRule, ChildRegistrar, Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.trace import Profile
 from kelpye.interfaces.hosts.host import Host, HostFactory
 from kelpye.interfaces.ui.keymap import KeyResolver
@@ -35,6 +36,11 @@ if TYPE_CHECKING:
     from kelpye.interfaces.runtime.agent import AgentSessionInfo
     from kelpye.interfaces.runtime.agent_permissions import AgentPermissions
     from kelpye.interfaces.runtime.python import PythonShell
+    from kelpye.interfaces.ui.faces import Faces
+
+
+MAX_WARNING = 500
+"""The most characters of one ``PluginApi.warn`` message that are kept."""
 
 
 class PluginApi(Registrar, Protocol):
@@ -56,8 +62,38 @@ class PluginApi(Registrar, Protocol):
         """
         ...
 
+    def preset(self, name: str, *, label: str | None = None) -> ChildRegistrar:
+        """A child owner (``Registrar.child``, same naming, lifetime and
+        errors) for values the user chose from this Plugin, such as a theme
+        or a prettyview preset: its Setting values and Keymaps, and those of
+        its own children, are in the ``"configured"`` Layer rather than
+        ``"plugin"``, so they beat every Plugin's defaults and lose to
+        Directory Config and ``init.py``. Switching presets is closing one
+        and making another.
+        """
+        ...
+
     def declare_setting(self, setting: Setting[Any]) -> None:
         """Raises ValueError if the name is taken."""
+        ...
+
+    def warn(self, message: str) -> None:
+        """Report a problem the user should fix that doesn't stop this
+        Plugin, such as a configured theme that isn't found. Only the first
+        ``MAX_WARNING`` characters of ``message`` are kept.
+
+        - During a load (startup or ``reload-config``, until its Init
+          Report is built, so ``LoadEnded`` callbacks included) it is
+          listed under this Plugin's name in that load's Init Report
+          (``*init*``), which is then shown, as for a failed load. A call
+          made while one of this Plugin's child owners or presets acts is
+          listed under this Plugin too.
+        - At other times it is shown in the Echo Area of the most recently
+          active Client (``active_client``), as ``ClientContext.message``
+          shows text: a labelled actor's message carries its Owner Label
+          prefix. With no Client attached it only goes to the
+          ``kelpye.plugins`` logger.
+        """
         ...
 
     def register_extension(self, cls: type[Extension]) -> None:
@@ -117,6 +153,19 @@ class PluginApi(Registrar, Protocol):
 
     @property
     def keys(self) -> KeyResolver: ...
+
+    @property
+    def faces(self) -> Faces:
+        """Read-only explanations of how faces resolve (``ui/faces.py``),
+        for ``describe-face`` and agents."""
+        ...
+
+    @property
+    def config_dir(self) -> Path | None:
+        """The user's config directory, the one holding ``init.py``; None
+        when the core runs without one. Plugins read user files from it,
+        e.g. the theme Plugin's ``<config>/themes``."""
+        ...
 
     @property
     def profile(self) -> Profile:
@@ -247,17 +296,25 @@ class UserApi(PluginApi, Protocol):
     ``reload-config`` loads it without a restart. If it raises in a Reload,
     the previous configuration is restored.
 
-    Values set while ``system-init.py`` or ``init.py`` runs record that file
-    (``Provenance.file``, ``Bound.file``), so describe commands say which
-    file set them; the later write wins.
+    Its own Setting values and Keymaps are in the ``"user"`` Layer; its
+    children's are in ``"plugin"`` (see ``Layer``). Values and bindings
+    written while ``system-init.py`` or ``init.py`` runs record that file
+    and line (``Provenance.file`` and ``line``, ``Bound.file`` and
+    ``line``), so describe commands say where they were set.
     """
 
     def system_init(self) -> None:
-        """Run kelpye's shipped ``system-init.py`` with this api: it enables the
-        bundled Plugins and binds whole-plugin defaults such as the ``SPC``
-        leader. The starter ``init.py`` calls it first; without the call the
-        core stays bare. Runs once per load (startup or ``reload-config``);
-        later calls do nothing.
+        """Run kelpye's shipped ``system-init.py`` as the reserved owner
+        ``system``, with a ``UserApi`` of its own: it enables the bundled
+        Plugins and binds whole-plugin defaults such as the ``SPC`` leader.
+        What ``system`` writes is in the ``"configured"`` Layer, so
+        ``init.py``'s own values and bindings beat it whether written before
+        or after the call; within that Layer, ``system`` ranks as a Plugin
+        enabled at the start of the call (``Layer``), so the Plugins it
+        enables, and their presets, rank above it. It is removed with
+        the ``user`` Plugin on a Reload. The starter ``init.py`` calls it
+        first; without the call the core stays bare. Runs once per load
+        (startup or ``reload-config``); later calls do nothing.
         """
         ...
 
@@ -266,13 +323,17 @@ class UserApi(PluginApi, Protocol):
         ``api.enable(EvilPlugin, escape_keys="jj")`` with the class imported
         from ``kelpye_core_plugins`` or a pip package. ``config`` sets GLOBAL
         values for its Settings: ``key`` is the Setting ``f"{plugin.name}.{key}"``,
-        and an unknown one raises KeyError. Enabling it again only applies
+        and an unknown one raises KeyError. The values are written by this
+        api's owner, in its Layer: ``"configured"`` from ``system-init.py``
+        (the ``system`` owner), ``"user"`` from ``init.py``, so they beat
+        what the Plugin's ``activate`` writes and a later ``api.values``
+        write of the same owner replaces them. Enabling it again only applies
         ``config``. Nothing else enables a Plugin.
 
         An enabled Plugin is identified by its ``name``. Raises TypeError if
         ``plugin`` isn't a Plugin class, and ValueError if its name is
-        invalid or reserved (``"user"``) or a different class with that name
-        is enabled.
+        invalid or reserved (``"user"``, ``"system"``) or a different class
+        with that name is enabled.
         """
         ...
 
@@ -281,7 +342,8 @@ class UserApi(PluginApi, Protocol):
         field name (``enabled`` included), e.g.
         ``api.configure(BuffersPicker, keys={...})`` sets
         ``"{extension.name}.keys"``. Like ``enable``'s ``config``, the values
-        record the config file that set them.
+        are this api's owner's, in its Layer, and record the config file and
+        line that set them.
 
         Raises ValueError if ``extension`` isn't registered (enable the
         Plugin that registers it first) or a value is invalid, and KeyError

@@ -32,19 +32,23 @@ def scope_name(ref: ScopeRef | None) -> str:
     return f"{ref.kind.name.lower()} scope"
 
 
+def _who(owner: str, file: str | None, line: int | None) -> str:
+    return owner + (f" ({file}" + (f":{line}" if line is not None else "") + ")" if file is not None else "")
+
+
 def _origin(p: Provenance) -> str:
-    where = p.source + (f" ({p.file})" if p.file else "")
-    return f"{where}, {scope_name(p.scope)}" + (f", rule {p.rule}" if p.rule else "")
+    return (f"{_who(p.source, p.file, p.line)}, {scope_name(p.scope)}" + (f", rule {p.rule}" if p.rule else "")
+            + (f", {p.layer} layer" if p.layer else ""))
 
 
 def describe_binding(bound: Bound) -> str:
-    """Where a binding came from: owner, Scope, Key State and config file."""
-    parts = [bound.owner or "?",
+    """Where a binding came from: owner and config file:line, Scope, Key State and Layer."""
+    parts = [_who(bound.owner or "?", bound.file, bound.line),
              scope_name(bound.scope) if bound.scope is not None else "transient keymap"]
     if bound.state is not None:
         parts.append(f"{bound.state.name} state")
-    if bound.file is not None:
-        parts.append(bound.file)
+    if bound.layer is not None:
+        parts.append(f"{bound.layer} layer")
     return ", ".join(parts)
 
 
@@ -158,7 +162,7 @@ class SettingsPicker(Picker[str]):
         files = "never" if setting.read_at == "global" else setting.workspace or "trusted"
         lines = [setting.name, "", f"Value: {r.value!r}", f"Set by: {_origin(r.provenance)}",
                  f"Read at: {setting.read_at}", f"Directory config files: {files}"]
-        lines += [f"Shadows: {s.value!r} from {_origin(s.provenance)}" for s in r.shadowed]
+        lines += ["Stack (top first):", *(f"  {s.value!r} — {_origin(s.provenance)}" for s in r.stack)]
         lines += [f"Ignored: {s.value!r} from {_origin(s.provenance)}" for s in r.ignored]
         lines += ["", setting.doc or "Not documented.", ""]
         return Preview(text="\n".join(lines))

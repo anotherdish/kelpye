@@ -54,6 +54,22 @@ async def test_apply_changes_text_and_increases_version() -> None:
 
 
 @async_test
+async def test_shared_text_follows_every_edit() -> None:
+    """What a Rust engine follows: the Buffer's latest revision, through edits, undo and sync alike."""
+    async with core() as (api, _):
+        b = api.buffers.create("b", text="hello")
+        shared = b.shared_text()
+        assert shared is not None
+        start = shared.revision
+        edit(b, Position(0, 5), " world")
+        assert shared.revision == start + 1
+        assert b.undo()
+        assert shared.revision == start + 2
+        b.apply([])
+        assert shared.revision == start + 2
+
+
+@async_test
 async def test_invalid_batch_raises_and_changes_nothing() -> None:
     async with core() as (api, _):
         b = api.buffers.create("b", text="abcdef")

@@ -16,6 +16,7 @@ from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.implementations.trace.otel import check_attr
+from kelpye.implementations.core.faces import FacesImpl
 from kelpye.implementations.core.owners import Owner, acting
 from kelpye.implementations.core.scopes import path_of_at
 from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopeRef, directory
@@ -39,6 +40,8 @@ from kelpye.interfaces.ui.keymap import Keymap, KeyResolver, KeyState
 from kelpye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from kelpye.implementations.core.agent_permissions import AgentPermissionsImpl
     from kelpye.implementations.core.core import Core
     from kelpye.interfaces.hosts.host import Host, HostFactory
@@ -46,6 +49,7 @@ if TYPE_CHECKING:
     from kelpye.interfaces.hosts.workspace import Workspaces
     from kelpye.interfaces.runtime.agent import AgentSessionInfo
     from kelpye.interfaces.runtime.python import PythonShell
+    from kelpye.interfaces.ui.faces import Faces
 
 _FAMILY_BASES = (Event, _events.BufferEvent, _events.ViewEvent, _events.HostEvent)
 CORE_FACTS: tuple[type[Event], ...] = tuple(
@@ -245,8 +249,14 @@ class PluginApiImpl(RegistrarImpl):
     def register_command(self, fn: Callable[..., Any]) -> None:
         self._core.commands.register(fn, self._owner)
 
+    def preset(self, name: str, *, label: str | None = None) -> ChildRegistrarImpl:
+        return ChildRegistrarImpl(self._core, self._owner.child(name, label, preset=True), self._scope)
+
     def declare_setting(self, setting: Setting[Any]) -> None:
         self._core.settings.declare(setting, self._owner)
+
+    def warn(self, message: str) -> None:
+        self._core.plugins.warn(self._owner, message)
 
     def register_extension(self, cls: type[Extension]) -> None:
         self._core.extensions.register(cls, self._owner)
@@ -292,6 +302,14 @@ class PluginApiImpl(RegistrarImpl):
     @property
     def keys(self) -> KeyResolver:
         return self._core.keys
+
+    @property
+    def faces(self) -> Faces:
+        return FacesImpl(self._core)
+
+    @property
+    def config_dir(self) -> Path | None:
+        return self._core.config_dir
 
     @property
     def profile(self) -> ProfileView:
@@ -348,7 +366,7 @@ class UserApiImpl(PluginApiImpl):
     """``UserApi``: the ``user`` Plugin, ``init.py``."""
 
     def enable(self, plugin: type[Plugin], **config: Any) -> None:
-        self._core.plugins.enable(plugin, config)
+        self._core.plugins.enable(plugin, config, self._owner)
 
     def disable(self, plugin: type[Plugin]) -> None:
         self._core.plugins.disable(plugin)
@@ -363,7 +381,7 @@ class UserApiImpl(PluginApiImpl):
             values.set(setting, value)
 
     def system_init(self) -> None:
-        self._core.plugins.system_init(self)
+        self._core.plugins.system_init()
 
     @property
     def core(self) -> Any:

@@ -18,41 +18,47 @@ from tests.unit.implementations.core.presentation_helpers import client
 from tests.unit.interfaces.harness import async_test, editing, view
 
 
-@pytest.mark.parametrize(("origin", "shown"), [
-    ("https://example.com", "https://example.com"),
-    ("HTTPS://Example.COM:443/", "https://example.com"),
-    ("http://example.com:8080/a?b#c", "http://example.com:8080"),
-    ("https://google.com@evil.example", "https://evil.example"),
-    ("https://\u0430pple.com", "https://xn--pple-43d.com"),  # Cyrillic a
-    ("http://127.0.0.1:3000", "http://127.0.0.1:3000"),
-    ("http://[::1]:5173", "http://[::1]:5173"),
-    ("file:///etc/passwd", None),
-    ("javascript:alert(1)", None),
-    ("data:text/html,hi", None),
-    ("https://", None),
-    ("https://exa mple.com", None),
-    ("https://example.com:99999", None),
-    ("https://ex\u202eample.com", None),
-    ("", None),
-    (None, None),
-    ("https://" + "a" * 5000 + ".com", None),
-])
+@pytest.mark.parametrize(
+    ("origin", "shown"),
+    [
+        ("https://example.com", "https://example.com"),
+        ("HTTPS://Example.COM:443/", "https://example.com"),
+        ("http://example.com:8080/a?b#c", "http://example.com:8080"),
+        ("https://google.com@evil.example", "https://evil.example"),
+        ("https://\u0430pple.com", "https://xn--pple-43d.com"),  # Cyrillic a
+        ("http://127.0.0.1:3000", "http://127.0.0.1:3000"),
+        ("http://[::1]:5173", "http://[::1]:5173"),
+        ("file:///etc/passwd", None),
+        ("javascript:alert(1)", None),
+        ("data:text/html,hi", None),
+        ("https://", None),
+        ("https://exa mple.com", None),
+        ("https://example.com:99999", None),
+        ("https://ex\u202eample.com", None),
+        ("", None),
+        (None, None),
+        ("https://" + "a" * 5000 + ".com", None),
+    ],
+)
 def test_safe_origin(origin: object, shown: str | None) -> None:
     assert safe_origin(origin) == shown
 
 
-@pytest.mark.parametrize(("name", "shown"), [
-    ("report.pdf", "report.pdf"),
-    ("../../etc/passwd", "passwd"),
-    ("C:\\Users\\x\\evil.exe", "evil.exe"),
-    ("  two   words\t.txt ", "two words .txt"),
-    ("inv\u202efdp.exe", "inv<U+202E>fdp.exe"),
-    ("a\x1bb", "a^[b"),
-    ("", "(unnamed)"),
-    ("dir/", "(unnamed)"),
-    ("..", "(unnamed)"),
-    (None, "(unnamed)"),
-])
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("report.pdf", "report.pdf"),
+        ("../../etc/passwd", "passwd"),
+        ("C:\\Users\\x\\evil.exe", "evil.exe"),
+        ("  two   words\t.txt ", "two words .txt"),
+        ("inv\u202efdp.exe", "inv<U+202E>fdp.exe"),
+        ("a\x1bb", "a^[b"),
+        ("", "(unnamed)"),
+        ("dir/", "(unnamed)"),
+        ("..", "(unnamed)"),
+        (None, "(unnamed)"),
+    ],
+)
 def test_safe_file_name(name: object, shown: str) -> None:
     assert safe_file_name(name) == shown
 

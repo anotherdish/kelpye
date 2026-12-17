@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from kelpye.implementations.core.implementations.storage.lines import LinesStorage
+from kelpye._native import RopeStorage
 from kelpye_core_plugins.evil.implementations import ex, keymaps
 from kelpye_core_plugins.evil.implementations import motions as m
 from kelpye_core_plugins.evil.implementations.registers import Registers
@@ -18,7 +18,7 @@ from tests.unit.interfaces.harness import async_test, core
 
 
 def t(s: str) -> Text:
-    return LinesStorage(text=s).snapshot()
+    return RopeStorage(text=s).snapshot()
 
 
 @pytest.mark.parametrize(

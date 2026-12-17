@@ -13,6 +13,34 @@ crate-type = ["cdylib"]
 # abi3: one build works on every Python from 3.13 up.
 pyo3 = { version = "0.30", features = ["abi3-py313"] }
 prost = "0.14"
+# Without default features ropey breaks lines only at LF and CRLF (never a
+# lone CR or Unicode separators), so its lines match kelpye's "\n"-only rule.
+# "simd" must be named again once default features are off.
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
+# Native spans for the profiler (interfaces/trace.rs). Only the registry is
+# needed: kelpye's own Layer records spans, nothing formats or filters them.
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
+# Tree-sitter grammars, downloaded at runtime (interfaces/grammar.rs). Only
+# "download" (which brings "dynamic-loading"): no grammar is compiled in.
+# Its build script would also fetch ~40 MB of grammar sources for the
+# bundled queries; ../.cargo/config.toml sets TSLP_OFFLINE so builds stay
+# offline and embed no queries.
+tree-sitter-language-pack = { version = "2.2", default-features = false, features = ["download"] }
+tree-sitter = "0.27"
+# The grammar store's own fetches and records (implementations/grammar): the
+# same ureq, sha2, serde_json and fd-lock the pack already builds.
+ureq = { version = "3", features = ["platform-verifier"] }
+sha2 = "0.11"
+serde_json = "1"
+fd-lock = "4"
+
+[dev-dependencies]
+# Interface contract tests (interfaces/grammar.rs): private temp dirs.
+tempfile = "3"
+# Interface contract tests (interfaces/syntax.rs): a compiled-in Grammar, so
+# they parse without the network or the grammar cache. MIT.
+tree-sitter-json = "0.24"
 
 [profile.release]
 # Never "abort": a panic must reach Python as an exception.

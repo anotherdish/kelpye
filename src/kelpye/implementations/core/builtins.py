@@ -184,7 +184,8 @@ def register(core: Core) -> None:
         asked_by = who.name if who is not None and who is not core.owner else "user"
         approved_by = approval.get() if who is not None and who.agent_session else None
         client = core.clients.client_of(ctx.view.id) if ctx.has_client else None
-        task = core.plugins.start_reload(asked_by=asked_by, approved_by=approved_by, client=client)
+        task = core.plugins.start_reload(asked_by=asked_by, approved_by=approved_by, client=client,
+                                         cause=ctx.invocation)
         report = await asyncio.shield(task)  # C-g stops the wait, not the Reload
         return report.render()
 

@@ -1,17 +1,18 @@
-"""``M-x`` and the describe commands: what a key, a command or a
-Setting does and where it came from, for people and agents alike.
+"""``M-x`` and the describe commands: what a key, a command, a Setting or
+a face does and where it came from, for people and agents alike.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Annotated, Any
 
 from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
-from kelpye.interfaces.config.settings import Resolved
-from kelpye.interfaces.core_settings import INITIAL_KEY_STATE
+from kelpye.interfaces.config.settings import Resolved, Setting
+from kelpye.interfaces.core_settings import FACE_OWNER_LABEL, FACE_VIEW_BORDER_AGENT, INITIAL_KEY_STATE
 from kelpye.interfaces.runtime.command import Ask, CommandContext, command
 from kelpye.interfaces.text.text import Position, Range, TextEdit
-from kelpye.interfaces.ui.keymap import Bound, KeySequence, Prefix, format_keys, parse_keys
+from kelpye.interfaces.ui.keymap import Bound, Hidden, KeySequence, Prefix, format_keys, parse_keys
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import Direction, View
 
@@ -39,29 +40,82 @@ def scope_name(ref: ScopeRef | None) -> str:
 
 def first_at(r: Resolved[Any], scopes: set[ScopeRef]) -> Resolved[Any] | None:
     """The first of ``r`` and what it shadows set at one of ``scopes``."""
-    return next((x for x in (r, *r.shadowed) if x.provenance.scope in scopes), None)
+    return next((x for x in (r, *r.stack[1:]) if x.provenance.scope in scopes), None)
+
+
+def who(owner: str, file: str | None, line: int | None) -> str:
+    """``user (init.py:12)``: an owner, and where the user's config code wrote for it."""
+    return owner + (f" ({file}" + (f":{line}" if line is not None else "") + ")" if file is not None else "")
+
+
+CORE_ONLY_FACES = frozenset(s.name.removeprefix("face.") for s in (FACE_OWNER_LABEL, FACE_VIEW_BORDER_AGENT))
+"""Faces only the core draws with (ui/style.py ``Face``)."""
 
 
 def origin(p: Provenance) -> str:
-    """Who supplied a value, and where: ``user (init.py) at python type``."""
-    where = p.source + (f" ({p.file})" if p.file else "")
-    return f"{where} at {scope_name(p.scope)}" + (f", rule {p.rule}" if p.rule else "")
+    """Who supplied a value, and where: ``user (init.py:12) at python type, user layer``."""
+    return (f"{who(p.source, p.file, p.line)} at {scope_name(p.scope)}" + (f", rule {p.rule}" if p.rule else "")
+            + (f", {p.layer} layer" if p.layer else ""))
+
+
+def binding_origin(b: Bound | Hidden) -> str:
+    """Where a binding or tombstone came from: owner and file:line, Scope, Key State, Layer."""
+    parts = [who(b.owner or "?", b.file, b.line), scope_name(b.scope) if b.scope is not None else "transient keymap"]
+    if b.state is not None:
+        parts.append(f"{b.state.name} state")
+    if isinstance(b, Bound) and b.via == "default":
+        parts.append("keymap default")
+    if b.layer is not None:
+        parts.append(f"{b.layer} layer")
+    return ", ".join(parts)
 
 
 def describe_bound(bound: Bound) -> str:
     """What a binding runs, where it came from, then what the command says it
-    does, e.g. ``evil-delete() — evil, user scope, normal state: Delete …``."""
-    parts = [bound.owner or "?"]
-    parts.append(scope_name(bound.scope) if bound.scope is not None else "transient keymap")
-    if bound.state is not None:
-        parts.append(f"{bound.state.name} state")
-    if bound.layer == "default":
-        parts.append("keymap default")
-    if bound.file is not None:
-        parts.append(bound.file)
+    does, e.g. ``evil-delete() — evil, plugin layer, global scope, normal state: Delete …``."""
     args = ", ".join(f"{k}={v!r}" for k, v in bound.args)
     what = bound.label or bound.doc
-    return f"{bound.command}({args}) — " + ", ".join(parts) + (f": {what}" if what else "")
+    return f"{bound.command}({args}) — {binding_origin(bound)}" + (f": {what}" if what else "")
+
+
+def key_stack(found: Sequence[Bound | Hidden], runs: Bound | None) -> list[str]:
+    """``KeyResolver.bindings`` top first, each marked by what it does here."""
+    lines: list[str] = []
+    hidden = False
+    for b in found:
+        if isinstance(b, Hidden):
+            lines.append(f"  hides {format_keys(b.keys)} — {binding_origin(b)}")
+            hidden = True
+            continue
+        mark = "runs" if b == runs and not lines else "hidden" if hidden else "shadowed"
+        lines.append(f"  {mark}: {describe_bound(b)}")
+    return lines
+
+
+def setting_stack(r: Resolved[Any], setting: Setting[Any]) -> list[str]:
+    """A Setting's stack, top first: each entry's value, and for a merged
+    Setting the keys it hides, then what the fold hid."""
+    merge = setting.merge
+    lines = ["Stack (top first):"]
+    for i, e in enumerate(r.stack):
+        mark = "merged" if merge else "sets it" if i == 0 else "shadowed"
+        lines.append(f"  {mark}: {e.value!r} — {origin(e.provenance)}")
+        if e.removed:
+            lines.append(f"    removes {', '.join(repr(k) for k in e.removed)} below it")
+        if e.cleared is not None:
+            lines.append("    clears everything below it")
+    mark = "cleared" if r.cleared is not None else "merged" if merge else "shadowed" if r.stack else "sets it"
+    lines.append(f"  {mark}: {setting.default!r} — the declared default")
+    if r.keys and merge:
+        value: Any = r.value
+        lines += ["Keys:", *(f"  {k!r}: {value[k]!r} from {origin(p)}" if isinstance(value, Mapping)
+                             else f"  {k!r} from {origin(p)}" for k, p in r.keys.items())]
+    if r.removed:
+        lines += ["Removed:", *(f"  {k!r} by {origin(p)}" for k, p in r.removed.items())]
+    if r.cleared is not None:
+        lines.append(f"Cleared by {origin(r.cleared)}")
+    lines += [f"Ignored: {s.value!r} from {origin(s.provenance)}" for s in r.ignored]
+    return lines
 
 
 def target_view(ctx: CommandContext) -> View:
@@ -130,7 +184,8 @@ def register(api: PluginApi) -> None:
 
     @command("describe-key", label="describe key")
     def describe_key(ctx: CommandContext, keys: Annotated[str, Ask("Describe key: ", using=read_key_sequence)]) -> str:
-        """Say what ``keys`` run in the current View and where that binding came from."""
+        """Say what ``keys`` run in the current View and where that binding came from; with other bindings
+        or tombstones of the keys, list them all top first: shadowed, hidden and hiding."""
         seq = parse_keys(keys)
         desc = ctx.keyboard.describe(seq[:-1] if len(seq) > 1 else ())
         bound = next((c.bound for c in desc.choices if c.chord == seq[-1] and c.bound is not None), None)
@@ -144,7 +199,12 @@ def register(api: PluginApi) -> None:
         else:
             line = f"{keys} runs {describe_bound(bound)}"
         ctx.message(line)
-        return line
+        found = api.keys.bindings(seq, ctx.view, ctx.view.key_state)
+        if len(found) < 2:
+            return line
+        body = "\n".join([line, "", "Stack (top first):", *key_stack(found, bound), ""])
+        show_help(ctx, body)
+        return body
 
     @command("describe-command", label="describe command")
     def describe_command(ctx: CommandContext, name: Annotated[str, Ask("Describe command: ", using=choose_command)]) -> str:
@@ -167,18 +227,52 @@ def register(api: PluginApi) -> None:
 
     @command("describe-setting", label="describe setting")
     def describe_setting(ctx: CommandContext, name: Annotated[str, Ask("Describe setting: ", using=choose_setting)]) -> str:
-        """Show a Setting's value here, which file or Plugin set it (and each key), and what it shadows."""
+        """Show a Setting's value here and its stack, top first: who set each value, in which Scope, Layer and
+        file:line, and what is shadowed; for a merged Setting, where each key came from and what was removed."""
         setting = api.settings.find(name)
         if setting is None:
             raise ValueError(f"no setting {name!r}")
         r = api.settings.resolve(setting, ctx.view)
-        lines = [name, "", f"Value: {r.value!r}", f"Set by: {origin(r.provenance)}"]
-        if r.keys:  # a Mapping merged entry by entry (SettingValues.update)
-            lines += ["Keys:", *(f"  {k!r}: {r.value[k]!r} from {origin(p)}"  # type: ignore[index]
-                                 for k, p in r.keys.items())]
-        lines += [f"Shadows: {s.value!r} from {origin(s.provenance)}" for s in r.shadowed]
-        lines += [f"Ignored: {s.value!r} from {origin(s.provenance)}" for s in r.ignored]
-        lines += ["", setting.doc or "Not documented.", ""]
+        lines = [name, "", f"Value: {r.value!r}", f"Set by: {origin(r.provenance)}",
+                 *setting_stack(r, setting), "", setting.doc or "Not documented.", ""]
+        body = "\n".join(lines)
+        show_help(ctx, body)
+        return body
+
+    async def choose_face(ctx: CommandContext, label: str) -> str:
+        names = sorted(s.name.removeprefix("face.") for s in api.settings.declared() if s.name.startswith("face."))
+        return await ctx.prompt.choose(label, [Candidate(n, n) for n in names])
+
+    @command("describe-face", label="describe face")
+    def describe_face(ctx: CommandContext, name: Annotated[str, Ask("Describe face: ", using=choose_face)]) -> str:
+        """Show how a face looks in the current View and why: the faces it builds on, which face, owner and
+        Layer set each field, the palette key behind each colour and who set it, and keys the palette lacks.
+        For a core-only face (owner-label, view-border-agent) it says the face is the core's own: #rrggbb only,
+        GLOBAL only, drawn over the built-in palette (ui/chrome.py)."""
+        if name in CORE_ONLY_FACES:
+            body = (f"{name}\n\nThe core's own face: only the core draws with it, and it is left out of any "
+                    "Plugin's face stack or inherit list. It takes only #rrggbb colours, only its GLOBAL value "
+                    "counts, and the core draws it over the built-in palette, never the live one, kept visible "
+                    "by a minimum contrast (ui/chrome.py).\n")
+            show_help(ctx, body)
+            return body
+        e = api.faces.explain(name, ctx.view)
+        s = e.style
+        lines = [name + ("" if e.declared else " (not declared: it contributes nothing)"), "",
+                 f"Drawn here: fg {s.fg}, bg {s.bg}"
+                 + "".join(f", {flag}" for flag in ("bold", "italic", "underline") if getattr(s, flag)),
+                 "Built from (lowest priority first): " + " → ".join(e.chain), "", "Fields:"]
+        for f in e.fields:
+            key = (f" from palette key {f.key}"
+                   + (f" set by {origin(f.key_provenance)}" if f.key_provenance is not None else "")) if f.key else ""
+            lines.append(f"  {f.field} = {f.value!r} by face {f.face}, {origin(f.provenance)}{key}")
+        if e.missing_keys:
+            lines += ["", "Palette keys ui.palette lacks here (those fields contribute nothing):",
+                      *(f"  {key} in face {face}" for face, key in e.missing_keys)]
+        if e.fallback:
+            lines += ["", "face.default left a colour unset, so the built-in palette's is used."]
+        setting = api.settings.find(f"face.{name}")
+        lines += ["", (setting.doc or "Not documented.") if setting is not None else "", ""]
         body = "\n".join(lines)
         show_help(ctx, body)
         return body
@@ -236,5 +330,5 @@ def register(api: PluginApi) -> None:
         show_help(ctx, body)
         return body
 
-    for fn in (execute_command, describe_key, describe_command, describe_setting, describe_buffer_type):
+    for fn in (execute_command, describe_key, describe_command, describe_setting, describe_face, describe_buffer_type):
         api.register_command(fn)

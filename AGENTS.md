@@ -19,6 +19,8 @@
 - Whenerver possible, make tests async/parallelizable
 - When building features for agents that have reasonable security tradeoffs between functionality and security implications, we should default to creating a scope which governs the behavior, and have the default agent scope setting be some middle ground between permissive and secure 
 - As we go along and build new features, we have an opporutnity to refine/simplify/clarify existing logic and abstration, performing "opportunistic refinement" on code paths we encounter. Try to evauate the interfaces and abstractions met with code we interact with, and make improvements and refactors to better align with the direction the codebase needs. We dont need to catch everything in each pass, but should aim to improve a few things (if possible) with each pass. DO NOT OVER OPTIMIZE, since we dont need to fix everything we see. Be selective with the optimizations you plan to make, using a 80/20 optimization strategy 
+- Narrative and documentation should not be the primary encoding for knowledge and truth of the codebase, but should be used to provide context and clarity for the codebase. The code itself should be the primary source of truth, and should be written in a way that is clear, concise, and self-documenting. 
+- Documentation and comments should not be behavior contracts, if there arae things we need to constrain, do them via interface engineering principals via interface/implementation/dependency constraint
 
 ## Models
 
@@ -59,6 +61,4 @@ tests/
         interfaces/ # integration tests for the interfaces (as needed)
         implementations/ # tests for the implementations (as needed)
 ``
-
-
 

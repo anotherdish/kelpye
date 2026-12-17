@@ -31,9 +31,14 @@ from tests.unit.implementations.core.presentation_helpers import (
 )
 from tests.unit.interfaces.harness import async_test, view
 
-FG, BG = "#d4d4d4", "#1e1e1e"
+_PALETTE = cs.DEFAULT_PALETTE
+FG, BG = _PALETTE["base-5"], _PALETTE["base-0"]  # "#d4d4d4", "#1e1e1e"
 DEFAULT = ResolvedStyle(FG, BG)
 REVERSED = ResolvedStyle(BG, FG)
+SELECTED = ResolvedStyle(FG, _PALETTE["base-2"])  # selection: bg base-2, no longer reverse
+SURFACE = ResolvedStyle(FG, _PALETTE["base-1"])  # mode-line and tab-active inherit surface
+MUTED = ResolvedStyle(_PALETTE["base-3"], BG)  # tab inherits muted
+
 
 
 def R(a: int, b: int, c: int, d: int) -> Range:
@@ -72,8 +77,10 @@ async def test_faces_resolve_through_scopes_with_inherit_and_reverse() -> None:
         v, b = await showing(api, d, "keyword rev label")
         api.at(b).values.set(kw, Style(fg="#0000ff", inherit=("t-base",)))
         layer = api.decoration_layer(b, "hl")
-        layer.replace([Span(R(0, 0, 0, 7), "t-kw"), Span(R(0, 8, 0, 11), "t-rev"),
-                       Span(R(0, 12, 0, 17), "owner-label")], version=b.version)
+        layer.replace(
+            [Span(R(0, 0, 0, 7), "t-kw"), Span(R(0, 8, 0, 11), "t-rev"), Span(R(0, 12, 0, 17), "owner-label")],
+            version=b.version,
+        )
         frame = await d.refresh()
         line = line_at(view_frame(frame, v.id), 0)
         assert style_at(frame, line, 0) == ResolvedStyle("#0000ff", "#000001", bold=True)
@@ -123,7 +130,7 @@ async def test_selections_and_secondary_cursors_are_drawn() -> None:
         frame = await d.refresh()
         vf = view_frame(frame, v.id)
         first, second = line_at(vf, 0), line_at(vf, 1)
-        assert [style_at(frame, first, c) for c in range(4)] == [DEFAULT, REVERSED, REVERSED, DEFAULT]
+        assert [style_at(frame, first, c) for c in range(4)] == [DEFAULT, SELECTED, SELECTED, DEFAULT]
         assert style_at(frame, second, 1) == ResolvedStyle(FG, "#123456")
         assert frame.cursor is not None
         assert (frame.cursor.row, frame.cursor.col) == (vf.area.top, 3)
@@ -260,10 +267,13 @@ async def test_unsafe_markers_stand_out_wherever_they_are_drawn() -> None:
         v.select(SelectionSet((Selection(P(0, 0), P(0, 3)),)))
         frame = await d.refresh()
         ml = view_frame(frame, v.id).mode_line
-        assert ml is not None and [(r.text, frame.styles[r.style]) for r in ml] == [("ml", REVERSED), ("^[", DEFAULT)]
+        assert ml is not None and [(r.text, frame.styles[r.style]) for r in ml] == [
+            ("ml", SURFACE),
+            ("^[", ResolvedStyle(SURFACE.bg, FG)),
+        ]  # unsafe reverses over the mode line
         line = line_at(view_frame(frame, v.id), 0)
-        assert style_at(frame, line, 0) == REVERSED  # selected
-        assert style_at(frame, line, 1) == DEFAULT  # selected and unsafe: not hidden by the selection
+        assert style_at(frame, line, 0) == SELECTED
+        assert style_at(frame, line, 1) == ResolvedStyle(SELECTED.bg, FG)  # selected and unsafe: not hidden
         api.values.set(cs.FACE_UNSAFE, Style(fg=FG, bg=FG))  # a face that would hide the marker
         frame = await d.refresh()
         unsafe = style_at(frame, line_at(view_frame(frame, v.id), 0), 1)
@@ -281,7 +291,9 @@ async def test_virtual_text_inline_and_at_end_of_line() -> None:
             [VirtualText(P(0, 1), (StyledRun("L"),)), VirtualText(P(0, 0), (StyledRun("E"),), Placement.END_OF_LINE)],
             version=b.version,
         )
-        api.decoration_layer(b, "hi", priority=2).replace([VirtualText(P(0, 1), (StyledRun("H\x1b"),))], version=b.version)
+        api.decoration_layer(b, "hi", priority=2).replace(
+            [VirtualText(P(0, 1), (StyledRun("H\x1b"),))], version=b.version
+        )
         v.select(SelectionSet.cursor(P(0, 1)))
         frame = await d.refresh()
         assert text(line_at(view_frame(frame, v.id), 0)) == "aH^[LbE"
@@ -293,7 +305,8 @@ async def test_gutter_has_a_column_per_layer() -> None:
     async with client() as (api, d):
         v, b = await showing(api, d, "x\ny\nz")
         api.decoration_layer(b, "numbers", priority=1).replace(
-            [GutterMark(0, StyledRun("1")), GutterMark(1, StyledRun("10"))], version=b.version)
+            [GutterMark(0, StyledRun("1")), GutterMark(1, StyledRun("10"))], version=b.version
+        )
         api.decoration_layer(b, "changes", priority=2).replace([GutterMark(0, StyledRun("*"))], version=b.version)
         frame = await d.refresh()
         vf = view_frame(frame, v.id)
@@ -350,7 +363,7 @@ async def test_default_mode_line_names_the_buffer() -> None:
         frame = await d.refresh()
         ml = view_frame(frame, v.id).mode_line
         assert ml is not None and "".join(r.text for r in ml).strip() == "t  (Text)"
-        assert frame.styles[ml[0].style] == REVERSED  # the active View's mode-line face
+        assert frame.styles[ml[0].style] == SURFACE  # the active View's mode-line face
 
 
 @async_test
@@ -362,7 +375,7 @@ async def test_mode_line_setting_draws_the_mode_line_without_the_owner_label_fac
         frame = await d.refresh()
         ml = view_frame(frame, view(api).id).mode_line
         assert ml is not None and "".join(r.text for r in ml) == "custom ^["
-        assert frame.styles[ml[0].style] == REVERSED  # mode-line, not owner-label
+        assert frame.styles[ml[0].style] == SURFACE  # mode-line, not owner-label
 
 
 @async_test
@@ -397,7 +410,10 @@ def d_layout(api):  # type: ignore[no-untyped-def]
 
 @async_test
 async def test_tabbed_container_draws_a_tab_row() -> None:
-    async with client(lambda api: api.values.set(cs.VIEW_TITLE, lambda v: (StyledRun(v.buffer.name.upper()),))) as (api, d):
+    async with client(lambda api: api.values.set(cs.VIEW_TITLE, lambda v: (StyledRun(v.buffer.name.upper()),))) as (
+        api,
+        d,
+    ):
         v = view(api)
         b1 = api.buffers.create("one")
         b2 = api.buffers.create("two")
@@ -411,7 +427,7 @@ async def test_tabbed_container_draws_a_tab_row() -> None:
         assert len(tab_row) == 1
         runs = tab_row[0].runs
         assert "".join(r.text for r in runs) == " ONE  TWO "
-        assert frame.styles[runs[0].style] == REVERSED and frame.styles[runs[-1].style] == DEFAULT
+        assert frame.styles[runs[0].style] == SURFACE and frame.styles[runs[-1].style] == MUTED
         assert view_frame(frame, v.id).area.top == 1
 
 
@@ -424,8 +440,9 @@ async def test_side_by_side_views_are_separated() -> None:
         a, b = view_frame(frame, v.id).area, view_frame(frame, other.id).area
         assert a.left + a.width + 1 == b.left and a.width + b.width + 1 == 80
         seps = [bar for bar in frame.bars if bar.area.left == a.left + a.width]
-        assert len(seps) == a.height and all(bar_runs == "│" for bar_runs in
-                                              ["".join(r.text for r in s.runs) for s in seps])
+        assert len(seps) == a.height and all(
+            bar_runs == "│" for bar_runs in ["".join(r.text for r in s.runs) for s in seps]
+        )
         assert v.width == a.width
 
 

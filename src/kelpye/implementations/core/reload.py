@@ -257,6 +257,8 @@ class InitReport:
     """Agent Sessions attached through the Reload; what they created survives it."""
     unknown_permissions: tuple[str, ...] = ()
     """Exact ``agent.permissions`` keys that name no registered Command or Agent Tool (a typo, or a Plugin not enabled)."""
+    warnings: tuple[tuple[str, str], ...] = ()
+    """``PluginApi.warn`` messages during the load: (Plugin, message)."""
 
     @property
     def ok(self) -> bool:
@@ -283,6 +285,7 @@ class InitReport:
         section("Not reloaded (compiled extension modules):", self.not_reloaded)
         section("Kept, with what they created (Agent Sessions):", self.sessions)
         section("agent.permissions keys that name no Command or Agent Tool:", self.unknown_permissions)
+        section("Plugin warnings:", (f"{plugin}: {message}" for plugin, message in self.warnings))
         lines.append("")
         lines.append("Close with q or C-g.")
         return "\n".join(lines) + "\n"

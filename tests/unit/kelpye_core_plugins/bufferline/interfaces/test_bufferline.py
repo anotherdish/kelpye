@@ -842,5 +842,5 @@ async def test_system_init_lets_agents_navigate_but_asks_before_closing() -> Non
             assert decide(name) == "allow", name
         for name in (CLOSE_OTHERS, CLOSE_LEFT, CLOSE_RIGHT, CLOSE_CLICK):
             assert decide(name) == "prompt", name
-        assert api.settings.get(AGENT_PERMISSIONS).get("*") == "prompt"
+        assert "*" not in api.settings.get(AGENT_PERMISSIONS)  # unlisted is prompt
 

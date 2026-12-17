@@ -11,7 +11,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from kelpye.interfaces.text.buffer import Buffer
-from kelpye.interfaces.ui.style import Style, StyledRun
+from kelpye.interfaces.ui.style import HEX_COLOUR, PALETTE_KEY, PaletteKey, Style, StyledRun
 from kelpye.interfaces.ui.keymap import KeyState, parse_keys
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.config.settings import Setting
@@ -37,11 +37,12 @@ set, so positions are only computed for what is kept."""
 
 def face(name: str, default: Style, doc: str = "") -> Setting[Style]:
     """Declare the face ``name`` as the Setting ``"face.<name>"``. Config
-    files give it as a table, e.g. ``{fg = "#ff8800", bold = true}``;
-    unknown keys and bad colours are rejected. Read per View, so a View,
+    files give it as a table, e.g. ``{fg = "#ff8800", bold = true}`` or
+    ``{fg = "orange"}`` for a palette key (``style_from_config``); unknown
+    keys and bad colours are rejected. Read per View, so a View,
     Buffer, directory or Buffer Type can restyle it.
     """
-    return Setting(f"face.{name}", Style, default, doc, read_at="view", validate=_style_from_config)
+    return Setting(f"face.{name}", Style, default, doc, read_at="view", validate=style_from_config)
 
 
 def _one_of(value: Any, allowed: tuple[str, ...]) -> Any:
@@ -91,7 +92,12 @@ def _window_size(value: Any) -> tuple[int, int]:
     return _int_in(value[0], 20, MAX_COLS), _int_in(value[1], 5, MAX_ROWS)
 
 
-def _style_from_config(value: Any) -> Style:
+def style_from_config(value: Any) -> Style:
+    """A ``Style`` from a config table such as ``{fg = "blue", bold = true}``
+    (or a ``Style``, returned as is). Colours are ``"#rrggbb"`` or palette
+    keys; unknown keys, bad colours and bad flags raise ValueError. Every
+    face's validator, and themes' ``[faces.<face>]`` tables, use it.
+    """
     if isinstance(value, Style):
         return value
     if not isinstance(value, dict):
@@ -105,47 +111,152 @@ def _style_from_config(value: Any) -> Style:
         raise ValueError(str(e)) from None
 
 
+def _hex_style(value: Any) -> Style:
+    """``style_from_config``, hex colours only: the core-only faces never
+    follow the palette, so no palette can hide them."""
+    style = style_from_config(value)
+    for colour in (style.fg, style.bg):
+        if colour is not None and not HEX_COLOUR.match(colour):
+            raise ValueError(f"this face takes only #rrggbb colours, not {colour!r:.40}")
+    return style
+
+
+# --- the palette ----------------------------------------------------------------------------------
+
+CORE_PALETTE_KEYS: tuple[PaletteKey, ...] = (
+    "base-0", "base-1", "base-2", "base-3", "base-4", "base-5", "base-6", "base-7",
+    "red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta",
+)
+"""The keys the core's faces are built on, and every theme defines. ``base-0``
+to ``base-7`` run from the background to the strongest foreground: ``base-0``
+is the background, ``base-1`` raised surfaces, ``base-2`` highlights and
+borders, ``base-3`` muted text, ``base-5`` the foreground. A light theme
+runs them light to dark. Plugins and themes may add keys of their own."""
+
+MAX_PALETTE_KEYS = 64
+"""The most keys one owner's ``ui.palette`` value may hold."""
+
+DEFAULT_PALETTE: Mapping[PaletteKey, str] = MappingProxyType({
+    "base-0": "#1e1e1e", "base-1": "#252526", "base-2": "#3c3c3c", "base-3": "#808080",
+    "base-4": "#a0a0a0", "base-5": "#d4d4d4", "base-6": "#e8e8e8", "base-7": "#ffffff",
+    "red": "#f44747", "orange": "#ce9178", "yellow": "#dcdcaa", "green": "#6a9955",
+    "cyan": "#4ec9b0", "blue": "#569cd6", "purple": "#c586c0", "magenta": "#d670d6",
+})
+"""The core's built-in palette: today's dark look. The core-only faces are
+checked against it, never against the live palette (ui/chrome.py)."""
+
+
+def _palette(value: Any) -> Mapping[PaletteKey, str]:
+    if not isinstance(value, Mapping) or len(value) > MAX_PALETTE_KEYS:
+        raise ValueError(f"expected a table of at most {MAX_PALETTE_KEYS} {{key = \"#rrggbb\"}} entries")
+    for key, colour in value.items():
+        if not isinstance(key, str) or not PALETTE_KEY.match(key):
+            raise ValueError(f"not a palette key: {key!r:.40}")
+        if not isinstance(colour, str) or not HEX_COLOUR.match(colour):
+            raise ValueError(f"palette key {key} must be #rrggbb, not {colour!r:.40}")
+    return MappingProxyType(dict(value))
+
+
+PALETTE: Setting[Mapping[PaletteKey, str]] = Setting(
+    "ui.palette", Mapping, DEFAULT_PALETTE,
+    "Named colours, {key = \"#rrggbb\"}, that faces refer to by key (ui/style.py). Merged key by key, so "
+    "setting one key keeps the rest; a theme sets the whole palette in the configured Layer, and your own "
+    "keys win over it. Read per View, like faces: a face's keys are looked up at the face's own Scope path.",
+    read_at="view", merge=True, validate=_palette,
+)
+# Like faces, the palette follows the default Workspace Policy: an untrusted
+# Workspace can't recolour text.
+
+
+# --- faces --------------------------------------------------------------------------------------------
 # Faces follow the default policy: an untrusted Workspace can't restyle
-# text, e.g. to hide code by making it the background colour.
+# text, e.g. to hide code by making it the background colour. The core's
+# faces name palette keys, so a theme restyles them all through the palette;
+# a theme's own [faces] tables override single faces.
+
 FACE_DEFAULT = face(
     "default",
-    Style(fg="#d4d4d4", bg="#1e1e1e"),
-    "The base face of Views in the Container tree and the Echo Area. It must set both colours.",
+    Style(fg="base-5", bg="base-0"),
+    "The base face of Views in the Container tree and the Echo Area. Where its fg or bg is unset or names a "
+    "key the palette lacks, the built-in palette's base-5 (fg) or base-0 (bg) is used.",
 )
-FACE_SELECTION = face("selection", Style(reverse=True), "Non-empty Selections.")
+
+# Roles: what a Plugin's faces inherit, so a theme styles every Plugin at once.
+FACE_MUTED = face("muted", Style(fg="base-3"), "Secondary text: hints, inactive labels, line numbers.")
+FACE_ACCENT = face("accent", Style(fg="blue"), "What draws the eye: the focused or chosen thing.")
+FACE_SURFACE = face("surface", Style(bg="base-1"), "Raised areas: floats, mode lines, active tabs.")
+FACE_HIGHLIGHT = face("highlight", Style(bg="base-2"), "A highlighted line or item, such as the selected candidate.")
+FACE_SELECTION = face("selection", Style(bg="base-2"), "Non-empty Selections.")
+FACE_BORDER = face("border", Style(fg="base-2"), "Lines and Outlines between things.")
+FACE_MATCH = face("match", Style(inherit=("accent",), bold=True), "The matched characters of a search or a candidate.")
+FACE_ERROR = face("error", Style(fg="red"), "Errors and removed text.")
+FACE_WARNING = face("warning", Style(fg="yellow"), "Warnings and conflicts.")
+FACE_SUCCESS = face("success", Style(fg="green"), "Success and added text.")
+FACE_INFO = face("info", Style(fg="cyan"), "Notes and hints.")
+
+# Syntax roots: what highlighters style tokens with, directly or through
+# their own faces that inherit these.
+FACE_COMMENT = face("comment", Style(fg="base-3", italic=True), "Comments.")
+FACE_KEYWORD = face("keyword", Style(fg="purple"), "Keywords.")
+FACE_STRING = face("string", Style(fg="green"), "String and character literals.")
+FACE_NUMBER = face("number", Style(fg="orange"), "Numeric literals.")
+FACE_CONSTANT = face("constant", Style(fg="orange"), "Named constants, such as True or None.")
+FACE_FUNCTION = face("function", Style(fg="blue"), "Function and method names.")
+FACE_TYPE = face("type", Style(fg="yellow"), "Type and class names.")
+FACE_PROPERTY = face("property", Style(fg="cyan"), "Fields, attributes of objects and keys.")
+FACE_MODULE = face("module", Style(fg="cyan"), "Module and namespace names.")
+FACE_ATTRIBUTE = face("attribute", Style(fg="orange"), "Decorators and annotations.")
+FACE_TAG = face("tag", Style(fg="red"), "Markup tags.")
+FACE_VARIABLE = face("variable", Style(), "Variable names.")
+FACE_OPERATOR = face("operator", Style(), "Operators.")
+FACE_PUNCTUATION = face("punctuation", Style(), "Brackets, commas and other punctuation.")
+FACE_MARKUP = face("markup", Style(inherit=("accent",)), "Prose markup, such as Markdown's.")
+FACE_MARKUP_HEADING = face("markup-heading", Style(inherit=("markup",), bold=True), "Headings.")
+FACE_MARKUP_LINK = face("markup-link", Style(inherit=("markup",), underline=True), "Links and their labels and URLs.")
+FACE_MARKUP_RAW = face("markup-raw", Style(inherit=("string",)), "Inline code and code blocks.")
+FACE_MARKUP_ITALIC = face("markup-italic", Style(italic=True), "Emphasised text.")
+FACE_MARKUP_STRONG = face("markup-strong", Style(bold=True), "Strongly emphasised text.")
+FACE_DIFF = face("diff", Style(), "Diff lines.")
+FACE_DIFF_PLUS = face("diff-plus", Style(inherit=("diff",), fg="green"), "Added lines.")
+FACE_DIFF_MINUS = face("diff-minus", Style(inherit=("diff",), fg="red"), "Removed lines.")
+
 FACE_CURSOR_SECONDARY = face(
     "cursor-secondary", Style(reverse=True), "Cursors other than the primary cursor."
 )
-FACE_MODE_LINE = face("mode-line", Style(reverse=True), "The active View's mode line.")
-FACE_MODE_LINE_INACTIVE = face("mode-line-inactive", Style(), "Other Views' mode lines.")
-FACE_SEPARATOR = face("separator", Style(), "Lines between Views.")
-FACE_TAB = face("tab", Style(), "Tabs and title rows of Views that aren't focused in their Container.")
-FACE_TAB_ACTIVE = face("tab-active", Style(reverse=True), "The focused child's tab or title row.")
-FACE_FLOAT = face("float", Style(reverse=True), "The default base face of Floating Views.")
+FACE_MODE_LINE = face("mode-line", Style(inherit=("surface",)), "The active View's mode line.")
+FACE_MODE_LINE_INACTIVE = face(
+    "mode-line-inactive", Style(inherit=("surface", "muted")), "Other Views' mode lines."
+)
+FACE_SEPARATOR = face("separator", Style(inherit=("border",)), "Lines between Views.")
+FACE_TAB = face("tab", Style(inherit=("muted",)), "Tabs and title rows of Views that aren't focused in their Container.")
+FACE_TAB_ACTIVE = face("tab-active", Style(inherit=("surface",)), "The focused child's tab or title row.")
+FACE_FLOAT = face("float", Style(inherit=("surface",)), "The default base face of Floating Views.")
 FACE_OWNER_LABEL: Setting[Style] = Setting(
     "face.owner-label",
     Style,
     Style(reverse=True, bold=True),
     "The Owner Label the core draws on the Views, Embeds, messages and prompts of a sub-owner such as an Agent Session. "
-    "The core ignores this face anywhere a Plugin or config asks for it.",
+    "The core ignores this face anywhere a Plugin or config asks for it. It takes only #rrggbb colours and is "
+    "drawn over the built-in face.default and palette, never the live ones, so no theme can hide it.",
     read_at="global",
-    validate=_style_from_config,
+    validate=_hex_style,
 )
 FACE_UNSAFE = face("unsafe", Style(reverse=True), "Characters shown in caret or <U+...> notation.")
 
 # View chrome (ui/chrome.py): an Outline's colour is its face's resolved fg.
-FACE_VIEW_BORDER = face("view-border", Style(fg="#3c3c3c"), "Outlines of Views that aren't active.")
+FACE_VIEW_BORDER = face("view-border", Style(inherit=("border",)), "Outlines of Views that aren't active.")
 FACE_VIEW_BORDER_ACTIVE = face(
-    "view-border-active", Style(inherit=("view-border",), fg="#569cd6"), "The active View's Outline."
+    "view-border-active", Style(inherit=("view-border", "accent")), "The active View's Outline."
 )
 FACE_VIEW_BORDER_AGENT: Setting[Style] = Setting(
     "face.view-border-agent",
     Style,
     Style(fg="#d7ba7d"),
     "The Outline of a View with a sub-owner such as an Agent Session, focused or not (ui/chrome.py: the "
-    "agent floor). Only its GLOBAL value counts.",
+    "agent floor). Only its GLOBAL value counts, and it takes only #rrggbb colours, so no palette or "
+    "theme changes it.",
     read_at="global",
-    validate=_style_from_config,
+    validate=_hex_style,
 )
 
 
@@ -189,9 +300,12 @@ VIEW_CHROME: Setting[bool] = Setting(
     read_at="view", workspace="always",
 )
 
-# The 16 ANSI colours of Terminal Embeds (ui/embed.py), xterm's by default.
-_ANSI = ("#000000", "#cd0000", "#00cd00", "#cdcd00", "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5",
-         "#7f7f7f", "#ff0000", "#00ff00", "#ffff00", "#5c5cff", "#ff00ff", "#00ffff", "#ffffff")
+# The 16 ANSI colours of Terminal Embeds (ui/embed.py), from the palette, so a
+# theme recolours terminals too.
+_ANSI: tuple[PaletteKey, ...] = (
+    "base-0", "red", "green", "yellow", "blue", "magenta", "cyan", "base-5",
+    "base-3", "red", "green", "yellow", "blue", "magenta", "cyan", "base-7",
+)
 FACE_TERMINAL_ANSI: tuple[Setting[Style], ...] = tuple(
     face(f"terminal.ansi-{n}", Style(fg=c), f"ANSI colour {n} in terminals: its fg is used for that colour as fg or bg.")
     for n, c in enumerate(_ANSI)
@@ -203,10 +317,10 @@ CURSOR_SHAPE: Setting[CursorShapeName] = Setting(
     validate=lambda v: _one_of(v, ("block", "bar", "underline", "block-within")),
 )
 
-CURSOR_SHAPE_BY_STATE: Setting[dict[str, CursorShapeName]] = Setting(
+CURSOR_SHAPE_BY_STATE: Setting[Mapping[str, CursorShapeName]] = Setting(
     "ui.cursor_shape_by_state", dict, {},
     "The primary cursor's shape for each View Key State, e.g. {insert = 'bar'}; other states use ui.cursor_shape.",
-    read_at="view", workspace="always", validate=_shapes_by_state,
+    read_at="view", workspace="always", validate=_shapes_by_state, merge=True,
 )
 
 TAB_WIDTH: Setting[int] = Setting(
@@ -260,9 +374,9 @@ def _command_names(value: Any) -> frozenset[str]:
 COMMANDS_DISABLED: Setting[frozenset[str]] = Setting(
     "commands.disabled", frozenset, frozenset(),
     "Commands unavailable here (runtime/command.py Commands.unavailable): hidden from M-x, which-key and agents, "
-    "and refused when run. Merged: the union of every Scope's winning value along the path (the user's beats a "
-    "Plugin's at one Scope), so setting it at a Scope adds to what outer Scopes disable, and the user can "
-    "re-enable at a Scope what a Plugin disabled there.",
+    "and refused when run. Merged: the union of every value in the stack, every Scope and Layer, so each owner "
+    "adds Commands; api.values.remove re-enables one for everything below it in the stack. Config files only add, "
+    "so a Workspace can't re-enable a Command.",
     read_at="view", validate=_command_names, merge=True,
 )
 INDENT_FUNCTION: Setting[IndentFunction | None] = Setting(
@@ -323,11 +437,13 @@ def _permission_rules(value: Any) -> Mapping[str, Policy]:
 
 
 AGENT_PERMISSIONS: Setting[Mapping[str, Policy]] = Setting(
-    "agent.permissions", Mapping, MappingProxyType({"*": "prompt"}),
+    "agent.permissions", Mapping, MappingProxyType({}),
     "What Agent Sessions may do (runtime/agent_permissions.py): Permission names, or prefixes ending in *, mapped to "
     '"allow", "prompt" or "deny"; an exact name beats any prefix, the longest prefix wins, and an unmatched '
-    "Permission is prompt. Set it with api.values.update in init.py to change single entries.",
-    read_at="global", user_only=True, validate=_permission_rules,
+    "Permission is prompt. To lock agents down, api.values.clear then api.values.update with your own rules: a "
+    'plain {"*": "deny"} does not override the exact allows below it. Entries merge across system-init.py and '
+    "init.py: api.values.update adds or replaces single entries, api.values.remove drops one.",
+    read_at="global", user_only=True, validate=_permission_rules, merge=True,
 )
 
 FONT_FAMILY: Setting[str] = Setting(

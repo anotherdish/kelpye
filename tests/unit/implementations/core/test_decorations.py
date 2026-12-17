@@ -80,8 +80,17 @@ async def test_dropping_rules() -> None:
         b = api.buffers.create("b", text="aaaa\nbbbb\ncccc\ndddd\neeee")
         layer = api.decoration_layer(b, "l")
         span = Span(R(0, 1, 0, 3), "x")
-        layer.replace([span, VirtualText(P(1, 2), ()), VirtualText(P(1, 0), ()),
-                       GutterMark(2, MARK), GutterMark(3, MARK), GutterMark(4, MARK)], version=b.version)
+        layer.replace(
+            [
+                span,
+                VirtualText(P(1, 2), ()),
+                VirtualText(P(1, 0), ()),
+                GutterMark(2, MARK),
+                GutterMark(3, MARK),
+                GutterMark(4, MARK),
+            ],
+            version=b.version,
+        )
         put(b, P(0, 1), P(0, 3), "")  # the Span's text is deleted
         put(b, P(1, 1), P(1, 3), "")  # spans the first VirtualText; the second is at the start
         put(b, P(2, 0), P(3, 0), "")  # line 2 killed

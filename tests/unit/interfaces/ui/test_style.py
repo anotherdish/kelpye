@@ -1,18 +1,34 @@
-"""Style validation (kelpye.interfaces.ui.style)."""
+"""Style validation (kelpye.interfaces.ui.style): colours are hex or palette keys."""
 
 import pytest
 
-from kelpye.interfaces.ui.style import Style
+from kelpye.interfaces.ui.style import HEX_COLOUR, PALETTE_KEY, Style
 
 
 def test_accepts_hex_any_case() -> None:
     Style(fg="#abcdef", bg="#ABCDEF")
 
 
-@pytest.mark.parametrize("colour", ["#fff", "red", "#ggg000", "#abcdef\n", "abcdef"])
-def test_rejects_bad_colour(colour: str) -> None:
+@pytest.mark.parametrize("key", ["red", "base-0", "abcdef", "a", "x" * 32, "a1-b2", "a-" * 15 + "ab"])
+def test_accepts_palette_keys(key: str) -> None:
+    assert Style(fg=key, bg=key).fg == key
+
+
+@pytest.mark.parametrize(
+    "colour",
+    ["#fff", "#ggg000", "#abcdef\n", "Red", "-red", "0red", "red_1", "x" * 33, "", "base 0", "#red", 1,
+     "red-", "a--b", "base-0\n"],
+)
+def test_rejects_what_is_neither_hex_nor_a_palette_key(colour: object) -> None:
     with pytest.raises(ValueError):
-        Style(fg=colour)
+        Style(fg=colour)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        Style(bg=colour)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("value", ["#abcdef", "#ABCDEF", "#000000"])
+def test_a_palette_key_never_looks_like_a_hex_colour(value: str) -> None:
+    assert HEX_COLOUR.match(value) and not PALETTE_KEY.match(value)
 
 
 @pytest.mark.parametrize("flag", [1, "yes", 0])

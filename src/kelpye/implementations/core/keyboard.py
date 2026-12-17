@@ -134,7 +134,7 @@ class TransientImpl:
             log.exception("on_end of a Transient Keymap of %s failed", self._owner.name)
 
     def bound(self, command: str, args: tuple[tuple[str, ArgValue], ...] = ()) -> Bound:
-        return bound_to(self._keyboard.core.commands.get, command, args, owner=self._owner.name, layer="transient")
+        return bound_to(self._keyboard.core.commands.get, command, args, owner=self._owner.name, via="transient")
 
     def bound_at(self, chord: KeyChord | None) -> Bound | None:
         """What this Transient Keymap's explicit binding for ``chord`` runs."""
@@ -469,7 +469,7 @@ class KeyboardImpl:
                 layer = "fallback"
         if isinstance(r, Bound):
             if layer != "fallback":
-                layer = "state" if r.state is not None else r.layer
+                layer = "state" if r.state is not None else r.via
             self._run(r, view=view, key=key, keys=seq, text=text, mouse=None, who=who)
             return layer, "run", r, len(seq)
         if isinstance(r, Prefix):

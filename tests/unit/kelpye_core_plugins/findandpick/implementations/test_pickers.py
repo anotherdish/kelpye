@@ -130,7 +130,7 @@ async def test_commands_keymaps_and_settings_show_provenance(tmp_path: Path) -> 
         assert "Defined at " in doc.text and "editing/implementations/commands.py:434" in doc.text
         keys = {e.value[0]: e for e in await found(make(KeymapsPicker), ctx)}
         assert keys["SPC f F"].value[1] == "find-file"
-        assert "user" in keys["SPC f F"].detail and "system-init.py" in keys["SPC f F"].detail
+        assert "system" in keys["SPC f F"].detail and "system-init.py" in keys["SPC f F"].detail
         settings = {e.value: e for e in await found(make(SettingsPicker), ctx)}
         assert settings["findandpick.layout"].detail.startswith("'horizontal'")
         text = make(SettingsPicker).preview(settings["findandpick.layout"], ctx)
@@ -193,7 +193,7 @@ async def test_agent_permissions_lists_policy_and_holders_and_revokes_but_not_fo
         entries = {e.value: e for e in await found(picker, ctx)}
         assert {"agent-attach", "agent-python-eval", "save-buffer", "insert-text"} <= set(entries)
         assert entries["insert-text"].detail.startswith("allow by 'insert-text'")
-        assert entries["save-buffer"].detail.startswith("prompt by '*'")
+        assert entries["save-buffer"].detail.startswith("prompt (no agent.permissions key matches)")
         api.grant(owner, "agent-python-eval")
         entries = {e.value: e for e in await found(picker, ctx)}
         assert f"held by {channel.label}" in entries["agent-python-eval"].detail

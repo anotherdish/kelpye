@@ -21,8 +21,8 @@ mouse keys and committed text all go through its ``Keyboard``, in this order:
 6. The Scope chain of the active View in its Key State (``KeyResolver``);
    an unbound key falls back through ``KEY_FALLBACKS`` and is otherwise
    reported. A Key State's Keymap whose default takes every key
-   (``set_default(..., keys="all")``) decides every chord, so nothing in a
-   later layer is reached: how a terminal sends keys to its program.
+   (``set_default(..., keys="all")``) decides every chord, so nothing at a
+   later stack position is reached: how a terminal sends keys to its program.
 
 A command started from input runs as its own task with the input's actor as
 its source, takes the Pending Arguments for its View, and the queue waits
@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from enum import IntFlag
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from kelpye.interfaces.config.scope import At, ScopeRef
+from kelpye.interfaces.config.scope import At, Layer, ScopeRef
 from kelpye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
@@ -378,10 +378,10 @@ def key_sequence(keys: str | KeyChord | KeySequence) -> KeySequence:
 
 
 class Keymap(Protocol):
-    """One Plugin's or Extension's bindings at one Scope, optionally for one
-    Key State. Removed with its owner.
+    """One owner's bindings at one Scope, optionally for one Key State, in
+    the owner's ``Layer``. Removed with its owner.
 
-    Keymaps are Configuration: ``bind``, ``unbind`` and
+    Keymaps are Configuration: ``bind``, ``unbind``, ``hide`` and
     ``set_default`` raise ``ConfigurationRefused`` when the actor is an
     Agent Session or acts for one.
     """
@@ -407,7 +407,24 @@ class Keymap(Protocol):
         ...
 
     def unbind(self, keys: str | KeySequence) -> None:
-        """Remove the binding or prefix name at ``keys``, if any."""
+        """Remove this Keymap's binding, prefix name or tombstone at
+        ``keys``, if any. Another owner's binding stays; ``hide`` it.
+        """
+        ...
+
+    def hide(self, *keys: str | KeySequence) -> None:
+        """Write a tombstone at each of ``keys``, all or none: each sequence
+        resolves Unbound wherever this Keymap's stack position is reached before
+        whatever binds, prefixes or defaults it, so it hides every binding
+        below it in the stack (see ``KeyResolver.resolve``), other owners'
+        and the core's included. Hiding a prefix hides every binding under
+        it. A tombstone replaces this Keymap's binding at the same keys, and
+        a later ``bind`` there replaces the tombstone.
+
+        Raises ValueError, before hiding anything, for keys that ``bind``
+        would refuse in this Keymap: a proper prefix already bound, or
+        keys that are a proper prefix of one of its bindings.
+        """
         ...
 
     def set_default(self, command: str | Callable[..., object] | None, *, keys: DefaultKeys = "text") -> None:
@@ -431,7 +448,9 @@ class Keymap(Protocol):
 type DefaultKeys = Literal["text", "all"]
 
 
-type BindingLayer = Literal["transient", "keymap", "default"]
+type BindingVia = Literal["transient", "keymap", "default"]
+"""How a key reached its command: a Transient Keymap, a Keymap's explicit
+binding, or a Keymap's default (``Keymap.set_default``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -442,6 +461,10 @@ class Bound:
     command registered under ``command`` when the key was resolved: None
     and ``""`` when there is none. Displays show the label, else the doc,
     else the command name, then ``args``.
+
+    ``layer`` is the Keymap owner's ``Layer``, None for a Transient Keymap.
+    ``file`` and ``line`` say where the user's config code bound it, as
+    ``Provenance`` does.
     """
 
     command: str
@@ -451,8 +474,26 @@ class Bound:
     owner: str = ""  # the owner of the Keymap or Transient Keymap
     scope: ScopeRef | None = None  # None for a Transient Keymap
     state: KeyState | None = None  # the Keymap's Key State, None if stateless
-    layer: BindingLayer = "keymap"
-    file: str | None = None  # the user config file that bound it: "system-init.py" or "init.py"
+    via: BindingVia = "keymap"
+    file: str | None = None
+    layer: Layer | None = None
+    line: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Hidden:
+    """A tombstone (``Keymap.hide``), in ``KeyResolver.bindings`` (every
+    binding listed after it is hidden by it) and ``KeymapInfo.hidden``.
+    ``keys`` is the sequence it was written at, which may be a proper
+    prefix of the one looked up."""
+
+    keys: KeySequence
+    owner: str
+    scope: ScopeRef
+    state: KeyState | None
+    layer: Layer
+    file: str | None = None
+    line: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -473,7 +514,7 @@ class KeyChoice:
     """One next chord after a prefix, as it would resolve now. ``bound`` is
     None for a prefix of longer bindings, ``under`` then being how many
     bindings are under it and ``label`` its ``KeyPrefix`` name: the newest
-    in the layer that decides it, if any. A bound chord's label is
+    at the stack position that decides it, if any. A bound chord's label is
     ``bound.label``, its command's.
     """
 
@@ -487,7 +528,8 @@ class KeyChoice:
 class KeymapInfo:
     """One owner's Keymap at one Scope, as bound: what ``describe-*``
     commands list. ``file`` names the user config file of each binding,
-    as ``Bound.file`` does."""
+    as ``Bound.file`` does. ``hidden`` holds its tombstones
+    (``Keymap.hide``)."""
 
     owner: str
     state: KeyState | None
@@ -495,39 +537,45 @@ class KeymapInfo:
     prefixes: tuple[KeyPrefix, ...]
     default: str | None
     default_keys: DefaultKeys = "text"
+    hidden: tuple[Hidden, ...] = ()
 
 
 class KeyResolver(Protocol):
     """Keymap lookup. ``at`` (see ``At``) is what keys are looked up for,
-    usually a View; its Scope path gives the layers, and None means GLOBAL
+    usually a View; its Scope path gives the stack, and None means GLOBAL
     alone. ``state`` is passed separately (None: stateless
     Keymaps only), so a caller can ask about a Key State the View isn't in.
+
+    Lookups walk the stack (see ``Layer``) one *stack position* at a time.
+    A stack position is one Scope on the path and one Layer at it, holding
+    that Layer's Keymaps for ``state`` (when set), then its stateless ones.
+    Positions go Scope by Scope, innermost first, and within a Scope Layer
+    by Layer, highest first. So a narrower Scope beats a higher Layer, a
+    higher Layer beats Key State (the user's stateless binding beats a
+    Plugin's state Keymap at the same Scope, and so applies in every Key
+    State), and Key State decides only within one Layer.
+
+    Within a stack position, Keymaps are in Plugin rank (``Layer``): the Plugin
+    enabled last first, a Plugin's sub-owners (``Registrar.child``,
+    Extension instances) before its own, the newest first. Rank is fixed,
+    never the order Keymaps happened to be made or bound. Within one
+    owner, a later ``bind`` replaces an earlier one.
     """
 
     def resolve(self, seq: KeySequence, at: At, state: KeyState | None = None) -> KeyResolution:
-        """Check layers from most specific to least: for each Scope on
-        ``at``'s path, its Keymaps for ``state`` (when ``state`` is set),
-        then its stateless Keymaps.
+        """Check stack positions in order (see the class docstring). Each DIRECTORY
+        and BUFFER_TYPE Scope on the path is its own Scope, innermost
+        directory first and a type's before its parent's, so a nearer
+        Scope overrides what it inherits.
 
-        Each DIRECTORY and BUFFER_TYPE Scope on the path is its own layer,
-        innermost directory first and a type's before its parent's, so a
-        nearer Scope overrides what it inherits.
-
-        In each layer, the first Keymap in owner order that has ``seq`` as
-        an exact binding or as a proper prefix of one decides it (Bound or
-        Prefix). Failing that, for a single chord, the first Keymap in
-        owner order with a default that takes it (any printable chord, or
-        any non-mouse chord for ``keys="all"``) gives
-        ``Bound(layer="default")``. The first layer that decides wins, so a
-        default taking every key shadows every later layer.
-
-        Owner order between Plugins is fixed, never the order Keymaps
-        happened to be made: the ``user`` Plugin's first, then each
-        Plugin's, the Plugin enabled last first, then the core's. Within
-        one Plugin, ``user`` included, its sub-owners' Keymaps
-        (``Registrar.child``, Extension instances) come before its own,
-        the newest first. Within one owner, a later ``bind`` replaces an
-        earlier one.
+        At each stack position, the first Keymap in rank that has ``seq`` as an
+        exact binding or as a proper prefix of one, or that has a tombstone
+        (``Keymap.hide``) at ``seq`` or at a proper prefix of it, decides
+        it (Bound, Prefix or Unbound). Failing that, for a single chord, the first
+        Keymap in rank with a default that takes it (any printable chord,
+        or any non-mouse chord for ``keys="all"``) gives
+        ``Bound(via="default")``. The first stack position that decides
+        wins, so a default taking every key shadows every later one.
 
         For a key, the core passes the active View and its Key State.
         For a mouse key it passes the View under the pointer, so a
@@ -536,19 +584,20 @@ class KeyResolver(Protocol):
         ...
 
     def default(self, at: At, state: KeyState | None = None) -> Bound | None:
-        """The default of the first layer, in the order above, that has one:
+        """The default at the first stack position, in the order above, that has one:
         what committed text runs.
         """
         ...
 
     def describe(self, prefix: KeySequence, at: At, state: KeyState | None = None) -> Sequence[KeyChoice]:
         """Every chord that can follow ``prefix`` and how the sequence
-        resolves, in layer order, leaving out what is shadowed (all a
-        later layer binds, after a default taking every key). It also
+        resolves, in stack order, leaving out what is shadowed or hidden
+        (all a later stack position binds, after a default taking every key
+        or a tombstone). It also
         leaves out chords bound to Commands unavailable at ``at``
         (``Commands.unavailable``) and prefixes with no available binding
         under them; ``KeyChoice.under`` counts available ones. ``resolve``
-        is unaffected: an unavailable binding still wins its layer and
+        is unaffected: an unavailable binding still wins its stack position and
         fails when run. Empty when ``prefix`` isn't itself a prefix here.
         Takes time in proportion to the bindings under ``prefix``, not to
         every binding.
@@ -561,19 +610,23 @@ class KeyResolver(Protocol):
 
     def keymaps(self, scope: ScopeRef | BufferType) -> Sequence[KeymapInfo]:
         """Every Keymap at the one Scope ``scope`` that binds, names or
-        defaults anything, for every Key State: stateless ones first, then
-        each state's by name, each group in owner order (see ``resolve``).
+        defaults or hides anything, for every Key State: stateless ones
+        first, then each state's by name, each group in stack order (Layer,
+        highest first, then rank; see the class docstring).
         For a Buffer Type that includes what waits for it to be registered
         (``Registrar.at``). Takes time in proportion to what it lists.
         """
         ...
 
-    def bindings(self, seq: KeySequence, at: At, state: KeyState | None = None) -> Sequence[Bound]:
-        """Every exact binding of ``seq`` along ``at``'s path, Transient Keymaps
-        left out, in the order ``resolve`` checks them. The first runs
-        unless ``resolve`` decides earlier, as a prefix or by a default;
-        the rest are shadowed. For describe-key and which-key to show what
-        a binding hides. Empty when nothing binds ``seq``.
+    def bindings(self, seq: KeySequence, at: At, state: KeyState | None = None) -> Sequence[Bound | Hidden]:
+        """Every exact binding of ``seq`` and every tombstone at ``seq`` or
+        a proper prefix of it along ``at``'s path, Transient Keymaps left
+        out, in the order ``resolve`` checks them: the stack, top first.
+        The first Bound runs unless ``resolve`` decides earlier, as a
+        prefix, by a default or by a Hidden; the rest are shadowed, and
+        everything after a Hidden is hidden. For describe-key and which-key
+        to show what a binding hides. Empty when nothing binds or hides
+        ``seq``.
         """
         ...
 

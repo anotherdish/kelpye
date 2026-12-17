@@ -78,8 +78,12 @@ def test_changed_files_compares_what_both_loads_read(tmp_path: Path) -> None:
 
 
 def test_matching_files_skips_extensions_and_fileless_modules() -> None:
-    modules = {"plug": module("plug"), "plug.a": module("plug.a", "/site/plug/a.py"),
-               "plug._f": module("plug._f", f"/site/plug/_f{EXTENSION_SUFFIXES[0]}"), "lib": module("lib", "/site/lib.py")}
+    modules = {
+        "plug": module("plug"),
+        "plug.a": module("plug.a", "/site/plug/a.py"),
+        "plug._f": module("plug._f", f"/site/plug/_f{EXTENSION_SUFFIXES[0]}"),
+        "lib": module("lib", "/site/lib.py"),
+    }
     assert matching_files(RULE, modules) == [Path("/site/plug/a.py")]
 
 
@@ -87,8 +91,12 @@ def test_fingerprints_report_changed_library_files_not_touched_ones(tmp_path: Pa
     lib, touched, plug = tmp_path / "lib.py", tmp_path / "touched.py", tmp_path / "plug.py"
     for p in (lib, touched, plug):
         p.write_text("x = 1\n")
-    modules = {"lib": module("lib", str(lib)), "touched": module("touched", str(touched)),
-               "plug": module("plug", str(plug)), "json": module("json", str(lib))}
+    modules = {
+        "lib": module("lib", str(lib)),
+        "touched": module("touched", str(touched)),
+        "plug": module("plug", str(plug)),
+        "json": module("json", str(lib)),
+    }
     prints = Fingerprints()
     prints.track(RULE, modules)
     assert prints.stale() == ()  # the first check takes each file's hash
@@ -113,15 +121,31 @@ def test_survivors_names_what_is_still_alive() -> None:
 
 def test_report_renders_every_section() -> None:
     report = InitReport(
-        "reload", "rolled back", plugins=("p",), asked_by="user:agent", approved_by="user",
-        changed=(Path("/c/init.py"),), error="Traceback\nValueError: x\n", leaks=("module m",),
-        restart=(Path("/site/lib.py"),), not_reloaded=("p._fast",),
+        "reload",
+        "rolled back",
+        plugins=("p",),
+        asked_by="user:agent",
+        approved_by="user",
+        changed=(Path("/c/init.py"),),
+        error="Traceback\nValueError: x\n",
+        leaks=("module m",),
+        restart=(Path("/site/lib.py"),),
+        not_reloaded=("p._fast",),
     )
     text = report.render()
     assert not report.ok
-    for part in ("kelpye reload: failed; rolled back", "Asked by user:agent, approved by user", "Plugins enabled: p",
-                 "/c/init.py", "ValueError: x", "run reload-config", "may be harmless", "module m",
-                 "/site/lib.py", "p._fast"):
+    for part in (
+        "kelpye reload: failed; rolled back",
+        "Asked by user:agent, approved by user",
+        "Plugins enabled: p",
+        "/c/init.py",
+        "ValueError: x",
+        "run reload-config",
+        "may be harmless",
+        "module m",
+        "/site/lib.py",
+        "p._fast",
+    ):
         assert part in text, part
     ok = InitReport("startup", "ok").render()
     assert "Error" not in ok and "Asked by" not in ok and "Plugins enabled: none" in ok

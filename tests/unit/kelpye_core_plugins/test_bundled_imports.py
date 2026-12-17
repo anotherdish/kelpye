@@ -1,7 +1,8 @@
 """Import boundaries between the core and its bundled Plugins.
 
 A bundled Plugin sees the core only through ``kelpye.interfaces``, like any
-third-party Plugin. It may import another bundled Plugin's package root (for
+third-party Plugin, and the native engines through ``kelpye._native``
+(typed in ``_native.pyi``). It may import another bundled Plugin's package root (for
 its Plugin class, to name it in ``requires``) or its ``interfaces``; never
 that Plugin's implementations. The core never imports the bundled Plugins,
 except ``system-init.py``, which enables them as kelpye's defaults.
@@ -32,7 +33,7 @@ def imported(path: Path) -> Iterator[str]:
 def plugin_may_import(own: str, name: str) -> bool:
     if not name.startswith(("kelpye.", "kelpye_core_plugins")):
         return True
-    if name.startswith("kelpye.interfaces") or name == "kelpye_core_plugins":
+    if name.startswith("kelpye.interfaces") or name in ("kelpye_core_plugins", "kelpye._native"):
         return True
     parts = name.split(".")
     if parts[0] != "kelpye_core_plugins":

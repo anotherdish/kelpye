@@ -16,7 +16,9 @@ from itertools import count
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from kelpye._native import RopeStorage
 from kelpye.implementations.core.edits import PendingGroup, current_edit_scope, edit_scope
+from kelpye.implementations.core.interfaces.storage import TextStorage
 from kelpye.implementations.core.owners import Owner, actor_name, running
 from kelpye.implementations.core.scopes import directories
 from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, ScopePath, ScopeRef
@@ -31,6 +33,7 @@ from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
 from kelpye.interfaces.text.undo import Batch, EditGroup
 
 if TYPE_CHECKING:
+    from kelpye._native import SharedText
     from kelpye.implementations.core.core import Core
 
 EDITS_KEPT = 1000
@@ -76,23 +79,33 @@ class MaskedStorage:
     """Storage for a secret prompt's input: the visible text is one ``*``
     per code point, and the plaintext is kept beside it on one line (a
     ``"\\n"`` becomes a space). Everything that reads the Buffer sees the mask.
+
+    The plaintext is a plain Python ``str``, never a ``TextStorage`` from
+    ``new_storage``, so a secret never enters native storage
+    (``kelpye._native.RopeStorage``) or reaches its Rust consumers. Only the
+    mask is made with ``new_storage``; it checks each batch, and as the
+    plaintext has the mask's single line, a column is a ``str`` index.
     """
 
-    def __init__(self, new_storage: Callable[..., Any], text: str = "") -> None:
-        plain = text.replace("\n", " ")
-        self._plain = new_storage(text=plain)
-        self._mask = new_storage(text="*" * len(plain))
+    def __init__(self, new_storage: Callable[..., TextStorage], text: str = "") -> None:
+        self._plain = text.replace("\n", " ")
+        self._mask = new_storage(text="*" * len(self._plain))
 
     def apply(self, batch: Batch) -> Batch:
-        plain = tuple(TextEdit(e.range, e.text.replace("\n", " ")) for e in batch)
-        self._plain.apply(plain)
-        return self._mask.apply(tuple(TextEdit(e.range, "*" * len(e.text)) for e in batch))  # type: ignore[no-any-return]
+        inverse = self._mask.apply(tuple(TextEdit(e.range, "*" * len(e.text)) for e in batch))
+        out, at = [], 0
+        for e in sorted(batch, key=lambda e: e.range.start):  # stable: same start keeps list order
+            start, end = e.range.start.col, e.range.end.col
+            out += [self._plain[at:start] if start > at else "", e.text.replace("\n", " ")]
+            at = max(at, end)
+        self._plain = "".join(out) + self._plain[at:]
+        return inverse
 
     def snapshot(self) -> Text:
-        return self._mask.snapshot()  # type: ignore[no-any-return]
+        return self._mask.snapshot()
 
     def plaintext(self) -> str:
-        return str(self._plain.snapshot())
+        return self._plain
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._mask, name)
@@ -153,7 +166,9 @@ class BufferImpl:
         self.untrack_owner: Callable[[], None] = lambda: None
         self.stop_watching: Callable[[], object] = lambda: None  # see ``Buffers.watch``
         self.saving = False
-        self._storage: Any = MaskedStorage(core.new_storage, text) if masked else core.new_storage(text=text)
+        self._storage: TextStorage | MaskedStorage = (
+            MaskedStorage(core.new_storage, text) if masked else core.new_storage(text=text)
+        )
         self._keep_history = history and not masked
         self._history: Any = core.new_history() if self._keep_history else None
         self._version = 0
@@ -215,13 +230,17 @@ class BufferImpl:
 
     @property
     def text(self) -> Text:
-        return self._storage.snapshot()  # type: ignore[no-any-return]
+        return self._storage.snapshot()
+
+    def shared_text(self) -> SharedText | None:
+        return self._storage.shared_text() if isinstance(self._storage, RopeStorage) else None
 
     def plaintext(self) -> str:
         """The real input of a masked Buffer."""
         if not self.masked:
             raise ValueError(f"{self.name_} isn't masked")
-        return self._storage.plaintext()  # type: ignore[no-any-return]
+        assert isinstance(self._storage, MaskedStorage)
+        return self._storage.plaintext()
 
     @property
     def version(self) -> int:
@@ -370,8 +389,9 @@ class BufferImpl:
                     if hold.last is None or hold.last is not self._history.current:
                         hold.step = next(_steps)  # something else came between: a new step
                     step = hold.step
-            node = self._history.commit(EditGroup(
-                tuple(group.batches), tuple(reversed(group.inverses)), group.selections_before, step))
+            node = self._history.commit(
+                EditGroup(tuple(group.batches), tuple(reversed(group.inverses)), group.selections_before, step)
+            )
             if step is not None:
                 assert hold is not None
                 hold.last = node

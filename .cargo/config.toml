@@ -1,0 +1,12 @@
+# Read by cargo run from the repository or native/ (and so by maturin).
+
+[env]
+# tree-sitter-language-pack's build script downloads every grammar's sources
+# (~40 MB) to embed their highlight queries. kelpye compiles no grammar in and
+# installs grammars at runtime (native/src/interfaces/grammar.rs), so builds
+# stay offline.
+TSLP_OFFLINE = "1"
+# The pack keeps the digests it checks libraries against under its default
+# cache root (~/.cache unless this is set). Contract tests run by cargo keep
+# theirs in target/ instead of the user's cache.
+TREE_SITTER_LANGUAGE_PACK_CACHE_DIR = { value = "native/target/tslp-test-root", relative = true }

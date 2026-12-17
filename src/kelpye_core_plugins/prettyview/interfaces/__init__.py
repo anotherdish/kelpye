@@ -3,19 +3,19 @@
 draws nothing and hooks no geometry.
 
 Presets. ``PRESETS`` maps a name to the values it sets: ``ui.view.*``
-Settings and the ``view-border`` / ``view-border-active`` faces, never
-``view-border-agent`` or anything outside chrome. The Plugin writes the
-active preset's values at GLOBAL through a child Owner named after it
-(``prettyview:rounded``), so:
+Settings only, the shape of chrome. Colours, ``view-border`` and
+``view-border-active`` included, are a theme's (the ``theme`` Plugin),
+and ``view-border-agent`` is the core's alone. The Plugin writes the
+active preset's values at GLOBAL through a preset owner
+(``PluginApi.preset``) named after it (``prettyview:rounded``), so:
 
-- the user's values (``init.py``, config files, any narrower Scope)
-  always win over a preset's;
+- they are in the ``configured`` Layer: they beat every Plugin's own
+  values, and the user's values (``init.py``, Directory Config, any
+  narrower Scope) always win over them;
 - ``describe-setting`` shows ``prettyview:<preset>`` as their source;
-- switching closes the old child, which removes every value it wrote,
-  and opens the new one; disabling the Plugin leaves the core's defaults;
-- at GLOBAL, between Plugins, the latest write wins: another theme
-  Plugin that sets the same faces may override a preset, or be
-  overridden by a switch.
+- switching closes the old preset owner, which removes every value it
+  wrote, and opens the new one; disabling the Plugin leaves the core's
+  defaults.
 
 Choosing. The active preset is ``prettyview.preset`` (Configuration, set
 in ``init.py``: ``api.enable(PrettyviewPlugin, preset="rounded")``, the
@@ -40,7 +40,6 @@ from typing import Any, Literal
 
 from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.ui.style import Style
 
 PLUGIN = "prettyview"
 CHOOSE = "prettyview-preset"  # (name: str, asked)
@@ -63,7 +62,6 @@ PRESETS: Mapping[PresetName, Preset] = {
         cs.VIEW_PADDING: (2, 1),
         cs.VIEW_BORDER: 1,
         cs.VIEW_RADIUS: 10,
-        cs.FACE_VIEW_BORDER_ACTIVE: Style(inherit=("view-border",), fg="#7aa2f7"),
     },
 }
 

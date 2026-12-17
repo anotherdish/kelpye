@@ -89,8 +89,16 @@ A state the user enters in which keys go to one Embed, not to Keymaps, until an 
 _Avoid_: mode, edit mode, focus
 
 **Face**:
-A named style, such as `keyword` or `selection`. Plugins style text by Face name; what each Face looks like is a Setting, so it can differ by Scope.
+A named style, such as `keyword` or `selection`. Plugins style text by Face name; what each Face looks like is a Setting, so it can differ by Scope. A Face's colours name Palette keys or hex. Plugins' Faces inherit the core's role Faces (`accent`, `muted` ...) so a Theme restyles them; they don't write hex Faces at Scopes narrower than GLOBAL, since those beat any Theme.
 _Avoid_: highlight group, style class, token type
+
+**Palette**:
+The `ui.palette` Setting: named colours, such as `base-0` or `blue`, that Faces refer to by key. Read per View and merged key by key, so setting one key keeps the rest.
+_Avoid_: colour scheme
+
+**Theme**:
+A TOML file of `[palette]` and `[faces.<face>]` tables, applied by the `theme` Plugin as a Preset in the `configured` Layer, so the user's own keys and Faces beat it.
+_Avoid_: colorscheme
 
 **Prompt**:
 The core's way of asking the user for input, such as a file name or a choice from candidates, optionally several marked candidates and a named action. While a prompt is active, its input is a one-line Buffer shown in a prompt View in the Echo Area, and a plugin draws its candidates. The prompt View takes the Key State a Plugin chooses, so with evil it opens in insert state and has a normal state too.
@@ -101,7 +109,7 @@ A temporary keymap that one Client checks before its Scope chain. Commands like 
 _Avoid_: key capture, overriding map, mode
 
 **Key State**:
-The input scheme a View is using, such as evil's `normal` or the repl's `ipython`. A View takes the `keys.initial_state` Setting at its Scope path when it is created, shows another Buffer or its Buffer's type changes; Plugins change it from there. Keymaps bound for a View's Key State are checked before its stateless Keymaps at each Scope, so a Key State no other Plugin binds keeps their state Keymaps out.
+The input scheme a View is using, such as evil's `normal` or the repl's `ipython`. A View takes the `keys.initial_state` Setting at its Scope path when it is created, shows another Buffer or its Buffer's type changes; Plugins change it from there. Within one Layer at one Scope, Keymaps bound for a View's Key State are checked before its stateless Keymaps, so a Key State no other Plugin binds keeps their state Keymaps out; a higher Layer's stateless binding still beats a lower Layer's state Keymap. So the user's stateless global binding applies in every Key State: binding `j k` takes `j` in evil's insert state too. To limit a binding to one state, bind it on that state's Keymap.
 _Avoid_: mode, evil state, editing mode
 
 **Pending Arguments**:
@@ -139,14 +147,18 @@ What a Buffer is, such as `python`, `repl` or `prompt`, as a Scope between direc
 _Avoid_: major mode, filetype, buffer kind, mode
 
 **Setting**:
-A named, typed value declared by the core or a plugin. Its declaration says where it is read (global, directory, buffer or view), which bounds the Scopes it may be set at. Its effective value comes from the most specific of those Scopes that sets it, or, for a merged Setting such as `commands.disabled`, from every Scope that sets it, combined.
+A named, typed value declared by the core or a plugin. Its declaration says where it is read (global, directory, buffer or view), which bounds the Scopes it may be set at. Its effective value is the first in its stack (see Layer), or, for a merged Setting such as `commands.disabled`, the whole stack folded key by key, where a value higher up can add a key or hide one below it.
 _Avoid_: variable, option, preference
+
+**Layer**:
+Whose choice a Setting value or Keymap is, derived from the owner that wrote it, lowest to highest: `default` (declared defaults, the core's Keymaps), `plugin` (what Plugins and Extensions write; a child owner is in its parent's Layer, except the `user` Plugin's children, which are `plugin`), `configured` (written from the user's choices: System Init and Plugin presets such as themes), `workspace` (Directory Config) and `user` (`init.py`). Lookups read one stack: the narrower Scope first, then the higher Layer, then the Plugin enabled last. So `init.py` beats System Init whatever order they wrote in, and a Plugin's value for one Buffer still beats `init.py`'s global one.
+_Avoid_: priority, level, precedence class
 
 **Code-only Setting**:
 A Setting whose value can only come from Python code, such as a function that draws the mode line. Config files can't set it.
 
 **Directory Config**:
-A directory's `.kelpye/settings.toml`: Setting values at that directory's Scope, read as untrusted data when a file beneath it is opened or saved, and again when it changes. By default every ancestor's is read, but never a Host root's; `scope.config_files` can limit it to the nearest one. Since `.kelpye` marks a Workspace, a directory holding one is its own Workspace, trusted on its own.
+A directory's `.kelpye/settings.toml`: Setting values at that directory's Scope, in the `workspace` Layer, read as untrusted data when a file beneath it is opened or saved, and again when it changes. By default every ancestor's is read, but never a Host root's; `scope.config_files` can limit it to the nearest one. Since `.kelpye` marks a Workspace, a directory holding one is its own Workspace, trusted on its own. It only adds values: it can't remove a key or element of a merged Setting, so it can't re-enable a Command the user disabled. Only code removes.
 _Avoid_: project settings, dir-locals, workspace config
 
 **Workspace Policy**:
@@ -157,8 +169,12 @@ _Avoid_: dangerous setting, safe setting
 A unit of trusted Python code that is installed and enabled explicitly. It registers Commands, Settings, Event types and Extension classes. Configuration enables a Plugin by importing its class and passing it to `api.enable`; installed Plugins are listed by name through their entry points without being imported. Its `name` identifies it once enabled and prefixes its Settings. Importing its modules does nothing by itself; everything it registers happens in `activate`, so a Reload can import it again.
 _Avoid_: package, module, mode
 
+**Preset**:
+A Plugin's child owner (`api.preset`) for values the user chose from that Plugin, such as a Theme or a prettyview preset: its Setting values and Keymaps are in the `configured` Layer, so they beat every Plugin's defaults and lose to the user's. Switching presets closes one and makes another.
+_Avoid_: profile, variant
+
 **System Init**:
-`system-init.py`, the configuration shipped in the core package: it enables the bundled Plugins and binds whole-Plugin defaults such as the `SPC` leader. The user's `init.py` runs it with `api.system_init()` and overrides what it likes; without that call the core stays bare.
+`system-init.py`, the configuration shipped in the core package: it enables the bundled Plugins and binds whole-Plugin defaults such as the `SPC` leader. The user's `init.py` runs it with `api.system_init()`; it runs as the `system` owner in the `configured` Layer, so anything `init.py` sets beats it, before or after the call. Its values are defaults, so it ranks as if enabled at the start of the call: a preset, such as a theme, of a Plugin it enables beats its own values. Without that call the core stays bare.
 _Avoid_: default plugins, built-in config
 
 **Reload**:
@@ -166,7 +182,7 @@ The `reload-config` Command bringing the running Configuration back in line with
 _Avoid_: hot reload, restart, refresh
 
 **Init Report**:
-The `*init*` Buffer, written at startup and after each Reload: what loaded, which files changed, who asked, any error, leftover objects from the previous load and what still needs a restart. It pops up in a Floating View after each Reload and when startup fails.
+The `*init*` Buffer, written at startup and after each Reload: what loaded, which files changed, who asked, any error, Plugins' warnings (`api.warn`), leftover objects from the previous load and what still needs a restart. It pops up in a Floating View after each Reload and when startup fails.
 _Avoid_: init errors, reload log
 
 **Extension**:
@@ -206,7 +222,7 @@ A named, ordered spot where plugins can change data before the core acts on it, 
 _Avoid_: before-hook, filter
 
 **Keymap**:
-A set of Key Binds and Key Prefixes, attached to a Scope and optionally to one Key State. Its default Command handles printable keys and typed text that it doesn't bind.
+One owner's set of Key Binds and Key Prefixes, attached to a Scope and optionally to one Key State, in the owner's Layer. Its default Command handles printable keys and typed text that it doesn't bind. It can also hide keys, which makes them unbound for everything below it in the stack, other owners' bindings included. Because Layer beats Key State within a Scope, a stateless Keymap in a higher Layer applies in every Key State; bind on a Key State's Keymap to limit a binding to that state.
 _Avoid_: bindings table
 
 **Key Bind**:
@@ -237,7 +253,29 @@ _Avoid_: narrow, filter mode
 A read-only Buffer holding a picker's marked Entries, or all its results, one `path:line:col: text` line each, that the user can step through from any View.
 _Avoid_: quickfix list, results buffer, location list
 
-### Layers
+### Syntax
+
+**Grammar**:
+A tree-sitter parser for one language, such as `python`, named as tree-sitter-language-pack names it. Only the `syntax` Plugin installs Grammars, into a cache from a Grammar Bundle; other Plugins and engines only load them. A Grammar is loaded by name and only if its library still matches the digest recorded when it was installed. Loading never downloads, and with `KELPYE_OFFLINE` set in the environment installing doesn't either.
+_Avoid_: parser (that is a running instance), language, language pack
+
+**Grammar Bundle**:
+The archive of every Grammar for one platform, published with each tree-sitter-language-pack release next to a manifest naming its digest. Its trust is what vouches for its bytes: `embedded` (a digest built into kelpye, required for installing without asking), else only the manifest's.
+_Avoid_: parser bundle, grammar pack
+
+**Syntax Document**:
+A Buffer's text parsed with one Grammar, kept in Rust beside the text and following its edits. It reparses only when asked for Captures, moving a long parse to a background thread and showing the previous tree, shifted by the edits, until it lands. A masked Buffer, or one over `syntax.max_file_bytes`, has none.
+_Avoid_: syntax tree (that is the parse result inside it), parser, document
+
+**Capture**:
+A node a Highlight Query names, such as `@keyword.control.import`. It is drawn with the longest declared Face of its dashed prefixes (`keyword-control-import`, `keyword-control`, `keyword`), or not at all. Where Captures overlap the innermost node wins, then the later pattern. Names are nvim-treesitter's current ones; older names such as `@conditional` are never translated, so they draw nothing and are listed as unknown.
+_Avoid_: token, scope, highlight group
+
+**Highlight Query**:
+The tree-sitter patterns that make Captures for one Grammar, composed from parts: the shipped one (vendored from tree-sitter-language-pack with current Capture names), then Plugins' contributions, then the user's `queries/<grammar>/highlights.scm`. Each part extends the ones before it unless it replaces them. A part that doesn't compile is left out and reported.
+_Avoid_: highlights file, query (alone)
+
+### Configuration and Runtime
 
 **Configuration**:
 What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions never change the running Configuration, not even from the Python Shell; config files they edit take effect only through a Reload, checked as the `reload-config` Agent Permission.
@@ -310,8 +348,12 @@ The Command run or Event that directly led to an Event. Following causes back gi
 _Avoid_: parent, trigger
 
 **Span**:
-A timed piece of work attributed to the owner whose code ran, such as one Command run or one Event delivery. Spans are recorded only while profiling is on, carry names and durations but never content, and link to Events by id.
+A timed piece of work attributed to the owner whose code ran, such as one Command run or one Event delivery. Spans are recorded only while profiling is on, carry names, counts, durations and Span Labels but never content, and link to Events by id.
 _Avoid_: trace, timing, measurement
+
+**Span Label**:
+The only text a Span records from a Plugin or a Rust engine: a short name such as a theme's or a Grammar's, checked so no prose, path, URL or long token fits. Text that doesn't fit is refused, never shortened.
+_Avoid_: tag, string attribute (an Owner Label is something else)
 
 **Profile**:
 The Spans recorded between starting and stopping profiling, and the questions asked of them: what cost the most, and which inputs were slowest.

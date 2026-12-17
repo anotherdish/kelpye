@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
+from kelpye._native import RopeStorage
 from kelpye.implementations.core import builtins
 from kelpye.implementations.core.agent_permissions import AgentPermissionsImpl
 from kelpye.implementations.core.agents import AgentManager, AgentSession
@@ -35,8 +36,8 @@ from kelpye.implementations.core.hosts import HostManager
 from kelpye.implementations.core.implementations.bus.queued import QueuedEventBus
 from kelpye.implementations.core.implementations.codec.utf8 import Utf8Codec
 from kelpye.implementations.core.implementations.history.tree import TreeHistory
-from kelpye.implementations.core.implementations.storage.lines import LinesStorage
 from kelpye.implementations.core.implementations.trace.otel import OtelTracer
+from kelpye.implementations.core.interfaces.storage import TextStorage
 from kelpye.implementations.core.keys import KeyRegistry
 from kelpye.implementations.core.owners import Owner, actor, actor_name, command_body, run_as, secret_input
 from kelpye.implementations.core.plugins import PluginManager
@@ -45,7 +46,7 @@ from kelpye.implementations.core.scopes import ScopeTargets
 from kelpye.implementations.core.services import Services
 from kelpye.implementations.core.settings import SettingsStore
 from kelpye.implementations.core.tunnels import TunnelManager
-from kelpye.implementations.core.visits import Visits, VisitingImpl
+from kelpye.implementations.core.visits import VisitingImpl, Visits
 from kelpye.implementations.core.workspaces import WorkspacesImpl
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.runtime.events import Event, EventId, PromptChanged
@@ -70,7 +71,7 @@ class Core:
         Set by whoever serves the core (``kelpye-core serve --exit-with-last-client``)."""
         self.exit_requested = asyncio.Event()
         """Set by ``request_exit``; whoever serves the core closes it then."""
-        self.owner = Owner("core")
+        self.owner = Owner("core", layer="default")
         """Owns the core's own Commands (``builtins``)."""
         self.disk = self.owner.child("disk")
         """The actor of Edit Groups that take in a changed file (``Buffers.sync``)."""
@@ -79,7 +80,8 @@ class Core:
         """Set once ``close`` starts: teardown doesn't choose Buffer Types again."""
 
         self.codec = Utf8Codec()
-        self.new_storage: Callable[..., Any] = LinesStorage
+        self.new_storage: Callable[..., TextStorage] = RopeStorage
+        """Called as ``new_storage(text=...)``."""
         self.new_history: Callable[[], Any] = TreeHistory
         self.scopes = ScopeTargets(lambda name: self.buffer_types.lineage(name))
         self.settings = SettingsStore(self)
@@ -273,11 +275,14 @@ async def start_core(
     config_dir: Path | None,
     init: Callable[[UserApi], None | Awaitable[None]] | None = None,
     exit_with_last_client: bool = False,
+    system_init: Callable[[UserApi], None | Awaitable[None]] | None = None,
 ) -> Core:
     """See ``kelpye.interfaces.ui.client.start_core``. ``exit_with_last_client``
     is for whoever serves the core (``Core.exit_with_last_client``).
+    ``system_init``, a test seam, runs in place of the shipped
+    ``system-init.py`` when ``api.system_init()`` is called.
     """
     core = Core(config_dir=config_dir, exit_with_last_client=exit_with_last_client)
-    await core.plugins.run_init(init, config_dir)
+    await core.plugins.run_init(init, config_dir, system_init=system_init)
     await core.bus.drain()
     return core

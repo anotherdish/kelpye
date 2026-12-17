@@ -8,8 +8,10 @@ import pytest
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from kelpye.implementations.core.implementations.trace import native
 from kelpye.implementations.core.implementations.trace.otel import OtelTracer
 from kelpye.interfaces.runtime.events import EventId
+from kelpye.interfaces.runtime.trace import Label
 
 
 def test_shared_noop_while_off_and_checks_still_apply() -> None:
@@ -107,3 +109,35 @@ def test_exported_spans_carry_kelpye_ids() -> None:
         assert s.attributes["kelpye.owner"] == record.owner  # type: ignore[index]
         assert (s.parent.span_id if s.parent else None) == record.parent
     assert any(s.attributes.get("kelpye.event") == 3 for s in spans)  # type: ignore[union-attr]
+
+
+def test_labels_reach_exporters_as_plain_str() -> None:
+    t = OtelTracer()
+    exporter = InMemorySpanExporter()
+    t.add_processor(SimpleSpanProcessor(exporter))
+    t.start()
+    with t.span("a") as s:
+        s.set("theme", Label("gruvbox-dark"))
+    [span] = exporter.get_finished_spans()
+    value = span.attributes["theme"]  # type: ignore[index]
+    assert value == "gruvbox-dark" and type(value) is str
+    assert type(dict(t.turns()[0].attrs)["theme"]) is str
+
+
+@pytest.mark.security
+def test_a_forged_label_is_refused() -> None:
+    forged = str.__new__(Label, "two words")  # skips Label's own check
+    with OtelTracer().span("a") as s, pytest.raises(ValueError):
+        s.set("k", forged)
+
+
+@pytest.mark.security
+def test_native_text_that_is_not_a_label_is_dropped() -> None:
+    from opentelemetry.sdk.trace import TracerProvider
+
+    attrs = (("grammar", "python"), ("text", "two words"), ("long", "a" * 49), ("path", "/etc/passwd"), ("n", 3))
+    span = (1, None, 7, 9, "native.test.op", 0, 5, attrs, False)
+    [made] = native.to_otel([span], TracerProvider().get_tracer("t"), 0, "kelpye.owner", "kelpye.span_id")
+    got = dict(made.attributes)
+    assert (got["grammar"], got["n"]) == ("python", 3)
+    assert not {"text", "long", "path"} & set(got)

@@ -1,5 +1,6 @@
-"""The active preset: its values, written at GLOBAL by a child Owner named
-after it, and the session's choice (prettyview/interfaces)."""
+"""The active preset: its values, written at GLOBAL by a preset owner
+(``PluginApi.preset``) named after it, and the session's choice
+(prettyview/interfaces)."""
 
 from __future__ import annotations
 
@@ -21,11 +22,11 @@ class Presets:
         self._chosen = False  # prettyview-preset chose since this load
 
     def apply(self, name: PresetName) -> None:
-        """Write ``name``'s values through a new child, then close the old
-        one, so a refused or failed write leaves the old preset in place."""
+        """Write ``name``'s values through a new preset owner, then close the
+        old one, so a refused or failed write leaves the old preset in place."""
         if name == self._name:
             return
-        new = self._api.child(name)
+        new = self._api.preset(name)
         try:
             # Writes even for a preset with no values, so an Agent Session's run is refused.
             new.values.unset(PRESET)

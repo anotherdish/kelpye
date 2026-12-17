@@ -11,7 +11,7 @@ import pytest
 
 from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.ui.style import Style
+from kelpye.interfaces.ui.style import HEX_COLOUR, Style
 from tests.unit.interfaces.harness import async_test, core
 
 ALL: list[Setting[Any]] = [v for v in vars(cs).values() if isinstance(v, Setting)]
@@ -42,8 +42,13 @@ def test_face_validator_accepts_style() -> None:
     assert validate(cs.FACE_DEFAULT, Style(bold=True)) == Style(bold=True)
 
 
+def test_face_validator_accepts_palette_keys() -> None:
+    assert validate(cs.FACE_DEFAULT, {"fg": "blue", "bg": "base-0"}) == Style(fg="blue", bg="base-0")
+    assert cs.style_from_config({"fg": "red", "bold": True}) == Style(fg="red", bold=True)
+
+
 @pytest.mark.parametrize(
-    "value", [{"nope": 1}, {"fg": "red"}, {"bold": "yes"}, "#ffffff", 3, ["fg"]]
+    "value", [{"nope": 1}, {"fg": "Red"}, {"fg": "#red"}, {"bold": "yes"}, "#ffffff", 3, ["fg"]]
 )
 def test_face_validator_rejects_bad_tables(value: Any) -> None:
     with pytest.raises(ValueError):
@@ -134,7 +139,8 @@ def test_only_owner_marking_faces_are_read_globally() -> None:
 VIEW_READ = {
     s.name for s in (cs.CURSOR_SHAPE, cs.CURSOR_SHAPE_BY_STATE, cs.VIEW_TITLE, cs.MODE_LINE, cs.INITIAL_KEY_STATE,
                      cs.PROMPT_RANK, cs.SHOW_MODE_LINE, cs.FOCUSABLE, cs.DEDICATED, cs.COMMANDS_DISABLED,
-                     cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS, cs.VIEW_CHROME, cs.VISIT_PLACEMENT, *FACES)
+                     cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS, cs.VIEW_CHROME, cs.VISIT_PLACEMENT, cs.PALETTE,
+                     *FACES)
 } - {f.name for f in GLOBAL_FACES}
 BUFFER_READ = {s.name for s in (cs.TAB_WIDTH, cs.INDENT_FUNCTION)}
 DIRECTORY_READ = {cs.TYPE_FILES.name}  # read at a file's directory, before its type is known
@@ -310,16 +316,181 @@ def test_chrome_defaults_lay_out_as_before_chrome() -> None:
 
 
 def test_view_border_faces_defaults() -> None:
-    assert cs.FACE_VIEW_BORDER.default == Style(fg="#3c3c3c")
-    assert cs.FACE_VIEW_BORDER_ACTIVE.default == Style(inherit=("view-border",), fg="#569cd6")
+    """Outlines take their colours from the border and accent roles, so a
+    theme recolours them; the agent's keeps a fixed colour."""
+    assert cs.FACE_VIEW_BORDER.default == Style(inherit=("border",))
+    assert cs.FACE_VIEW_BORDER_ACTIVE.default == Style(inherit=("view-border", "accent"))
     assert cs.FACE_VIEW_BORDER_AGENT.default == Style(fg="#d7ba7d")
     assert cs.FACE_VIEW_BORDER_AGENT.name == "face.view-border-agent"
 
 
-def test_view_border_agent_validates_like_any_face() -> None:
-    assert validate(cs.FACE_VIEW_BORDER_AGENT, {"fg": "#ffffff"}) == Style(fg="#ffffff")
+@pytest.mark.security
+@pytest.mark.parametrize("setting", [cs.FACE_VIEW_BORDER_AGENT, cs.FACE_OWNER_LABEL], ids=lambda s: s.name)
+def test_core_only_faces_take_only_hex_colours(setting: Setting[Any]) -> None:
+    """No palette, so no theme, can recolour what marks an agent's work."""
+    assert validate(setting, {"fg": "#ffffff"}) == Style(fg="#ffffff")
+    for bad in ({"fg": "red"}, {"bg": "base-0"}):
+        with pytest.raises(ValueError):
+            validate(setting, bad)
+
+
+@pytest.mark.security
+def test_core_only_faces_keep_fixed_defaults() -> None:
+    assert cs.FACE_OWNER_LABEL.default == Style(reverse=True, bold=True)
+    for setting in (cs.FACE_OWNER_LABEL, cs.FACE_VIEW_BORDER_AGENT):
+        d = setting.default
+        assert not d.inherit and all(c is None or c.startswith("#") for c in (d.fg, d.bg)), setting.name
+
+
+# --- the palette ----------------------------------------------------------------------------------
+
+
+def test_core_palette_keys() -> None:
+    assert cs.CORE_PALETTE_KEYS == (
+        "base-0", "base-1", "base-2", "base-3", "base-4", "base-5", "base-6", "base-7",
+        "red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta",
+    )
+    assert cs.MAX_PALETTE_KEYS == 64
+
+
+def test_the_palette_setting() -> None:
+    p = cs.PALETTE
+    assert (p.name, p.read_at, p.merge, p.code_only, p.user_only) == ("ui.palette", "view", True, False, False)
+    assert p.workspace in (None, "trusted")  # an untrusted Workspace can't recolour text
+
+
+def test_the_default_palette_defines_every_core_key_in_hex() -> None:
+    assert set(cs.DEFAULT_PALETTE) == set(cs.CORE_PALETTE_KEYS)
+    assert cs.PALETTE.default == cs.DEFAULT_PALETTE
+    assert all(HEX_COLOUR.match(c) for c in cs.DEFAULT_PALETTE.values())
+
+
+def test_the_palette_validator_accepts_keys_to_hex() -> None:
+    assert dict(validate(cs.PALETTE, {"blue": "#0000ff", "my-accent": "#ABCDEF"})) == {
+        "blue": "#0000ff", "my-accent": "#ABCDEF"}
+    assert dict(validate(cs.PALETTE, {})) == {}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"blue": "red"},  # a value is hex, never another key
+        {"blue": "#fff"},
+        {"Blue": "#000000"},
+        {"#blue": "#000000"},
+        {"x" * 33: "#000000"},
+        {"red-": "#000000"},
+        {"a--b": "#000000"},
+        {1: "#000000"},
+        {f"k{i}": "#000000" for i in range(65)},
+        ["blue"],
+        "#000000",
+    ],
+    ids=["key-value", "short-hex", "upper-key", "hash-key", "long-key", "trailing-hyphen", "double-hyphen",
+         "int-key", "too-many", "list", "str"],
+)
+def test_the_palette_validator_rejects_anything_else(bad: Any) -> None:
     with pytest.raises(ValueError):
-        validate(cs.FACE_VIEW_BORDER_AGENT, {"fg": "red"})
+        validate(cs.PALETTE, bad)
+
+
+def test_the_palette_bounds_each_owners_value_not_the_fold() -> None:
+    """``MAX_PALETTE_KEYS`` is per owner: the default plus another owner's
+    64 keys is still valid (a merge validator sees one owner's value)."""
+    assert len(validate(cs.PALETTE, {f"k{i}": "#000000" for i in range(64)})) == 64
+
+
+# --- role, syntax and chrome faces ----------------------------------------------------------------
+# Which palette key each face names is the look, not the contract; only how
+# faces build on each other and on the palette is pinned here.
+
+ROLES = [
+    cs.FACE_DEFAULT, cs.FACE_MUTED, cs.FACE_ACCENT, cs.FACE_SURFACE, cs.FACE_HIGHLIGHT, cs.FACE_SELECTION,
+    cs.FACE_BORDER, cs.FACE_MATCH, cs.FACE_ERROR, cs.FACE_WARNING, cs.FACE_SUCCESS, cs.FACE_INFO,
+]
+SYNTAX = [
+    cs.FACE_COMMENT, cs.FACE_KEYWORD, cs.FACE_STRING, cs.FACE_NUMBER, cs.FACE_CONSTANT, cs.FACE_FUNCTION,
+    cs.FACE_TYPE, cs.FACE_PROPERTY, cs.FACE_MODULE, cs.FACE_ATTRIBUTE, cs.FACE_TAG, cs.FACE_VARIABLE,
+    cs.FACE_OPERATOR, cs.FACE_PUNCTUATION, cs.FACE_MARKUP, cs.FACE_DIFF,
+]
+SYNTAX_CHILDREN = {
+    cs.FACE_MARKUP_HEADING: ("markup",),
+    cs.FACE_MARKUP_LINK: ("markup",),
+    cs.FACE_MARKUP_RAW: ("string",),
+    cs.FACE_MARKUP_ITALIC: (),
+    cs.FACE_MARKUP_STRONG: (),
+    cs.FACE_DIFF_PLUS: ("diff",),
+    cs.FACE_DIFF_MINUS: ("diff",),
+}
+INHERITS = {
+    cs.FACE_MATCH: ("accent",),
+    cs.FACE_FLOAT: ("surface",),
+    cs.FACE_MODE_LINE: ("surface",),
+    cs.FACE_MODE_LINE_INACTIVE: ("surface", "muted"),
+    cs.FACE_TAB: ("muted",),
+    cs.FACE_TAB_ACTIVE: ("surface",),
+    cs.FACE_SEPARATOR: ("border",),
+}
+
+
+def test_face_default_names_both_colours_as_palette_keys() -> None:
+    d = cs.FACE_DEFAULT.default
+    assert d.fg in cs.CORE_PALETTE_KEYS and d.bg in cs.CORE_PALETTE_KEYS
+
+
+@pytest.mark.parametrize("setting", [*ROLES, *SYNTAX], ids=lambda s: s.name)
+def test_role_and_syntax_faces_use_palette_keys_only(setting: Setting[Style]) -> None:
+    """So a theme's palette restyles them all."""
+    d = setting.default
+    assert all(c is None or c in cs.CORE_PALETTE_KEYS for c in (d.fg, d.bg)), setting.name
+
+
+@pytest.mark.parametrize("setting", list(SYNTAX_CHILDREN), ids=lambda s: s.name)
+def test_syntax_children_are_named_under_a_syntax_root_and_use_palette_keys(setting: Setting[Style]) -> None:
+    """``markup-heading`` draws ``@markup.heading``; its first segment is a
+    root, so a theme restyling the root reaches the Captures under it."""
+    d = setting.default
+    assert setting.name.removeprefix("face.").split("-")[0] in {s.name.removeprefix("face.") for s in SYNTAX}
+    assert d.inherit == SYNTAX_CHILDREN[setting]
+    assert all(c is None or c in cs.CORE_PALETTE_KEYS for c in (d.fg, d.bg)), setting.name
+
+
+def test_markup_draws_with_the_accent_and_diff_lines_with_success_and_error_colours() -> None:
+    assert cs.FACE_MARKUP.default.inherit == ("accent",)
+    assert cs.FACE_MARKUP_ITALIC.default.italic and cs.FACE_MARKUP_STRONG.default.bold
+    assert (cs.FACE_DIFF_PLUS.default.fg, cs.FACE_DIFF_MINUS.default.fg) == (
+        cs.FACE_SUCCESS.default.fg, cs.FACE_ERROR.default.fg)
+
+
+@pytest.mark.parametrize("setting", list(INHERITS), ids=lambda s: s.name)
+def test_chrome_faces_and_match_build_on_the_roles(setting: Setting[Style]) -> None:
+    d = setting.default
+    assert d.inherit == INHERITS[setting] and d.fg is None and d.bg is None
+
+
+@pytest.mark.parametrize("setting", [cs.FACE_SELECTION, cs.FACE_MODE_LINE, cs.FACE_TAB_ACTIVE], ids=lambda s: s.name)
+def test_selection_mode_line_and_active_tab_no_longer_reverse(setting: Setting[Style]) -> None:
+    assert not setting.default.reverse
+
+
+@pytest.mark.parametrize("setting", [cs.FACE_UNSAFE, cs.FACE_CURSOR_SECONDARY, cs.FACE_OWNER_LABEL],
+                         ids=lambda s: s.name)
+def test_markers_keep_reverse(setting: Setting[Style]) -> None:
+    """Reverse stands out whatever the palette is."""
+    assert setting.default.reverse is True
+
+
+def test_terminal_ansi_colours_follow_the_palette() -> None:
+    assert [s.default.fg for s in cs.FACE_TERMINAL_ANSI] == [
+        "base-0", "red", "green", "yellow", "blue", "magenta", "cyan", "base-5",
+        "base-3", "red", "green", "yellow", "blue", "magenta", "cyan", "base-7",
+    ]
+
+
+def test_every_key_a_core_face_names_is_a_core_palette_key() -> None:
+    for s in [*FACES, *cs.FACE_TERMINAL_ANSI]:
+        for colour in (s.default.fg, s.default.bg):
+            assert colour is None or colour.startswith("#") or colour in cs.CORE_PALETTE_KEYS, s.name
 
 
 @pytest.mark.parametrize("setting", [cs.VIEW_GAP, cs.VIEW_MARGIN], ids=lambda s: s.name)

@@ -43,7 +43,7 @@ class EvilPlugin(Plugin):
 
         for setting in SETTINGS:
             api.declare_setting(setting)
-        api.declare_setting(core_settings.face("search-match", Style(bg="#5c4b00"), "Matches of the last search."))
+        api.declare_setting(core_settings.face("search-match", Style(fg="base-0", bg="yellow"), "Matches of the last search."))
         ev = EvilState(api)
         api.provide(Evil, EvilService(ev))
         api.add_middleware(ev.middleware)
@@ -77,8 +77,7 @@ class EvilPlugin(Plugin):
         prompt.state_keymap(INSERT).bind(*keymaps.binds(keymaps.prompt()))
         prompt.state_keymap(INSERT).set_default("insert-text")
         prompt.state_keymap(NORMAL).bind(*keymaps.binds(keymaps.prompt_normal()))
-        shapes = dict(api.settings.get(core_settings.CURSOR_SHAPE_BY_STATE))
-        api.values.set(core_settings.CURSOR_SHAPE_BY_STATE, {**CURSOR_SHAPES, **shapes})
+        api.values.update(core_settings.CURSOR_SHAPE_BY_STATE, CURSOR_SHAPES)
 
         def on_pending(r: Any) -> None:
             view = api.view(r.event.view)

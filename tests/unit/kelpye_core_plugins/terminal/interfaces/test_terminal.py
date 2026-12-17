@@ -369,7 +369,7 @@ async def test_every_other_key_in_terminal_state_is_terminal_input() -> None:
         for keys in ("a", "M-a", "C-x", "<up>", "TAB", "RET", "<f5>", "SPC"):
             got = api.keys.resolve(parse_keys(keys), v, TERMINAL)
             assert isinstance(got, Bound) and got.command == TERMINAL_INPUT, keys
-            assert got.layer == "default", keys
+            assert got.via == "default", keys
 
 
 @async_test

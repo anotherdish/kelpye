@@ -16,6 +16,7 @@ from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.text.text import Text, TextEdit
 
 if TYPE_CHECKING:
+    from kelpye._native import SharedText
     from kelpye.interfaces.ui.view import View
 
 BufferId = NewType("BufferId", str)
@@ -152,9 +153,16 @@ class Buffer(Protocol):
         """Increases with every text change, including undo and redo. Never decreases."""
         ...
 
+    def shared_text(self) -> SharedText | None:
+        """The text as Rust engines (a parser) follow it: read-only, always
+        the latest revision. None for a masked Buffer, whose secret never
+        reaches a Rust consumer, and for one whose storage isn't native.
+        """
+        ...
+
     def edits_since(self, version: int) -> Sequence[Sequence[TextEdit]] | None:
         """The batches applied after ``version``, in order, or None if they're
-        no longer available. Used for incremental parsing.
+        no longer available.
         """
         ...
 

@@ -10,7 +10,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, directory
+from kelpye.interfaces.config.scope import GLOBAL, ScopeKind, directory
 from kelpye.interfaces.config.settings import ReadAt, Setting
 from kelpye.interfaces.core_settings import FONT_SIZE
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
@@ -19,6 +19,7 @@ from kelpye.interfaces.runtime.extension import Registrar
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from tests.unit.interfaces.harness import async_test, core, file, logged, register, view, workspace
+
 
 SIZE = Setting("t.size", int, 1, "A test Setting.", read_at="view")
 MODE = Setting(
@@ -65,8 +66,8 @@ async def test_default_provenance_has_no_scope() -> None:
     async with core(declare, attach=False) as (api, _):
         r = api.settings.resolve(SIZE)
         assert r.value == 1
-        assert r.provenance == Provenance("user", None)  # no Scope; the declarer is the source
-        assert r.shadowed == () and r.ignored == ()
+        assert (r.provenance.source, r.provenance.scope) == ("user", None)  # no Scope; the declarer is the source
+        assert r.stack == () and r.ignored == ()
 
 
 @async_test
@@ -102,11 +103,12 @@ async def test_user_beats_plugin_at_same_scope_and_loser_is_shadowed() -> None:
     async with core(setup, attach=False) as (api, _):
         r = api.settings.resolve(SIZE)
         assert (r.value, r.provenance.source) == (5, "user")
-        assert [(s.value, s.provenance.source) for s in r.shadowed] == [(7, "p")]
+        assert [(s.value, s.provenance.source) for s in r.stack[1:]] == [(7, "p")]
 
 
 @async_test
-async def test_newest_plugin_value_wins_among_plugins() -> None:
+async def test_the_later_enabled_plugins_value_wins_among_plugins() -> None:
+    """The order is enable order, not write order: see test_layers.py."""
     def setup(api: UserApi) -> None:
         declare(api)
         api.enable(setter("p", 7))
@@ -115,7 +117,7 @@ async def test_newest_plugin_value_wins_among_plugins() -> None:
     async with core(setup, attach=False) as (api, _):
         r = api.settings.resolve(SIZE)
         assert (r.value, r.provenance.source) == (8, "q")
-        assert [s.provenance.source for s in r.shadowed] == ["p"]
+        assert [s.provenance.source for s in r.stack[1:]] == ["p"]
 
 
 @pytest.mark.security
@@ -126,7 +128,7 @@ async def test_users_child_does_not_get_user_priority() -> None:
         api.child("c").values.set(SIZE, 3)
         r = api.settings.resolve(SIZE)
         assert (r.value, r.provenance.source) == (2, "user")
-        assert [(s.value, s.provenance.source) for s in r.shadowed] == [(3, "user:c")]
+        assert [(s.value, s.provenance.source) for s in r.stack[1:]] == [(3, "user:c")]
 
 
 @async_test
@@ -157,7 +159,7 @@ def test_a_globally_read_setting_takes_no_workspace_policy(policy: Any) -> None:
 # One Mapping Setting per ReadAt, so set, update and unset can all be tried.
 READ_ATS: tuple[ReadAt, ...] = ("global", "directory", "buffer", "view")
 BY_READ_AT: dict[str, Setting[Mapping[str, int]]] = {
-    r: Setting(f"t.read-at-{r}", Mapping, MappingProxyType({}), "", read_at=r) for r in READ_ATS
+    r: Setting(f"t.read-at-{r}", Mapping, MappingProxyType({}), "", read_at=r, merge=True) for r in READ_ATS
 }
 LEVELS = ("view", "buffer", "directory", "buffer_type", "global")
 ALLOWED = {
@@ -216,7 +218,7 @@ async def test_get_at_view_reads_view_then_buffer_path() -> None:
         api.at(v).values.set(SIZE, 4)
         r = api.settings.resolve(SIZE, v)
         assert (r.value, r.provenance.scope) == (4, v.scope[0])
-        assert [s.value for s in r.shadowed] == [3]
+        assert [s.value for s in r.stack[1:]] == [3]
 
 
 @async_test
@@ -342,7 +344,7 @@ async def test_user_value_at_host_root_beats_buffer_type_value(tmp_path: Path) -
         api.at(directory(LOCAL)).values.set(SIZE, 7)
         r = api.settings.resolve(SIZE, b)
         assert (r.value, r.provenance.scope) == (7, directory(LOCAL))
-        assert [s.value for s in r.shadowed] == [5]
+        assert [s.value for s in r.stack[1:]] == [5]
 
 
 # --- writing -------------------------------------------------------------------
@@ -506,14 +508,18 @@ TABLE: Setting[Mapping[str, int]] = Setting(
     "t.table", Mapping, MappingProxyType({"a": 1, "b": 2}), "A Mapping.", read_at="global"
 )
 SMALL: Setting[Mapping[str, int]] = Setting(
-    "t.small", Mapping, MappingProxyType({"a": 1}), "At most two keys.", read_at="global",
-    validate=lambda v: _at_most_two(v),
+    "t.small", Mapping, MappingProxyType({"a": 1}), "At most two keys per owner.", read_at="global",
+    validate=lambda v: _at_most_two(v), merge=True,
+)
+MERGED_TABLE: Setting[Mapping[str, int]] = Setting(
+    "t.merged-table", Mapping, MappingProxyType({"a": 1, "b": 2}), "A merged Mapping.", read_at="global", merge=True
 )
 MINE = Setting(
     "t.mine", int, 1, "Only the user's config code sets it.", read_at="view", workspace="always", user_only=True
 )
 MINE_TABLE: Setting[Mapping[str, int]] = Setting(
-    "t.mine-table", Mapping, MappingProxyType({}), "A user_only Mapping.", read_at="global", user_only=True
+    "t.mine-table", Mapping, MappingProxyType({}), "A user_only Mapping.", read_at="global", user_only=True,
+    merge=True,
 )
 
 
@@ -524,7 +530,7 @@ def _at_most_two(v: Any) -> Mapping[str, int]:
 
 
 def declare_tables(api: UserApi) -> None:
-    for s in (TABLE, SMALL, MINE, MINE_TABLE):
+    for s in (TABLE, SMALL, MERGED_TABLE, MINE, MINE_TABLE):
         api.declare_setting(s)
 
 
@@ -540,32 +546,47 @@ def with_init(*steps: Callable[[UserApi], Any]) -> Callable[[UserApi], None]:
 
 
 @async_test
-async def test_update_adds_and_replaces_keys_of_the_default() -> None:
-    async with core(with_init(lambda api: api.values.update(TABLE, {"b": 3, "c": 4})), attach=False) as (api, _):
-        assert dict(api.settings.get(TABLE)) == {"a": 1, "b": 3, "c": 4}
+async def test_update_starts_from_empty_not_the_declared_default() -> None:
+    async with core(with_init(lambda api: api.values.update(MERGED_TABLE, {"b": 3, "c": 4})), attach=False) as (api, _):
+        r = api.settings.resolve(MERGED_TABLE)
+        assert dict(r.stack[0].value) == {"b": 3, "c": 4}  # the user's own value
+        assert dict(r.value) == {"b": 3, "c": 4, "a": 1}
 
 
 @async_test
 async def test_update_merges_with_this_owners_current_value() -> None:
-    steps = (lambda api: api.values.set(TABLE, {"x": 1}), lambda api: api.values.update(TABLE, {"y": 2}))
+    steps = (lambda api: api.values.set(MERGED_TABLE, {"x": 1}), lambda api: api.values.update(MERGED_TABLE, {"y": 2}))
     async with core(with_init(*steps), attach=False) as (api, _):
-        assert dict(api.settings.get(TABLE)) == {"x": 1, "y": 2}
+        assert dict(api.settings.resolve(MERGED_TABLE).stack[0].value) == {"x": 1, "y": 2}
 
 
 @async_test
-async def test_update_validates_the_merged_mapping_as_a_whole() -> None:
+async def test_update_raises_type_error_for_a_setting_that_does_not_merge() -> None:
+    async with core(declare_tables, attach=False) as (api, _):
+        with pytest.raises(TypeError):
+            api.values.update(TABLE, {"a": 5})
+        assert dict(api.settings.get(TABLE)) == {"a": 1, "b": 2}
+
+
+@async_test
+async def test_validate_runs_on_this_owners_own_value_not_the_fold() -> None:
+    """SMALL allows two keys per owner: the user's third key is refused,
+    though the fold already holds three with the default's ``a``."""
     raised: list[BaseException] = []
 
     def step(api: UserApi) -> None:
         api.values.update(SMALL, {"b": 2})
+        api.values.update(SMALL, {"c": 3})
         try:
-            api.values.update(SMALL, {"c": 3})
+            api.values.update(SMALL, {"d": 4})
         except Exception as e:
             raised.append(e)
 
     async with core(with_init(step), attach=False) as (api, _):
         assert [type(e) for e in raised] == [ValueError]
-        assert dict(api.settings.get(SMALL)) == {"a": 1, "b": 2}
+        r = api.settings.resolve(SMALL)
+        assert dict(r.stack[0].value) == {"b": 2, "c": 3}
+        assert dict(r.value) == {"b": 2, "c": 3, "a": 1}
 
 
 @async_test
@@ -580,7 +601,7 @@ async def test_update_raises_type_error_for_a_setting_whose_default_isnt_a_mappi
 async def test_update_raises_like_set_for_an_undeclared_setting() -> None:
     async with core(declare, attach=False) as (api, _):
         with pytest.raises(KeyError):
-            api.values.update(TABLE, {"a": 1})
+            api.values.update(MERGED_TABLE, {"a": 1})
 
 
 @pytest.mark.security
@@ -592,14 +613,14 @@ async def test_an_agent_session_cannot_update_a_setting_value() -> None:
         session = api.child("session-1", label="Agent", agent_session=True)
         with session.acting():
             with pytest.raises(ConfigurationRefused):
-                session.values.update(TABLE, {"a": 5})
-        assert dict(api.settings.get(TABLE)) == {"a": 1, "b": 2}
+                session.values.update(MERGED_TABLE, {"a": 5})
+        assert dict(api.settings.get(MERGED_TABLE)) == {"a": 1, "b": 2}
 
 
 @async_test
 async def test_resolved_keys_records_where_each_key_was_set() -> None:
-    async with core(with_init(lambda api: api.values.update(TABLE, {"c": 3})), attach=False) as (api, _):
-        keys = api.settings.resolve(TABLE).keys
+    async with core(with_init(lambda api: api.values.update(MERGED_TABLE, {"c": 3})), attach=False) as (api, _):
+        keys = api.settings.resolve(MERGED_TABLE).keys
         assert keys is not None and set(keys) == {"a", "b", "c"}
         assert (keys["c"].source, keys["c"].file) == ("user", "init.py")
         assert keys["a"].scope is None and keys["a"].file is None
@@ -728,19 +749,21 @@ async def test_a_merged_mapping_lets_inner_keys_win_and_orders_them_first() -> N
 
 
 @async_test
-async def test_a_merged_setting_takes_each_scopes_winner_so_the_user_can_clear_a_plugins_value() -> None:
+async def test_a_merged_setting_folds_every_owner_so_the_user_removes_a_plugins_element() -> None:
     class Adder(Plugin):
         name: ClassVar[str] = "t-adder"
 
         def activate(self, api: PluginApi) -> None:
             api.values.set(TAGS, frozenset({"plugin"}))
 
-    def clears(api: UserApi) -> None:
+    def setup(api: UserApi) -> None:
         declare_merged(api)
         api.enable(Adder)
-        api.values.set(TAGS, frozenset())
+        api.values.set(TAGS, frozenset())  # adds nothing; it clears nothing either
 
-    async with core(clears, attach=False) as (api, _):
+    async with core(setup, attach=False) as (api, _):
         r = api.settings.resolve(TAGS)
-        assert r.value == frozenset({"base"})
-        assert [s.provenance.source for s in r.shadowed] == ["t-adder"]
+        assert r.value == frozenset({"plugin", "base"})
+        assert [s.provenance.source for s in r.stack[1:]] == ["t-adder"]
+        api.values.remove(TAGS, "plugin")
+        assert api.settings.get(TAGS) == frozenset({"base"})

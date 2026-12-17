@@ -1,5 +1,5 @@
 """The contract of ``TextStorage`` (core-internal). The
-Python reference and the Rust rope both subclass ``TextStorageContract`` and
+storage implementation subclasses ``TextStorageContract`` and
 ``TextStorageSnapshotContract``.
 """
 
@@ -97,7 +97,7 @@ class TextStorageContract(TextContract):
             t.apply((E(0, 0, 0, 3, "X"), E(0, 2, 0, 4, "Y")))
         assert str(t) == "abcd"
 
-    @pytest.mark.parametrize("edit", [E(0, 0, 0, 5, ""), E(0, 0, 2, 0, ""), E(0, 9, 0, 9, "x")])
+    @pytest.mark.parametrize("edit", [E(0, 0, 0, 5, ""), E(0, 0, 2, 0, ""), E(0, 9, 0, 9, "x"), E(0, 0, 2**40, 0, "")])
     def test_apply_invalid_range_raises_and_changes_nothing(self, edit: TextEdit) -> None:
         t = self.make("abcd\nx")
         with pytest.raises(ValueError):

@@ -36,10 +36,10 @@ class FileSyncPlugin(Plugin):
         api.declare_setting(PROMPT)
         api.declare_setting(MAX_DIFF_BYTES)
         for name, style, doc in (
-            (review.ADDED, Style(fg="#89d185"), "A review's lines from the file on disk."),
-            (review.REMOVED, Style(fg="#f48771"), "A review's lines from the Buffer."),
+            (review.ADDED, Style(inherit=("success",)), "A review's lines from the file on disk."),
+            (review.REMOVED, Style(inherit=("error",)), "A review's lines from the Buffer."),
             (review.HEADER, Style(bold=True), "A review's title and hunk headers."),
-            (review.CONFLICT, Style(fg="#e5c07b", bold=True), "The header of a hunk that overlaps unsaved edits."),
+            (review.CONFLICT, Style(inherit=("warning",), bold=True), "The header of a hunk that overlaps unsaved edits."),
         ):
             api.declare_setting(core_settings.face(name, style, doc))
         api.register_buffer_type(REVIEW_BUFFER)

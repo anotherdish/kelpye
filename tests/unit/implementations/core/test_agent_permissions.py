@@ -35,7 +35,10 @@ class RunTool(AgentTool):
     name: ClassVar[str] = "agent-t-run"
     description: ClassVar[str] = "Run a Command."
     input_schema: ClassVar[JsonObject] = {
-        "type": "object", "properties": {"command": {"type": "string"}}, "additionalProperties": False}
+        "type": "object",
+        "properties": {"command": {"type": "string"}},
+        "additionalProperties": False,
+    }
     got: ClassVar[list[Any]] = []
 
     async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
@@ -113,7 +116,8 @@ async def test_the_indicator_drops_a_revoked_permission() -> None:
 @pytest.mark.security
 @async_test
 async def test_an_agents_reload_config_asks_listing_the_changed_files_and_records_the_approver(
-        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     no_installed_plugins(monkeypatch)
     async with core(tools) as (api, d):
         assert d is not None

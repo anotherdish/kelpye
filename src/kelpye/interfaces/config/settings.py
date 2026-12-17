@@ -50,20 +50,29 @@ class Setting[T]:
     - ``read_at``: see ``ReadAt``. Required, so every declaration says it.
     - ``validate`` parses a config value and returns it, or raises ValueError.
       Without it, config values are checked with ``isinstance(value, type)``.
+      It runs on each owner's own value when written (for a ``merge``
+      Setting, that owner's partial value): a failing code write raises
+      ValueError, a failing config value is left out.
+      A merged fold is never validated again, so a ``merge`` validator
+      bounds what one owner writes, never the whole, e.g. its size.
     - ``workspace``: see ``WorkspacePolicy``; None means ``"trusted"``. A
       Setting read only globally is never set by a directory file, so it
       must leave this None (ValueError otherwise). The core enforces it.
     - ``code_only``: the value can only be set from Python, never from
       config files. Use it for callables, e.g. ``ui.mode_line`` or
       ``editing.indent_function``.
-    - ``user_only``: only the user's config code (``system-init.py`` and
+    - ``user_only``: only the user's config code (the ``system`` owner
+      running ``system-init.py`` and the ``user`` Plugin running
       ``init.py``) sets it; config files and other owners are ignored or
       refused (``SettingValues.set``). It keeps a Setting's every value in
       those two files, e.g. ``agent.permissions``.
-    - ``merge``: the value is a merge of every Scope's winning value along
-      the path (``Settings.resolve``) rather than the innermost one, e.g.
-      for ``commands.disabled``. ``default`` must be a frozenset or a
-      Mapping (ValueError otherwise).
+    - ``merge``: the value folds every value in the stack rather than taking
+      the first (``Settings.resolve``), so each owner adds or hides single
+      keys or elements, e.g. ``commands.disabled``. ``default`` must be a
+      frozenset or a Mapping (ValueError otherwise). Only code hides
+      (``SettingValues.remove``, ``SettingValues.clear``): config files,
+      Directory Config included, only add keys or elements, so a hostile
+      repository can't re-enable what the user disabled.
     """
 
     name: str
@@ -87,22 +96,41 @@ class Setting[T]:
 
 @dataclass(frozen=True, slots=True)
 class Resolved[T]:
-    """A value plus where it came from.
+    """A value plus where it came from. A describe view lists ``stack``:
+    its first entry set the value, the rest are shadowed.
 
-    - ``shadowed``: lower-priority values that also exist, most specific first.
+    - ``value`` and ``provenance``: the effective value and its top entry's
+      Provenance (the default's when the stack is empty). For a ``merge``
+      Setting ``value`` is the fold of the whole stack.
+    - ``stack``: every entry that set a value along the path, in stack
+      order (see ``Layer``), top first, the declared default left out. Each
+      entry is a Resolved holding what that owner or config file wrote at
+      that Scope (for a ``merge`` Setting its partial value) with its own
+      ``removed`` and ``cleared``; its own ``stack`` and ``ignored`` are
+      empty.
     - ``ignored``: config values that were held back: from a directory file
       that the Setting's ``WorkspacePolicy`` or ``read_at`` doesn't allow,
       or from any config file for a ``code_only`` or ``user_only`` Setting.
     - ``keys``: where each key of a Mapping ``value`` was set (a merged
       value, or ``SettingValues.update``), or each element of a merged
       frozenset; None for other values.
+    - ``removed``: the keys or elements hidden by tombstones
+      (``SettingValues.remove``), each with the tombstone's Provenance: for
+      a merged value, every tombstoned key it lacks (the topmost tombstone
+      for each); for an entry of ``stack``, that owner's own tombstones.
+      None when there are none.
+    - ``cleared``: the Provenance of a ``SettingValues.clear``: for a
+      merged value, the topmost one in the stack; for an entry of
+      ``stack``, that owner's own. None when there is none.
     """
 
     value: T
     provenance: Provenance
-    shadowed: tuple[Resolved[T], ...] = ()
+    stack: tuple[Resolved[T], ...] = ()
     ignored: tuple[Resolved[T], ...] = ()
     keys: Mapping[Any, Provenance] | None = None
+    removed: Mapping[Any, Provenance] | None = None
+    cleared: Provenance | None = None
 
 
 class Settings(Protocol):
@@ -111,26 +139,26 @@ class Settings(Protocol):
         ...
 
     def resolve[T](self, setting: Setting[T], at: At = None) -> Resolved[T]:
-        """Return the value from the most specific Scope on ``at``'s path
-        (see ``At``), cut to ``setting.read_at``, that sets it.
-
-        When several owners set it at the same Scope, the user wins
-        (``init.py``, then user config files), then the Plugin or Extension
-        that set it most recently. Only the ``user`` Plugin itself counts as
-        the user, not its children. The losers are in ``shadowed``.
-
-        If none does, return the declared default (``provenance.scope`` is
-        None, ``source`` the declaring owner). Raises KeyError if
+        """Resolve ``setting`` from its stack: every value set at a Scope on
+        ``at``'s path (see ``At``) cut to ``setting.read_at``, ordered by
+        Scope, then Layer, then Plugin rank (see ``Layer``), with the
+        declared default (Layer ``"default"``, ``provenance.scope`` None,
+        ``source`` the declaring owner) at the bottom. Raises KeyError if
         ``setting`` isn't declared.
 
-        A ``merge`` Setting's value merges each Scope's winning value
-        (picked as above) along the cut path with the default as the base,
-        innermost first: a frozenset is their union; a Mapping has every
-        key, an inner Scope's value for a key winning, ordered innermost
-        Scope's keys first. ``provenance`` is the innermost winning value's
-        (the default's if none), ``shadowed`` the other Scopes' winners
-        and same-Scope losers, and ``keys`` says where each element or key
-        came from.
+        The value is the first in the stack. The order never depends on
+        when values were written: a Plugin enabled later beats an earlier
+        one even if the earlier one writes again afterwards.
+
+        A ``merge`` Setting folds the whole stack, every Scope and Layer,
+        key by key for a Mapping and element by element for a frozenset:
+        an entry higher in the stack wins a key, a tombstone
+        (``SettingValues.remove``) hides its key or element from every
+        entry below it, and a ``SettingValues.clear`` hides every key or
+        element below it, the default included in both. A Mapping's keys are ordered
+        by the entry that supplied them, top first. ``provenance`` is the
+        top entry's (the default's if none), ``keys`` says where each key or
+        element came from and ``removed`` what tombstones hid.
         """
         ...
 
@@ -144,16 +172,24 @@ class SettingValues(Protocol):
     written at the Registrar's own Scope; to write elsewhere, use
     ``Registrar.at(target).values``.
 
-    Values are tracked by owner and removed when the owner is unloaded or
-    detached.
+    Each owner holds at most one value per Setting and Scope, in its
+    owner's ``Layer``. Values are tracked by owner and removed when the
+    owner is unloaded or detached. For a ``merge`` Setting an owner's value
+    is partial: the keys or elements it adds, plus the tombstones it wrote
+    (``remove``, ``clear``). Only code writes tombstones; config files only
+    add values.
     """
 
     def set[T](self, setting: Setting[T], value: T) -> None:
-        """Validate and store the value. A value set at a VIEW or BUFFER
-        Scope is removed when that target closes.
+        """Validate and store this owner's value, replacing its previous
+        one (for a ``merge`` Setting, its partial value and ``remove``
+        tombstones; a ``clear`` stays). A
+        value set at a VIEW or BUFFER Scope is removed when that target
+        closes.
 
         Validation is the same as for config files: ``validate`` if given,
-        else ``isinstance(value, setting.type)``.
+        else ``isinstance(value, setting.type)``, on this owner's value
+        alone (see ``Setting``).
 
         Publishes ``SettingChanged`` if the effective value changes anywhere.
         Raises KeyError if ``setting`` isn't declared; ValueError if
@@ -166,21 +202,52 @@ class SettingValues(Protocol):
         exception in ``ui/chrome.py`` (``AGENT_SETTINGS`` at the Scope of a
         View the session owns). Raises
         PermissionError for a ``user_only`` Setting unless the caller is the
-        user's config code (``runtime/agent_permissions.py`` defines it); an
-        Agent Session gets ConfigurationRefused first.
+        user's config code, the ``system`` or ``user`` owner
+        (``runtime/agent_permissions.py`` defines it); an Agent Session gets
+        ConfigurationRefused first.
         """
         ...
 
     def update[K, V](self, setting: Setting[Mapping[K, V]], value: Mapping[K, V]) -> None:
-        """``set`` this owner's value here to its current value (else
-        the declared default) with ``value``'s keys added or replaced, so
-        ``init.py`` can change single entries ``system-init.py`` set. The
-        merged mapping is validated as a whole. ``Resolved.keys`` records
+        """Add or replace single keys of a ``merge`` Mapping Setting over
+        everything below: this owner's value here becomes its current value
+        (else an empty Mapping, never the declared default or another
+        owner's value) with ``value``'s keys added or replaced, and their
+        tombstones dropped; a ``clear`` stays. ``Resolved.keys`` records
         where each key was set. Raises like ``set``, and TypeError for a
-        Setting whose default isn't a Mapping.
+        Setting that doesn't merge or whose default isn't a Mapping (use
+        ``set`` to replace a whole value).
+        """
+        ...
+
+    def remove(self, setting: Setting[Any], *keys: Any) -> None:
+        """Write tombstones for ``keys`` (Mapping keys or frozenset
+        elements) into this owner's value of a ``merge`` Setting here: they
+        leave this owner's value and are hidden from every entry below it in
+        the stack, the declared default included, e.g. ``init.py`` dropping
+        one rule ``system-init.py`` added. A later ``set`` or ``update`` of
+        the key, or ``unset``, drops the tombstone. Raises like ``set``, and
+        TypeError for a Setting that doesn't merge.
+        """
+        ...
+
+    def clear(self, setting: Setting[Any]) -> None:
+        """Hide every key or element below this owner's value of a
+        ``merge`` Setting here, the declared default included, and drop
+        this owner's own keys, elements and tombstones: the fold starts
+        from nothing at this owner. Later ``set``, ``update`` or ``remove``
+        calls by the same owner add on top and keep the clear; ``unset``
+        drops it. Entries above this owner still apply.
+
+        Use it to replace a merged value whole, e.g. to lock agents down:
+        ``clear(AGENT_PERMISSIONS)`` then ``update`` with your own rules,
+        since ``{"*": "deny"}`` alone doesn't beat the exact allows below
+        it. Raises like ``set``, and TypeError for a Setting that doesn't
+        merge.
         """
         ...
 
     def unset(self, setting: Setting[Any]) -> None:
-        """Remove this owner's value. Raises like ``set``."""
+        """Remove this owner's value, tombstones and ``clear`` included.
+        Raises like ``set``."""
         ...

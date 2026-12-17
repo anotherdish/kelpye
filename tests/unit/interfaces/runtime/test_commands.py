@@ -565,7 +565,7 @@ async def test_ctx_keys_text_and_binding_provenance() -> None:
         assert seen == [(parse_keys("C-c l"), "l"), (parse_keys("l"), "l")]
         first, second = [r.event for r in logged(api, CommandInvoked) if r.event.command == "t-look"]
         assert first.keys == parse_keys("C-c l") and first.binding is not None
-        assert (first.binding.owner, first.binding.state, first.binding.layer) == ("user", None, "keymap")
+        assert (first.binding.owner, first.binding.state, first.binding.via) == ("user", None, "keymap")
         assert first.binding.args == (("mode", "x"),)
         assert second.binding is not None and second.binding.state == NORMAL
 

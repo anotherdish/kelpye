@@ -264,9 +264,11 @@ class Registrar(Protocol):
         ``[a-z0-9-]+``; a name is free again once its child is closed.
 
         ``label`` is the child's Owner Label: ``label=None`` inherits the
-        parent's, so a child of a labelled owner is always labelled. Only
-        the ``user`` Plugin's own Setting values get the user's priority, so
-        a child of it doesn't.
+        parent's, so a child of a labelled owner is always labelled. A
+        child's Setting values and Keymaps are in its parent's Layer,
+        except that the ``user`` Plugin's children are in ``"plugin"``: so a
+        child of ``system`` or of a preset (``PluginApi.preset``) is
+        ``"configured"``.
 
         A label is provenance, not a limit: a labelled owner has the same
         powers as any other owner. ``agent_session=True`` marks the child,

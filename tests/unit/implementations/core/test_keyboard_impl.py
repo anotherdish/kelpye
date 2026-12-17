@@ -15,7 +15,9 @@ from tests.unit.interfaces.harness import async_test, core, register
 
 def dispatches(api: Any) -> list[dict[str, Any]]:
     """The ``key.dispatch`` spans' attributes, oldest first."""
-    found = [r for root in api.profile.turns(limit=10**9) for r in api.profile.tree(root.id) if r.name == "key.dispatch"]
+    found = [
+        r for root in api.profile.turns(limit=10**9) for r in api.profile.tree(root.id) if r.name == "key.dispatch"
+    ]
     return [dict(r.attrs) for r in sorted(found, key=lambda r: r.start_ns)]
 
 
@@ -42,8 +44,14 @@ async def test_each_layer_and_result_is_recorded() -> None:
         got = dispatches(api)
         seen = [(a["kelpye.key.layer"], a["kelpye.key.result"]) for a in got]
         assert seen == [
-            ("keymap", "prefix"), ("keymap", "run"), ("default", "run"), ("keymap", "unbound"),
-            ("text-default", "run"), ("state", "run"), ("transient", "run"), ("quit", "consumed"),
+            ("keymap", "prefix"),
+            ("keymap", "run"),
+            ("default", "run"),
+            ("keymap", "unbound"),
+            ("text-default", "run"),
+            ("state", "run"),
+            ("transient", "run"),
+            ("quit", "consumed"),
         ]
         assert got[1]["kelpye.key.length"] == 2 and got[1]["kelpye.key.owner"] == "user"
         assert got[1]["kelpye.key.scope"] == "global" and got[5]["kelpye.key.state"] == "normal"

@@ -57,6 +57,7 @@ from tests.unit.interfaces.harness import (
 from tests.unit.interfaces.runtime.trace_harness import named
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
+
 type Rules = Mapping[str, Policy]
 
 WIDE = dataclasses.replace(HELLO, width=240)
@@ -275,7 +276,7 @@ only ask is about its subject."""
 
 def setup(rules: Rules | None = None, *, merged: bool = True) -> Setup:
     """``base``, then ``agent.permissions`` from ``init.py``: ``HELPERS`` and
-    ``rules`` merged into the default (``update``), or exactly ``rules``
+    ``rules`` (``update``), or only ``rules`` as the user's entries
     (``merged=False``)."""
 
     def init(api: UserApi) -> None:
@@ -389,8 +390,8 @@ def validate(value: Any) -> Rules:
 # --- the Setting --------------------------------------------------------------------------------
 
 
-def test_the_default_prompts_for_every_permission() -> None:
-    assert dict(AGENT_PERMISSIONS.default) == {"*": "prompt"}
+def test_the_default_lists_nothing_so_every_permission_prompts() -> None:
+    assert dict(AGENT_PERMISSIONS.default) == {}
 
 
 @pytest.mark.security
@@ -475,7 +476,7 @@ def test_a_permission_no_key_matches_is_prompt_with_no_key() -> None:
     assert decide({"t-*": "allow"}, "x-unmatched") == ("prompt", None)
 
 
-def test_by_default_every_permission_is_prompt_by_the_star_key() -> None:
+def test_by_default_every_permission_is_prompt_by_no_key() -> None:
     out: list[tuple[Policy, str | None]] = []
 
     async def body() -> None:
@@ -485,7 +486,7 @@ def test_by_default_every_permission_is_prompt_by_the_star_key() -> None:
                 out.append((d.policy, d.key))
 
     run(body())
-    assert out == [("prompt", "*"), ("prompt", "*")]
+    assert out == [("prompt", None), ("prompt", None)]
 
 
 def test_decide_answers_for_a_permission_that_isnt_registered() -> None:
@@ -496,7 +497,7 @@ def test_decide_answers_for_a_permission_that_isnt_registered() -> None:
 async def test_init_py_changes_single_entries_and_keeps_the_rest() -> None:
     async with core(setup({"t-mark": "allow"}), attach=False) as (api, _):
         assert api.agent_permissions.decide("t-mark").policy == "allow"
-        assert api.agent_permissions.decide("t-other").key == "*"
+        assert api.agent_permissions.decide("t-other").key is None
 
 
 # --- provenance of a decision -------------------------------------------------------------------
@@ -509,13 +510,6 @@ async def test_a_decision_names_the_file_that_set_its_key() -> None:
         assert d.provenance is not None
         assert (d.provenance.source, d.provenance.file) == ("user", "init.py")
 
-
-@async_test
-async def test_a_decision_by_the_default_key_has_the_defaults_provenance() -> None:
-    async with core(setup(), attach=False) as (api, _):
-        d = api.agent_permissions.decide("t-other")
-        assert d.key == "*" and d.provenance is not None
-        assert d.provenance.scope is None and d.provenance.file is None
 
 
 @async_test

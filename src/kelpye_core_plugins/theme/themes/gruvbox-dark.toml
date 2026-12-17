@@ -1,0 +1,45 @@
+# gruvbox dark (medium contrast), ported from https://github.com/morhetz/gruvbox
+# (MIT; see NOTICE). Colours follow upstream's dark palette.
+mode = "dark"
+description = "Retro groove: warm, low-contrast dark colours (gruvbox)."
+
+[palette]
+base-0 = "#282828"   # bg0
+base-1 = "#3c3836"   # bg1
+base-2 = "#504945"   # bg2
+base-3 = "#928374"   # gray
+base-4 = "#bdae93"   # fg3
+base-5 = "#ebdbb2"   # fg1
+base-6 = "#f2e5bc"   # light0_soft
+base-7 = "#fbf1c7"   # fg0
+red = "#fb4934"
+orange = "#fe8019"
+yellow = "#fabd2f"
+green = "#b8bb26"
+cyan = "#8ec07c"     # aqua
+blue = "#83a598"
+purple = "#d3869b"
+magenta = "#b16286"  # neutral purple
+
+# Where gruvbox's syntax colours differ from the core's roles.
+[faces.keyword]
+fg = "red"
+
+[faces.function]
+fg = "green"
+bold = true
+
+[faces.number]
+fg = "purple"
+
+[faces.constant]
+fg = "purple"
+
+[faces.property]
+fg = "blue"
+
+[faces.module]
+fg = "cyan"
+
+[faces.accent]
+fg = "yellow"

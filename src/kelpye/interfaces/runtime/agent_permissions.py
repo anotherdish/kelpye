@@ -13,14 +13,20 @@ a ``Policy`` and is the one place that decides what agents may do:
   and a policy other than "allow", "prompt" or "deny", raises ValueError. An exact key beats every pattern; among
   patterns the longest prefix wins, so two keys never tie. A Permission no key
   matches is ``"prompt"``.
+- To lock agents down, ``api.values.clear(AGENT_PERMISSIONS)`` then
+  ``api.values.update`` with your own rules: a plain ``{"*": "deny"}``
+  doesn't override the exact allows below it (``system-init.py``'s).
 - Only the user's config code sets it (``Setting.user_only``): code
-  running as the ``user`` Plugin while ``system-init.py`` or ``init.py``
-  loads (at startup or in a Reload). Never a Workspace, a config file, a
-  Plugin, the user's children, or the user's later code (the Python Shell,
-  commands ``init.py`` registered). This keeps every policy readable in two files; it is not a
-  boundary against Plugin code. ``SettingValues.update`` merges keys, so
-  ``init.py`` overrides single entries of ``system-init.py``'s;
-  ``Resolved.keys`` records which file set each key. An exact key that
+  running as the ``system`` owner while ``system-init.py`` loads, or as the
+  ``user`` Plugin while ``init.py`` loads (at startup or in a Reload).
+  Never a Workspace, a config file, a Plugin, the user's children, or the
+  user's later code (the Python Shell, commands ``init.py`` registered).
+  This keeps every policy readable in two files; it is not a boundary
+  against Plugin code. The Setting merges (``Setting.merge``), so
+  ``init.py``'s entries beat ``system-init.py``'s key by key,
+  ``SettingValues.remove`` drops one and ``SettingValues.clear`` drops
+  them all; ``Resolved.keys`` records which file
+  set each key. An exact key that
   names no Permission registered when a load ends is flagged in its Init Report.
 
 Checks, only for actors that are Agent Sessions (or act for one,

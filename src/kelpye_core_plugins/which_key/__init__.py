@@ -70,7 +70,7 @@ class WhichKeyPlugin(Plugin):
 
         api.declare_setting(DELAY)
         api.declare_setting(MAX_HEIGHT)
-        api.declare_setting(core_settings.face("which-key", Style(fg="#d4d4d4", bg="#2d2d30"),
+        api.declare_setting(core_settings.face("which-key", Style(inherit=("surface",)),
                                                "The which-key list."))
         state: dict[str, Any] = {"generation": 0, "buffer": None}
 

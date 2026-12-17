@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from kelpye.implementations.core.implementations.storage.lines import LinesStorage
+from kelpye._native import RopeStorage
 from kelpye_core_plugins.editing.implementations import search
 from kelpye_core_plugins.editing.implementations.text import col_at, display_col, move, text_object, word_at
 from kelpye_core_plugins.editing.interfaces import CannotMove, TextObject, Unit
@@ -17,7 +17,7 @@ from kelpye.interfaces.text.text import Range, Text
 
 
 def t(s: str) -> Text:
-    return LinesStorage(text=s).snapshot()
+    return RopeStorage(text=s).snapshot()
 
 
 @pytest.mark.parametrize(

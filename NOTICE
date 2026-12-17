@@ -61,6 +61,27 @@ fzf (https://github.com/junegunn/fzf)
   Copyright (c) 2013-2024 Junegunn Choi. Distributed under an MIT license
   (text as above). No fzf code is included.
 
+gruvbox (https://github.com/morhetz/gruvbox)
+  The colours of the bundled gruvbox-dark theme in
+  src/kelpye_core_plugins/theme/themes/gruvbox-dark.toml are taken from
+  its dark palette.
+  Copyright (c) morhetz <morhetz@gmail.com>. Distributed under the MIT/X11
+  license, as stated in the upstream README (text as above).
+
+Tree-sitter highlight queries (via tree-sitter-language-pack,
+https://github.com/xberg-io/tree-sitter-language-pack)
+  src/kelpye_core_plugins/syntax/queries/<language>/highlights.scm are each
+  taken from the grammar repositories that provenance.json beside them names,
+  with capture names renamed and unsupported patterns removed. Each is
+  distributed under the license in the LICENSE file in its directory.
+
+nvim-treesitter (https://github.com/nvim-treesitter/nvim-treesitter)
+  Patterns marked ";From nvim-treesitter/nvim-treesitter" in those queries,
+  such as src/kelpye_core_plugins/syntax/queries/markdown/highlights.scm,
+  originate in nvim-treesitter. nvim-treesitter is distributed under the
+  Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0);
+  its LICENSE file names no copyright holder and it ships no NOTICE file.
+
 This product depends on third-party software distributed unmodified:
 
 pathspec (https://github.com/cpburnz/python-pathspec)

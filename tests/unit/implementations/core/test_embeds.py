@@ -507,4 +507,3 @@ async def test_session_output_makes_every_string_safe_except_the_clipboard() -> 
         c.detach("bye\x1b")
         await d.wait_for(lambda: bool(d.of(Exit)))
         assert d.of(Exit) == [Exit("bye^[")]
-

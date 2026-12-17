@@ -1,5 +1,6 @@
-"""Scopes: where configuration and behaviour attach, plus the provenance record
-that says which Scope supplied a value (CONTEXT.md).
+"""Scopes: where configuration and behaviour attach, the Layers that order
+writes within a Scope, and the provenance record that says where a value
+came from (CONTEXT.md).
 """
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from kelpye.interfaces.hosts.location import HostId, Location
 
@@ -94,20 +95,60 @@ Settings cut the path to the Setting's ``read_at``, so a too-general
 """
 
 
+type Layer = Literal["default", "plugin", "configured", "workspace", "user"]
+"""Whose choice a Setting value or Keymap is, lowest to highest. The core
+derives it from the owner that wrote it; callers never name it.
+
+- ``"default"``: declared Setting defaults and the core's own Keymaps.
+- ``"plugin"``: what a Plugin or Extension writes (its ``activate``, its
+  Extension instances), and the children of a Plugin or of the ``user``
+  Plugin. Any other child is in its parent's Layer.
+- ``"configured"``: values written from the user's choices: the ``system``
+  owner (``system-init.py``, ``UserApi.system_init``) and Plugin presets
+  (``PluginApi.preset``), such as a theme.
+- ``"workspace"``: Directory Config values, at DIRECTORY Scopes only, after
+  Workspace Policy filtering.
+- ``"user"``: the ``user`` Plugin itself: ``init.py`` and what the user's
+  code writes later through the same api.
+
+Every Setting and Keymap lookup reads one stack, ordered by Scope
+specificity first (innermost first, see ``ScopePath``), then by Layer
+(highest first) within a Scope, then by Plugin rank within a Layer: the
+Plugin enabled last first, a Plugin's children before the Plugin itself,
+its newest child first. The ``user`` Plugin ranks as if enabled after every
+Plugin, so in ``plugin`` its children come first. The ``system`` owner
+ranks as if enabled at the start of its ``api.system_init()`` call, since
+its values are defaults: every Plugin it enables ranks above it, so a
+preset enabled in ``system-init.py`` beats ``system``'s own ``configured``
+values. A narrower Scope always beats a higher Layer, so a Plugin's value for one Buffer beats ``init.py``'s global one.
+"""
+
+
 @dataclass(frozen=True, slots=True)
 class Provenance:
     """Where a value or binding came from. Every ``describe-*`` command and
     every provenance view shows one of these.
 
-    ``source`` names the Plugin, Extension or config file that supplied it.
-    ``scope`` is None for a declared default ("default"), with ``source``
-    the declaring owner. ``rule`` names the Activation Rule involved, if
-    there was one. ``file`` is the user config file whose code set it,
-    ``"system-init.py"`` or ``"init.py"``, when ``source`` is the ``user``
-    Plugin.
+    ``source`` names the owner that supplied it: a Plugin, Extension,
+    ``system``, ``user`` or a config file. ``scope`` is None for a declared
+    default, with ``source`` the declaring owner. ``rule`` names the
+    Activation Rule involved, if there was one.
+
+    ``layer`` is the source's ``Layer`` for a Setting value (``"default"``
+    for a declared default); None for things that aren't layered, such as a
+    Command, Service or Buffer Type registration. ``file`` and ``line`` say
+    where the user's config code set it, for the ``system`` owner and the
+    ``user`` Plugin: the innermost frame of the call that is in the user's
+    config code (``system-init.py``, ``init.py``, or a module in the config
+    directory), so a value set by a helper module ``init.py`` calls names
+    that module; ``file`` is its path relative to the config directory (or
+    ``"system-init.py"``), ``line`` the first line of the call in it. Both
+    None otherwise.
     """
 
     source: str
     scope: ScopeRef | None
     rule: str | None = None
     file: str | None = None
+    layer: Layer | None = None
+    line: int | None = None

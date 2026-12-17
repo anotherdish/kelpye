@@ -5,6 +5,10 @@ refused at a level ``read_at`` never reads. Directory config files are
 loaded by ``workspaces`` through ``set_config`` and count subject to each
 Setting's Workspace Policy (off-only for ``{ext}.enabled``) and the trust
 of the directory's Workspace.
+
+Each Scope holds one entry per owner and config file, ordered into the
+stack by Layer and rank (``SettingsStore.rank``); a ``merge`` Setting folds
+the whole stack (``_fold``), where tombstones and clears hide what is below.
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.geometry import owners_of
-from kelpye.implementations.core.owners import Owner, check_configuration_write, config_file, running
+from kelpye.implementations.core.owners import STACK_ORDER, Owner, check_configuration_write, config_file, running
 from kelpye.interfaces import core_settings
 from kelpye.implementations.core.scopes import path_of_at
 from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopePath, ScopeRef
@@ -44,11 +48,17 @@ READS: dict[ReadAt, frozenset[ScopeKind]] = {
 
 @dataclass(eq=False, slots=True)
 class _Entry:
+    """One owner's value of one Setting at one Scope. For a ``merge``
+    Setting ``value`` is partial: the keys or elements this owner adds,
+    with its tombstones in ``removed`` and its ``clear`` in ``cleared``."""
+
     owner: Owner
     value: Any
-    seq: int = field(default_factory=lambda: next(_seq))
-    file: str | None = field(default_factory=config_file.get)
-    keys: Mapping[str, Provenance] | None = None  # set by ``update``: where each key was set
+    provenance: Provenance  # of its latest write
+    rank: tuple[int, ...]  # its place in a Scope's stack (``SettingsStore.rank``)
+    keys: dict[Any, Provenance] | None = None  # where each key or element was set
+    removed: dict[Any, Provenance] = field(default_factory=dict)
+    cleared: Provenance | None = None
 
 
 @dataclass(eq=False, slots=True)
@@ -135,49 +145,60 @@ class SettingsStore:
         reported as ``ignored``."""
         decl = self._declaration(setting)
         reads = READS[decl.setting.read_at]
-        groups: list[list[Resolved[T]]] = []  # each Scope's candidates, its winner first
+        stack: list[Resolved[T]] = []
         ignored: list[Resolved[T]] = []
         for ref in path:
             if ref.kind in reads:
-                if group := self._candidates(decl, ref, ignored):
-                    groups.append(group)
+                stack.extend(self._stack_at(decl, ref, ignored))
             else:
-                ignored.extend(_resolved(v, Provenance(c.source, ref), None)
-                               for c, v in self._config_values(decl.setting, ref))
+                ignored.extend(_resolved(v, self._config_provenance(c, ref)) for c, v in self._config_values(decl.setting, ref))
         if decl.setting.merge:
-            return self._merged(decl, groups, tuple(ignored))
-        found = [r for group in groups for r in group]
-        if found:
-            winner, *rest = found
-            return Resolved(winner.value, winner.provenance, tuple(rest), tuple(ignored), winner.keys)
+            return self._fold(decl, stack, tuple(ignored))
+        if stack:
+            top = stack[0]
+            return Resolved(top.value, top.provenance, tuple(stack), tuple(ignored), top.keys)
         default = decl.setting.default
         provenance = self._default_provenance(decl)
         return Resolved(default, provenance, (), tuple(ignored), _keys(default, provenance))
 
-    def _merged(self, decl: _Declared, groups: list[list[Resolved[Any]]],
-                ignored: tuple[Resolved[Any], ...]) -> Resolved[Any]:
-        """A ``merge`` Setting: each Scope's winner merged innermost first,
-        over the default (``Settings.resolve``)."""
+    def _fold(self, decl: _Declared, stack: list[Resolved[Any]], ignored: tuple[Resolved[Any], ...]) -> Resolved[Any]:
+        """A ``merge`` Setting: the whole stack folded top first, over the
+        default; tombstones and clears hide what is below them."""
         default = decl.setting.default
-        layers = [(g[0].value, g[0].keys, g[0].provenance) for g in groups]
         default_provenance = self._default_provenance(decl)
-        layers.append((default, None, default_provenance))
-        keys: dict[Any, Provenance] = {}
         merged: dict[Any, Any] = {}
-        for value, value_keys, provenance in layers:
-            items = value.items() if isinstance(default, Mapping) else ((e, None) for e in value)
+        keys: dict[Any, Provenance] = {}
+        hidden: dict[Any, Provenance] = {}  # tombstones seen so far, the topmost for each key
+        cleared: Provenance | None = None
+
+        def add(value: Any, value_keys: Mapping[Any, Provenance] | None, provenance: Provenance) -> None:
+            items = value.items() if isinstance(value, Mapping) else ((e, None) for e in value)
             for k, v in items:
-                if k not in keys:
+                if k not in keys and k not in hidden:
                     merged[k] = v
                     keys[k] = value_keys.get(k, provenance) if value_keys is not None else provenance
-        result: Any = MappingProxyType(merged) if isinstance(default, Mapping) else frozenset(merged)
-        shadowed = tuple(r for g in groups for r in g)[1:]
-        provenance = groups[0][0].provenance if groups else default_provenance
-        return Resolved(result, provenance, shadowed, ignored, keys)
+
+        for entry in stack:
+            add(entry.value, entry.keys, entry.provenance)
+            for k, p in (entry.removed or {}).items():
+                hidden.setdefault(k, p)
+            if entry.cleared is not None:
+                cleared = entry.cleared
+                break
+        else:
+            add(default, None, default_provenance)
+        value: Any = MappingProxyType(merged) if isinstance(default, Mapping) else frozenset(merged)
+        removed = {k: p for k, p in hidden.items() if k not in keys}
+        provenance = stack[0].provenance if stack else default_provenance
+        return Resolved(value, provenance, tuple(stack), ignored, keys, removed or None, cleared)
 
     @staticmethod
     def _default_provenance(decl: _Declared) -> Provenance:
-        return Provenance(decl.owner.name if decl.owner is not None else "core", None)
+        return Provenance(decl.owner.name if decl.owner is not None else "core", None, layer="default")
+
+    @staticmethod
+    def _config_provenance(c: _ConfigEntry, ref: ScopeRef) -> Provenance:
+        return Provenance(c.source, ref, layer="workspace")
 
     def setter(self, setting: Setting[Any], at: At) -> Owner | None:
         """The owner whose code value of ``setting`` is in effect at ``at``,
@@ -188,7 +209,7 @@ class SettingsStore:
         if resolved.provenance.scope is None:
             return None
         for e in self._values.get((setting.name, resolved.provenance.scope), []):
-            if e.value is resolved.value and e.owner.name == resolved.provenance.source:
+            if e.provenance is resolved.provenance:
                 return e.owner
         return None
 
@@ -202,19 +223,24 @@ class SettingsStore:
                 log.warning("ignored invalid value for %s in %s", setting.name, c.source)
         return out
 
-    def _candidates(self, decl: _Declared, ref: ScopeRef, ignored: list[Resolved[Any]]) -> list[Resolved[Any]]:
+    def _stack_at(self, decl: _Declared, ref: ScopeRef, ignored: list[Resolved[Any]]) -> list[Resolved[Any]]:
+        """The values set at ``ref`` in stack order: by Layer, then rank
+        (``Layer``). Config values that don't count go to ``ignored``."""
         setting = decl.setting
-        entries = self._values.get((setting.name, ref), [])
-        users = [e for e in entries if e.owner.is_user]
-        others = sorted((e for e in entries if not e.owner.is_user), key=lambda e: e.seq, reverse=True)
-        out = [_resolved(e.value, Provenance(e.owner.name, ref, file=e.file), e.keys) for e in users]
-        configs: list[Resolved[Any]] = []
+        ranked: list[tuple[tuple[int, ...], Resolved[Any]]] = [
+            (e.rank, Resolved(e.value, e.provenance, keys=e.keys if e.keys is not None else _keys(e.value, e.provenance),
+                              removed=e.removed or None, cleared=e.cleared))
+            for e in self._values.get((setting.name, ref), [])
+        ]
+        workspace = STACK_ORDER["workspace"]
         for c, value in self._config_values(setting, ref):
-            resolved = _resolved(value, Provenance(c.source, ref), None)
-            (configs if self._config_applies(decl, ref, value) else ignored).append(resolved)
-        out.extend(configs)
-        out.extend(_resolved(e.value, Provenance(e.owner.name, ref), e.keys) for e in others)
-        return out
+            resolved = _resolved(value, self._config_provenance(c, ref))
+            if self._config_applies(decl, ref, value):
+                ranked.append(((workspace, c.seq), resolved))
+            else:
+                ignored.append(resolved)
+        ranked.sort(key=lambda x: x[0])
+        return [r for _, r in ranked]
 
     def _config_applies(self, decl: _Declared, ref: ScopeRef, value: Any, *, trusted: bool | None = None) -> bool:
         """Whether a config value at ``ref`` counts. ``trusted`` overrides
@@ -262,29 +288,73 @@ class SettingsStore:
 
     def set_value(self, owner: Owner, setting: Setting[Any], value: Any, at: ScopeRef) -> None:
         setting = self._check_write(owner, setting, "set a Setting", at)
-        self._put(owner, setting, validate(setting, value), at, None)
+        value = validate(setting, value)
+        here = self._here(owner, at)
+        mine = self._mine(owner, setting, at)
+        cleared = mine.cleared if mine is not None and setting.merge else None
+        keys = dict.fromkeys(value, here) if setting.merge else None
+        self._put(_Entry(owner, value, here, self.rank(owner), keys, cleared=cleared), setting, at)
 
     def update_value(self, owner: Owner, setting: Setting[Any], value: Any, at: ScopeRef) -> None:
-        """``SettingValues.update``: merge ``value``'s keys into this owner's
-        value at ``at``, else the default, and record where each key was set."""
+        """``SettingValues.update``: ``value``'s keys over this owner's own
+        value at ``at`` (else an empty Mapping)."""
         setting = self._check_write(owner, setting, "update a Setting", at)
-        decl = self._declaration(setting)
-        if not isinstance(setting.default, Mapping):
-            raise TypeError(f"{setting.name} isn't a table: update needs a Setting whose default is a Mapping")
+        if not (setting.merge and isinstance(setting.default, Mapping)):
+            raise TypeError(f"{setting.name} doesn't merge a table: update needs a merge Setting whose default "
+                            "is a Mapping; use set to replace a whole value")
         if not isinstance(value, Mapping):
             raise ValueError(f"{setting.name}: update needs a table")
-        mine = next((e for e in self._values.get((setting.name, at), []) if e.owner is owner), None)
-        if mine is not None and isinstance(mine.value, Mapping):
-            base: Mapping[Any, Any] = mine.value
-            keys = dict(mine.keys) if mine.keys is not None else dict.fromkeys(
-                base, Provenance(owner.name, at, file=mine.file))
-        else:
-            base = setting.default
-            keys = dict.fromkeys(base, self._default_provenance(decl))
+        mine = self._mine(owner, setting, at)
+        base: Mapping[Any, Any] = mine.value if mine is not None else {}
         merged = validate(setting, {**base, **value})
-        here = Provenance(owner.name, at, file=config_file.get() if owner.plugin == "user" else None)
-        keys.update(dict.fromkeys(value, here))
-        self._put(owner, setting, merged, at, {k: keys[k] for k in merged if k in keys})
+        here = self._here(owner, at)
+        old = (mine.keys or {}) if mine is not None else {}
+        keys = {k: here if k in value else old.get(k, here) for k in merged}
+        removed = {k: p for k, p in mine.removed.items() if k not in value} if mine is not None else {}
+        cleared = mine.cleared if mine is not None else None
+        self._put(_Entry(owner, merged, here, self.rank(owner), keys, removed, cleared), setting, at)
+
+    def remove_value(self, owner: Owner, setting: Setting[Any], keys: tuple[Any, ...], at: ScopeRef) -> None:
+        """``SettingValues.remove``: tombstones for ``keys`` in this owner's value."""
+        setting = self._check_merge(owner, setting, "remove from a Setting", at)
+        mine = self._mine(owner, setting, at)
+        here = self._here(owner, at)
+        base = mine.value if mine is not None else _empty(setting)
+        gone = set(keys)
+        if isinstance(base, Mapping):
+            value: Any = MappingProxyType({k: v for k, v in base.items() if k not in gone})
+        else:
+            value = frozenset(base) - gone
+        old = (mine.keys or {}) if mine is not None else {}
+        removed = {**(mine.removed if mine is not None else {}), **dict.fromkeys(keys, here)}
+        cleared = mine.cleared if mine is not None else None
+        self._put(_Entry(owner, value, here, self.rank(owner), {k: old.get(k, here) for k in value}, removed, cleared),
+                  setting, at)
+
+    def clear_value(self, owner: Owner, setting: Setting[Any], at: ScopeRef) -> None:
+        """``SettingValues.clear``: hide everything below this owner's value."""
+        setting = self._check_merge(owner, setting, "clear a Setting", at)
+        here = self._here(owner, at)
+        self._put(_Entry(owner, _empty(setting), here, self.rank(owner), {}, cleared=here), setting, at)
+
+    def _check_merge(self, owner: Owner, setting: Setting[Any], what: str, at: ScopeRef) -> Setting[Any]:
+        setting = self._check_write(owner, setting, what, at)
+        if not setting.merge:
+            raise TypeError(f"{setting.name} doesn't merge, so it has no keys to hide; use set or unset")
+        return setting
+
+    def _mine(self, owner: Owner, setting: Setting[Any], at: ScopeRef) -> _Entry | None:
+        return next((e for e in self._values.get((setting.name, at), []) if e.owner is owner), None)
+
+    def _here(self, owner: Owner, at: ScopeRef) -> Provenance:
+        """The Provenance of a write by ``owner`` at ``at`` now."""
+        file, line = self.core.plugins.config_site(owner)
+        return Provenance(owner.name, at, file=file, layer=owner.layer, line=line)
+
+    def rank(self, owner: Owner) -> tuple[int, ...]:
+        """``owner``'s place in a Scope's stack, first first: its Layer,
+        then its Plugin's rank, then its place among that Plugin's owners."""
+        return (STACK_ORDER[owner.layer], *self.core.plugins.rank(owner.plugin), *owner.rank_key)
 
     def _check_write(self, owner: Owner, setting: Setting[Any], what: str, at: ScopeRef) -> Setting[Any]:
         check_configuration_write(what, lambda session: self._agent_may_write(session, owner, setting, at))
@@ -310,13 +380,12 @@ class SettingsStore:
         view = self.core.clients.view(ViewId(at.key))
         return view is not None and any(o.within(session) for o in owners_of(view))
 
-    def _put(self, owner: Owner, setting: Setting[Any], value: Any, at: ScopeRef,
-               keys: Mapping[str, Provenance] | None) -> None:
+    def _put(self, entry: _Entry, setting: Setting[Any], at: ScopeRef) -> None:
+        """Store ``entry`` in place of its owner's previous one."""
         if not self.core.scopes.is_open(at):
             raise ValueError(f"{at} isn't open")
         with self._watch(setting, at):
-            self._remove(owner, setting.name, at)
-            entry = _Entry(owner, value, keys=keys)
+            self._remove(entry.owner, setting.name, at)
             entries = self._values.setdefault((setting.name, at), [])
             entries.append(entry)
 
@@ -325,7 +394,7 @@ class SettingsStore:
                     with self._watch(setting, at):
                         entries.remove(entry)
 
-            self.core.scopes.own(owner, at, release)
+            self.core.scopes.own(entry.owner, at, release)
 
     def unset_value(self, owner: Owner, setting: Setting[Any], at: ScopeRef) -> None:
         setting = self._check_write(owner, setting, "unset a Setting", at)
@@ -422,20 +491,26 @@ class _Watch:
 
 
 def _users_config_code(owner: Owner) -> bool:
-    """The user's config code is running: the ``user`` Plugin itself while
-    ``system-init.py`` or ``init.py`` loads (``user_only`` Settings)."""
-    if not owner.is_user or config_file.get() is None:
+    """The user's config code is running: the ``system`` owner or the
+    ``user`` Plugin itself while ``system-init.py`` or ``init.py`` loads
+    (``user_only`` Settings)."""
+    if not owner.is_config or config_file.get() is None:
         return False
     r = running()
-    return r is None or r.is_user
+    return r is None or r.is_config
 
 
-def _keys(value: Any, provenance: Provenance) -> Mapping[str, Provenance] | None:
+def _keys(value: Any, provenance: Provenance) -> dict[Any, Provenance] | None:
     return dict.fromkeys(value, provenance) if isinstance(value, Mapping) else None
 
 
-def _resolved(value: Any, provenance: Provenance, keys: Mapping[str, Provenance] | None) -> Resolved[Any]:
-    return Resolved(value, provenance, keys=keys if keys is not None else _keys(value, provenance))
+def _empty(setting: Setting[Any]) -> Any:
+    """A ``merge`` Setting's value that adds nothing."""
+    return MappingProxyType({}) if isinstance(setting.default, Mapping) else frozenset()
+
+
+def _resolved(value: Any, provenance: Provenance) -> Resolved[Any]:
+    return Resolved(value, provenance, keys=_keys(value, provenance))
 
 
 def _differs(before: Any, after: Any) -> bool:
@@ -460,6 +535,12 @@ class SettingValuesImpl:
 
     def update(self, setting: Setting[Any], value: Any) -> None:
         self._store.update_value(self._owner, setting, value, self._scope)
+
+    def remove(self, setting: Setting[Any], *keys: Any) -> None:
+        self._store.remove_value(self._owner, setting, keys, self._scope)
+
+    def clear(self, setting: Setting[Any]) -> None:
+        self._store.clear_value(self._owner, setting, self._scope)
 
     def unset(self, setting: Setting[Any]) -> None:
         self._store.unset_value(self._owner, setting, self._scope)

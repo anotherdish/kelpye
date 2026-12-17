@@ -28,24 +28,37 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from itertools import count
 
+from kelpye.interfaces.config.scope import Layer
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.runtime.command import Unattended
 
 log = logging.getLogger("kelpye.core")
 
 _CHILD_NAME = re.compile(r"[a-z0-9-]+")
+_created = count(1)
+
+STACK_ORDER: dict[Layer, int] = {"user": 0, "workspace": 1, "configured": 2, "plugin": 3, "default": 4}
+"""Layers in stack order, the highest first (config/scope.py ``Layer``)."""
+
+CONFIG_OWNERS = frozenset({"user", "system"})
+"""Root owners whose code is the user's config code: ``init.py`` and ``system-init.py``."""
 
 
 class Owner:
     """A Plugin, Extension instance, sub-owner or the ``user`` Plugin."""
 
-    __slots__ = ("_children", "_releases", "_seq", "agent_session", "closed", "label", "name", "parent", "plugin")
+    __slots__ = ("_children", "_releases", "_seq", "agent_session", "closed", "label", "layer", "name", "parent",
+                 "plugin", "tree_key")
 
     def __init__(self, name: str, *, plugin: str | None = None, label: str | None = None,
-                 parent: Owner | None = None, agent_session: bool = False) -> None:
+                 parent: Owner | None = None, agent_session: bool = False, layer: Layer = "plugin") -> None:
         self.name = name
         self.plugin = plugin if plugin is not None else name
         self.parent = parent
+        self.layer: Layer = layer
+        """The ``Layer`` of its Setting values and Keymaps (config/scope.py)."""
+        self.tree_key: tuple[int, ...] = (*parent.tree_key, -next(_created)) if parent is not None else ()
+        """Its place among its Plugin's owners: ``rank_key``."""
         self.label = label if label is not None else (parent.label if parent is not None else None)
         # An Agent Session, or a descendant of one: kept out of the Configuration.
         self.agent_session = agent_session or (parent is not None and parent.agent_session)
@@ -65,20 +78,39 @@ class Owner:
         """The ``user`` Plugin itself; its children don't count as the user."""
         return self.name == "user" and self.parent is None
 
-    def child(self, name: str, label: str | None = None, *, agent_session: bool = False) -> Owner:
-        """A sub-owner ``"{self.name}:{name}"`` (``Registrar.child``)."""
+    @property
+    def is_config(self) -> bool:
+        """The ``user`` Plugin or the ``system`` owner itself: what runs
+        ``init.py`` or ``system-init.py``."""
+        return self.parent is None and self.name in CONFIG_OWNERS
+
+    @property
+    def rank_key(self) -> tuple[int, ...]:
+        """Order among one Plugin's owners, first first: children before
+        their parent, the newest child first (``Layer``)."""
+        return (*self.tree_key, 0)
+
+    def _child_layer(self) -> Layer:
+        """A child's Layer: its parent's, except the ``user`` Plugin's children are ``"plugin"``."""
+        return "plugin" if self.is_user else self.layer
+
+    def child(self, name: str, label: str | None = None, *, agent_session: bool = False,
+              preset: bool = False) -> Owner:
+        """A sub-owner ``"{self.name}:{name}"`` (``Registrar.child``); a
+        ``preset`` one is in the ``"configured"`` Layer (``PluginApi.preset``)."""
         if not isinstance(name, str) or not _CHILD_NAME.fullmatch(name):
             raise ValueError(f"invalid child name {name!r}: expected [a-z0-9-]+")
         if name in self._children:
             raise ValueError(f"child {name!r} of {self.name} is in use")
+        layer: Layer = "configured" if preset else self._child_layer()
         return self._add_child(name, Owner(f"{self.name}:{name}", plugin=self.plugin, label=label, parent=self,
-                                           agent_session=agent_session))
+                                           agent_session=agent_session, layer=layer))
 
     def instance(self, display: str) -> Owner:
         """An unnamed sub-owner with a free display name, e.g. an Extension
         instance ``"{plugin}/{extension}"``. Several may share ``display``.
         """
-        return self._add_child(object(), Owner(display, plugin=self.plugin, parent=self))
+        return self._add_child(object(), Owner(display, plugin=self.plugin, parent=self, layer=self._child_layer()))
 
     def _add_child(self, key: object, child: Owner) -> Owner:
         if self.closed:

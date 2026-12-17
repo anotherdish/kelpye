@@ -88,6 +88,19 @@ class TextContract(ABC):
         assert t.clamp(P(99, 99)) == P(1, 2)
         assert t.clamp(P(0, 99)) == P(0, 3)
 
+    def test_clamp_of_a_huge_position_is_the_end_of_the_text(self) -> None:
+        """Past any fixed-width int (a native implementation's u32), still clamped."""
+        assert self.make_text("abc\nde").clamp(P(2**40, 2**40)) == P(1, 2)
+
+    @pytest.mark.parametrize("pos", [P(2**40, 0), P(0, 2**40)])
+    def test_offset_of_a_huge_position_raises_valueerror(self, pos: Position) -> None:
+        with pytest.raises(ValueError):
+            self.make_text("ab").offset_of(pos)
+
+    def test_slice_to_a_huge_position_raises_valueerror(self) -> None:
+        with pytest.raises(ValueError):
+            self.make_text("ab").slice(Range(P(0, 0), P(2**40, 0)))
+
     @CONTRACT
     @given(TEXT)
     def test_prop_offset_position_inverse(self, s: str) -> None:

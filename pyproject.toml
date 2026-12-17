@@ -37,6 +37,8 @@ file-sync = "kelpye_core_plugins.file_sync:FileSyncPlugin"
 terminal = "kelpye_core_plugins.terminal:TerminalPlugin"
 bufferline = "kelpye_core_plugins.bufferline:BufferlinePlugin"
 prettyview = "kelpye_core_plugins.prettyview:PrettyviewPlugin"
+theme = "kelpye_core_plugins.theme:ThemePlugin"
+syntax = "kelpye_core_plugins.syntax:SyntaxPlugin"
 
 [build-system]
 requires = ["maturin==1.14.1"]

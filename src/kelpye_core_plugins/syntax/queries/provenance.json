@@ -1,0 +1,210 @@
+{
+  "tool": "scripts/vendor_highlight_queries.py",
+  "pack": {
+    "name": "tree-sitter-language-pack",
+    "version": "2.2.0",
+    "archive": "https://github.com/xberg-io/tree-sitter-language-pack/releases/download/v2.2.0/parser-sources-2.2.0.tar.zst",
+    "sha256": "e6826990cdfe1198903b9241192bae885f4a580ee9559784054956db1656ab86"
+  },
+  "languages": {
+    "bash": {
+      "sha256": "2901129c852186bc360a5c970b0895e991bfa9a878ed9c69ec670f999876808d",
+      "sources": [
+        {
+          "path": "parsers/bash/queries/highlights.scm",
+          "repo": "https://github.com/TheAuditorTool/tree-sitter-bash",
+          "rev": "05144cb2adad0c232ff4e525c5084d17a693e9fb",
+          "directory": null,
+          "license": "MIT",
+          "patches": [],
+          "sha256": "b74220d954f485b7626d2b2b61f37b522e12eb1830803e388e57dd797dc99f11"
+        }
+      ],
+      "renamed": {},
+      "translated": [],
+      "dropped": []
+    },
+    "c": {
+      "sha256": "e09f23abb55f808db4dde740755dcfb53e937a7edd4fef8d2b19bbd77bf23fdc",
+      "sources": [
+        {
+          "path": "parsers/c/queries/highlights.scm",
+          "repo": "https://github.com/xberg-io/tree-sitter-c",
+          "rev": "b0031a28bac8cc3aa270727cf9588ee29ed17327",
+          "directory": null,
+          "license": "MIT",
+          "patches": [],
+          "sha256": "3378d854dda695b2b282b9468247524ed4271ef74af691033d2e36883379409c"
+        }
+      ],
+      "renamed": {
+        "delimiter": "punctuation.delimiter",
+        "function.special": "function.macro"
+      },
+      "translated": [],
+      "dropped": []
+    },
+    "javascript": {
+      "sha256": "d5017f85078e2713c1f8e0f4b75f09dcc7c833ec3b139d6e0e3a6478a1069c24",
+      "sources": [
+        {
+          "path": "parsers/javascript/queries/highlights.scm",
+          "repo": "https://github.com/grammar-orchard/tree-sitter-javascript-orchard",
+          "rev": "c1cb25379be133c2ed7b34bf88680ee13136d09c",
+          "directory": null,
+          "license": "MIT",
+          "patches": [],
+          "sha256": "90845795f9b02ace0c4becf30970b319a347d318d07d7f6da15972cd04cbe5c7"
+        }
+      ],
+      "renamed": {},
+      "translated": [],
+      "dropped": []
+    },
+    "json": {
+      "sha256": "f6f8000adeb8bf22de8ed6ddcc70a3a6780b59d25afdf04476db7a1a174fd536",
+      "sources": [
+        {
+          "path": "parsers/json/queries/highlights.scm",
+          "repo": "https://github.com/tree-sitter/tree-sitter-json",
+          "rev": "254c42a6476413b776221e03982ac8ae159eeb72",
+          "directory": null,
+          "license": "MIT",
+          "patches": [],
+          "sha256": "0511524465b56aed122580792254e68b6abbbfde7119f1d02b135acbe278233f"
+        }
+      ],
+      "renamed": {
+        "escape": "string.escape"
+      },
+      "translated": [],
+      "dropped": []
+    },
+    "markdown": {
+      "sha256": "ab5dead4f7eb6210540a8fcd11b876db13b970fa309440ac1584f1f257eeb8e1",
+      "sources": [
+        {
+          "path": "parsers/markdown/queries/highlights.scm",
+          "repo": "https://github.com/tree-sitter-grammars/tree-sitter-markdown",
+          "rev": "41ff24a6c775492c543b09228aeb98d1cd2b3a0f",
+          "directory": "tree-sitter-markdown",
+          "license": "MIT",
+          "patches": [],
+          "sha256": "2eb06e766ccd672d49599d14f398f07f4f5f7f2208262993d3cd9207c1078e2f"
+        }
+      ],
+      "renamed": {
+        "text.literal": "markup.raw",
+        "text.reference": "markup.link",
+        "text.title": "markup.heading",
+        "text.uri": "markup.link.url"
+      },
+      "translated": [],
+      "dropped": []
+    },
+    "python": {
+      "sha256": "35894553ebc36c042fcba9ed134204323271b90c80020950a4e624a8e8a3093e",
+      "sources": [
+        {
+          "path": "parsers/python/queries/highlights.scm",
+          "repo": "https://github.com/grammar-orchard/tree-sitter-python-orchard",
+          "rev": "6873541d9c4a3a5139fed868e07fab7b7fcf0901",
+          "directory": null,
+          "license": "MIT",
+          "patches": [],
+          "sha256": "5372a438d78ee0b58c4b1cc65661f0a88b302141651375195925527a7cacd279"
+        }
+      ],
+      "renamed": {
+        "escape": "string.escape"
+      },
+      "translated": [],
+      "dropped": []
+    },
+    "rust": {
+      "sha256": "e892ffe1f9c79bfeec4fd3d8d138f96d7e079945cb4fddf9f813426674252e76",
+      "sources": [
+        {
+          "path": "parsers/rust/queries/highlights.scm",
+          "repo": "https://github.com/grammar-orchard/tree-sitter-rust-orchard",
+          "rev": "7d8120b8fd67c88f7fe0a3d45acf70f3d8080a53",
+          "directory": null,
+          "license": "MIT",
+          "patches": [],
+          "sha256": "b504dd893f59365a21ca5dc726a132dbef81d29b9a8d11c92719dc47b4130e33"
+        }
+      ],
+      "renamed": {
+        "escape": "string.escape"
+      },
+      "translated": [],
+      "dropped": []
+    },
+    "toml": {
+      "sha256": "cadc23096ef92ba8b5bc8084e64d32483f4519baf27c75f7f796a7bf36d25f8e",
+      "sources": [
+        {
+          "path": "parsers/toml/queries/highlights.scm",
+          "repo": "https://github.com/tree-sitter-grammars/tree-sitter-toml",
+          "rev": "64b56832c2cffe41758f28e05c756a3a98d16f41",
+          "directory": null,
+          "license": "MIT",
+          "patches": [],
+          "sha256": "2fb5c61d33a70389312254c9c392e2c5dd6313d958d6e5f8f74cadd5e0811707"
+        }
+      ],
+      "renamed": {},
+      "translated": [],
+      "dropped": []
+    },
+    "typescript": {
+      "sha256": "5bba6cd19a5f96663488d4342d493cef0a3b9e721f663e535e56bdcedc5bfc09",
+      "sources": [
+        {
+          "path": "parsers/javascript/queries/highlights.scm",
+          "repo": "https://github.com/grammar-orchard/tree-sitter-javascript-orchard",
+          "rev": "c1cb25379be133c2ed7b34bf88680ee13136d09c",
+          "directory": null,
+          "license": "MIT",
+          "patches": [],
+          "sha256": "90845795f9b02ace0c4becf30970b319a347d318d07d7f6da15972cd04cbe5c7"
+        },
+        {
+          "path": "parsers/typescript/queries/highlights.scm",
+          "repo": "https://github.com/tree-sitter/tree-sitter-typescript",
+          "rev": "75b3874edb2dc714fb1fd77a32013d0f8699989f",
+          "directory": "typescript",
+          "license": "MIT",
+          "patches": [],
+          "sha256": "e0c35adb819127bfd4f853fac5419e7d8ba44760246201d04a4a5ce0228a10c5"
+        }
+      ],
+      "renamed": {},
+      "translated": [],
+      "dropped": []
+    },
+    "yaml": {
+      "sha256": "597ca155978c795ced07292d61902d4a3544ad06f99cb142590b6218d5ec6550",
+      "sources": [
+        {
+          "path": "parsers/yaml/queries/highlights.scm",
+          "repo": "https://github.com/tree-sitter-grammars/tree-sitter-yaml",
+          "rev": "a1c4812a73ec5e089de8e441fdea3a921e8d5079",
+          "directory": null,
+          "license": "MIT",
+          "patches": [
+            {
+              "path": "patches/yaml/serialize-buffer-overflow.patch",
+              "blake3": "blake3:a4f98be8e21fc969c12a544fffa5bc01d2163d17fb6421398ab826e82a4d533d",
+              "base_rev": "a1c4812a73ec5e089de8e441fdea3a921e8d5079"
+            }
+          ],
+          "sha256": "2fbfbbd5ca0928d0a7e09e59f8f2964b14a328a7ee0ce799270d9013dcce49a0"
+        }
+      ],
+      "renamed": {},
+      "translated": [],
+      "dropped": []
+    }
+  }
+}

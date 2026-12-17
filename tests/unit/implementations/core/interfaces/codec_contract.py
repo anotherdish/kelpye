@@ -103,7 +103,9 @@ class CodecContract(ABC):
 
     @CONTRACT
     @given(
-        st.text(st.characters(blacklist_characters="\0\r", blacklist_categories=("Cs",)), max_size=40).filter(lambda t: not t.startswith("﻿")),
+        st.text(st.characters(blacklist_characters="\0\r", blacklist_categories=("Cs",)), max_size=40).filter(
+            lambda t: not t.startswith("﻿")
+        ),
         st.sampled_from(Newline),
         st.booleans(),
     )

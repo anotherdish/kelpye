@@ -88,7 +88,7 @@ class Event:
 class EventRecord[E: Event]:
     """An Event as delivered to callbacks and kept in the event log.
 
-    ``cause`` is None only for raw input. ``source`` is the emitting owner,
+    ``cause`` is None only for raw input and startup's ``LoadEnded``. ``source`` is the emitting owner,
     or ``"core"``.
     """
 
@@ -407,6 +407,28 @@ class ConfigFileLoaded(Event):
     pending: tuple[str, ...] = ()
     ignored: tuple[str, ...] = ()
     unknown: int = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class LoadEnded(Event):
+    """A load of the configuration (``kind``: at startup, or a Reload by
+    ``reload-config``) has finished running ``init.py``, and the
+    Configuration now in effect is in place: every Plugin it enables is
+    active and every value it writes is set, whatever the outcome (a
+    failed load's fallback or restored configuration included).
+
+    Published once per load, before its Init Report is built. The core
+    delivers it to sync callbacks first, and the load lasts until they
+    return, so what they report with ``PluginApi.warn`` is in that Init
+    Report. Use it for work that needs the whole Configuration, such as
+    the ``theme`` Plugin applying ``theme.name`` to every declared face.
+
+    ``scope`` is ``GLOBAL_PATH``. Its record's ``source`` is ``"core"``;
+    its ``cause`` is the ``CommandInvoked`` of the ``reload-config`` run
+    for a Reload, and None at startup.
+    """
+
+    kind: Literal["startup", "reload"]
 
 
 @dataclass(frozen=True, kw_only=True)

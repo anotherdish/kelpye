@@ -1,27 +1,28 @@
-"""Keymaps and key resolution: layers by Scope and Key State,
+"""Keymaps and key resolution: the stack by Scope, Layer and Key State,
 each Keymap with a prefix index so ``resolve`` and ``describe`` never scan
-every binding. Each layer's Keymaps are kept in owner order
-(``KeyResolver.resolve``), fixed when a Keymap is made: an owner's Plugin
-rank never changes while the owner lives.
+every binding. The Keymaps at one Scope and Key State are kept in stack
+order (Layer, then rank: ``SettingsStore.rank``), fixed when a Keymap is
+made: an owner's Layer and Plugin rank never change while the owner lives.
 """
 
 from __future__ import annotations
 
 from bisect import insort
 from collections.abc import Callable, Iterator, Sequence
-from itertools import count
+from itertools import groupby
 from typing import TYPE_CHECKING
 
-from kelpye.implementations.core.owners import Owner, check_configuration_write, config_file
+from kelpye.implementations.core.owners import Owner, check_configuration_write
 from kelpye.implementations.core.scopes import path_of_at
-from kelpye.interfaces.config.scope import At, ScopeRef
+from kelpye.interfaces.config.scope import At, Layer, ScopeRef
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.keymap import (
     MAX_ARG_TEXT,
     ArgValue,
     Bound,
-    BindingLayer,
+    BindingVia,
     DefaultKeys,
+    Hidden,
     KeyBind,
     KeyChoice,
     KeyChord,
@@ -41,18 +42,21 @@ if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
     from kelpye.interfaces.runtime.command import CommandSpec
 
-_order = count()
-
 type CommandLookup = Callable[[str], CommandSpec | None]
 
 
-def bound_to(lookup: CommandLookup, command: str, args: tuple[tuple[str, ArgValue], ...] = (), *, owner: str, layer: BindingLayer,
-             scope: ScopeRef | None = None, state: KeyState | None = None, file: str | None = None) -> Bound:
+type Site = tuple[str | None, int | None]
+"""Where the user's config code wrote something: ``Provenance.file`` and ``line``."""
+
+
+def bound_to(lookup: CommandLookup, command: str, args: tuple[tuple[str, ArgValue], ...] = (), *, owner: str, via: BindingVia,
+             scope: ScopeRef | None = None, state: KeyState | None = None, site: Site = (None, None),
+             layer: Layer | None = None) -> Bound:
     """A ``Bound`` for ``command``, with the label and the first doc line of
     the command registered under that name now."""
     spec = lookup(command)
     label, doc = (spec.label, spec.doc.partition("\n")[0][:MAX_ARG_TEXT]) if spec is not None else (None, "")
-    return Bound(command, args, label, doc, owner, scope, state, layer, file)
+    return Bound(command, args, label, doc, owner, scope, state, via, site[0], layer, site[1])
 
 
 class KeymapImpl:
@@ -60,20 +64,20 @@ class KeymapImpl:
 
     ``_under[p]`` counts the bindings under each proper prefix ``p`` (``()``
     included) and ``_next[p]`` holds the chords that follow it, both kept
-    up to date by bind and unbind.
+    up to date by bind and unbind. Tombstones (``hide``) are in ``hidden``.
     """
 
     def __init__(self, owner: Owner, scope: ScopeRef, state: KeyState | None, lookup: CommandLookup,
-                 rank: tuple[int, ...]) -> None:
+                 rank: tuple[int, ...], site: Callable[[], Site]) -> None:
         self.owner = owner
         self.scope = scope
         self._state = state
         self._lookup = lookup
-        self.order = next(_order)
-        self.rank = (*rank, 0 if owner.parent is not None else 1, -self.order)
-        """Where it sits in a layer (``KeyResolver.resolve``'s owner order): its
-        Plugin's rank, then sub-owners before the Plugin's own, newest first."""
-        self.bindings: dict[KeySequence, tuple[KeyBind, str | None]] = {}  # with the config file that bound it
+        self._site = site
+        self.rank = rank
+        """Its stack order among the Keymaps at its Scope and Key State (``SettingsStore.rank``)."""
+        self.bindings: dict[KeySequence, tuple[KeyBind, Site]] = {}  # with where the user's config code bound it
+        self.hidden: dict[KeySequence, Site] = {}
         self.labels: dict[KeySequence, str] = {}
         self.default: str | None = None
         self.default_keys: DefaultKeys = "text"
@@ -109,24 +113,39 @@ class KeymapImpl:
             under = self._under.get(seq, 0) - sum(1 for r in removed if len(r) > len(seq) and r[: len(seq)] == seq)
             if under or seq in new_prefixes:
                 raise ValueError(f"{format_keys(seq)} is a prefix of a longer binding")
-        file = config_file.get() if self.owner.plugin == "user" else None  # only the user's config files bind as the user
+        site = self._site()
         for seq in removed:
             self._remove(seq)
         self.labels.update(labels)
         for seq, kb in binds.items():
             self.labels.pop(seq, None)
+            self.hidden.pop(seq, None)
             if seq not in self.bindings:
                 for i in range(len(seq)):
                     p = seq[:i]
                     self._under[p] = self._under.get(p, 0) + 1
                     self._next.setdefault(p, set()).add(seq[i])
-            self.bindings[seq] = (kb, file)
+            self.bindings[seq] = (kb, site)
 
     def unbind(self, keys: str | KeySequence) -> None:
         check_configuration_write("unbind keys")
         seq = key_sequence(keys)
         self.labels.pop(seq, None)
+        self.hidden.pop(seq, None)
         self._remove(seq)
+
+    def hide(self, *keys: str | KeySequence) -> None:
+        check_configuration_write("hide keys")
+        seqs = [key_sequence(k) for k in keys]
+        for seq in seqs:  # all or none
+            if any(seq[:i] in self.bindings for i in range(1, len(seq))):
+                raise ValueError(f"{format_keys(seq)} is under a binding of this Keymap, so it can't be hidden")
+            if seq in self._under:
+                raise ValueError(f"{format_keys(seq)} is a prefix of a binding of this Keymap; unbind that first")
+        site = self._site()
+        for seq in seqs:
+            self._remove(seq)
+            self.hidden[seq] = site
 
     def _remove(self, seq: KeySequence) -> None:
         if self.bindings.pop(seq, None) is None:
@@ -177,9 +196,19 @@ class KeymapImpl:
         entry = self.bindings.get(seq)
         if entry is None:
             return None
-        kb, file = entry
-        return bound_to(self._lookup, kb.command, kb.args, owner=self.owner.name, layer="keymap",
-                        scope=self.scope, state=self._state, file=file)
+        kb, site = entry
+        return bound_to(self._lookup, kb.command, kb.args, owner=self.owner.name, via="keymap",
+                        scope=self.scope, state=self._state, site=site, layer=self.owner.layer)
+
+    def hides(self, seq: KeySequence) -> list[Hidden]:
+        """Its tombstones at ``seq`` or a proper prefix of it, shortest first."""
+        if not self.hidden:
+            return []
+        return [self.tombstone(seq[:i]) for i in range(1, len(seq) + 1) if seq[:i] in self.hidden]
+
+    def tombstone(self, seq: KeySequence) -> Hidden:
+        file, line = self.hidden[seq]
+        return Hidden(seq, self.owner.name, self.scope, self._state, self.owner.layer, file, line)
 
     def takes(self, chord: KeyChord) -> bool:
         """Whether this Keymap's default takes the single chord ``chord``."""
@@ -190,8 +219,8 @@ class KeymapImpl:
     def default_bound(self) -> Bound | None:
         if self.default is None:
             return None
-        return bound_to(self._lookup, self.default, owner=self.owner.name, layer="default",
-                        scope=self.scope, state=self._state)
+        return bound_to(self._lookup, self.default, owner=self.owner.name, via="default",
+                        scope=self.scope, state=self._state, layer=self.owner.layer)
 
 
 class KeyRegistry:
@@ -212,7 +241,7 @@ class KeyRegistry:
         if existing is not None and existing.owner is owner:
             return existing
         km = KeymapImpl(owner, scope, state, lambda name: self.core.commands.get(name),
-                        self.core.plugins.rank(owner.plugin))
+                        self.core.settings.rank(owner), lambda: self.core.plugins.config_site(owner))
         maps = self._maps.setdefault((scope, state), [])
         insort(maps, km, key=lambda m: m.rank)
         self._by_owner[key] = km
@@ -235,27 +264,36 @@ class KeyRegistry:
         return km
 
     def _layers(self, at: At, state: KeyState | None) -> Iterator[list[KeymapImpl]]:
-        """Each layer's Keymaps in owner order, most specific layer first."""
+        """The Keymaps of each stack position in rank (``KeyResolver``):
+        Scope by Scope, innermost first, then Layer by Layer, highest first;
+        within a Layer, the Keymaps for ``state``, then the stateless ones,
+        each a group of their own."""
         states = (state, None) if state is not None else (None,)
         for ref in path_of_at(at):
-            for st in states:
-                maps = self._maps.get((ref, st))
-                if maps:
-                    yield maps
+            maps = [km for st in states for km in self._maps.get((ref, st), ())]
+            maps.sort(key=lambda km: km.rank[0])  # stable: keeps state before stateless, then rank
+            for _, group in groupby(maps, key=lambda km: (km.rank[0], km.state is None)):
+                yield list(group)
 
     def resolve(self, seq: KeySequence, at: At, state: KeyState | None = None) -> KeyResolution:
         seq = tuple(seq)
         for maps in self._layers(at, state):
-            for km in maps:
+            hidden_at = len(maps)  # a tombstone stops the Keymaps ranked after it, defaults included
+            for i, km in enumerate(maps):
                 bound = km.bound(seq)
                 if bound is not None:
                     return bound
                 if km.is_prefix(seq):
                     return Prefix()
+                if km.hides(seq):
+                    hidden_at = i
+                    break
             if len(seq) == 1:
-                for km in maps:
+                for km in maps[:hidden_at]:
                     if km.takes(seq[0]) and (d := km.default_bound()) is not None:
                         return d
+            if hidden_at < len(maps):
+                return Unbound()
         return Unbound()
 
     def default(self, at: At, state: KeyState | None = None) -> Bound | None:
@@ -282,6 +320,11 @@ class KeyRegistry:
         defaulted = False  # a more specific layer's default takes every unbound printable chord
         for maps in self._layers(at, state):
             for km in maps:
+                if prefix and km.hides(prefix):
+                    return tuple(out.values())  # everything below is hidden
+                for seq in km.hidden:
+                    if len(seq) == len(prefix) + 1 and seq[:-1] == prefix:
+                        seen.add(seq[-1])
                 for chord in km.after(prefix):
                     if chord in seen or (defaulted and chord.printable):
                         continue
@@ -318,16 +361,22 @@ class KeyRegistry:
         ref = scope.scope if isinstance(scope, BufferType) else scope
         states = sorted(self._states.get(ref, ()), key=lambda st: "" if st is None else "\0" + st.name)
         return [
-            KeymapInfo(km.owner.name, km.state, tuple(km.bindings.values()),
+            KeymapInfo(km.owner.name, km.state, tuple((kb, site[0]) for kb, site in km.bindings.values()),
                        tuple(KeyPrefix(seq, label) for seq, label in km.labels.items()), km.default,
-                       km.default_keys)
+                       km.default_keys, tuple(km.tombstone(seq) for seq in km.hidden))
             for st in states for km in self._maps.get((ref, st), ())
-            if km.bindings or km.labels or km.default is not None
+            if km.bindings or km.labels or km.default is not None or km.hidden
         ]
 
-    def bindings(self, seq: KeySequence, at: At, state: KeyState | None = None) -> Sequence[Bound]:
+    def bindings(self, seq: KeySequence, at: At, state: KeyState | None = None) -> Sequence[Bound | Hidden]:
         seq = tuple(seq)
-        return [b for maps in self._layers(at, state) for km in maps if (b := km.bound(seq)) is not None]
+        out: list[Bound | Hidden] = []
+        for maps in self._layers(at, state):
+            for km in maps:
+                if (b := km.bound(seq)) is not None:
+                    out.append(b)
+                out.extend(km.hides(seq))
+        return out
 
     def _reachable(self, seq: KeySequence, at: At, state: KeyState | None) -> bool:
         return all(isinstance(self.resolve(seq[:i], at, state), Prefix) for i in range(1, len(seq)))

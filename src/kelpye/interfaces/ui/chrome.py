@@ -1,8 +1,9 @@
 """View chrome: the space around and between Views, and the Outline a Client
 draws on each one. The core owns the vocabulary (the ``ui.view.*``
-Settings and ``view-border*`` faces in ``core_settings.py``); Plugins such
-as ``prettyview`` only set values. ``describe-setting`` explains any
-value, Provenance included.
+Settings and ``view-border*`` faces in ``core_settings.py``); Plugins only
+set values: ``prettyview`` the shape, a theme (``theme`` Plugin) the
+colours, through the palette. ``describe-setting`` and ``describe-face``
+explain any value, Provenance included.
 
 Units. Layout stays in Cells: gap, margin and padding are whole Cells and
 the core reserves them. Outline width and radius are logical pixels, which
@@ -46,13 +47,31 @@ labels the View shows) always gets an Outline, whatever any Setting
 says, ``ui.view.chrome`` included:
 
 - its width is ``max(ui.view.border, 1)``;
-- its colour is ``view-border-agent`` resolved at GLOBAL; if that fg
-  would equal the View's base bg, the face's declared default is used;
+- its colour is ``view-border-agent`` resolved at GLOBAL. That face takes
+  only ``"#rrggbb"`` and no theme may name it, so no palette changes it.
+  Whatever the live palette and faces make the View's base bg beneath
+  it, at any Scope, the Outline stays visible: its colour is the first
+  of the face's fg, its declared default's fg, the built-in palette's
+  ``base-5`` and ``base-0`` (``DEFAULT_PALETTE``) that has a contrast
+  ratio of at least ``MIN_CONTRAST`` against that bg, else whichever of
+  ``base-5`` and ``base-0`` contrasts more with it, so a visible colour
+  always exists;
 - this beats focus: an agent's active View shows focus through its mode
   line and cursor.
 
 The Owner Label row or mode-line prefix stays as well, so a Client that
-draws no Outline still labels the View.
+draws no Outline still labels the View. Its style is ``owner-label``
+(GLOBAL, hex only) drawn over the built-in ``face.default`` (its
+declared default, never the live value at any Scope) resolved with the
+built-in palette, never the live one, so a theme, a hostile global
+``face.default`` or a Buffer's palette can't hide it. Its fg keeps a
+contrast ratio of at least ``MIN_CONTRAST`` against its bg: where the
+face's value falls short, its declared default is drawn instead, over
+the same, which is built-in ``base-0`` on ``base-5``, bold, and always
+meets it.
+
+Contrast is the WCAG 2 contrast ratio of the two colours' relative
+luminance, ``(L1 + 0.05) / (L2 + 0.05)`` with ``L1`` the lighter.
 
 The agent exception. Agent Sessions never change the Configuration
 (``ConfigurationRefused``), with one exception, checked in one place
@@ -95,6 +114,10 @@ SET_VIEW_CHROME = "set-view-chrome"
 
 AGENT_SETTINGS: frozenset[Setting[Any]] = frozenset({cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS})
 """The only Settings an Agent Session may set, and only at its own Views' Scopes."""
+
+MIN_CONTRAST = 3.0
+"""The least WCAG 2 contrast ratio an agent floor Outline keeps against the
+bg beneath it, and the Owner Label its fg against its bg."""
 
 SEPARATOR = "│"
 """Drawn in a SPLIT_H gap's first column while ``ui.view.border`` is 0 at GLOBAL."""

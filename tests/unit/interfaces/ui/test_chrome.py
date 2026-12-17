@@ -9,13 +9,14 @@ HELLO's window is 80x24: the tree gets rows 0-22, the Echo Area row 23.
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 
 from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.plugin import UserApi
-from kelpye.interfaces.ui.chrome import SEPARATOR
+from kelpye.interfaces.ui.chrome import MIN_CONTRAST, SEPARATOR
 from kelpye.interfaces.ui.client import Bar, Frame, Mouse, MouseKind, Outline, Rect, ViewFrame
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.style import Style
@@ -524,3 +525,86 @@ async def test_a_view_border_agent_fg_equal_to_the_views_bg_falls_back_to_the_de
         api.at(opened).values.set(cs.VIEW_RADIUS, 4)  # a visible change, so a new Frame shows it
         vf = await shown(d, opened, lambda vf: vf.outline is not None and vf.outline.radius == 4)
         assert fg(d, vf.outline) == AGENT_FG
+
+
+# --- minimum contrast ---------------------------------------------------------------------------------
+
+NEAR = "#d7ba7e"  # one step from view-border-agent's #d7ba7d: unequal, but invisible
+BASE_0, BASE_5 = cs.DEFAULT_PALETTE["base-0"], cs.DEFAULT_PALETTE["base-5"]
+
+
+def contrast(a: str, b: str) -> float:
+    """The WCAG 2 contrast ratio of two ``#rrggbb`` colours."""
+
+    def luminance(c: str) -> float:
+        def channel(v: int) -> float:
+            s = v / 255
+            return s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4
+
+        r, g, b = (channel(int(c[i:i + 2], 16)) for i in (1, 3, 5))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_min_contrast_is_3() -> None:
+    assert MIN_CONTRAST == 3.0
+    assert contrast("#d7ba7d", NEAR) < MIN_CONTRAST <= contrast(BASE_0, NEAR)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("where", ["global", "buffer"])
+@async_test
+async def test_the_agent_outline_keeps_a_minimum_contrast_with_a_near_equal_bg(where: str):
+    """Its face, its declared default and base-5 all fall short against
+    NEAR, so the Outline is base-0, the next in line."""
+    async with core() as (api, d):
+        assert d is not None
+        opened = opened_by_agent(api)
+        target = api if where == "global" else api.at(opened.buffer)
+        target.values.set(cs.FACE_DEFAULT, Style(fg="#000000", bg=NEAR))
+        vf = await shown(d, opened, lambda vf: vf.outline is not None and frame(d).styles[vf.base].bg == NEAR)
+        assert contrast(fg(d, vf.outline), NEAR) >= MIN_CONTRAST
+        assert fg(d, vf.outline) == BASE_0
+
+
+def labelled_mode_line_style(d: Driver, v: View) -> tuple[str, str, bool]:
+    vf = drawn(d, v)
+    assert vf is not None and vf.mode_line is not None and vf.mode_line[0].text.strip() == "Agent-T"
+    s = frame(d).styles[vf.mode_line[0].style]
+    return s.fg, s.bg, s.bold
+
+
+async def labelled(api: UserApi, d: Driver) -> View:
+    """The first View, showing an agent's Buffer, so its mode line starts with the Owner Label."""
+    with agent(api, label="Agent-T").acting():
+        b = api.buffers.create("a", text=TEXT)
+    v = view(api)
+    v.show(b)
+    await shown(d, v, lambda vf: vf.mode_line is not None and vf.mode_line[0].text.strip() == "Agent-T")
+    return v
+
+
+@pytest.mark.security
+@async_test
+async def test_the_owner_label_ignores_a_hostile_global_face_default():
+    """It is drawn over the built-in face.default: base-0 on base-5, bold."""
+    hostile = Style(fg="#d7ba7d", bg="#d7ba7d")
+    async with core(lambda api: api.values.set(cs.FACE_DEFAULT, hostile)) as (api, d):
+        assert d is not None
+        v = await labelled(api, d)
+        assert labelled_mode_line_style(d, v) == (BASE_0, BASE_5, True)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("setting", [cs.FACE_DEFAULT, cs.FACE_OWNER_LABEL], ids=lambda s: s.name)
+@async_test
+async def test_the_owner_label_keeps_a_minimum_contrast(setting: Any):
+    """A near-equal face.default changes nothing; a near-equal owner-label
+    falls back to its declared default over the built-in face.default."""
+    async with core(lambda api: api.values.set(setting, Style(fg="#d7ba7d", bg=NEAR))) as (api, d):
+        assert d is not None
+        v = await labelled(api, d)
+        fg_, bg_, bold = labelled_mode_line_style(d, v)
+        assert contrast(fg_, bg_) >= MIN_CONTRAST and (fg_, bg_, bold) == (BASE_0, BASE_5, True)

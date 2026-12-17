@@ -150,7 +150,7 @@ async def test_more_specific_default_beats_less_specific_exact_binding():
 @async_test
 async def test_newer_keymap_decides_at_one_scope_whether_exact_or_prefix():
     async with core() as (api, _):
-        api.keymap.bind(KeyBind("C-c", "exact"))  # older Keymap
+        api.child("older").keymap.bind(KeyBind("C-c", "exact"))  # same Layer as its siblings
         api.child("newer").keymap.bind(KeyBind("C-c a", "longer"))
         assert resolve(api, "C-c") == Prefix()
         api.child("newest").keymap.bind(KeyBind("C-c", "newest"))
@@ -160,7 +160,7 @@ async def test_newer_keymap_decides_at_one_scope_whether_exact_or_prefix():
 @async_test
 async def test_prefix_beats_default_at_one_scope():
     async with core() as (api, _):
-        api.keymap.set_default("insert")
+        api.child("older").keymap.set_default("insert")
         api.child("newer").keymap.bind(KeyBind("a b", "ab"))
         assert resolve(api, "a") == Prefix()
 
@@ -168,7 +168,7 @@ async def test_prefix_beats_default_at_one_scope():
 @async_test
 async def test_newer_keymap_wins_at_one_scope_and_older_returns_after_close():
     async with core() as (api, _):
-        api.keymap.bind(KeyBind("C-c a", "old"))
+        api.child("older").keymap.bind(KeyBind("C-c a", "old"))
         newer = api.child("newer")
         newer.keymap.bind(KeyBind("C-c a", "new"))
         assert command_of(resolve(api, "C-c a")) == "new"
@@ -196,14 +196,17 @@ async def test_set_default_none_removes_the_default():
 
 
 @async_test
-async def test_bound_carries_owner_scope_state_and_layer():
+async def test_bound_carries_owner_scope_state_and_via():
+    """``Bound.layer`` is pinned in config/test_layers.py."""
     async with core() as (api, _):
         v = view(api)
         at_view(api, v).keymap.bind(KeyBind("C-c a", "cmd-a"))
-        bound = resolve(api, "C-c a")
-        assert bound == Bound("cmd-a", owner=api.owner, scope=ScopeRef(ScopeKind.VIEW, v.id), layer="keymap")
+        b = resolve(api, "C-c a")
+        assert (b.command, b.owner, b.scope, b.state, b.via) == (
+            "cmd-a", api.owner, ScopeRef(ScopeKind.VIEW, v.id), None, "keymap")
         api.state_keymap(NORMAL).set_default("ignore")
-        assert resolve(api, "x", state=NORMAL) == Bound("ignore", owner=api.owner, scope=GLOBAL, state=NORMAL, layer="default")
+        b = resolve(api, "x", state=NORMAL)
+        assert (b.command, b.owner, b.scope, b.state, b.via) == ("ignore", api.owner, GLOBAL, NORMAL, "default")
 
 
 @async_test
@@ -256,10 +259,11 @@ async def test_a_state_default_beats_a_stateless_exact_binding_at_the_same_scope
 
 
 @async_test
-async def test_exact_and_prefix_beat_a_newer_keymaps_default_in_one_layer():
+async def test_exact_and_prefix_beat_a_newer_keymaps_default_in_one_level():
     async with core() as (api, _):
-        api.keymap.bind(KeyBind("a", "exact"))
-        api.keymap.bind(KeyBind("b c", "bc"))
+        older = api.child("older")
+        older.keymap.bind(KeyBind("a", "exact"))
+        older.keymap.bind(KeyBind("b c", "bc"))
         api.child("newer").keymap.set_default("insert")
         assert command_of(resolve(api, "a")) == "exact"
         assert resolve(api, "b") == Prefix()
@@ -411,8 +415,9 @@ async def test_describe_lists_next_chords_with_prefix_counts():
 @async_test
 async def test_describe_reports_the_newest_prefix_label_of_the_deciding_layer():
     async with core() as (api, _):
-        api.keymap.bind(KeyBind("C-c f f", "find"))
-        api.keymap.bind(KeyPrefix("C-c f", "+file"))
+        mine = api.child("mine")  # same Layer as its sibling
+        mine.keymap.bind(KeyBind("C-c f f", "find"))
+        mine.keymap.bind(KeyPrefix("C-c f", "+file"))
         other = api.child("other")
         other.keymap.bind(KeyPrefix("C-c f", "+files"))
         [choice] = api.keys.describe(parse_keys("C-c"), view(api))
@@ -421,7 +426,7 @@ async def test_describe_reports_the_newest_prefix_label_of_the_deciding_layer():
         [choice] = api.keys.describe(parse_keys("C-c"), view(api))
         assert choice.label == "+file"
         with pytest.raises(ValueError):
-            api.keymap.bind(KeyPrefix("C-c f", "x" * 40))
+            mine.keymap.bind(KeyPrefix("C-c f", "x" * 40))
 
 
 @pytest.mark.security
@@ -439,7 +444,7 @@ async def test_describe_leaves_out_what_is_shadowed():
         v = view(api)
         api.keymap.bind(KeyBind("C-c a", "user-cmd"))
         api.keymap.bind(KeyBind("C-c b", "user-b"))
-        at_view(api, v).keymap.bind(KeyBind("C-c a", "view-cmd"))
+        at_view(api.child("v1"), v).keymap.bind(KeyBind("C-c a", "view-cmd"))  # same Layer as v2's below
         choices = {c.chord: c.bound.command for c in api.keys.describe(parse_keys("C-c"), v)}
         assert choices == {parse_keys("a")[0]: "view-cmd", parse_keys("b")[0]: "user-b"}
         at_view(api.child("v2"), v).keymap.bind(KeyBind("C-c", "view-c"))
@@ -726,7 +731,7 @@ async def test_bindings_follow_the_key_state():
 
 
 @async_test
-async def test_bindings_first_entry_loses_to_an_earlier_layers_default():
+async def test_bindings_first_entry_loses_to_an_earlier_levels_default():
     async with core() as (api, _):
         api.keymap.bind(KeyBind("x", "t-plain"))
         api.state_keymap(NORMAL).set_default("t-normal-default")
@@ -765,9 +770,10 @@ async def test_keymaps_lists_every_state_at_one_scope_stateless_first():
         at_view(api, view(api)).keymap.bind(KeyBind("x", "view-x"))
         infos = api.keys.keymaps(GLOBAL)
         assert all(isinstance(i, KeymapInfo) for i in infos)
-        assert [(i.owner, i.state) for i in infos] == [(helper.owner, None), ("user", None), ("user", insert),
+        # Each group in stack order: the user's Layer before its child's ("plugin").
+        assert [(i.owner, i.state) for i in infos] == [("user", None), (helper.owner, None), ("user", insert),
                                                        ("user", NORMAL)]
-        mine = infos[1]
+        mine = infos[0]
         assert {kb.keys for kb, _ in mine.bindings} == {parse_keys("M-x"), parse_keys("C-c f f")}
         assert [p.label for p in mine.prefixes] == ["+file"] and infos[2].default == "insert-text"
         assert not any(kb.command == "view-x" for i in infos for kb, _ in i.bindings)

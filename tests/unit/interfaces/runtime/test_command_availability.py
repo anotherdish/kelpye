@@ -172,7 +172,7 @@ async def test_the_user_reenables_at_a_scope_what_a_plugin_disabled_there() -> N
 
     def user_reenables(api: UserApi) -> None:
         plugin_only(api)
-        api.at(MARKDOWN).values.set(COMMANDS_DISABLED, frozenset())
+        api.at(MARKDOWN).values.remove(COMMANDS_DISABLED, "t-any")  # a tombstone above the Plugin's value
 
     async with core(plugin_only) as (api, _):
         v = view(api)

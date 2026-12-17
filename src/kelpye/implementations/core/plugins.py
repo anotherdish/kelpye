@@ -29,9 +29,9 @@ import sys
 import traceback
 from collections.abc import Awaitable, Callable, Iterable, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from kelpye.implementations.core.builtins import CLOSE_INIT_REPORT
 from kelpye.implementations.core.owners import Owner, config_file, run_as
@@ -48,9 +48,9 @@ from kelpye.implementations.core.reload import (
     survivors,
     weak_refs,
 )
-from kelpye.interfaces.config.scope import GLOBAL
-from kelpye.interfaces.runtime.events import EventRecord, KeyInput
-from kelpye.interfaces.runtime.plugin import Patch, Plugin, UserApi
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH
+from kelpye.interfaces.runtime.events import EventId, EventRecord, KeyInput, LoadEnded
+from kelpye.interfaces.runtime.plugin import MAX_WARNING, Patch, Plugin, UserApi
 from kelpye.interfaces.ui.keymap import C_G, KeyBind
 from kelpye.interfaces.ui.view import AtCenter
 
@@ -64,11 +64,14 @@ log = logging.getLogger("kelpye.plugins")
 type Init = Callable[[UserApi], None | Awaitable[None]]
 
 ENTRY_POINT_GROUP = "kelpye.plugins"
-RESERVED = frozenset({"user", "core"})
-"""Owner names no Plugin may take: the user's config and the core's own Commands."""
+RESERVED = frozenset({"user", "system", "core"})
+"""Owner names no Plugin may take: the user's config, System Init and the core's own Commands."""
 INIT_REPORT = "*init*"
 SYSTEM_INIT = Path(__file__).resolve().parents[2] / "system-init.py"
 """The default configuration shipped in the core package."""
+_PACKAGES = tuple(f"{Path(p).resolve().parent}{os.sep}" for p in (
+    SYSTEM_INIT, str(Path(__file__).resolve().parents[3] / "kelpye_core_plugins" / "__init__.py")))
+"""kelpye's own code: never the user's config code (``PluginManager.config_site``)."""
 
 STARTER = '''"""Your kelpye configuration: kelpye runs activate(api) when it starts, and
 again on M-x reload-config.
@@ -116,7 +119,7 @@ def _system_only(api: UserApi) -> None:
 class PluginManager:
     def __init__(self, core: Core) -> None:
         self.core = core
-        self.user = Owner("user")
+        self.user = Owner("user", layer="user")
         self.user_api = UserApiImpl(core, self.user, GLOBAL)
         self.report: InitReport | None = None
         self.report_buffer: BufferImpl | None = None
@@ -125,6 +128,8 @@ class PluginManager:
         """Said in the first Client's Echo Area, e.g. that a starter init.py was written."""
         self.system_init_ran = False
         """``system-init.py`` ran in the current load."""
+        self._warnings: list[tuple[str, str]] | None = None
+        """``PluginApi.warn`` messages of the load running now, by Plugin; None between loads."""
         self.idle = asyncio.Event()
         """Set except while a Reload runs; Clients' input waits for it."""
         self.idle.set()
@@ -138,6 +143,7 @@ class PluginManager:
         self._config_dir: Path | None = None
         self._good: _Load | None = None  # the running load, unless it fell back to system-init.py
         self._system: Init | None = None  # system-init.py's activate for the current load
+        self._system_init: Init | None = None  # a test's system-init in place of the shipped file
         self._hashes: dict[Path, str] = {}  # the configuration's files as the running load read them
         self._reloading = False
         self._show_on_attach = False
@@ -160,13 +166,43 @@ class PluginManager:
 
     def rank(self, plugin: str) -> tuple[int, int]:
         """Owner order between Plugins, lowest first: the ``user`` Plugin,
-        then Plugins by activation, the latest first, then the core. Fixed
-        for an owner's life (Keymaps sort by it once)."""
+        then Plugins by activation, the latest first (``system`` as if
+        enabled at the start of its ``system_init`` call), then the core.
+        Fixed for an owner's life (Keymaps sort by it once)."""
         if plugin == "user":
             return (0, 0)
         if plugin == "core":
             return (2, 0)
         return (1, -self._enable_seq.get(plugin, 0))
+
+    def config_site(self, owner: Owner) -> tuple[str | None, int | None]:
+        """``Provenance.file`` and ``line`` for a write ``owner`` makes now:
+        for the ``system`` owner or the ``user`` Plugin while a config file
+        loads, the innermost frame of the user's config code (None, None
+        otherwise)."""
+        file = config_file.get()
+        if file is None or not owner.is_config:
+            return None, None
+        frame = sys._getframe(1)
+        while frame is not None:
+            shown = self._config_code(frame.f_code.co_filename)
+            if shown is not None:
+                return shown or file, frame.f_lineno
+            frame = frame.f_back
+        return file, None
+
+    def _config_code(self, filename: str) -> str | None:
+        """How the user's config code file ``filename`` is shown: its path
+        relative to the config directory, ``"system-init.py"``, or ``""``
+        for code passed as a function (``run_init``'s ``init``, named by
+        ``config_file``). None for any other file."""
+        if filename == str(SYSTEM_INIT):
+            return "system-init.py"
+        if self._config_dir is not None and filename.startswith(f"{self._config_dir}{os.sep}"):
+            return filename[len(str(self._config_dir)) + 1:]
+        if (self._init is not None or self._system_init is not None) and not filename.startswith(_PACKAGES):
+            return ""
+        return None
 
     def describe(self, name: str) -> str:
         """Where a Plugin comes from: its class if enabled, else its entry point."""
@@ -180,7 +216,8 @@ class PluginManager:
 
     # --- loading the configuration ---------------------------------------------
 
-    async def run_init(self, init: Init | None, config_dir: Path | None) -> InitReport:
+    async def run_init(self, init: Init | None, config_dir: Path | None, *,
+                       system_init: Init | None = None) -> InitReport:
         """Load the configuration at startup: ``init`` (or ``config_dir/init.py``)
         as the ``user`` Plugin.
 
@@ -189,8 +226,11 @@ class PluginManager:
         ``system-init.py`` alone. If loading fails, what it registered is
         removed, the core runs ``system-init.py`` instead, and the Init
         Report holds the traceback and is shown to the first Client.
+        ``system_init``, for tests, runs in place of the shipped
+        ``system-init.py``.
         """
-        self._init, self._config_dir = init, config_dir
+        self._init, self._config_dir, self._system_init = init, config_dir, system_init
+        self._warnings = []
         self.discover_entry_points()
         rule = self._rule(self._entry_points.values())
         error: str | None
@@ -211,30 +251,57 @@ class PluginManager:
             self.notice = f"init.py failed; see {INIT_REPORT}"
         self._hashes = self._config_hashes(rule)
         libraries.track(rule, sys.modules)
+        await self._load_ended("startup", None)
         report = InitReport("startup", outcome, plugins=tuple(self._enabled), error=error,
-                            unknown_permissions=tuple(self.core.agent_permissions.unknown_keys()))
-        self._publish(report, client=None, show=not report.ok)
+                            unknown_permissions=tuple(self.core.agent_permissions.unknown_keys()),
+                            warnings=self._end_warnings())
+        self._publish(report, client=None, show=not report.ok or bool(report.warnings))
         return report
+
+    async def _load_ended(self, kind: Literal["startup", "reload"], cause: EventId | None) -> None:
+        """Publish ``LoadEnded`` and deliver it, so what its callbacks warn is in the Init Report."""
+        self.core.publish(LoadEnded(scope=GLOBAL_PATH, kind=kind), source="core", cause=cause)
+        await self.core.bus.drain()
+
+    def _end_warnings(self) -> tuple[tuple[str, str], ...]:
+        """The load's warnings; from now on ``warn`` goes to the Echo Area."""
+        warnings, self._warnings = self._warnings, None
+        return tuple(warnings or ())
+
+    def warn(self, owner: Owner, message: str) -> None:
+        """``PluginApi.warn`` by ``owner``'s Plugin."""
+        message = message[:MAX_WARNING]
+        if self._warnings is not None:
+            self._warnings.append((owner.plugin, message))
+            return
+        client = self.core.clients.active()
+        if client is not None:
+            client.context.message(message)
+        else:
+            log.warning("%s: %s", owner.plugin, message)
 
     @property
     def reloading(self) -> bool:
         return self._reloading
 
-    def start_reload(self, *, asked_by: str, approved_by: str | None,
-                     client: ClientState | None) -> asyncio.Task[InitReport]:
+    def start_reload(self, *, asked_by: str, approved_by: str | None, client: ClientState | None,
+                     cause: EventId | None = None) -> asyncio.Task[InitReport]:
         """Start ``reload-config`` as a core task, which nobody's C-g or
         closing cancels. Clients' input waits until it ends. The Init
         Report is shown on ``client`` (else on the next Client to attach).
-        Raises RuntimeError while a Reload is running.
+        ``cause``, the ``reload-config`` run's ``CommandInvoked``, is
+        ``LoadEnded``'s. Raises RuntimeError while a Reload is running.
         """
         if self._reloading:
             raise RuntimeError("reload-config is already running")
         self._reloading = True
         self.idle.clear()
         self.core.agents.withdraw_asks()  # an answer would be for a provider the Reload replaces
-        return self.core.spawn_detached(self._run_reload(asked_by, approved_by, client), name="reload-config")
+        return self.core.spawn_detached(self._run_reload(asked_by, approved_by, client, cause), name="reload-config")
 
-    async def _run_reload(self, asked_by: str, approved_by: str | None, client: ClientState | None) -> InitReport:
+    async def _run_reload(self, asked_by: str, approved_by: str | None, client: ClientState | None,
+                          cause: EventId | None) -> InitReport:
+        self._warnings = []
         try:
             with self.core.tracer.span("reload", owner="core") as span:
                 span.set_core("kelpye.reload.asked_by", asked_by)
@@ -243,11 +310,14 @@ class PluginManager:
                 with self.core.buffer_types.held():  # choose once, with the new Configuration in place
                     report = await self._reload(asked_by, approved_by)
                     await self.core.workspaces.reread()
+                await self._load_ended("reload", cause)
+            report = replace(report, warnings=self._end_warnings())
             self._publish(report, client=client, show=True)
             self.core.python.reloaded()
             await self.core.bus.drain()
             return report
         finally:
+            self._warnings = None
             self._reloading = False
             self.idle.set()
             self.core.agents.tools_changed()
@@ -353,7 +423,7 @@ class PluginManager:
     def _load(self) -> _Load:
         """Run the module bodies of ``system-init.py`` and ``init.py``, so
         their imports happen, and return their ``activate`` functions."""
-        system = self._exec(SYSTEM_INIT, "kelpye_system_init", "system-init.py")
+        system = self._system_init or self._exec(SYSTEM_INIT, "kelpye_system_init", "system-init.py")
         if self._init is not None:
             return _Load(self._init, system)
         path = self._init_path()
@@ -391,9 +461,8 @@ class PluginManager:
         It is run from source again, so it imports the modules in place now."""
         self.system_init_ran = False
         try:
-            self._system = self._exec(SYSTEM_INIT, "kelpye_system_init", "system-init.py")
-            with run_as(self.user), self.core.tracer.span("plugin.activate", owner="user"):
-                self.system_init(self.user_api)
+            self._system = self._system_init or self._exec(SYSTEM_INIT, "kelpye_system_init", "system-init.py")
+            self.system_init()
         except Exception:  # noqa: BLE001 - a broken install still gets a bare core
             log.exception("system-init.py failed")
 
@@ -401,17 +470,26 @@ class PluginManager:
         """Unload every Plugin and the ``user`` Plugin, and start a fresh one."""
         self._unload_all()
         self.user.close()
-        self.user = Owner("user")
+        self.user = Owner("user", layer="user")
         self.user_api = UserApiImpl(self.core, self.user, GLOBAL)
         self.system_init_ran = False
 
-    def system_init(self, api: UserApi) -> None:
-        """``UserApi.system_init``: run the shipped ``system-init.py`` once per load."""
+    def system_init(self) -> None:
+        """``UserApi.system_init``: run the shipped ``system-init.py`` once
+        per load, as the ``system`` owner, closed with the ``user`` Plugin.
+        It ranks as a Plugin enabled now (``rank``)."""
         if self.system_init_ran or self._system is None:
             return
         self.system_init_ran = True
-        with _config_file("system-init.py"):
-            self._system(api)
+        system = Owner("system", layer="configured")
+        self.user.track(system.close)
+        self._enable_seq["system"] = next(self._seq)
+        api = UserApiImpl(self.core, system, GLOBAL)
+        with run_as(system), _config_file("system-init.py"), self.core.tracer.span("plugin.activate", owner="system"):
+            result = self._system(api)
+            if inspect.isawaitable(result):
+                _discard(result)
+                raise TypeError("system-init.py's activate must not be async")
 
     def _write_starter(self, config_dir: Path) -> None:
         """Write the starter ``init.py``: the directory made 0700 if new, the
@@ -488,19 +566,20 @@ class PluginManager:
 
     # --- enable and disable ----------------------------------------------------
 
-    def enable(self, plugin: type[Plugin], config: dict[str, Any]) -> None:
+    def enable(self, plugin: type[Plugin], config: dict[str, Any], by: Owner) -> None:
+        """``UserApi.enable``; ``by`` writes ``config``."""
         name = _name(plugin)
         current = self._enabled.get(name)
         if current is not None:
             _check_same(current[0], plugin)
-            self._apply_config(name, config)
+            self._apply_config(name, config, by)
             return
         if name in self._activating:
             raise ValueError(f"Plugin {name!r} requires itself")
         self._activating.add(name)
         try:
             for req in plugin.requires:
-                self.enable(req, {})
+                self.enable(req, {}, by)
             owner = Owner(name)
             self._enable_seq[name] = next(self._seq)
             api = PluginApiImpl(self.core, owner, GLOBAL)
@@ -516,17 +595,17 @@ class PluginManager:
             self._enabled[name] = (plugin, owner)
         finally:
             self._activating.discard(name)
-        self._apply_config(name, config)
+        self._apply_config(name, config, by)
 
-    def _apply_config(self, name: str, config: dict[str, Any]) -> None:
+    def _apply_config(self, name: str, config: dict[str, Any], by: Owner) -> None:
         if not config:
             return
-        values = self.core.settings.values_for(self.user, GLOBAL)
+        values = self.core.settings.values_for(by, GLOBAL)
         for key, value in config.items():
             setting = self.core.settings.find(f"{name}.{key}")
             if setting is None:
                 raise KeyError(f"{name}.{key}")
-            with run_as(self.user):
+            with run_as(by):
                 values.set(setting, value)
 
     def disable(self, plugin: type[Plugin]) -> None:

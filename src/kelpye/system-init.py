@@ -1,8 +1,9 @@
 """kelpye's shipped defaults, run by ``api.system_init()``.
 
 Your init.py calls api.system_init() on its first line; delete that line to
-start from a bare core. Anything init.py sets afterwards wins, and
-describe-setting / describe-key say which file set a value.
+start from a bare core. What this file sets is in the "configured" Layer,
+so anything init.py sets wins, before or after the call, and
+describe-setting / describe-key say which file and line set a value.
 
 This file enables the bundled Plugins with every one of their Settings
 written out, so it reads as the complete default configuration. To change
@@ -42,7 +43,9 @@ from kelpye_core_plugins import (
     RegistersPicker,
     ReplPlugin,
     SettingsPicker,
+    SyntaxPlugin,
     TerminalPlugin,
+    ThemePlugin,
     WhichKeyPlugin,
 )
 
@@ -170,6 +173,32 @@ def activate(api: UserApi) -> None:
         PrettyviewPlugin,
         preset="default",                # default (the core's look), minimal, rounded or spacious
     )
+    # Colours: a theme sets the palette (ui.palette) and single faces. Themes are
+    # <config>/themes/<name>.toml or bundled (gruvbox-dark); list-themes shows them, load-theme
+    # tries one until the next load. The theme is applied when the load ends, after your init.py,
+    # so api.enable(ThemePlugin, name="default") anywhere in init.py works and it restyles
+    # every Plugin's faces. Your own palette keys and faces win over a theme's, e.g.
+    # api.values.update(PALETTE, {"blue": "#0000ff"}) or api.values.set(FACE_KEYWORD, Style(fg="red")).
+    api.enable(
+        ThemePlugin,
+        name="gruvbox-dark",             # a theme file's name, or "default" for the core's look
+    )
+    # Tree-sitter Grammars. When a load ends, the missing ones of languages are installed in the
+    # background from the tree-sitter-language-pack release this kelpye was built with: one bundle
+    # for this platform, checked against a digest built into kelpye (else you are asked first).
+    # syntax-grammars lists them and where each came from; syntax-install-grammars installs more,
+    # e.g. names=("go",); syntax-clean-grammars empties the cache. install, install_from and
+    # cache_dir are only read from config code (here or init.py), never a directory's settings.
+    api.enable(
+        SyntaxPlugin,
+        enabled=True,
+        languages=["python", "rust", "javascript", "typescript", "json", "toml", "yaml", "markdown", "bash", "c"],
+        install="auto",                  # auto (without asking), ask, or never (only the command installs);
+                                         # KELPYE_OFFLINE=1 in the environment downloads nothing (air-gapped, CI)
+        install_from=None,               # None: the release on GitHub; an https:// mirror; a local directory
+        cache_dir=None,                  # None: ~/.cache/tree-sitter-language-pack; it and every folder above
+                                         # it must be private to you (a sticky one like /tmp is fine above it)
+    )
 
     # What Agent Sessions may do (runtime/agent_permissions.py, findandpick picker=agent-permissions).
     # Every Command and Agent Tool is a Permission named by its own name. A key is a Permission name, a
@@ -184,7 +213,6 @@ def activate(api: UserApi) -> None:
     #   deny:   refused, and denied Agent Tools aren't offered to agents at all.
     # Change single entries in init.py, e.g. api.values.update(AGENT_PERMISSIONS, {"save-buffer": "allow"}).
     api.values.update(AGENT_PERMISSIONS, {
-        "*": "prompt",
         "agent-attach": "prompt",                # an agent attaching asks you yes or no
         # agent: the bundled Agent Tools. Reading kelpye's state, and the two transports, whose
         # Commands are checked as their own Permissions. agent-read-clipboard reads your system
@@ -213,6 +241,19 @@ def activate(api: UserApi) -> None:
         "describe-plugins": "allow",
         "close-init-report": "allow",
         "set-view-chrome": "allow",             # padding, Outline and rounding of its own Views only
+        "list-themes": "allow",                  # theme: reading only
+        # They write Configuration, so agents are refused them anyway; deny shows agents that up front
+        # (agent-list-commands lists each policy) and never asks you about them.
+        "load-theme": "deny",
+        "prettyview-preset": "deny",
+        # syntax: listing Grammars reads kelpye's state. Installing downloads and later loads native
+        # code, and cleaning deletes the cache: prompt.
+        "syntax-grammars": "allow",
+        "agent-syntax-grammars": "allow",
+        "syntax-describe-at-point": "allow",     # reading only: what highlights a position
+        "agent-syntax-at-point": "allow",
+        "syntax-install-grammars": "prompt",
+        "syntax-clean-grammars": "prompt",
         # editing: text, Selections, Views, Buffers by name, prompts and help. Prompt: find-file,
         # revert-buffer (read files), save-buffer, save-all, write-file (write them), kill-buffer
         # (can drop unsaved changes).
@@ -227,6 +268,7 @@ def activate(api: UserApi) -> None:
         "describe-command": "allow",
         "describe-key": "allow",
         "describe-setting": "allow",
+        "describe-face": "allow",
         "digit-argument": "allow",
         "execute-command": "allow",              # M-x: the Command picked is checked itself
         "focus-view": "allow",
@@ -386,6 +428,8 @@ def activate(api: UserApi) -> None:
         KeyBind("SPC h K", "describe-key"),
         KeyBind("SPC h C", "describe-command"),
         KeyBind("SPC h S", "describe-setting"),
+        KeyBind("SPC h F", "describe-face"),
+        KeyBind("SPC h t", "load-theme"),
         KeyBind("SPC h p", "describe-plugins"),
         KeyBind("SPC s s", "findandpick-lines"),
         KeyBind("SPC s c", "evil-search-clear"),

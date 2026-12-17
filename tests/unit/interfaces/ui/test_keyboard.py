@@ -57,7 +57,7 @@ async def test_transient_is_checked_before_keymaps():
         await d.press("a")
         assert (len(cap), len(user)) == (1, 0)
         [rec] = [r for r in logged(api, CommandInvoked) if r.event.command == "cap-a"]
-        assert rec.event.binding is not None and rec.event.binding.layer == "transient"
+        assert rec.event.binding is not None and rec.event.binding.via == "transient"
 
 
 @async_test

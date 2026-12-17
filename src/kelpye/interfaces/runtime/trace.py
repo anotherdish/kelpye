@@ -13,7 +13,8 @@ cost to it and join it by ``EventId``: an Event's delivery is a span whose
 parent is the span that published it, so the span tree follows the Causes.
 
 Spans hold names, owners, ids, counts and durations, never content: no
-Buffer text, keys, paths, command arguments or process arguments. Nothing
+Buffer text, keys, paths, command arguments or process arguments. A name
+is recorded as a ``Label``, which can't hold prose, a path or a URL. Nothing
 is recorded while a secret Prompt is active on any Client, since even key
 timing can give a password away.
 
@@ -35,6 +36,11 @@ core's own work):
 - ``engine.<seam>.<method>``, e.g. ``engine.storage.apply``, and
   ``host.<op>``, e.g. ``host.read``.
 - ``client.send``.
+- ``native.<engine>.<op>``, e.g. ``native.rope.apply``: work inside the
+  Rust engines, owned by ``"core"``, under the Python span that called in
+  (``engine.storage.apply``), with numbers, flags and Labels
+  (native/src/interfaces/trace.rs ``LABEL_FIELDS``), such as the
+  ``grammar`` of ``native.grammar.load``.
 - On the socket (ui/client.py ``serve``): ``wire.handshake``, from
   accepting a connection to ``Welcome``; ``wire.connection``, an attached
   Client's whole connection; and ``wire.decode`` and ``wire.encode`` for
@@ -46,14 +52,44 @@ of its own and is timed inside the caller's.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NewType, Protocol
+from typing import NewType, Protocol, final
 
 from kelpye.interfaces.runtime.events import EventId
 
-type SpanValue = int | float | bool
-"""What a Plugin may record: numbers and flags only, so no text can leak into a span."""
+LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,47}")
+"""What a ``Label`` may be: no spaces, slashes, colons or ``@``, so no prose,
+path, URL or address fits, and short enough that little else does. The same
+rule as ``is_label`` in native/src/interfaces/trace.rs."""
+
+
+@final
+class Label(str):
+    """A short name recorded on a span, such as a theme's or a Grammar's.
+
+    The only text a Plugin may record: ``Span.set`` refuses a plain ``str``,
+    so text reaches a span only through a deliberate ``Label(...)``. Raises
+    ValueError unless the text matches ``LABEL``; it is never truncated.
+    Use ``Label.parse`` for a name the user chose, which may not fit.
+    """
+
+    __slots__ = ()
+
+    def __new__(cls, value: str) -> Label:
+        if not isinstance(value, str) or not LABEL.fullmatch(value):
+            raise ValueError(f"not a span label (expected {LABEL.pattern}): {value!r:.40}")
+        return super().__new__(cls, value)
+
+    @classmethod
+    def parse(cls, value: str) -> Label | None:
+        """``Label(value)``, or None when it doesn't fit."""
+        return cls(value) if isinstance(value, str) and LABEL.fullmatch(value) else None
+
+
+type SpanValue = int | float | bool | Label
+"""What a Plugin may record: numbers, flags and Labels."""
 
 SpanId = NewType("SpanId", int)
 
@@ -94,12 +130,13 @@ class Span(Protocol):
         ...
 
     def set(self, key: str, value: SpanValue) -> None:
-        """Record a number or flag on this span.
+        """Record a number, flag or ``Label`` on this span.
 
         Raises ValueError if ``key`` starts with ``kelpye.`` or isn't
-        ``[a-z0-9_.]+``, and TypeError if ``value`` isn't an int, float or
-        bool. Both are checked even when not recording, so a mistake shows
-        up without profiling turned on.
+        ``[a-z0-9_.]+``, and TypeError if ``value`` isn't an int, float,
+        bool or ``Label`` (a plain ``str`` included). Both are checked even
+        when not recording, so a mistake shows up without profiling turned
+        on. A Label is recorded as a plain ``str``.
         """
         ...
 
@@ -113,8 +150,8 @@ class SpanRecord:
     - ``event`` is the Event being delivered, or the ``CommandInvoked`` of
       a command run, so ``EventLog.get(event)`` gives its Cause and source.
     - ``start_ns`` is monotonic and only comparable within one process.
-    - ``attrs``: a ``str`` value appears only under a key in
-      ``CORE_TEXT_ATTRS``.
+    - ``attrs``: a ``str`` value is under a key in ``CORE_TEXT_ATTRS``, or
+      matches ``LABEL``.
     - ``failed`` is True when the work raised.
     """
 
@@ -125,7 +162,7 @@ class SpanRecord:
     start_ns: int
     duration_ns: int
     event: EventId | None = None
-    attrs: tuple[tuple[str, SpanValue | str], ...] = ()
+    attrs: tuple[tuple[str, int | float | bool | str], ...] = ()
     failed: bool = False
 
 

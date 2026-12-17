@@ -13,7 +13,7 @@ import pytest
 from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.command import Invocation, Next, command
-from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.runtime.plugin import MAX_WARNING, Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.client import start_core
 from kelpye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
 from tests.unit.interfaces.harness import HELLO, async_test, core, register, view
@@ -156,7 +156,7 @@ async def test_enable_rejects_a_different_class_with_an_enabled_name() -> None:
 
 
 @async_test
-async def test_enable_config_sets_user_values() -> None:
+async def test_enable_config_from_init_py_sets_user_values() -> None:
     x = Setting("p.x", int, 0, "", read_at="global")
     p = plugin("p", lambda api: api.declare_setting(x))
     async with core(lambda api: api.enable(p, x=3), attach=False) as (api, _):
@@ -357,3 +357,58 @@ async def test_view_and_client_for_round_trip() -> None:
 async def test_no_active_client_without_attach() -> None:
     async with core(attach=False) as (api, _):
         assert api.active_client() is None
+
+
+# --- PluginApi.warn -------------------------------------------------------------------------
+
+
+def init_report(api: UserApi) -> str:
+    return "".join(str(b.text) for b in api.buffers.all() if b.name == "*init*")
+
+
+def test_max_warning() -> None:
+    assert MAX_WARNING == 500
+
+
+@async_test
+async def test_a_warning_during_a_load_is_in_the_init_report_under_the_plugin() -> None:
+    def activate(api: PluginApi) -> None:
+        api.warn("t-first " + "x" * 600)
+        with api.child("t-helper", label="Helper").acting():
+            api.warn("t-from-child")
+
+    warner = plugin("t-warner", activate)
+    async with core(lambda api: api.enable(warner), attach=False) as (api, _):
+        report = init_report(api)
+        assert report.index("t-warner") < report.index("t-first") < report.index("t-from-child")
+        kept = "t-first " + "x" * (MAX_WARNING - len("t-first "))
+        assert kept in report and kept + "x" not in report
+
+
+@async_test
+async def test_a_warning_after_a_load_is_shown_in_the_active_clients_echo_area() -> None:
+    from tests.unit.interfaces.ui.ui_helpers import until
+
+    held: dict[str, PluginApi] = {}
+    warner = plugin("t-warner", lambda api: held.update(api=api))
+    async with core(lambda api: api.enable(warner)) as (api, d):
+        assert d is not None
+        held["api"].warn("t-late warning")
+        await until(lambda: d.frame is not None and "t-late warning" in d.echo())
+        assert "t-late" not in init_report(api)
+
+
+@async_test
+async def test_a_labelled_actors_warning_carries_its_owner_label() -> None:
+    from tests.unit.interfaces.ui.ui_helpers import until
+
+    held: dict[str, PluginApi] = {}
+    warner = plugin("t-warner", lambda api: held.update(api=api))
+    async with core(lambda api: api.enable(warner)) as (api, d):
+        assert d is not None
+        papi = held["api"]
+        with papi.child("t-helper", label="Helper").acting():
+            papi.warn("t-labelled")
+        await until(lambda: d.frame is not None and "t-labelled" in d.echo())
+        echo = d.echo()
+        assert "Helper" in echo and echo.index("Helper") < echo.index("t-labelled")
