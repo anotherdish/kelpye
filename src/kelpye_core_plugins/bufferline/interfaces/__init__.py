@@ -82,8 +82,8 @@ counts as before the first tab.
   without a mouse key.
 
 Keys. The Plugin binds ``BAR_KEYS`` at ``BUFFERLINE``: every mouse key, so
-nothing else acts on the bar. ``BINDINGS`` are the global and leader keys
-``system-init.py`` binds in evil's normal and visual states.
+nothing else acts on the bar. It offers global and leader keys
+(``BufferlinePlugin.keybinds`` and ``leader_keybinds``).
 
 Agent Tool ``agent-bufferline-list`` (read-only, targets a Client): the strip
 as JSON ``{"tabs": [Tab...], "shown": bool}`` (``shown``: the target
@@ -136,16 +136,6 @@ BAR_KEYS: Mapping[str, str] = {  # bound by the Plugin at BUFFERLINE, with no Ke
     **dict.fromkeys(_MOUSE, "ignore"),
     "<mouse-1>": CLICK,
     "<mouse-2>": CLOSE_CLICK,
-}
-
-BINDINGS: Mapping[str, str | tuple[str, Mapping[str, Any]]] = {  # system-init.py, evil's NORMAL and VISUAL
-    **{f"M-{n}": (GOTO, {"n": n}) for n in range(1, 10)},
-    "] b": NEXT,
-    "[ b": PREVIOUS,
-    "SPC b j": PICK,  # SPC b p stays previous-buffer
-    "SPC b <": MOVE_LEFT,
-    "SPC b >": MOVE_RIGHT,
-    "SPC b o": CLOSE_OTHERS,
 }
 
 type Insert = Literal["end", "after-current"]

@@ -1,7 +1,9 @@
 """findandpick's bundled Pickers: what each finds, previews and does, run
-directly against a core with the shipped system-init.py."""
+directly against a core with the starter configuration."""
 
 from __future__ import annotations
+
+from kelpye_core_plugins import starter
 
 import asyncio
 import shutil
@@ -43,7 +45,7 @@ needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep"
 
 @asynccontextmanager
 async def ready(tmp_path: Path, init: Any = None) -> AsyncIterator[tuple[UserApi, Driver, FindContext]]:
-    async with core(init or (lambda api: api.system_init())) as (api, driver):
+    async with core(init or (starter.activate)) as (api, driver):
         assert driver is not None
         v = view(api)
         yield api, driver, FindContext(api, v, await api.host(LOCAL), PurePosixPath(tmp_path), FindOptions())
@@ -130,11 +132,11 @@ async def test_commands_keymaps_and_settings_show_provenance(tmp_path: Path) -> 
         assert "Defined at " in doc.text and "editing/implementations/commands.py:434" in doc.text
         keys = {e.value[0]: e for e in await found(make(KeymapsPicker), ctx)}
         assert keys["SPC f F"].value[1] == "find-file"
-        assert "system" in keys["SPC f F"].detail and "system-init.py" in keys["SPC f F"].detail
+        assert "user" in keys["SPC f F"].detail and "starter.py" in keys["SPC f F"].detail
         settings = {e.value: e for e in await found(make(SettingsPicker), ctx)}
         assert settings["findandpick.layout"].detail.startswith("'horizontal'")
         text = make(SettingsPicker).preview(settings["findandpick.layout"], ctx)
-        assert text is not None and text.text is not None and "system-init.py" in text.text
+        assert text is not None and text.text is not None and "default" in text.text
 
 
 @async_test

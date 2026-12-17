@@ -265,7 +265,7 @@ async def test_a_startup_failure_is_fixed_with_reload_config(setup: Setup) -> No
     write(setup.config / "init.py", "def activate(api):\n    raise RuntimeError('broken init')\n")
     async with started(setup, attach=True) as (c, _):
         report = c.plugins.report  # type: ignore[attr-defined]
-        assert report.kind == "startup" and report.outcome == "defaults"
+        assert report.kind == "startup" and report.outcome == "starter"
         buffer = c.plugins.report_buffer  # type: ignore[attr-defined]
         assert view(user_api(c)).buffer is buffer  # shown to the first Client
         text = str(buffer.text)

@@ -40,8 +40,6 @@ _created = count(1)
 STACK_ORDER: dict[Layer, int] = {"user": 0, "workspace": 1, "configured": 2, "plugin": 3, "default": 4}
 """Layers in stack order, the highest first (config/scope.py ``Layer``)."""
 
-CONFIG_OWNERS = frozenset({"user", "system"})
-"""Root owners whose code is the user's config code: ``init.py`` and ``system-init.py``."""
 
 
 class Owner:
@@ -77,12 +75,6 @@ class Owner:
     def is_user(self) -> bool:
         """The ``user`` Plugin itself; its children don't count as the user."""
         return self.name == "user" and self.parent is None
-
-    @property
-    def is_config(self) -> bool:
-        """The ``user`` Plugin or the ``system`` owner itself: what runs
-        ``init.py`` or ``system-init.py``."""
-        return self.parent is None and self.name in CONFIG_OWNERS
 
     @property
     def rank_key(self) -> tuple[int, ...]:
@@ -178,7 +170,7 @@ _unattended: ContextVar[bool] = ContextVar("kelpye.unattended", default=False)
 _in_command: ContextVar[bool] = ContextVar("kelpye.in_command", default=False)
 
 config_file: ContextVar[str | None] = ContextVar("kelpye.config_file", default=None)
-"""The user config file running now (``"system-init.py"`` or ``"init.py"``),
+"""The user config file running now (``"init.py"`` or ``"starter.py"``),
 recorded with the Setting values and key bindings it makes, for provenance.
 """
 

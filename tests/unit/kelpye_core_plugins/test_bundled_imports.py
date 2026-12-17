@@ -4,8 +4,8 @@ A bundled Plugin sees the core only through ``kelpye.interfaces``, like any
 third-party Plugin, and the native engines through ``kelpye._native``
 (typed in ``_native.pyi``). It may import another bundled Plugin's package root (for
 its Plugin class, to name it in ``requires``) or its ``interfaces``; never
-that Plugin's implementations. The core never imports the bundled Plugins,
-except ``system-init.py``, which enables them as kelpye's defaults.
+that Plugin's implementations. The core never imports the bundled Plugins;
+it runs the starter configuration (``kelpye_core_plugins/starter.py``) by path.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ import pytest
 SRC = Path(__file__).resolve().parents[3] / "src"
 PLUGINS = SRC / "kelpye_core_plugins"
 CORE = SRC / "kelpye"
-CORE_MAY_IMPORT_PLUGINS = {CORE / "system-init.py"}
 
 
 def imported(path: Path) -> Iterator[str]:
@@ -50,7 +49,5 @@ def test_a_plugin_imports_only_interfaces_and_itself(path: Path) -> None:
 
 @pytest.mark.parametrize("path", sorted(CORE.rglob("*.py")), ids=lambda p: str(p.relative_to(CORE)))
 def test_the_core_never_imports_the_bundled_plugins(path: Path) -> None:
-    if path in CORE_MAY_IMPORT_PLUGINS:
-        return
     for name in imported(path):
         assert not name.startswith("kelpye_core_plugins"), f"{path.relative_to(SRC)} imports {name}"

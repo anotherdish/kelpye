@@ -67,7 +67,7 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--socket", type=Path, help="the socket (default: $XDG_RUNTIME_DIR/kelpye/core.sock)")
     config = serve.add_mutually_exclusive_group()
     config.add_argument("--config-dir", type=Path, help="where init.py is (default: $XDG_CONFIG_HOME/kelpye)")
-    config.add_argument("--no-init", action="store_true", help="skip init.py and start with system-init.py's defaults")
+    config.add_argument("--no-init", action="store_true", help="skip init.py and run the starter configuration")
     serve.add_argument("--exit-with-last-client", action="store_true",
                        help="exit when the last window closes, or if none attaches at start")
     serve.add_argument("--start-grace", type=float, default=START_GRACE_SECONDS, help=argparse.SUPPRESS)

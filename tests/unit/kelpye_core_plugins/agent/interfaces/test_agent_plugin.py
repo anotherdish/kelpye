@@ -1,8 +1,10 @@
 """The bundled ``agent`` Plugin (kelpye_core_plugins/agent/interfaces): the built-in
-Agent Tools after ``system_init``, and the Command schema they advertise.
+Agent Tools after the starter, and the Command schema they advertise.
 """
 
 from __future__ import annotations
+
+from kelpye_core_plugins import starter
 
 import json
 import os
@@ -114,7 +116,7 @@ NAMES: list[str] = []
 
 
 def setup(api: UserApi) -> None:
-    api.system_init()
+    starter.activate(api)
     allow_agents(api, "agent-read-clipboard")
     def t_add(a: int, b: int) -> int:
         return a + b
@@ -172,7 +174,7 @@ def entry_with(value: Any, label: str) -> Any:
 
 
 @async_test
-async def test_system_init_advertises_every_builtin_tool() -> None:
+async def test_the_starter_advertises_every_builtin_tool() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         assert BUILTIN_TOOLS <= {t.name for t in channel.tools()}

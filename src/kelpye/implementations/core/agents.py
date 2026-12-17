@@ -28,7 +28,7 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Literal
 
 from kelpye.implementations.core.agent_permissions import Answer, Use, shown_args, tool_consequence
-from kelpye.implementations.core.builtins import RELOAD_CONFIG
+from kelpye.interfaces.core_defaults import RELOAD_CONFIG
 from kelpye.implementations.core.owners import Owner, acting, run_as
 from kelpye.implementations.core.registrar import PluginApiImpl, RegistrarImpl
 from kelpye.interfaces import core_settings

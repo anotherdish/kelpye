@@ -5,15 +5,27 @@ send, and the ``agent-terminal-*`` Agent Tools.
 A terminal is a ``TERMINAL_TYPE`` Buffer whose Views start in the
 ``TERMINAL`` Key State, where the Keymap's default sends every key to the
 program; ``TERMINAL_KEYS`` are bound there and ``COPY_MODE_KEYS`` in evil's
-normal state, both at ``TERMINAL_TYPE`` only. ``system-init.py`` binds
-``BINDINGS``.
+normal state, both at ``TERMINAL_TYPE`` only.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import ClassVar
 
-from kelpye_core_plugins.terminal.interfaces import PLUGIN
+from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
+
+from kelpye_core_plugins.terminal.interfaces import (
+    AGENT_HISTORY,
+    AGENT_READ_SCREEN,
+    PLUGIN,
+    TERMINAL_COPY_MODE,
+    TERMINAL_MODE,
+    TERMINAL_NEW,
+    TERMINAL_READ_ONLY,
+)
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye_core_plugins.evil import EvilPlugin
 
@@ -21,6 +33,17 @@ from kelpye_core_plugins.evil import EvilPlugin
 class TerminalPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     requires: ClassVar[tuple[type[Plugin], ...]] = (EvilPlugin,)  # copy mode is evil's normal state
+    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
+        KeyPrefix("o", "open"),
+        KeyBind("o t", TERMINAL_NEW),
+    )
+    # Copy mode and back only change a View; reading a terminal's screen and command history is
+    # like reading any Buffer. Left to prompt: starting terminals, keys and pastes into them
+    # (they run programs), opening links, agent-terminal-run and agent-terminal-send-keys. A
+    # program's clipboard read in a terminal an agent has used never goes past
+    # agent-read-clipboard.
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys(
+        (AGENT_READ_SCREEN, AGENT_HISTORY, TERMINAL_COPY_MODE, TERMINAL_MODE, TERMINAL_READ_ONLY), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

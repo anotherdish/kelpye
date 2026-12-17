@@ -19,9 +19,13 @@ Searching runs ``rg`` on the Buffer's Host (never through a shell), else
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import ClassVar
 
+from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
+from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
 from kelpye_core_plugins.completion import CompletionPlugin
 from kelpye_core_plugins.findandpick.implementations.export import ExportKeys
 from kelpye_core_plugins.findandpick.implementations.pickers import (
@@ -43,6 +47,40 @@ from kelpye_core_plugins.findandpick.implementations.pickers import (
 class FindAndPickPlugin(Plugin):
     name: ClassVar[str] = "findandpick"
     requires: ClassVar[tuple[type[Plugin], ...]] = (CompletionPlugin,)
+    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
+        KeyPrefix("f", "file"),
+        KeyBind("f f", "findandpick-files"),
+        KeyBind("f p", "findandpick"),  # choose a picker
+        KeyPrefix("b", "buffer"),
+        KeyBind("b b", "findandpick-buffers"),
+        KeyPrefix("h", "help"),
+        KeyBind("h c", "findandpick-commands"),
+        KeyBind("h k", "findandpick-keymaps"),
+        KeyBind("h s", "findandpick-settings"),
+        KeyPrefix("s", "search"),
+        KeyBind("s s", "findandpick-lines"),
+        KeyBind("/", "findandpick-live-grep"),
+        KeyBind("*", "findandpick-grep-word"),
+        KeyBind("'", "findandpick-resume"),
+    )
+    keybinds: ClassVar[tuple[KeyEntry, ...]] = (
+        KeyPrefix("]", "next"),
+        KeyPrefix("[", "previous"),
+        KeyBind("] q", "findandpick-next-result"),
+        KeyBind("[ q", "findandpick-previous-result"),
+    )
+    # files, live-grep and grep-word read files under the project root, and registers can show
+    # your clipboard, so they are left to prompt; findandpick picker=<name> runs the picker's own
+    # command, so the same policy applies.
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys((
+        "findandpick", "findandpick-action",
+        "findandpick-agent-permissions",         # only your typing picks in it
+        "findandpick-buffers",
+        "findandpick-commands",                  # the Command picked is checked itself
+        "findandpick-keymaps",                   # the Command picked is checked itself
+        "findandpick-lines", "findandpick-marks", "findandpick-next-result", "findandpick-previous-result",
+        "findandpick-results", "findandpick-resume", "findandpick-settings",
+    ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye_core_plugins.findandpick.implementations.session import FindAndPick

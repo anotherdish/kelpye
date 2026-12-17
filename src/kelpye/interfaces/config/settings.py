@@ -61,11 +61,10 @@ class Setting[T]:
     - ``code_only``: the value can only be set from Python, never from
       config files. Use it for callables, e.g. ``ui.mode_line`` or
       ``editing.indent_function``.
-    - ``user_only``: only the user's config code (the ``system`` owner
-      running ``system-init.py`` and the ``user`` Plugin running
-      ``init.py``) sets it; config files and other owners are ignored or
-      refused (``SettingValues.set``). It keeps a Setting's every value in
-      those two files, e.g. ``agent.permissions``.
+    - ``user_only``: only the user's config code (the ``user`` Plugin
+      running ``init.py``) sets it; config files and other owners are
+      ignored or refused (``SettingValues.set``). It keeps a Setting's every
+      value in that file, e.g. ``agent.permissions``.
     - ``merge``: the value folds every value in the stack rather than taking
       the first (``Settings.resolve``), so each owner adds or hides single
       keys or elements, e.g. ``commands.disabled``. ``default`` must be a
@@ -225,7 +224,7 @@ class SettingValues(Protocol):
         elements) into this owner's value of a ``merge`` Setting here: they
         leave this owner's value and are hidden from every entry below it in
         the stack, the declared default included, e.g. ``init.py`` dropping
-        one rule ``system-init.py`` added. A later ``set`` or ``update`` of
+        one rule a Plugin's preset added. A later ``set`` or ``update`` of
         the key, or ``unset``, drops the tombstone. Raises like ``set``, and
         TypeError for a Setting that doesn't merge.
         """

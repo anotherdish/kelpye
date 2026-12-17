@@ -1,6 +1,6 @@
 """Interface contract for configuration Layers (config/scope.py ``Layer``):
 how Setting values and Keymaps written by different owners stack, for
-Settings (config/settings.py), Keymaps (ui/keymap.py), presets, System Init
+Settings (config/settings.py), Keymaps (ui/keymap.py), presets
 and ``enable`` options (runtime/plugin.py).
 """
 
@@ -330,28 +330,28 @@ async def test_clear_on_a_setting_that_does_not_merge_raises_type_error() -> Non
 
 @pytest.mark.security
 @async_test
-async def test_clear_then_a_star_deny_locks_agents_out_of_what_system_init_allows_exactly() -> None:
-    """``{"*": "deny"}`` alone loses to System Init's exact ``t-mark`` allow;
-    after ``clear`` it decides every Permission."""
+async def test_clear_then_a_star_deny_locks_agents_out_of_what_was_allowed_exactly() -> None:
+    """``{"*": "deny"}`` alone loses to an exact ``t-mark`` allow; after
+    ``clear`` it decides every Permission."""
 
     def lock_down(api: UserApi) -> None:
-        api.system_init()
+        api.values.update(AGENT_PERMISSIONS, {"t-mark": "allow"})
         api.values.clear(AGENT_PERMISSIONS)
         api.values.update(AGENT_PERMISSIONS, {"*": "deny"})
 
-    async with core(lock_down, attach=False, system_init=system_rules) as (api, _):
+    async with core(lock_down, attach=False) as (api, _):
         d = api.agent_permissions.decide("t-mark")
         assert (d.policy, d.key) == ("deny", "*")
 
 
 @pytest.mark.security
 @async_test
-async def test_a_star_deny_alone_does_not_beat_an_exact_allow_below_it() -> None:
+async def test_a_star_deny_alone_does_not_beat_an_exact_allow() -> None:
     def setup(api: UserApi) -> None:
-        api.system_init()
+        api.values.update(AGENT_PERMISSIONS, {"t-mark": "allow"})
         api.values.update(AGENT_PERMISSIONS, {"*": "deny"})
 
-    async with core(setup, attach=False, system_init=system_rules) as (api, _):
+    async with core(setup, attach=False) as (api, _):
         assert api.agent_permissions.decide("t-mark").policy == "allow"
 
 
@@ -374,69 +374,17 @@ async def test_a_preset_is_a_child_whose_values_and_keymaps_are_configured() -> 
         assert api.settings.resolve(SIZE).provenance.layer == "configured"
 
 
-# --- System Init and enable options ------------------------------------------------------------------
-
-
-def system_rules(api: UserApi) -> None:
-    """A test's System Init (``core(system_init=...)``): agent rules and a
-    state binding."""
-    api.values.update(AGENT_PERMISSIONS, {"t-mark": "allow", "t-other": "allow"})
-    api.state_keymap(NORMAL).bind(KeyBind("SPC f F", "t-system"))
+# --- enable options ---------------------------------------------------------------------------------
 
 
 @async_test
-async def test_system_init_writes_as_system_in_the_configured_layer_and_loses_to_init_py() -> None:
-    def setup(api: UserApi) -> None:
-        api.values.update(AGENT_PERMISSIONS, {"t-mark": "deny"})  # before the call
-        api.state_keymap(NORMAL).bind(KeyBind("SPC f F", "t-user"))
-        api.system_init()
-
-    async with core(setup, attach=False, system_init=system_rules) as (api, _):
-        r = api.settings.resolve(AGENT_PERMISSIONS)
-        assert r.value["t-mark"] == "deny"
-        assert r.keys is not None
-        system = r.keys["t-other"]  # user_only, yet System Init sets it
-        assert (system.source, system.layer, system.file) == ("system", "configured", "system-init.py")
-        bound = resolve_keys(api, "SPC f F", None, NORMAL)
-        assert isinstance(bound, Bound) and bound.command == "t-user"
-        shadowed = [b for b in api.keys.bindings(parse_keys("SPC f F"), None, NORMAL) if isinstance(b, Bound)][1]
-        assert (shadowed.command, shadowed.owner, shadowed.layer) == ("t-system", "system", "configured")
-
-
-@async_test
-async def test_system_ranks_below_the_plugins_it_enables_so_their_presets_beat_it() -> None:
-    """``system`` ranks as if enabled at the start of its ``system_init``
-    call: within ``configured``, the preset of a Plugin it enables beats
-    what ``system`` writes, even written after the enable."""
-    theme = plugin("theme", lambda api: api.preset("dark").values.set(SIZE, 8))
-
-    def system(api: UserApi) -> None:
-        api.enable(theme)
-        api.values.set(SIZE, 5)
-
-    async with core(init(lambda api: api.system_init()), attach=False, system_init=system) as (api, _):
-        r = api.settings.resolve(SIZE)
-        assert [(e.value, e.provenance.source, e.provenance.layer) for e in r.stack] == [
-            (8, "theme:dark", "configured"), (5, "system", "configured")]
-
-
-@async_test
-async def test_enable_options_are_written_in_the_callers_layer() -> None:
+async def test_enable_options_are_written_in_the_user_layer() -> None:
     x = Setting("p.x", int, 0, "", read_at="global")
-    y = Setting("q.y", int, 0, "", read_at="global")
     p = plugin("p", lambda api: api.declare_setting(x))
-    q = plugin("q", lambda api: api.declare_setting(y))
 
-    def setup(api: UserApi) -> None:
-        api.system_init()
-        api.enable(p, x=3)
-
-    async with core(setup, attach=False, system_init=lambda api: api.enable(q, y=4)) as (api, _):
+    async with core(lambda api: api.enable(p, x=3), attach=False) as (api, _):
         r = api.settings.resolve(x)
         assert (r.value, r.provenance.source, r.provenance.layer) == (3, "user", "user")
-        r = api.settings.resolve(y)
-        assert (r.value, r.provenance.source, r.provenance.layer, r.provenance.file) == (
-            4, "system", "configured", "system-init.py")
 
 
 @async_test
@@ -454,10 +402,11 @@ async def test_enable_options_beat_what_the_plugin_writes_even_later() -> None:
 
 
 @async_test
-async def test_system_is_a_reserved_plugin_name() -> None:
+async def test_core_and_user_are_reserved_plugin_names() -> None:
     async with core(attach=False) as (api, _):
-        with pytest.raises(ValueError):
-            api.enable(plugin("system"))
+        for name in ("core", "user"):
+            with pytest.raises(ValueError):
+                api.enable(plugin(name))
 
 
 # --- Keymaps -------------------------------------------------------------------------------------
@@ -520,9 +469,9 @@ async def test_hide_makes_other_owners_bindings_prefixes_and_defaults_unbound() 
 
 
 @async_test
-async def test_hide_hides_system_init_bindings() -> None:
-    async with core(lambda api: (api.system_init(), api.keymap.hide("SPC f F")), attach=False,
-                    system_init=system_rules) as (api, _):
+async def test_hide_hides_a_plugins_state_bindings() -> None:
+    p = plugin("p", lambda api: api.state_keymap(NORMAL).bind(KeyBind("SPC f F", "t-plug")))
+    async with core(lambda api: (api.enable(p), api.keymap.hide("SPC f F")), attach=False) as (api, _):
         assert resolve_keys(api, "SPC f F", None, NORMAL) == Unbound()
         assert resolve_keys(api, "SPC f", None, NORMAL) == Prefix()
 

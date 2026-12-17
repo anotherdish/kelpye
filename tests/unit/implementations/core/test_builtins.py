@@ -18,6 +18,7 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.client import CloseRequested, Exit
 from kelpye.interfaces.ui.keymap import Key, parse_keys
+from kelpye_core_plugins import starter
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, edit, editing, file
 
 Setup = Callable[[UserApi], None]
@@ -193,7 +194,7 @@ async def test_an_unattended_exit_with_a_guarded_buffer_never_exits() -> None:
 
 
 def evil_job(api: UserApi) -> None:
-    api.system_init()
+    starter.activate(api)
     job_running(api)
 
 

@@ -6,14 +6,24 @@ through which an Agent Session reads and drives kelpye. Each tool is an
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import ClassVar
 
-from kelpye_core_plugins.agent.interfaces import PLUGIN
+from kelpye.interfaces.runtime.agent_permissions import Policy
+
+from kelpye_core_plugins.agent.interfaces import BUILTIN_TOOLS, PLUGIN
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 
 
 class AgentPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
+    # Reading kelpye's state, and the two transports, whose Commands are checked as their own
+    # Permissions. agent-read-clipboard reads your system clipboard: prompt.
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({
+        **dict.fromkeys(BUILTIN_TOOLS - {"agent-read-clipboard"}, "allow"),
+        "agent-read-clipboard": "prompt",
+    })
 
     def activate(self, api: PluginApi) -> None:
         from kelpye_core_plugins.agent.implementations.tools import TOOLS

@@ -23,6 +23,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from kelpye.implementations.core.owners import Owner, actor
+from kelpye.interfaces.core_defaults import RELOAD_CONFIG
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.config.settings import ConfigurationRefused
@@ -117,8 +118,6 @@ class ReloadDenied(PermissionDenied, ConfigurationRefused):
 
 
 def _denied(use: Use, message: str) -> PermissionDenied:
-    from kelpye.implementations.core.builtins import RELOAD_CONFIG  # builtins imports this module
-
     info = use.info
     if info.name == RELOAD_CONFIG and info.kind == "command" and info.provenance.source == "core":
         return ReloadDenied(info.name, message)

@@ -20,6 +20,7 @@ from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.chrome import AGENT_SETTINGS, SET_VIEW_CHROME
 from kelpye.interfaces.ui.view import View
+from kelpye_core_plugins import starter
 from tests.unit.interfaces.harness import allow_agents, async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
@@ -258,7 +259,7 @@ async def test_set_view_chrome_one_padding_half_keeps_the_other() -> None:
 
 
 @async_test
-async def test_set_view_chrome_is_allowed_for_agents_by_system_init() -> None:
-    async with core(lambda api: api.system_init(), attach=False) as (api, _):
+async def test_set_view_chrome_is_allowed_for_agents_by_the_starter() -> None:
+    async with core(starter.activate, attach=False) as (api, _):
         decision = api.agent_permissions.decide(SET_VIEW_CHROME)
         assert (decision.policy, decision.key) == ("allow", SET_VIEW_CHROME)

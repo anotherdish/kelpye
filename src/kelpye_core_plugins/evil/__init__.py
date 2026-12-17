@@ -12,16 +12,38 @@ stays out of them unless config sets a state at the type.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, ClassVar
 
 from kelpye_core_plugins.editing import EditingPlugin
+from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
-from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
 
 
 class EvilPlugin(Plugin):
     name: ClassVar[str] = "evil"
     requires: ClassVar[tuple[type[Plugin], ...]] = (EditingPlugin,)
+    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
+        KeyPrefix("s", "search"),
+        KeyBind("s c", "evil-search-clear"),
+    )
+    # Motions, operators, states, search, marks, macros. With clipboard="unnamedplus" yanks and
+    # deletes also write your clipboard. Left to prompt: evil-paste, evil-insert-register (can
+    # read your clipboard).
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys((
+        "evil-delete-to-indent", "evil-digit-argument", "evil-escape-key",
+        "evil-ex",                               # each Command a line runs is checked itself
+        "evil-execute-macro",                    # replayed keys are checked as the agent's own
+        "evil-insert", "evil-insert-one-command", "evil-join", "evil-jump", "evil-kill-line",
+        "evil-kill-region", "evil-macro-toggle", "evil-marks", "evil-mouse", "evil-move",
+        "evil-normal-escape", "evil-normal-state", "evil-open-line", "evil-operator", "evil-operator-start",
+        "evil-repeat",                           # the repeated Command is checked itself
+        "evil-replace-char", "evil-search", "evil-search-clear", "evil-search-selection", "evil-set-anchor",
+        "evil-set-mark", "evil-set-state", "evil-toggle-case-char", "evil-undo-boundary", "evil-use-register",
+        "evil-visual", "evil-visual-exchange", "evil-visual-insert", "evil-visual-object", "evil-visual-restore",
+    ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye_core_plugins.evil.implementations import commands, excmd, keymaps, search

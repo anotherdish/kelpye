@@ -97,7 +97,8 @@ Commands:
 Agent Tool ``agent-syntax-grammars`` (read-only, ``{"all": bool}``): the
 same inventory as JSON, ``Inventory`` with ``cache_dir`` as a string. The
 Commands and Tool are configured only through ``agent.permissions``;
-system-init.py allows listing and makes installing and cleaning prompt.
+``SyntaxPlugin.agent_permissions`` allows listing and makes installing and
+cleaning prompt.
 
 Spans: the store's ``native.grammar.*`` spans hang under the Command or
 Event delivery that called it, with download sizes and durations;
@@ -343,7 +344,9 @@ ENABLED: Setting[bool] = Setting(
     read_at="buffer",
 )
 LANGUAGES: Setting[tuple[LanguageEntry, ...]] = Setting(
-    f"{PLUGIN}.languages", tuple, (),
+    f"{PLUGIN}.languages", tuple,
+    tuple(LanguageEntry(n) for n in ("python", "rust", "javascript", "typescript", "json", "toml", "yaml",
+                                     "markdown", "bash", "c")),
     "The Grammars to have installed: names such as python, or {name, files} tables whose files globs replace "
     "the pack's extensions for that Grammar.",
     read_at="global", validate=_languages,

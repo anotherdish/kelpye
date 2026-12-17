@@ -170,15 +170,9 @@ async def core(
     *,
     attach: bool = True,
     hello: Hello = HELLO,
-    system_init: Callable[[UserApi], None] | None = None,
 ) -> AsyncIterator[tuple[UserApi, Driver | None]]:
     """A core whose ``user`` Plugin is ``setup``, with one Client attached
     unless ``attach`` is False. The core is closed on exit.
-
-    ``system_init`` runs in place of the shipped ``system-init.py`` when
-    ``setup`` calls ``api.system_init()``, so a test controls what System
-    Init writes. It is a seam of this core's implementation, not of
-    ``start_core``.
     """
     holder: dict[str, UserApi] = {}
 
@@ -189,12 +183,7 @@ async def core(
             if inspect.isawaitable(result):
                 await result
 
-    if system_init is None:
-        c = await start_core(config_dir=None, init=init)
-    else:
-        from kelpye.implementations.core.core import start_core as start_with_system_init
-
-        c = await start_with_system_init(config_dir=None, init=init, system_init=system_init)
+    c = await start_core(config_dir=None, init=init)
     try:
         async with _clients_core(c) as clients:
             api = holder["api"]
@@ -363,7 +352,7 @@ Agent Tools and ``t-`` Commands run; attaching still asks."""
 
 def allow_agents(api: UserApi, *exact: str) -> None:
     """Merge ``TEST_PERMISSIONS``, and allow for each of ``exact`` (beating an
-    exact key ``system_init`` sets), into ``agent.permissions``, from a ``setup``."""
+    exact key the starter sets), into ``agent.permissions``, from a ``setup``."""
     api.values.update(AGENT_PERMISSIONS, {**TEST_PERMISSIONS, **dict.fromkeys(exact, "allow")})
 
 

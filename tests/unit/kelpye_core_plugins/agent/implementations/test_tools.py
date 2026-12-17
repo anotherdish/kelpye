@@ -4,6 +4,8 @@ result shapes, ranges and refusals, embeds, and the Event Feed tools.
 
 from __future__ import annotations
 
+from kelpye_core_plugins import starter
+
 import asyncio
 import dataclasses
 import json
@@ -25,7 +27,7 @@ EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TER
 
 
 def setup(api: UserApi) -> None:
-    api.system_init()
+    starter.activate(api)
     allow_agents(api, "agent-read-clipboard")
 
     def t_add(a: int, b: int = 0) -> int:

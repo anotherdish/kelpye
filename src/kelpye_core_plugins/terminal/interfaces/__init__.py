@@ -196,8 +196,6 @@ MAX_SCROLLBACK_BYTES = 16 * 1024 * 1024  # per terminal, whatever terminal.scrol
 MAX_TITLE = 256
 MAX_CLIPBOARD_BYTES = 1024 * 1024  # OSC 52 text, either way
 
-BINDINGS = {"SPC o t": TERMINAL_NEW}  # system-init.py, under the SPC leader
-
 _MOUSE = (*(f"<mouse-{b}{s}>" for b in (1, 2, 3) for s in ("", "-release", "-drag")),
           "<double-mouse-1>", "<triple-mouse-1>", "<wheel-up>", "<wheel-down>", "<wheel-left>", "<wheel-right>")
 _LINK_CLICKS = ("C-<mouse-1>", "s-<mouse-1>")  # Ctrl-click; Cmd-click (Qt on macOS swaps the two)

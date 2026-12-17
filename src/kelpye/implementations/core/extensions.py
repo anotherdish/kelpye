@@ -215,6 +215,11 @@ class ExtensionManager:
         return [(c.cls, Provenance(c.owner.name, GLOBAL)) for c in self._classes.values()
                 if issubclass(c.cls, runtime_agent.AgentTool)]
 
+    def tools_owned_by(self, plugin: str) -> set[str]:
+        """Names of the Agent Tools ``plugin`` registers."""
+        return {c.cls.name for c in self._classes.values()
+                if c.owner.plugin == plugin and issubclass(c.cls, runtime_agent.AgentTool)}
+
     def tool_provider(self, name: str) -> object | None:
         """The registration of the Agent Tool ``name``, which Agent Permission grants hold."""
         c = self._classes.get(name)

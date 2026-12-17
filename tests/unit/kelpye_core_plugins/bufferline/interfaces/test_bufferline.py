@@ -2,7 +2,7 @@
 1-row bar of tabs at the top of every Client's Layout, the strip's stable
 order, how it draws, its Commands, mouse keys and Agent Tool.
 
-Every test runs ``system_init`` (evil, editing's commands, the agent
+Every test runs the starter (evil, editing's commands, the agent
 Plugin) and then enables ``BufferlinePlugin`` with the test's Settings.
 The bar is observed as a Client sees it: the Frame's text and styles for
 the bar View, and mouse presses at the columns where a tab is drawn. Test
@@ -11,6 +11,8 @@ told apart; tests that count tabs filter to ``t-`` Buffers.
 """
 
 from __future__ import annotations
+
+from kelpye_core_plugins import starter
 
 import asyncio
 import dataclasses
@@ -29,7 +31,6 @@ from kelpye_core_plugins.bufferline.interfaces import (
     AGENT_LIST,
     AUTO_HIDE,
     BAR_KEYS,
-    BINDINGS,
     BUFFERLINE,
     CLICK,
     CLOSE_CLICK,
@@ -64,7 +65,7 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import TextContent, ToolResult
 from kelpye.interfaces.ui.client import Mouse, MouseKind
-from kelpye.interfaces.ui.keymap import Bound, parse_keys
+from kelpye.interfaces.ui.keymap import Bound, KeyBind, key_prefix, parse_keys
 from kelpye.interfaces.ui.style import Style
 from kelpye.interfaces.ui.view import Cells, Container, Direction, Leaf, Mode, View, ViewDedicated
 from tests.unit.interfaces.harness import (
@@ -107,13 +108,13 @@ def bufferline_plugin() -> type[Plugin]:
 def with_bufferline(
     *, agents: bool = False, then: Callable[[UserApi], None] | None = None, **config: Any
 ) -> Callable[[UserApi], None]:
-    """``system_init``, then ``BufferlinePlugin`` with ``config``. With
+    """the starter, then ``BufferlinePlugin`` with ``config``. With
     ``agents``, ``agent.permissions`` allows Agent Tools (``allow_agents``).
     ``then`` runs last, as the user's config code."""
     cls = bufferline_plugin()
 
     def init(api: UserApi) -> None:
-        api.system_init()
+        starter.activate(api)
         api.enable(cls, **config)
         if agents:
             allow_agents(api)
@@ -308,7 +309,7 @@ def test_settings_validate() -> None:
 @async_test
 async def test_the_plugin_adds_no_agent_permission_rules() -> None:
     cls = bufferline_plugin()
-    async with core(lambda api: api.enable(cls)) as (api, _):  # no system-init.py: no agent.permissions keys
+    async with core(lambda api: api.enable(cls)) as (api, _):  # no starter: no agent.permissions keys
         for name in (AGENT_LIST, GOTO, MOVE_LEFT, PICK, CLOSE_OTHERS, TOGGLE, CLICK):
             assert api.agent_permissions.decide(name).policy == "prompt", name
 
@@ -448,7 +449,7 @@ async def test_buffers_open_before_enabling_get_tabs() -> None:
     cls = bufferline_plugin()
 
     def setup(api: UserApi) -> None:
-        api.system_init()
+        starter.activate(api)
         create(api, "t-early")
         api.enable(cls)
 
@@ -819,23 +820,26 @@ async def test_agent_bufferline_list_returns_tabs_in_order_with_states() -> None
         assert all(set(t) == {"id", "name", "ordinal", "modified", "state"} for t in all_tabs)
 
 
-# --- system-init.py ---------------------------------------------------------------------------------
+# --- the keys and Agent Permissions it offers --------------------------------------------------------
 
 
 @async_test
-async def test_system_init_binds_the_bindings_in_normal_state() -> None:
+async def test_the_starter_binds_its_offered_keys_in_normal_state() -> None:
+    cls = bufferline_plugin()
+    offered = [*key_prefix("SPC", cls.leader_keybinds), *cls.keybinds]
+    assert any(isinstance(e, KeyBind) and e.keys == parse_keys("SPC b j") for e in offered)
     async with core(with_bufferline()) as (api, d):
         assert d is not None
         v = main(api)
-        for keys, target in BINDINGS.items():
-            name, args = (target, {}) if isinstance(target, str) else target
-            got = api.keys.resolve(parse_keys(keys), v, NORMAL)
-            assert isinstance(got, Bound) and got.command == name and dict(got.args) == dict(args), keys
+        for e in offered:
+            if isinstance(e, KeyBind):
+                got = api.keys.resolve(e.keys, v, NORMAL)
+                assert isinstance(got, Bound) and (got.command, got.args) == (e.command, e.args), e
 
 
 @pytest.mark.security
 @async_test
-async def test_system_init_lets_agents_navigate_but_asks_before_closing() -> None:
+async def test_its_offered_rules_let_agents_navigate_but_ask_before_closing() -> None:
     async with core(with_bufferline()) as (api, _):
         decide: Callable[[str], str] = lambda n: api.agent_permissions.decide(n).policy  # noqa: E731
         for name in (AGENT_LIST, NEXT, PREVIOUS, GOTO, MOVE_LEFT, MOVE_RIGHT, PICK, TOGGLE):

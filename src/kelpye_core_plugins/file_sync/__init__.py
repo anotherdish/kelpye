@@ -1,20 +1,33 @@
 """The ``file-sync`` Plugin (``plugins/file_sync.py``): keeps open Buffers in
 step with files changed outside kelpye, asking only when the change overlaps
 unsaved edits (by default). Its review keys are ``REVIEW_KEYS``, bound only
-at ``REVIEW_BUFFER``, the review's Buffer Type; ``system-init.py`` binds
-``file-sync-review``.
+at ``REVIEW_BUFFER``, the review's Buffer Type; it offers ``f d``
+(``file-sync-review``) as a leader key.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import ClassVar
 
-from kelpye_core_plugins.file_sync.interfaces import PLUGIN
+from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
+
+from kelpye_core_plugins.file_sync.interfaces import DEFER, GOTO, NEXT_HUNK, PLUGIN, PREVIOUS_HUNK, REVIEW
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 
 
 class FileSyncPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
+    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
+        KeyPrefix("f", "file"),
+        KeyBind("f d", REVIEW),
+    )
+    # Moving through a review. Left to prompt: file-sync-review, and accepting or rejecting
+    # hunks (they reconcile a Buffer with its file on disk).
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
+        dict.fromkeys((DEFER, GOTO, NEXT_HUNK, PREVIOUS_HUNK), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

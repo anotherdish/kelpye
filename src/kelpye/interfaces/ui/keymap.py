@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum, IntFlag
 from typing import TYPE_CHECKING, Literal, Protocol
@@ -378,6 +378,26 @@ class KeyPrefix:
         object.__setattr__(self, "label", label)
 
 
+type KeyEntry = KeyBind | KeyPrefix
+"""What ``Keymap.bind`` takes, and what Plugins offer as ``Plugin.keybinds``."""
+
+
+def key_prefix(prefix: str | KeyChord | KeySequence, entries: Iterable[KeyEntry]) -> tuple[KeyEntry, ...]:
+    """``entries`` with ``prefix`` put before their keys, e.g.
+    ``key_prefix("SPC", Plugin.leader_keybinds)``. Each entry is built again,
+    so the prefixed keys are checked as any binding's are."""
+    head = key_sequence(prefix)
+    out: list[KeyEntry] = []
+    for e in entries:
+        if isinstance(e, KeyBind):
+            out.append(KeyBind((*head, *e.keys), e.command, dict(e.args)))
+        elif isinstance(e, KeyPrefix):
+            out.append(KeyPrefix((*head, *e.keys), e.label))
+        else:
+            raise TypeError(f"expected KeyBind or KeyPrefix, not {type(e).__name__}")
+    return tuple(out)
+
+
 def key_sequence(keys: str | KeyChord | KeySequence) -> KeySequence:
     """``keys`` parsed (``parse_keys``), one chord, or checked as a
     non-empty tuple of ``KeyChord``. Raises ValueError or TypeError."""
@@ -407,10 +427,13 @@ class Keymap(Protocol):
         """The Key State this Keymap applies in, or None for every state."""
         ...
 
-    def bind(self, *items: KeyBind | KeyPrefix) -> None:
+    def bind(self, *items: KeyEntry) -> None:
         """Add bindings and prefix names, all or none: every item is checked
-        before any is applied. An item replaces whatever this Keymap had at
-        the same keys, a later item in the call replacing an earlier one.
+        before any is applied. An item replaces whatever binding this Keymap
+        had at the same keys, so a later call overrides an earlier one.
+        Within one call, keys may be given twice only as equal items, and a
+        prefix name must agree with the one this Keymap already has there
+        (``unbind`` it first to rename it); else ValueError.
         A binding's command is resolved by name when the key is pressed; a
         name with no command then is reported in the Echo Area and runs
         nothing.

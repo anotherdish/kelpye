@@ -440,9 +440,8 @@ AGENT_PERMISSIONS: Setting[Mapping[str, Policy]] = Setting(
     "agent.permissions", Mapping, MappingProxyType({}),
     "What Agent Sessions may do (runtime/agent_permissions.py): Permission names, or prefixes ending in *, mapped to "
     '"allow", "prompt" or "deny"; an exact name beats any prefix, the longest prefix wins, and an unmatched '
-    "Permission is prompt. To lock agents down, api.values.clear then api.values.update with your own rules: a "
-    'plain {"*": "deny"} does not override the exact allows below it. Entries merge across system-init.py and '
-    "init.py: api.values.update adds or replaces single entries, api.values.remove drops one.",
+    "Permission is prompt. Plugins offer rules for their own Permissions (Plugin.agent_permissions) for init.py "
+    "to merge: api.values.update adds or replaces single entries, api.values.remove drops one.",
     read_at="global", user_only=True, validate=_permission_rules, merge=True,
 )
 

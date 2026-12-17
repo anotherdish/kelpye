@@ -6,6 +6,8 @@ whole, refused to agents, and never fatal to a load.
 
 from __future__ import annotations
 
+from kelpye_core_plugins import starter
+
 import asyncio
 import os
 import tomllib
@@ -134,7 +136,7 @@ def test_names_and_limits() -> None:
 
 
 def test_the_theme_setting() -> None:
-    assert (THEME.name, THEME.default, THEME.read_at) == ("theme.name", DEFAULT, "global")
+    assert (THEME.name, THEME.default, THEME.read_at) == ("theme.name", "gruvbox-dark", "global")
     assert SETTINGS == (THEME,)
 
 
@@ -295,7 +297,7 @@ async def test_a_huge_file_is_rejected_without_being_read_whole(tmp_path: Path) 
 
 @async_test
 async def test_the_default_theme_writes_nothing(tmp_path: Path) -> None:
-    async with themed(theme_files(tmp_path / "c", t_dark=T_DARK), enable()) as api:
+    async with themed(theme_files(tmp_path / "c", t_dark=T_DARK), enable(DEFAULT)) as api:
         assert api.settings.get(THEME) == DEFAULT
         assert theme_values(api) == []
         assert palette(api) == dict(cs.DEFAULT_PALETTE)
@@ -312,20 +314,24 @@ async def test_a_theme_sets_the_palette_and_its_faces_as_a_configured_preset(tmp
 
 
 @async_test
-async def test_init_py_choosing_a_theme_after_system_init_applies_it() -> None:
-    """system-init.py enables the Plugin with ``default``; init.py chooses
-    another after it. The theme is applied when the load ends, so the
-    choice holds."""
+async def test_the_starter_shows_gruvbox_dark_and_init_py_can_choose_another() -> None:
+    """``theme.name`` defaults to gruvbox-dark; init.py choosing ``default``
+    after enabling it is what holds, since the theme is applied when the
+    load ends."""
     bundled = tomllib.loads((BUNDLED / "gruvbox-dark.toml").read_text())
 
-    def init(api: UserApi) -> None:
-        api.system_init()
-        api.enable(theme_plugin(), name="gruvbox-dark")
-
-    async with core(init, attach=False, system_init=enable(DEFAULT)) as (api, _):
+    async with core(starter.activate, attach=False) as (api, _):
         assert api.settings.get(THEME) == "gruvbox-dark"
         assert palette(api) == bundled["palette"]
         assert key_source(api, "blue") == ("theme:gruvbox-dark", "configured")
+
+    def init(api: UserApi) -> None:
+        starter.activate(api)
+        api.enable(theme_plugin(), name=DEFAULT)
+
+    async with core(init, attach=False) as (api, _):
+        assert api.settings.get(THEME) == DEFAULT
+        assert palette(api) == dict(cs.DEFAULT_PALETTE)
 
 
 T_LATE = cs.face("t-late-face", Style(fg="base-3"))

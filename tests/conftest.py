@@ -1,6 +1,6 @@
 """Every test runs with the grammar cache in a private directory of the
 test session, never the user's own, and with automatic grammar installs
-off the network (``KELPYE_OFFLINE``), since ``system-init.py`` installs
+off the network (``KELPYE_OFFLINE``), since the starter configuration installs
 Grammars when a load ends. Tests of the ``syntax`` Plugin point the cache
 elsewhere themselves.
 """

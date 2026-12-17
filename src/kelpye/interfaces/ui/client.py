@@ -1151,14 +1151,15 @@ async def start_core(
     ``init``, when given, is the ``user`` Plugin's ``activate`` in place of
     ``config_dir/init.py``, so tests set the core up through the same path
     as the user's own config. It runs with the same authority ``init.py``
-    has, so no trust boundary moves. Like ``init.py``, it gets the shipped
-    defaults only by calling ``api.system_init()``.
+    has, so no trust boundary moves. Like ``init.py``, it enables and binds
+    only what it says.
 
     If ``init`` (or ``init.py``) raises, what the ``user`` Plugin registered
     is removed, the traceback is shown in the Init Report (``*init*``),
-    and the core runs ``system-init.py`` so the editor still works.
-    ``config_dir=None`` with no ``init`` skips ``init.py`` and runs
-    ``system-init.py`` (``--no-init``).
+    and the core runs the starter configuration
+    (``kelpye_core_plugins/starter.py``) so the editor still works.
+    ``config_dir=None`` with no ``init`` skips ``init.py`` and runs the
+    starter (``--no-init``).
 
     With ``config_dir=None``, nothing is read from or written to disk for
     configuration: no plugin directory, no user config files, and Workspace

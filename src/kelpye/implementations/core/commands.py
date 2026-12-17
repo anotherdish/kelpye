@@ -163,6 +163,10 @@ class CommandRegistry:
         ``at``; a binding to an unknown name still shows (and fails when run)."""
         return name not in self._specs or self.unavailable(name, at) is None
 
+    def names_owned_by(self, plugin: str) -> set[str]:
+        """Names of Commands ``plugin`` registers, shadowed ones included."""
+        return {name for name, stack in self._stacks.items() if any(e.owner.plugin == plugin for e in stack)}
+
     def provider(self, name: str) -> object | None:
         """The registration that runs ``name`` now, which Agent Permission grants hold."""
         stack = self._stacks.get(name)

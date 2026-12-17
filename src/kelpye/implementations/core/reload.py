@@ -225,17 +225,17 @@ def survivors(refs: Iterable[weakref.ref[Any]]) -> tuple[str, ...]:
     return tuple(out)
 
 
-type Outcome = Literal["ok", "unchanged", "rolled back", "defaults"]
+type Outcome = Literal["ok", "unchanged", "rolled back", "starter"]
 """``ok``: the files loaded. ``unchanged``: the new code didn't import, so
 the running configuration was left alone. ``rolled back``: the new
 configuration failed to activate and the previous one runs again.
-``defaults``: only ``system-init.py`` runs."""
+``starter``: the starter configuration runs in its place."""
 
 _OUTCOMES: dict[str, str] = {
     "ok": "loaded",
     "unchanged": "failed; the new code didn't load, so the running configuration is unchanged",
     "rolled back": "failed; rolled back to the previous configuration",
-    "defaults": "failed; running kelpye's defaults (system-init.py) only",
+    "starter": "failed; running the starter configuration (kelpye_core_plugins/starter.py)",
 }
 
 
@@ -259,6 +259,8 @@ class InitReport:
     """Exact ``agent.permissions`` keys that name no registered Command or Agent Tool (a typo, or a Plugin not enabled)."""
     warnings: tuple[tuple[str, str], ...] = ()
     """``PluginApi.warn`` messages during the load: (Plugin, message)."""
+    starter: str | None = None
+    """Why the starter configuration runs in place of ``init.py``, if it does."""
 
     @property
     def ok(self) -> bool:
@@ -269,6 +271,8 @@ class InitReport:
         if self.asked_by is not None:
             approved = f", approved by {self.approved_by}" if self.approved_by is not None else ""
             lines.append(f"Asked by {self.asked_by}{approved}")
+        if self.starter is not None:
+            lines.append(f"Running the starter configuration: {self.starter}")
         lines.append("Plugins enabled: " + (", ".join(self.plugins) if self.plugins else "none"))
 
         def section(title: str, items: Iterable[object]) -> None:

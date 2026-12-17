@@ -53,8 +53,8 @@ Agent Tools, each its own Agent Permission (``runtime/agent_permissions.py``):
 - ``agent-python-complete`` (``code``, ``cursor``): ``start``, ``end`` and
   ``matches`` as ``[text, kind]`` pairs.
 
-``repl`` binds no keys outside the Console; ``system-init.py`` binds
-``BINDINGS``.
+``repl`` binds no keys outside the Console; it offers leader keys
+(``ReplPlugin.leader_keybinds``).
 """
 
 from __future__ import annotations
@@ -79,13 +79,6 @@ CONSOLE_CANCEL = "console-cancel"  # the running Evaluation, whoever started it
 CONSOLE_HISTORY = "console-history"  # (delta: int) -1 older, +1 newer
 CONSOLE_COMPLETE = "console-complete"
 
-BINDINGS = {  # system-init.py, under the SPC leader
-    "SPC e e": EVAL_EXPRESSION,
-    "SPC e r": EVAL_REGION,
-    "SPC e b": EVAL_BUFFER,
-    "SPC e l": EVAL_LINE,
-    "SPC o p": OPEN_CONSOLE,
-}
 CONSOLE_KEYS = {  # bound for IPYTHON at REPL; typed text inserts (the Keymap's default)
     "RET": CONSOLE_SUBMIT,
     "C-c C-c": CONSOLE_CANCEL,
@@ -117,7 +110,7 @@ class ReplConfig:
 
 
 __all__ = [
-    "BINDINGS", "CONSOLE", "CONSOLE_CANCEL", "CONSOLE_COMPLETE", "CONSOLE_HISTORY", "CONSOLE_KEYS",
+    "CONSOLE", "CONSOLE_CANCEL", "CONSOLE_COMPLETE", "CONSOLE_HISTORY", "CONSOLE_KEYS",
     "CONSOLE_SUBMIT", "EVAL_BUFFER", "EVAL_EXPRESSION", "EVAL_LINE", "EVAL_REGION", "IPYTHON",
     "OPEN_CONSOLE", "PLUGIN", "REPL", "ReplConfig",
 ]

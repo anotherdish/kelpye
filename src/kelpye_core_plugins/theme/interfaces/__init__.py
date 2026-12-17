@@ -58,7 +58,7 @@ value and each of its faces as that face's value, all in the
   else in the Echo Area (``PluginApi.warn``).
 
 Choosing. The active theme is ``theme.name`` (``THEME``; Configuration,
-set in ``init.py``: ``api.enable(ThemePlugin, name="gruvbox-dark")``, the
+set in ``init.py``: ``api.enable(ThemePlugin, name="default")``, the
 class ``kelpye_core_plugins.theme.ThemePlugin``) unless ``load-theme``
 chose another since the last load: like ``prettyview-preset``, that choice
 is session state, lasting until the next load (startup or
@@ -161,7 +161,7 @@ def _name(value: Any) -> ThemeName:
 
 
 THEME: Setting[ThemeName] = Setting(
-    f"{PLUGIN}.name", str, DEFAULT,
+    f"{PLUGIN}.name", str, "gruvbox-dark",
     f"The colour theme: a file name in <config>/themes or a bundled theme, without .toml; {DEFAULT} is the "
     "core's own look. load-theme overrides it until the next load.",
     read_at="global", validate=_name,

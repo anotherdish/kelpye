@@ -26,6 +26,7 @@ from kelpye.interfaces.ui.keymap import (
     KeyBind,
     KeyChoice,
     KeyChord,
+    KeyEntry,
     KeyPrefix,
     KeyResolution,
     KeySequence,
@@ -88,18 +89,22 @@ class KeymapImpl:
     def state(self) -> KeyState | None:
         return self._state
 
-    def bind(self, *items: KeyBind | KeyPrefix) -> None:
+    def bind(self, *items: KeyEntry) -> None:
         check_configuration_write("bind keys")
-        # The call's final word per key sequence: a binding or a prefix name.
         binds: dict[KeySequence, KeyBind] = {}
         labels: dict[KeySequence, str] = {}
         for item in items:
             if isinstance(item, KeyBind):
+                if binds.get(item.keys, item) != item or item.keys in labels:
+                    raise ValueError(f"{format_keys(item.keys)} is given twice in one bind")
                 binds[item.keys] = item
-                labels.pop(item.keys, None)
             elif isinstance(item, KeyPrefix):
+                label = labels.get(item.keys, self.labels.get(item.keys, item.label))
+                if label != item.label:
+                    raise ValueError(f"{format_keys(item.keys)} is already named {label!r}, not {item.label!r}")
+                if item.keys in binds:
+                    raise ValueError(f"{format_keys(item.keys)} is given twice in one bind")
                 labels[item.keys] = item.label
-                binds.pop(item.keys, None)
             else:
                 raise TypeError(f"bind takes KeyBind and KeyPrefix, not {type(item).__name__}")
         # Check everything before changing anything.

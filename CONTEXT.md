@@ -151,7 +151,7 @@ A named, typed value declared by the core or a plugin. Its declaration says wher
 _Avoid_: variable, option, preference
 
 **Layer**:
-Whose choice a Setting value or Keymap is, derived from the owner that wrote it, lowest to highest: `default` (declared defaults, the core's Keymaps), `plugin` (what Plugins and Extensions write; a child owner is in its parent's Layer, except the `user` Plugin's children, which are `plugin`), `configured` (written from the user's choices: System Init and Plugin presets such as themes), `workspace` (Directory Config) and `user` (`init.py`). Lookups read one stack: the narrower Scope first, then the higher Layer, then the Plugin enabled last. So `init.py` beats System Init whatever order they wrote in, and a Plugin's value for one Buffer still beats `init.py`'s global one.
+Whose choice a Setting value or Keymap is, derived from the owner that wrote it, lowest to highest: `default` (declared defaults, the core's Keymaps), `plugin` (what Plugins and Extensions write; a child owner is in its parent's Layer, except the `user` Plugin's children, which are `plugin`), `configured` (written from the user's choices: Plugin presets such as themes), `workspace` (Directory Config) and `user` (`init.py`). Lookups read one stack: the narrower Scope first, then the higher Layer, then the Plugin enabled last. So `init.py` beats a preset whatever order they wrote in, and a Plugin's value for one Buffer still beats `init.py`'s global one.
 _Avoid_: priority, level, precedence class
 
 **Code-only Setting**:
@@ -173,9 +173,9 @@ _Avoid_: package, module, mode
 A Plugin's child owner (`api.preset`) for values the user chose from that Plugin, such as a Theme or a prettyview preset: its Setting values and Keymaps are in the `configured` Layer, so they beat every Plugin's defaults and lose to the user's. Switching presets closes one and makes another.
 _Avoid_: profile, variant
 
-**System Init**:
-`system-init.py`, the configuration shipped in the core package: it enables the bundled Plugins and binds whole-Plugin defaults such as the `SPC` leader. The user's `init.py` runs it with `api.system_init()`; it runs as the `system` owner in the `configured` Layer, so anything `init.py` sets beats it, before or after the call. Its values are defaults, so it ranks as if enabled at the start of the call: a preset, such as a theme, of a Plugin it enables beats its own values. Without that call the core stays bare.
-_Avoid_: default plugins, built-in config
+**Starter Configuration**:
+`kelpye_core_plugins/starter.py`, an `init.py` shipped with kelpye: it enables the bundled Plugins, binds the keys they offer (`Plugin.leader_keybinds` under `SPC`, `Plugin.keybinds`) in evil's normal and visual states, and merges the Agent Permission rules they offer (`Plugin.agent_permissions`). A first run copies it as the user's `init.py`, which the user then owns; it also runs with `--no-init`, and in place of an `init.py` that fails with no earlier load to fall back to. Plugins never bind or permit their offers themselves, so `init.py` says everything that is bound and allowed.
+_Avoid_: system init, default plugins, built-in config
 
 **Reload**:
 The `reload-config` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views and layout survive; what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to kelpye itself or to third-party libraries need a restart. An Agent Session's Reload is checked as the `reload-config` Agent Permission.

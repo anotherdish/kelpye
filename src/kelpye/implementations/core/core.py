@@ -275,14 +275,11 @@ async def start_core(
     config_dir: Path | None,
     init: Callable[[UserApi], None | Awaitable[None]] | None = None,
     exit_with_last_client: bool = False,
-    system_init: Callable[[UserApi], None | Awaitable[None]] | None = None,
 ) -> Core:
     """See ``kelpye.interfaces.ui.client.start_core``. ``exit_with_last_client``
     is for whoever serves the core (``Core.exit_with_last_client``).
-    ``system_init``, a test seam, runs in place of the shipped
-    ``system-init.py`` when ``api.system_init()`` is called.
     """
     core = Core(config_dir=config_dir, exit_with_last_client=exit_with_last_client)
-    await core.plugins.run_init(init, config_dir, system_init=system_init)
+    await core.plugins.run_init(init, config_dir)
     await core.bus.drain()
     return core

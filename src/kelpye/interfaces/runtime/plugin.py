@@ -12,9 +12,10 @@ when the user enables them. The ``user`` Plugin, the user's own
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from kelpye.interfaces.text.buffer import Buffer, Buffers
@@ -24,7 +25,7 @@ from kelpye.interfaces.runtime.events import EventLog
 from kelpye.interfaces.runtime.extension import ActivationRule, ChildRegistrar, Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.trace import Profile
 from kelpye.interfaces.hosts.host import Host, HostFactory
-from kelpye.interfaces.ui.keymap import KeyResolver
+from kelpye.interfaces.ui.keymap import KeyEntry, KeyResolver
 from kelpye.interfaces.hosts.location import HostId
 from kelpye.interfaces.config.scope import Provenance, ScopeRef
 from kelpye.interfaces.config.settings import Setting
@@ -34,7 +35,7 @@ from kelpye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.agent import AgentSessionInfo
-    from kelpye.interfaces.runtime.agent_permissions import AgentPermissions
+    from kelpye.interfaces.runtime.agent_permissions import AgentPermissions, Policy
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
 
@@ -291,49 +292,38 @@ class UserApi(PluginApi, Protocol):
     values and bindings changed since included, is removed first.
 
     If ``activate`` raises at startup, everything it registered is removed,
-    the core runs ``system-init.py`` instead, and the traceback is shown in
-    the Init Report, the ``*init*`` Buffer; fixing the file and running
-    ``reload-config`` loads it without a restart. If it raises in a Reload,
-    the previous configuration is restored.
+    the core runs the starter configuration (``kelpye_core_plugins/starter.py``)
+    instead, and the traceback is shown in the Init Report, the ``*init*``
+    Buffer; fixing the file and running ``reload-config`` loads it without
+    a restart. If it raises in a Reload, the previous configuration is
+    restored.
 
     Its own Setting values and Keymaps are in the ``"user"`` Layer; its
     children's are in ``"plugin"`` (see ``Layer``). Values and bindings
-    written while ``system-init.py`` or ``init.py`` runs record that file
-    and line (``Provenance.file`` and ``line``, ``Bound.file`` and
-    ``line``), so describe commands say where they were set.
-    """
+    written while ``init.py`` runs record that file and line
+    (``Provenance.file`` and ``line``, ``Bound.file`` and ``line``), so
+    describe commands say where they were set.
 
-    def system_init(self) -> None:
-        """Run kelpye's shipped ``system-init.py`` as the reserved owner
-        ``system``, with a ``UserApi`` of its own: it enables the bundled
-        Plugins and binds whole-plugin defaults such as the ``SPC`` leader.
-        What ``system`` writes is in the ``"configured"`` Layer, so
-        ``init.py``'s own values and bindings beat it whether written before
-        or after the call; within that Layer, ``system`` ranks as a Plugin
-        enabled at the start of the call (``Layer``), so the Plugins it
-        enables, and their presets, rank above it. It is removed with
-        the ``user`` Plugin on a Reload. The starter ``init.py`` calls it
-        first; without the call the core stays bare. Runs once per load
-        (startup or ``reload-config``); later calls do nothing.
-        """
-        ...
+    Nothing is bound or permitted for a Plugin's commands until ``init.py``
+    says so: Plugins offer ``leader_keybinds``, ``keybinds`` and
+    ``agent_permissions`` for it to bind and merge.
+    """
 
     def enable(self, plugin: type[Plugin], **config: Any) -> None:
         """Activate ``plugin`` (and first, its ``requires``), e.g.
         ``api.enable(EvilPlugin, escape_keys="jj")`` with the class imported
         from ``kelpye_core_plugins`` or a pip package. ``config`` sets GLOBAL
         values for its Settings: ``key`` is the Setting ``f"{plugin.name}.{key}"``,
-        and an unknown one raises KeyError. The values are written by this
-        api's owner, in its Layer: ``"configured"`` from ``system-init.py``
-        (the ``system`` owner), ``"user"`` from ``init.py``, so they beat
-        what the Plugin's ``activate`` writes and a later ``api.values``
-        write of the same owner replaces them. Enabling it again only applies
+        and an unknown one raises KeyError. The values are written in the
+        ``"user"`` Layer, so they beat what the Plugin's ``activate`` writes,
+        and a later ``api.values`` write replaces them. Enabling it again only applies
         ``config``. Nothing else enables a Plugin.
 
         An enabled Plugin is identified by its ``name``. Raises TypeError if
         ``plugin`` isn't a Plugin class, and ValueError if its name is
-        invalid or reserved (``"user"``, ``"system"``) or a different class
-        with that name is enabled.
+        invalid or reserved (``"user"``, ``"core"``) or a different class
+        with that name is enabled, or if its ``agent_permissions`` name a
+        Permission it doesn't register (see ``Plugin``).
         """
         ...
 
@@ -407,11 +397,25 @@ class Plugin(ABC):
     constraints between Plugins belong in their packages' dependencies,
     which pip or uv resolve; describe-plugins shows the installed version.
     ``capabilities`` is declared metadata and isn't enforced yet.
+
+    A Plugin offers defaults that ``init.py`` applies, never the Plugin
+    itself, so the user's file says what is bound and allowed:
+
+    - ``leader_keybinds``: keys relative to a leader, e.g. ``"b j"`` and
+      ``KeyPrefix("b", "buffer")``; bound with ``key_prefix("SPC", ...)``.
+    - ``keybinds``: absolute keys, e.g. ``"] b"`` or ``"M-1"``.
+    - ``agent_permissions``: Agent Permission rules for its own commands and
+      Agent Tools, merged with ``api.values.update(AGENT_PERMISSIONS, ...)``.
+      Every key must be a Permission this Plugin registers, or a prefix
+      ``"x-*"`` that only they match; ``enable`` raises ValueError otherwise.
     """
 
     name: ClassVar[str]
     requires: ClassVar[tuple[type[Plugin], ...]] = ()
     capabilities: ClassVar[frozenset[str]] = frozenset()
+    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = ()
+    keybinds: ClassVar[tuple[KeyEntry, ...]] = ()
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({})
 
     @abstractmethod
     def activate(self, api: PluginApi) -> None:

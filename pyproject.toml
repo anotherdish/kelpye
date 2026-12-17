@@ -23,7 +23,7 @@ mcp = ["mcp>=2.3,<3"]
 kelpye-core = "kelpye.__main__:main"
 
 # Installed isn't enabled: the core lists these by name and imports one
-# only when configuration enables it (system-init.py does for all of them).
+# only when configuration enables it (the starter init.py does for all of them).
 [project.entry-points."kelpye.plugins"]
 editing = "kelpye_core_plugins.editing:EditingPlugin"
 evil = "kelpye_core_plugins.evil:EvilPlugin"

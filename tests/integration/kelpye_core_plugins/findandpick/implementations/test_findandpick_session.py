@@ -1,5 +1,5 @@
 """findandpick driven by real key sequences through a Client session, with
-the shipped system-init.py: SPC f f, SPC /, marks and C-q export, ]q,
+the starter configuration: SPC f f, SPC /, marks and C-q export, ]q,
 resume, refine, the buffers picker's dd, and an agent's unattended run.
 """
 
@@ -21,6 +21,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.client import Hello
 from kelpye.interfaces.ui.prompt import ActivePrompt
 from kelpye.interfaces.ui.view import View
+from kelpye_core_plugins import starter
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
 from tests.unit.interfaces.harness import HELLO, Driver, allow_agents, async_test, core, workspace
 from tests.unit.interfaces.ui.ui_helpers import until
@@ -35,7 +36,7 @@ FILES = {
 
 
 def FILE_PICKERS(api: UserApi) -> None:  # noqa: N802 - a setup, like the others
-    """system-init leaves the pickers that read files to prompt; these tests are about the pickers."""
+    """The starter leaves the pickers that read files to prompt; these tests are about the pickers."""
     allow_agents(api, "findandpick-files", "findandpick-live-grep", "findandpick-grep-word")
 
 
@@ -48,7 +49,7 @@ async def picker_core(tmp_path: Path, setup: Any = None,
         (root / name).write_text(text)
 
     def init(api: UserApi) -> None:
-        api.system_init()
+        starter.activate(api)
         if setup is not None:
             setup(api)
 
@@ -260,7 +261,7 @@ async def test_keymaps_picker_shows_where_keys_come_from(tmp_path: Path) -> None
         await settled(client, lambda: len(labels(client)) > 20)
         [c] = [c for c in active(client).candidates if c.label.startswith("SPC f f ")]
         assert c.label == "SPC f f  findandpick-files"
-        assert "system-init.py" in c.detail and "normal state" in c.detail
+        assert "starter.py" in c.detail and "normal state" in c.detail
         await d.press("C-g")
 
 
@@ -358,7 +359,7 @@ async def test_an_agent_runs_a_picker_with_no_client_attached(tmp_path: Path) ->
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text)
     def init(api: UserApi) -> None:
-        api.system_init()
+        starter.activate(api)
         FILE_PICKERS(api)
 
     async with core(init, attach=False) as (api, _):

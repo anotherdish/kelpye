@@ -4,6 +4,8 @@ uses it: describe ``show-image`` and run it with ``path``; its View gets ``q``.
 
 from __future__ import annotations
 
+from kelpye_core_plugins import starter
+
 import json
 import tempfile
 from pathlib import Path
@@ -18,7 +20,7 @@ from tests.unit.interfaces.ui.test_read_embed import PNG
 
 
 def setup(api: UserApi) -> None:
-    api.system_init()
+    starter.activate(api)
     allow_agents(api, "show-image")
 
 

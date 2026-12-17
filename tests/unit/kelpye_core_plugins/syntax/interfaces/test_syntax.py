@@ -7,6 +7,8 @@ downloads).
 
 from __future__ import annotations
 
+from kelpye_core_plugins import starter
+
 import hashlib
 import json
 import os
@@ -48,7 +50,7 @@ from kelpye_core_plugins.syntax.interfaces import (
 from tests.unit.interfaces.harness import agent, allow_agents, async_test, core, editing, logged, prompted
 
 STARTER_LANGUAGES = ("python", "rust", "javascript", "typescript", "json", "toml", "yaml", "markdown", "bash", "c")
-"""What system-init.py has installed without asking (``syntax.install = "auto"``)."""
+"""``syntax.languages``' default, which the starter installs without asking (``syntax.install = "auto"``)."""
 
 PLATFORMS = ("linux-x86_64", "linux-aarch64", "macos-arm64", "macos-x86_64", "windows-x86_64", "windows-aarch64")
 
@@ -130,7 +132,7 @@ def test_install_settings_are_global_and_only_the_users_config_sets_them() -> No
     assert (LANGUAGES.read_at, LANGUAGES.user_only) == ("global", False)
     assert (ENABLED.read_at, ENABLED.workspace) == ("buffer", None)  # an untrusted Workspace can't turn it on
     assert (ENABLED.default, LANGUAGES.default, INSTALL.default, INSTALL_FROM.default, CACHE_DIR.default) == (
-        True, (), "ask", None, None)
+        True, tuple(LanguageEntry(n) for n in STARTER_LANGUAGES), "ask", None, None)
 
 
 @pytest.mark.parametrize(("value", "expected"), [
@@ -210,8 +212,8 @@ def test_grammar_error_says_its_kind() -> None:
 
 
 @async_test
-async def test_system_init_lets_agents_list_grammars_but_asks_before_installing_or_cleaning() -> None:
-    async with core(lambda api: api.system_init(), attach=False) as (api, _):
+async def test_its_offered_rules_let_agents_list_grammars_but_asks_before_installing_or_cleaning() -> None:
+    async with core(starter.activate, attach=False) as (api, _):
         rules = api.settings.get(AGENT_PERMISSIONS)
         assert {k: rules[k] for k in (LIST, AGENT_LIST, INSTALL_COMMAND, CLEAN)} == {
             LIST: "allow", AGENT_LIST: "allow", INSTALL_COMMAND: "prompt", CLEAN: "prompt"}
@@ -233,11 +235,10 @@ async def test_enabling_registers_commands_the_tool_and_the_service(grammar_root
 
 
 @async_test
-async def test_system_init_enables_syntax_with_every_setting_written_out(grammar_root: Path) -> None:
-    async with core(lambda api: api.system_init(), attach=False) as (api, _):
-        for setting in SETTINGS:
-            assert any(e.provenance.source == "system" for e in api.settings.resolve(setting).stack), setting.name
-        # The declared default stays "ask"; system-init.py opts in to installing a starter set.
+async def test_the_starter_installs_the_default_languages_without_asking(grammar_root: Path) -> None:
+    async with core(starter.activate, attach=False) as (api, _):
+        # The declared default stays "ask"; the starter opts in to installing.
+        assert INSTALL.default == "ask"
         assert api.settings.get(INSTALL) == "auto"
         assert api.settings.get(LANGUAGES) == tuple(LanguageEntry(n) for n in STARTER_LANGUAGES)
 

@@ -2,7 +2,7 @@
 Buffers on a real local Host, their Key States, copy mode, lifetime, the
 policy over what programs send, and the terminal Agent Tools.
 
-Every test runs ``system_init`` (for evil, the SPC leader, editing's
+Every test runs the starter (for evil, the SPC leader, editing's
 ``kill-buffer`` and the agent Plugin) and then enables ``TerminalPlugin``
 with the test's Settings. Programs are real: ``/bin/sh``, ``bash`` where
 shell integration matters, and ``PROBE``, a Python program that puts its
@@ -11,6 +11,8 @@ so tests can see exactly what reached the program.
 """
 
 from __future__ import annotations
+
+from kelpye_core_plugins import starter
 
 import asyncio
 import base64
@@ -36,7 +38,6 @@ from kelpye_core_plugins.terminal.interfaces import (
     AGENT_READ_SCREEN,
     AGENT_RUN,
     AGENT_SEND_KEYS,
-    BINDINGS,
     CLIPBOARD_READ,
     CLIPBOARD_WRITE,
     COPY_MODE_KEYS,
@@ -69,7 +70,7 @@ from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import AgentChannel, TextContent, ToolResult
 from kelpye.interfaces.ui.client import Clipboard, Mouse, MouseKind
 from kelpye.interfaces.ui.embed import Terminal
-from kelpye.interfaces.ui.keymap import Bound, Mod, parse_keys
+from kelpye.interfaces.ui.keymap import Bound, KeyBind, Mod, key_prefix, parse_keys
 from kelpye.interfaces.ui.view import Direction, Leaf, Mode, View
 from tests.unit.interfaces.harness import (
     HELLO,
@@ -130,14 +131,14 @@ def terminal_plugin() -> type[Plugin]:
 def with_terminal(
     *, agents: bool = False, then: Callable[[UserApi], None] | None = None, **config: Any
 ) -> Callable[[UserApi], None]:
-    """``system_init``, then ``TerminalPlugin`` with ``config``. With
+    """the starter, then ``TerminalPlugin`` with ``config``. With
     ``agents``, ``agent.permissions`` allows the Agent Tools (``allow_agents``)
     and the terminal Commands their keys run. ``then`` runs last, still as
     the user's config code."""
     cls = terminal_plugin()
 
     def init(api: UserApi) -> None:
-        api.system_init()
+        starter.activate(api)
         api.enable(cls, **config)
         if agents:
             allow_agents(api)
@@ -325,12 +326,13 @@ async def test_enabling_terminal_enables_evil_first() -> None:
 
 
 @async_test
-async def test_system_init_binds_bindings_under_the_leader() -> None:
+async def test_the_starter_binds_its_leader_keys_under_spc() -> None:
     async with core(with_terminal()) as (api, _):
         v = client(api).view
-        for keys, name in BINDINGS.items():
-            got = api.keys.resolve(parse_keys(keys), v, NORMAL)
-            assert isinstance(got, Bound) and got.command == name, keys
+        for e in key_prefix("SPC", terminal_plugin().leader_keybinds):
+            if isinstance(e, KeyBind):
+                got = api.keys.resolve(e.keys, v, NORMAL)
+                assert isinstance(got, Bound) and got.command == e.command, e
         assert parse_keys("SPC o t") in [tuple(s) for s in api.keys.where_is(TERMINAL_NEW, v, NORMAL)]
         choices = api.keys.describe(parse_keys("SPC o"), v, NORMAL)
         [t] = [c for c in choices if c.chord == parse_keys("t")[0]]
@@ -1187,7 +1189,7 @@ SCREEN_KEYS = {"lines", "cursor", "cols", "rows", "alt_screen", "running", "exit
 @async_test
 async def test_the_agent_tools_are_their_own_permissions_and_the_plugin_adds_no_rules() -> None:
     cls = terminal_plugin()
-    async with core(lambda api: api.enable(cls)) as (api, _):  # no system-init.py: no agent.permissions keys
+    async with core(lambda api: api.enable(cls)) as (api, _):  # no starter: no agent.permissions keys
         names = {t.name for t in api.extension_types(AgentTool)}
         assert {AGENT_RUN, AGENT_HISTORY, AGENT_SEND_KEYS, AGENT_READ_SCREEN} <= names
         commands = (TERMINAL_NEW, TERMINAL_INPUT, TERMINAL_PASTE, TERMINAL_RESTART, TERMINAL_OPEN_LINK)
@@ -1977,7 +1979,7 @@ def shape(node: Any) -> Any:
 
 def around(node: Any, *views: str) -> Any:
     """``shape`` of the smallest Container holding every one of ``views``,
-    keeping only them: system-init's bufferline bar may share it."""
+    keeping only them: the starter's bufferline bar may share it."""
     while True:
         inner = next((c for c in node.children if not isinstance(c, Leaf) and set(views) <= set(leaves(c))), None)
         if inner is None:

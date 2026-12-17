@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from kelpye_core_plugins import starter
+
 import asyncio
 from collections.abc import Callable
 from typing import Any, ClassVar
@@ -64,7 +66,7 @@ async def test_init_is_the_user_plugin() -> None:
 
 
 @async_test
-async def test_init_without_system_init_is_a_bare_core() -> None:
+async def test_init_without_the_starter_is_a_bare_core() -> None:
     async with core() as (api, _):
         # Only the core's own Commands (implementations/core/builtins.py).
         assert {c.provenance.source for c in api.commands.all()} == {"core"}
@@ -72,7 +74,7 @@ async def test_init_without_system_init_is_a_bare_core() -> None:
 
 
 @async_test
-async def test_failed_init_shows_traceback_and_falls_back_to_system_init() -> None:
+async def test_failed_init_shows_traceback_and_falls_back_to_the_starter() -> None:
     def setup(api: UserApi) -> None:
         register(api, lambda: None, "t-mine")
         raise RuntimeError("boom in init")
@@ -82,14 +84,14 @@ async def test_failed_init_shows_traceback_and_falls_back_to_system_init() -> No
         shown = view(api).buffer
         assert shown.name == "*init*"
         assert "boom in init" in str(shown.text) and "reload-config" in str(shown.text)
-        # system-init.py ran for the user, so the editor still works.
+        # The starter ran for the user, so the editor still works.
         assert api.commands.get("evil-operator") is not None
 
 
 @async_test
-async def test_failed_init_after_system_init_still_ends_with_the_defaults() -> None:
+async def test_failed_init_after_the_starter_still_ends_with_the_starter() -> None:
     def setup(api: UserApi) -> None:
-        api.system_init()
+        starter.activate(api)
         raise RuntimeError("late boom")
 
     async with core(setup) as (api, _):

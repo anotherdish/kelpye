@@ -17,7 +17,9 @@ A Plugin can shadow any of them by name, as with any Command.
   for the Visit waiting for it, and close it; ``visit-done`` saves it first
   unless ``save`` is false. Bound by ``visit.keys`` while a Visit waits.
 - ``describe-plugins``: lists installed Plugins, whether each is enabled,
-  and where it comes from. Installed isn't enabled.
+  and where it comes from (installed isn't enabled); then the keys and
+  Agent Permission rules the core and each enabled Plugin offer, with
+  where each key is bound and what each rule is now.
 - ``reload-config``: loads the configuration again (Reload, see
   ``plugins.PluginManager``) and shows the Init Report. For an Agent
   Session it is an ordinary Agent Permission; the core's ask for it lists the
@@ -45,7 +47,7 @@ from __future__ import annotations
 import asyncio
 import posixpath
 from pathlib import PurePosixPath
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.agent_permissions import approval
@@ -53,8 +55,21 @@ from kelpye.implementations.core.geometry import owners_of
 from kelpye.implementations.core.owners import actor, session_of
 from kelpye.implementations.core.settings import validate
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
-from kelpye.interfaces.runtime.agent_permissions import PermissionDenied
+from kelpye.interfaces.core_defaults import (
+    CORE_AGENT_PERMISSIONS,
+    CORE_KEYBINDS,
+    CORE_LEADER_KEYBINDS,
+    CLOSE_INIT_REPORT,
+    CLOSE_WINDOW,
+    DESCRIBE_PLUGINS,
+    EXIT_KELPYE,
+    RELOAD_CONFIG,
+    SET_BUFFER_TYPE,
+    SHOW_BUFFER,
+)
+from kelpye.interfaces.config.scope import GLOBAL, ScopeKind, ScopeRef
+from kelpye.interfaces.runtime.agent_permissions import PermissionDenied, Policy
+from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, format_keys
 from kelpye.interfaces.ui.chrome import SET_VIEW_CHROME
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
@@ -68,15 +83,8 @@ from kelpye.interfaces.ui.visit import VISIT_ABORT, VISIT_DONE, VISIT_FILES
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
 
-CLOSE_WINDOW = "close-window"
-EXIT_KELPYE = "exit-kelpye"
-DESCRIBE_PLUGINS = "describe-plugins"
 PLUGINS_BUFFER = "*plugins*"
-RELOAD_CONFIG = "reload-config"
-CLOSE_INIT_REPORT = "close-init-report"
-SET_BUFFER_TYPE = "set-buffer-type"
 AUTO_TYPE = "auto"
-SHOW_BUFFER = "show-buffer"
 
 _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
 
@@ -161,14 +169,53 @@ def register(core: Core) -> None:
         enabled = set(manager.enabled())
         rows = [f"{'enabled ' if n in enabled else 'disabled'}  {n:16}  {manager.describe(n)}"
                 for n in sorted({*manager.installed(), *enabled})]
-        init = "system-init.py ran" if manager.system_init_ran else "system-init.py didn't run (bare core)"
-        body = f"Plugins ({init})\n\n" + "\n".join(rows) + "\n"
+        init = "init.py" if manager.starter is None else f"the starter configuration: {manager.starter}"
+        offers = [_offers("core", CORE_LEADER_KEYBINDS, CORE_KEYBINDS, CORE_AGENT_PERMISSIONS)]
+        for name in manager.enabled():
+            cls = manager.plugin_class(name)
+            offers.append(_offers(name, cls.leader_keybinds, cls.keybinds, cls.agent_permissions))
+        body = (f"Plugins (running {init})\n\n" + "\n".join(rows) + "\n\n"
+                "What each offers for init.py to bind or allow, and what is bound or set now:\n"
+                + "".join(o for o in offers if o))
         existing = next((b for b in core.buffers.all() if b.name == PLUGINS_BUFFER), None)
         if existing is not None:
             core.buffers.close(existing)
         buffer = core.buffers.create_unowned(PLUGINS_BUFFER, text=body, read_only=True)
         ctx.view.show(buffer)
         return body
+
+    def _offers(name: str, leader: Sequence[KeyEntry], absolute: Sequence[KeyEntry],
+                permissions: Mapping[str, Policy]) -> str:
+        """``name``'s offered keys and Agent Permission rules, each with what holds now."""
+        lines: list[str] = []
+        bound = [(info, kb, file) for info in core.keys.keymaps(GLOBAL) for kb, file in info.bindings]
+        for entries, relative in ((leader, True), (absolute, False)):
+            for e in entries:
+                if not isinstance(e, KeyBind):
+                    continue
+                n = len(e.keys)
+                states: dict[tuple[str, str], list[str]] = {}  # (keys, by whom) -> Key States
+                for info, kb, file in bound:
+                    if (kb.command, kb.args) == (e.command, e.args) and (
+                            kb.keys[-n:] == e.keys if relative else kb.keys == e.keys):
+                        by = f"{info.owner}{', ' + file if file else ''}"
+                        states.setdefault((format_keys(kb.keys), by), []).append(
+                            info.state.name if info.state else "every state")
+                at = [f"{keys} in {', '.join(names)} ({by})" for (keys, by), names in states.items()]
+                shown = f"{'leader ' if relative else ''}{format_keys(e.keys)}"
+                lines.append(f"  {shown:16} {e.command:30} {'; '.join(at) if at else 'not bound'}")
+        if permissions:
+            resolved = core.settings.resolve(core_settings.AGENT_PERMISSIONS)
+            for key, policy in permissions.items():
+                live = resolved.value.get(key)
+                if live is None:
+                    now = "not set" + ("" if key.endswith("*") else
+                                       f" (decided {core.agent_permissions.decide(key).policy})")
+                else:
+                    where = (resolved.keys or {}).get(key)
+                    now = f"{live}" + (f" ({where.file or where.source})" if where is not None else "")
+                lines.append(f"  {key:47} offers {policy:6}  now {now}")
+        return f"\n{name}:\n" + "\n".join(lines) + "\n" if lines else ""
 
     @command(RELOAD_CONFIG)
     async def reload_config(ctx: CommandContext) -> str:

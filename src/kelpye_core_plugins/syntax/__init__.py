@@ -5,14 +5,25 @@ syntax highlighting with them (``syntax/interfaces/highlight.py``).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import ClassVar
 
+from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
-from kelpye_core_plugins.syntax.interfaces import PLUGIN
+from kelpye_core_plugins.syntax.interfaces import AGENT_LIST, CLEAN, INSTALL_COMMAND, LIST, PLUGIN
+from kelpye_core_plugins.syntax.interfaces.highlight import AGENT_DESCRIBE, DESCRIBE
 
 
 class SyntaxPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
+    # Listing Grammars and describing a position read kelpye's state. Installing downloads and
+    # later loads native code, and cleaning deletes the cache: prompt.
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({
+        **dict.fromkeys((LIST, AGENT_LIST, DESCRIBE, AGENT_DESCRIBE), "allow"),
+        INSTALL_COMMAND: "prompt",
+        CLEAN: "prompt",
+    })
 
     def activate(self, api: PluginApi) -> None:
         from kelpye_core_plugins.syntax.implementations import grammars, highlight

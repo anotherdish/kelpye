@@ -380,9 +380,6 @@ class UserApiImpl(PluginApiImpl):
         for setting, value in zip(settings, checked):
             values.set(setting, value)
 
-    def system_init(self) -> None:
-        self._core.plugins.system_init()
-
     @property
     def core(self) -> Any:
         return self._core

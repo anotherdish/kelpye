@@ -1,8 +1,10 @@
 """evil, editing, which-key and completion driven by real key sequences
-through a Client session, with the shipped system-init.py.
+through a Client session, with the starter configuration.
 """
 
 from __future__ import annotations
+
+from kelpye_core_plugins import starter
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -27,7 +29,7 @@ from tests.unit.interfaces.harness import Driver, async_test, core, file, run, v
 @asynccontextmanager
 async def evil(text: str = "", setup: Any = None) -> AsyncIterator[tuple[UserApi, Driver, View]]:
     def init(api: UserApi) -> None:
-        api.system_init()
+        starter.activate(api)
         if setup is not None:
             setup(api)
 
@@ -390,7 +392,7 @@ async def test_completion_shows_candidates_in_a_float() -> None:
         assert not [f for f in client.layout.floats() if f.buffer.name == "*completions*"]
         await d.press("SPC f F")
         assert "SPC f F runs find-file" in d.echo()
-        assert "system-init.py" in d.echo()
+        assert "starter.py" in d.echo()
 
 
 def test_ex_write_saves_the_file(tmp_path: Path) -> None:

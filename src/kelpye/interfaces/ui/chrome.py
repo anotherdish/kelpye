@@ -99,7 +99,7 @@ writer set there. Run by an Agent Session, it writes as that session
 under the exception above (PermissionDenied for a View it doesn't own).
 Run by the user, it writes as the ``user`` Owner, so the values outrank
 an agent's and last until the View closes or the next load. Its default
-policy is "allow" (``system-init.py``): cosmetic, its own Views only, and
+policy is "allow" (``core_defaults.CORE_AGENT_PERMISSIONS``): cosmetic, its own Views only, and
 the agent floor holds whatever it sets.
 """
 

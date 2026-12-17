@@ -1,14 +1,30 @@
 """The ``bufferline`` Plugin (``plugins/bufferline.py``): a row of tabs, one
 per listed Buffer, at the top of every Client's Layout, in an order the
 Plugin keeps; its Commands follow that order, ``next-buffer`` and
-``previous-buffer`` included. ``system-init.py`` binds ``BINDINGS``.
+``previous-buffer`` included.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import ClassVar
 
-from kelpye_core_plugins.bufferline.interfaces import PLUGIN
+from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
+
+from kelpye_core_plugins.bufferline.interfaces import (
+    AGENT_LIST,
+    CLOSE_OTHERS,
+    GOTO,
+    MOVE_LEFT,
+    MOVE_RIGHT,
+    NEXT,
+    PICK,
+    PLUGIN,
+    PREVIOUS,
+    TOGGLE,
+)
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye_core_plugins.editing import EditingPlugin
 
@@ -17,6 +33,24 @@ class BufferlinePlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     # It shadows editing's next-buffer and previous-buffer, so editing must load first.
     requires: ClassVar[tuple[type[Plugin], ...]] = (EditingPlugin,)
+    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
+        KeyPrefix("b", "buffer"),
+        KeyBind("b j", PICK),  # b p stays previous-buffer
+        KeyBind("b <", MOVE_LEFT),
+        KeyBind("b >", MOVE_RIGHT),
+        KeyBind("b o", CLOSE_OTHERS),
+    )
+    keybinds: ClassVar[tuple[KeyEntry, ...]] = (
+        *(KeyBind(f"M-{n}", GOTO, {"n": n}) for n in range(1, 10)),
+        KeyPrefix("]", "next"),
+        KeyPrefix("[", "previous"),
+        KeyBind("] b", NEXT),
+        KeyBind("[ b", PREVIOUS),
+    )
+    # Reading and moving between tabs and hiding the bar only change Views and the Plugin's
+    # order. Left to prompt: the close commands (they can drop unsaved changes).
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
+        dict.fromkeys((AGENT_LIST, GOTO, MOVE_LEFT, MOVE_RIGHT, PICK, TOGGLE), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces.core_settings import SHOW_MODE_LINE

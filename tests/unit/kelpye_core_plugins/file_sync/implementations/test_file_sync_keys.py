@@ -1,8 +1,10 @@
-"""With ``system-init.py`` (evil included), the review Buffer's keys run
+"""With the starter configuration (evil included), the review Buffer's keys run
 file-sync's commands, in normal state as well as without a Key State.
 """
 
 from __future__ import annotations
+
+from kelpye_core_plugins import starter
 
 from pathlib import Path
 
@@ -27,7 +29,7 @@ def fast(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def setup(api: UserApi) -> None:
-    api.system_init()
+    starter.activate(api)
 
 
 @async_test

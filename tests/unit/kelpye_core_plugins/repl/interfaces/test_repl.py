@@ -2,10 +2,12 @@
 the eval Commands and the ``python`` Agent Tools, all frontends on the
 core's Python Shell (runtime/python.py). Tests enable it alongside the
 harness's ``editing`` stand-in, so printable keys insert and a prompt's RET
-accepts; the bindings test runs ``system_init`` instead.
+accepts; the bindings test runs the starter instead.
 """
 
 from __future__ import annotations
+
+from kelpye_core_plugins import starter
 
 import asyncio
 import dataclasses
@@ -19,7 +21,6 @@ import pytest
 
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye_core_plugins.repl.interfaces import (
-    BINDINGS,
     CONSOLE,
     CONSOLE_KEYS,
     EVAL_BUFFER,
@@ -39,7 +40,7 @@ from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import AgentChannel, ImageContent, TextContent, ToolResult
 from kelpye.interfaces.ui.embed import EmbedInstance, EmbedKind
-from kelpye.interfaces.ui.keymap import Bound, Key, parse_keys
+from kelpye.interfaces.ui.keymap import Bound, Key, KeyBind, format_keys, key_prefix, parse_keys
 from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import (
     HELLO,
@@ -149,17 +150,18 @@ def payload(result: ToolResult) -> Any:
 
 
 @async_test
-async def test_system_init_binds_bindings_under_the_leader(repl: type[Plugin]) -> None:
-    async with core(lambda api: api.system_init()) as (api, _):
+async def test_the_starter_binds_its_leader_keys_under_spc(repl: type[Plugin]) -> None:
+    async with core(starter.activate) as (api, _):
         v = view(api)
-        for keys, command in BINDINGS.items():
-            got = api.keys.resolve(parse_keys(keys), v, NORMAL)
-            assert isinstance(got, Bound) and got.command == command, keys
+        for e in key_prefix("SPC", repl.leader_keybinds):
+            if isinstance(e, KeyBind):
+                got = api.keys.resolve(e.keys, v, NORMAL)
+                assert isinstance(got, Bound) and got.command == e.command, e
 
 
 @async_test
 async def test_the_console_is_a_plain_ipython_repl_with_evil_enabled(repl: type[Plugin]) -> None:
-    async with core(lambda api: api.system_init()) as (api, d):
+    async with core(starter.activate) as (api, d):
         assert d is not None
         v = await open_console(api)
         assert v.buffer.type == REPL and v.key_state == IPYTHON
@@ -186,9 +188,11 @@ async def test_the_console_binds_console_keys(repl: type[Plugin]) -> None:
 async def test_repl_binds_no_keys_outside_the_console(repl: type[Plugin]) -> None:
     async with core(with_repl(repl)) as (api, _):
         v = view(api)
-        commands = {t if isinstance(t, str) else t[0] for t in CONSOLE_KEYS.values()} | set(BINDINGS.values())
+        leader = {format_keys(e.keys): e.command for e in key_prefix("SPC", repl.leader_keybinds)
+                  if isinstance(e, KeyBind)}
+        commands = {t if isinstance(t, str) else t[0] for t in CONSOLE_KEYS.values()} | set(leader.values())
         ours = {c for c in commands if c.startswith(("console-", "eval-", "open-python"))}  # not editing's
-        for keys in (*CONSOLE_KEYS, *BINDINGS):
+        for keys in (*CONSOLE_KEYS, *leader):
             got = api.keys.resolve(parse_keys(keys), v, v.key_state)
             assert not (isinstance(got, Bound) and got.command in ours), keys
 

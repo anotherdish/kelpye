@@ -24,6 +24,7 @@ from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import CLOSE_CHECK_SECONDS, Buffer, BufferId
 from kelpye.interfaces.text.text import Position
+from kelpye_core_plugins import starter
 from tests.unit.interfaces.harness import async_test, core, edit, file, prompted
 from tests.unit.interfaces.ui.ui_helpers import client
 
@@ -263,14 +264,14 @@ def answer(api: UserApi, label: str) -> None:
     prompt.accept()
 
 
-def system_init(api: UserApi) -> None:
-    api.system_init()  # the editing Plugin's kill-buffer
+def with_editing(api: UserApi) -> None:
+    starter.activate(api)  # the editing Plugin's kill-buffer
 
 
 @pytest.mark.parametrize(("label", "closed"), [("no", False), ("yes", True)])
 @async_test
 async def test_kill_buffer_asks_with_the_close_reasons(label: str, closed: bool) -> None:
-    async with core(system_init) as (api, _):
+    async with core(with_editing) as (api, _):
         owner, b = owned(api)
         guard(owner, api, b, reason("t-job is running"))
         v = client(api).view
@@ -290,7 +291,7 @@ async def test_kill_buffer_asks_with_the_close_reasons(label: str, closed: bool)
 
 @async_test
 async def test_kill_buffer_with_force_doesnt_ask() -> None:
-    async with core(system_init) as (api, _):
+    async with core(with_editing) as (api, _):
         owner, b = owned(api)
         guard(owner, api, b, reason("t-job is running"))
         v = client(api).view
@@ -301,7 +302,7 @@ async def test_kill_buffer_with_force_doesnt_ask() -> None:
 
 @async_test
 async def test_kill_buffer_doesnt_ask_without_reasons() -> None:
-    async with core(system_init) as (api, _):
+    async with core(with_editing) as (api, _):
         owner, b = owned(api)
         guard(owner, api, b, reason(None))
         v = client(api).view

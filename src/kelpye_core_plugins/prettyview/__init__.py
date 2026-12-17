@@ -5,14 +5,19 @@ View chrome, chosen with ``prettyview.preset`` or, for the session,
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import ClassVar
 
+from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
-from kelpye_core_plugins.prettyview.interfaces import PLUGIN
+from kelpye_core_plugins.prettyview.interfaces import CHOOSE, PLUGIN
 
 
 class PrettyviewPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
+    # It writes Configuration, so agents are refused it anyway; deny says so up front.
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({CHOOSE: "deny"})
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces.runtime.events import SettingChanged

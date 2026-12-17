@@ -366,7 +366,7 @@ class SettingsStore:
             raise ValueError(f"{setting.name} (declared by {declarer}) has read_at={setting.read_at!r}, "
                              f"so it is never read at a {at.kind.name} Scope")
         if setting.user_only and not _users_config_code(owner):
-            raise PermissionError(f"{setting.name} is set only by the user's system-init.py and init.py")
+            raise PermissionError(f"{setting.name} is set only by the user's init.py")
         return setting
 
     def _agent_may_write(self, session: Owner, owner: Owner, setting: Setting[Any], at: ScopeRef) -> bool:
@@ -491,13 +491,12 @@ class _Watch:
 
 
 def _users_config_code(owner: Owner) -> bool:
-    """The user's config code is running: the ``system`` owner or the
-    ``user`` Plugin itself while ``system-init.py`` or ``init.py`` loads
-    (``user_only`` Settings)."""
-    if not owner.is_config or config_file.get() is None:
+    """The user's config code is running: the ``user`` Plugin itself while
+    ``init.py`` (or the starter) loads (``user_only`` Settings)."""
+    if not owner.is_user or config_file.get() is None:
         return False
     r = running()
-    return r is None or r.is_config
+    return r is None or r.is_user
 
 
 def _keys(value: Any, provenance: Provenance) -> dict[Any, Provenance] | None:

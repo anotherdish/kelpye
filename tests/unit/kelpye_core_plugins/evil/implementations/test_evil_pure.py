@@ -3,6 +3,8 @@ registers, and that every default binding names a real command."""
 
 from __future__ import annotations
 
+from kelpye_core_plugins import starter
+
 import pytest
 
 from kelpye._native import RopeStorage
@@ -110,7 +112,7 @@ def test_clipboard_adoption() -> None:
 
 @async_test
 async def test_every_default_binding_names_a_registered_command_with_valid_args() -> None:
-    async with core(lambda api: api.system_init(), attach=False) as (api, _):
+    async with core(starter.activate, attach=False) as (api, _):
         tables = [keymaps.normal(), keymaps.visual(), keymaps.operator_pending(), keymaps.insert("jk"),
                   keymaps.emacs(), keymaps.prompt()]
         for table in tables:

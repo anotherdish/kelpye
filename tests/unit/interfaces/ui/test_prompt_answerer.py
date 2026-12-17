@@ -16,6 +16,7 @@ import pytest
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import AgentChannel
 from kelpye.interfaces.ui.prompt import ANYONE, USER, Candidate, PromptCancelled
+from kelpye_core_plugins import starter
 from tests.unit.interfaces.harness import (
     Driver,
     agent,
@@ -31,7 +32,7 @@ YES_NO = [Candidate("yes", True), Candidate("no", False)]
 
 def setup(api: UserApi) -> None:
     """The bundled Plugins: the agent Plugin's tools, and RET accepts a prompt."""
-    api.system_init()
+    starter.activate(api)
 
 
 async def or_cancelled(ask: Awaitable[Any]) -> Any:
