@@ -364,7 +364,8 @@ async def show_log(api: PluginApi, d: Driver, label: str) -> str:
     if not task.done():
         await d.press("RET")
     await asyncio.wait_for(task, 5)
-    [buffer] = [b for b in api.buffers.all() if b.name == f"*{label}*"]
+    buffer = api.buffers.named(f"*{label}*")
+    assert buffer is not None
     return str(buffer.text)
 
 

@@ -326,13 +326,8 @@ async def test_a_call_is_profiled_as_agent_tool_name_owned_by_the_session_withou
 
 
 def log_buffer(api: PluginApi, label: str) -> Buffer | None:
-    """The Buffer named for ``label``'s Agent Log, shown in a View or listed."""
-    layout = client(api).layout
-    shown = [v.buffer for v in (*layout.views(), *layout.floats())]
-    for buffer in (*shown, *api.buffers.all()):
-        if re.fullmatch(rf"\*(agent:)?{re.escape(label)}\*", buffer.name):
-            return buffer
-    return None
+    """The open Buffer named for ``label``'s Agent Log."""
+    return api.buffers.named(f"*{label}*")
 
 
 async def show_log(api: PluginApi, d: Driver, label: str) -> Buffer:
@@ -391,6 +386,28 @@ async def test_the_agent_log_outlives_its_session() -> None:
         await channel.close()
         await asyncio.sleep(0.05)
         assert api.buffers.get(buffer.id) is not None
+
+
+@async_test
+async def test_the_agent_log_is_unlisted() -> None:
+    async with core(setup) as (api, d):
+        assert d is not None
+        channel = await attached(api, d)
+        await channel.call("agent-t-echo", {})
+        buffer = api.buffers.named(f"*{channel.label}*")
+        assert buffer is not None and buffer not in api.buffers.all()
+
+
+@async_test
+async def test_an_agent_log_never_shown_closes_with_its_session() -> None:
+    async with core(setup) as (api, d):
+        assert d is not None
+        channel = await attached(api, d)
+        await channel.call("agent-t-echo", {})
+        name = f"*{channel.label}*"
+        assert api.buffers.named(name) is not None
+        await channel.close()
+        await until(lambda: api.buffers.named(name) is None)
 
 
 # --- the indicator --------------------------------------------------------------------

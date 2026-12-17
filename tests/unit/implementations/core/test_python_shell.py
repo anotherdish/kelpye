@@ -91,7 +91,7 @@ async def test_closing_the_core_puts_back_what_the_shell_changed(
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("IPYTHONDIR", raising=False)
-    out, err, main = sys.stdout, sys.stderr, sys.modules["__main__"]
+    out, err, main, finders = sys.stdout, sys.stderr, sys.modules["__main__"], list(sys.meta_path)
     async with core(editing) as (api, _):
         ev = await api.python.evaluate("import builtins, os\n'__IPYTHON__' in vars(builtins)")
         assert plain_text(ev) == "True"  # only while a cell runs
@@ -101,6 +101,7 @@ async def test_closing_the_core_puts_back_what_the_shell_changed(
         assert not hasattr(builtins, "__IPYTHON__") and not hasattr(builtins, "display")
         assert sys.modules["__main__"] is main
     assert (sys.stdout, sys.stderr) == (out, err)
+    assert sys.meta_path == finders
     assert "__kelpye_repl__" not in sys.modules
     from IPython.core.interactiveshell import InteractiveShell
 

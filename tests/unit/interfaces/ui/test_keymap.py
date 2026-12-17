@@ -27,7 +27,7 @@ from kelpye.interfaces.ui.keymap import (
 )
 from tests.unit.interfaces.harness import allow_agents, async_test, core, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, at_view, client, recorder
-from kelpye.interfaces.ui.keymap import MAX_KEY_STATE, KeyState
+from kelpye.interfaces.ui.keymap import ANY_STATE, MAX_KEY_STATE, KeyState
 
 INSERT = KeyState("insert")
 NORMAL = KeyState("normal")
@@ -751,6 +751,11 @@ def test_key_state_rejects_invalid_names(name):
 def test_a_key_state_is_its_name_and_not_a_string():
     assert KeyState("normal") == NORMAL and hash(KeyState("normal")) == hash(NORMAL)
     assert NORMAL != "normal"
+
+
+def test_key_states_and_any_state_print_short():
+    assert repr(NORMAL) == "KeyState('normal')"
+    assert repr(ANY_STATE) == "ANY_STATE"
 
 
 # --- keymaps(): every Keymap at one Scope ----------------------------------------------------

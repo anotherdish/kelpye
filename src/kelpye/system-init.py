@@ -14,12 +14,12 @@ from __future__ import annotations
 
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye_core_plugins.bufferline.interfaces import BINDINGS as BUFFERLINE_BINDINGS
-from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL
+from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL, VISUAL
 from kelpye_core_plugins.repl.interfaces import BINDINGS as REPL_BINDINGS
 from kelpye_core_plugins.terminal.interfaces import BINDINGS as TERMINAL_BINDINGS
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer_type import SPECIAL
-from kelpye.interfaces.ui.keymap import KeyBind, KeyPrefix
+from kelpye.interfaces.ui.keymap import ANY_STATE, KeyBind, KeyPrefix
 from kelpye_core_plugins import (
     AgentPermissionsPicker,
     AgentPlugin,
@@ -95,8 +95,8 @@ def activate(api: UserApi) -> None:
         height=0.8,
         rg_args=(),                      # extra rg flags, e.g. ("--glob=!*.min.js",)
         preview_opens_buffers=False,     # True previews by opening Buffers: their modes and Plugins run
-        keys={                           # every picker's keys: {state: {key: action}}, "*" = any state
-            "*": {
+        keys={                           # every picker's keys: {state: {key: action}}
+            ANY_STATE: {
                 "TAB": "mark",           # mark or unmark, then move down
                 "C-q": "export",         # marked entries, else all results, to a Buffer; ]q / [q step through
                 "C-v": "vsplit",         # open beside
@@ -115,16 +115,16 @@ def activate(api: UserApi) -> None:
     api.configure(FilesPicker, keys={})
     api.configure(LiveGrepPicker, keys={})
     api.configure(GrepWordPicker, keys={})
-    api.configure(BuffersPicker, keys={"normal": {"d d": "kill"}, "insert": {"M-d": "kill"}})
+    api.configure(BuffersPicker, keys={NORMAL: {"d d": "kill"}, INSERT: {"M-d": "kill"}})
     api.configure(LinesPicker, keys={})
     api.configure(CommandsPicker, keys={})
     api.configure(KeymapsPicker, keys={})
     api.configure(SettingsPicker, keys={})
-    api.configure(MarksPicker, keys={"normal": {"d d": "delete"}})
-    api.configure(RegistersPicker, keys={"normal": {"d d": "clear"}})
+    api.configure(MarksPicker, keys={NORMAL: {"d d": "delete"}})
+    api.configure(RegistersPicker, keys={NORMAL: {"d d": "clear"}})
     api.configure(AgentPermissionsPicker, keys={})
     # Keys of a Buffer of exported results (C-q).
-    api.configure(ExportKeys, keys={"*": {"RET": "goto"}, "normal": {"g f": "goto"}})
+    api.configure(ExportKeys, keys={ANY_STATE: {"RET": "goto"}, NORMAL: {"g f": "goto"}})
     # The Python Console (*python*) and eval commands. The Console is a repl Buffer in the
     # ipython Key State, with its own keys (RET, TAB, arrows, C-a/C-e, ...); evil's don't apply.
     api.enable(

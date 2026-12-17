@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from kelpye.interfaces.core_settings import DEDICATED, FOCUSABLE
@@ -179,6 +181,35 @@ async def test_split_without_focus_keeps_the_active_view():
         layout, v = client(api).layout, view(api)
         layout.split(v, Direction.DOWN, focus=False)
         assert layout.active.id == v.id
+
+
+# --- recent_tree_view -----------------------------------------------------------------
+
+
+@async_test
+async def test_recent_tree_view_is_the_last_active_tree_view_while_a_prompt_is_open():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        bar = layout.open(api.buffers.create("bar"), beside=None, side=Direction.UP, focus=False)
+        api.at(bar).values.set(FOCUSABLE, False)
+        right = layout.split(v)
+        assert layout.recent_tree_view().id == right.id
+        layout.focus(v)
+        task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Q: "))
+        assert layout.active.prompt
+        assert layout.recent_tree_view().id == v.id  # not the prompt, nor the first (the bar)
+        client(api).prompt.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@async_test
+async def test_recent_tree_view_skips_unfocusable_and_floating_views():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        other = layout.split(v)
+        layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=5, max_height=5)
+        api.at(other).values.set(FOCUSABLE, False)
+        assert layout.recent_tree_view().id == v.id
 
 
 # --- place ------------------------------------------------------------------------

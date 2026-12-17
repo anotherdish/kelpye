@@ -9,6 +9,7 @@ Reload, and ``INTERRUPT_SIGNAL``. An agent's evaluating is checked as the
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import os
 import re
 import signal
@@ -45,8 +46,8 @@ from tests.unit.interfaces.harness import (
     view,
 )
 from tests.unit.interfaces.runtime.trace_harness import named
+from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import client
-
 
 ESCAPE = re.compile(r"\x1b")
 
@@ -254,6 +255,46 @@ async def test_a_rich_result_carries_text_plain_and_its_other_types() -> None:
         r = result(ev)
         assert r is not None and "text/plain" in r.bundle
         assert "<i>t-it</i>" in str(r.bundle["text/html"])
+
+
+@async_test
+async def test_an_image_ipython_gives_as_base64_text_is_bytes() -> None:
+    async with core(editing) as (api, _):
+        ev = await shell(api).evaluate(f"from IPython.display import Image, display\ndisplay(Image({PNG!r}))")
+        [shown] = [o for o in ev.outputs if isinstance(o, Display)]
+        assert shown.bundle["image/png"] == PNG
+
+
+@async_test
+async def test_an_image_that_isnt_valid_base64_is_left_out() -> None:
+    code = "class TBad:\n    def _repr_png_(self):\n        return 'not base64!'\nTBad()"
+    async with core(editing) as (api, _):
+        r = result(await shell(api).evaluate(code))
+        assert r is not None and "image/png" not in r.bundle and "TBad" in str(r.bundle["text/plain"])
+
+
+@async_test
+async def test_a_matplotlib_figure_shows_as_a_png_without_setup() -> None:
+    # Found, not imported: matplotlib_inline hooks into the shell open when it is first imported.
+    if importlib.util.find_spec("matplotlib") is None or importlib.util.find_spec("matplotlib_inline") is None:
+        pytest.skip("needs matplotlib and matplotlib_inline")
+    async with core(editing) as (api, _):
+        ev = await shell(api).evaluate("import matplotlib.pyplot as plt\nplt.plot([1, 3, 2]);")
+        [shown] = [o for o in ev.outputs if isinstance(o, Display)]
+        assert isinstance(shown.bundle["image/png"], bytes) and shown.bundle["image/png"].startswith(b"\x89PNG")
+        r = result(await shell(api).evaluate("fig, ax = plt.subplots()\nfig"))
+        assert r is not None and isinstance(r.bundle["image/png"], bytes)
+
+
+@async_test
+async def test_the_shell_refuses_a_gui_event_loop() -> None:
+    pytest.importorskip("matplotlib")
+    async with core(editing) as (api, _):
+        backend = plain(await shell(api).evaluate("import matplotlib\nmatplotlib.get_backend(auto_select=False)"))
+        for code in ("%matplotlib qt", "get_ipython().enable_gui('tk')"):
+            ev = await shell(api).evaluate(code)
+            assert ev.status == "error" and "can't run a GUI event loop" in streamed(ev, "stderr")
+        assert plain(await shell(api).evaluate("matplotlib.get_backend(auto_select=False)")) == backend
 
 
 @async_test

@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
+from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
 from kelpye_core_plugins.findandpick.interfaces import (
     OPEN_ACTIONS,
     Entry,
@@ -35,7 +36,7 @@ def _open(ctx: FindContext, action: str, buffer: Buffer) -> View:
 
 @dataclass(frozen=True)
 class BuffersConfig(PickerConfig):
-    keys: KeyTable = keys_field({"normal": {"d d": "kill"}, "insert": {"M-d": "kill"}})
+    keys: KeyTable = keys_field({NORMAL: {"d d": "kill"}, INSERT: {"M-d": "kill"}})
 
 
 class BuffersPicker(Picker[BufferId]):

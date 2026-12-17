@@ -39,7 +39,7 @@ import re
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from enum import IntFlag
+from enum import Enum, IntFlag
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from kelpye.interfaces.config.scope import At, Layer, ScopeRef
@@ -173,6 +173,22 @@ class KeyState:
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or len(self.name) > MAX_KEY_STATE or not _NAMED_KEY.fullmatch(self.name):
             raise ValueError(f"invalid Key State: {self.name!r:.40}")
+
+    def __repr__(self) -> str:
+        return f"KeyState({self.name!r})"
+
+
+class AnyState(Enum):
+    """``ANY_STATE``: in a table keyed by Key State, the stateless Keymap,
+    whose keys apply whatever Key State the View is in."""
+
+    ANY_STATE = "*"
+
+    def __repr__(self) -> str:
+        return "ANY_STATE"
+
+
+ANY_STATE = AnyState.ANY_STATE
 
 
 @dataclass(frozen=True, slots=True)

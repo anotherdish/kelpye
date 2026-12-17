@@ -203,13 +203,15 @@ def _describe(result: ToolResult) -> str:
 
 
 class AgentLog:
-    """One session's ``*<label>*`` Buffer: read-only, owned by the core, and
-    closable only by the user. Made again if the user closed it while the
-    session still calls tools."""
+    """One session's ``*<label>*`` Buffer: unlisted, read-only, owned by the
+    core, and closable only by the user. Made again if the user closed it
+    while the session still calls tools. ``shown`` once ``show-agent-log``
+    showed it; a log never shown is closed when its session ends."""
 
     def __init__(self, core: Core, label: str) -> None:
         self._core = core
         self.label = label
+        self.shown = False
         self._buffer: BufferImpl | None = None
 
     @property
@@ -221,10 +223,22 @@ class AgentLog:
         b = self.buffer
         if b is None:
             with run_as(self._core.owner):
-                b = self._core.buffers.create(f"*{self.label}*", read_only=True)
+                b = self._core.buffers.create(f"*{self.label}*", listed=False, read_only=True)
             b.user_closes = True
             self._buffer = b
         return b
+
+    def show(self) -> BufferImpl:
+        """The Buffer, for ``show-agent-log``: kept after the session ends."""
+        self.shown = True
+        return self.open()
+
+    def discard(self) -> None:
+        """Close the Buffer unless it was shown."""
+        b = self.buffer
+        if b is not None and not self.shown:
+            with run_as(self._core.owner):
+                self._core.buffers.close(b)
 
     def write(self, tool: str, args: Any, result: ToolResult, seconds: float, allowed: Sequence[str] = ()) -> None:
         try:
@@ -641,6 +655,7 @@ class AgentManager:
             self.sessions.remove(session)
         for client in self.core.clients.all():
             client.prompt.ended(session.owner)
+        session.log.discard()
         self._show_indicators()
 
     def close_all(self) -> None:

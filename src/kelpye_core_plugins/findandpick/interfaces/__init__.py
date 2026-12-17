@@ -41,7 +41,7 @@ from kelpye.interfaces.config.settings import ReadAt
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
 from kelpye.interfaces.text.text import Range
-from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeyState, parse_keys
+from kelpye.interfaces.ui.keymap import ANY_STATE, C_G, AnyState, KeyBind, KeyState, parse_keys
 from kelpye.interfaces.ui.prompt import ANYONE, Answerer
 
 if TYPE_CHECKING:
@@ -50,10 +50,6 @@ if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
     from kelpye.interfaces.text.buffer import Buffer
     from kelpye.interfaces.ui.view import View
-
-ANY_STATE = "*"
-"""In a ``KeyTable``: the stateless Keymap and the ``insert`` and ``normal``
-state Keymaps, so a key works whatever state the prompt is in."""
 
 ACTION_COMMAND = "findandpick-action"
 """The command every Picker key runs, with ``action=<name>``."""
@@ -73,26 +69,27 @@ MAX_KEYS = 64
 SOURCE = "source"
 """``Picker.answerer`` for a dispatcher: the ``findandpick`` run's source."""
 
-type KeyTable = Mapping[str, Mapping[str, str]]
-"""``{state: {key: action}}``: a Key State name or ``ANY_STATE``, keys in
-``parse_keys`` notation, action names ``[a-z0-9][a-z0-9-]*``."""
+type KeyTable = Mapping[KeyState | AnyState, Mapping[str, str]]
+"""``{state: {key: action}}``: a ``KeyState`` (e.g. evil's ``NORMAL``) or
+``ANY_STATE``, keys in ``parse_keys`` notation, action names
+``[a-z0-9][a-z0-9-]*``."""
 
 _ACTION = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
 def check_keys(value: Any) -> KeyTable:
     """Validate a ``KeyTable`` and freeze it (read-only mappings). Raises
-    ValueError for a state that isn't ``"*"`` or a Key State name, a key that
+    ValueError for a state that isn't a ``KeyState`` or ``ANY_STATE``, a key that
     doesn't parse or contains C-g, an action that isn't
     ``[a-z0-9][a-z0-9-]*`` (at most 64 characters), or more than
     ``MAX_KEYS`` keys in one state.
     """
     if not isinstance(value, Mapping):
         raise ValueError("keys must be a table of {state: {key: action}}")  # noqa: TRY004 (Setting validators raise ValueError)
-    out: dict[str, Mapping[str, str]] = {}
+    out: dict[KeyState | AnyState, Mapping[str, str]] = {}
     for state, table in value.items():
-        if state != ANY_STATE:
-            KeyState(state)
+        if not isinstance(state, KeyState | AnyState):
+            raise ValueError(f"keys: {state!r:.40} isn't a KeyState or ANY_STATE")  # noqa: TRY004
         if not isinstance(table, Mapping):
             raise ValueError(f"keys.{state} must be a table of {{key: action}}")  # noqa: TRY004
         if len(table) > MAX_KEYS:
@@ -111,22 +108,22 @@ def check_keys(value: Any) -> KeyTable:
     return MappingProxyType(out)
 
 
-def keys_field(default: Mapping[str, Mapping[str, str]] | None = None) -> Any:
+def keys_field(default: KeyTable | None = None) -> Any:
     """The ``keys`` field of a Picker's Config, with its default, e.g.
-    ``keys: KeyTable = keys_field({"normal": {"d d": "kill"}})``."""
+    ``keys: KeyTable = keys_field({NORMAL: {"d d": "kill"}})``."""
     table = check_keys(default or {})
     return field(default_factory=lambda: table, metadata={
         "validate": check_keys,
-        "doc": "Keys bound while this picker is open, {state: {key: action}}; state '*' means any state.",
+        "doc": "Keys bound while this picker is open, {state: {key: action}}; state ANY_STATE means any state.",
     })
 
 
 def bind_keys(at: Registrar, keys: KeyTable, command: str = ACTION_COMMAND) -> None:
     """Bind ``keys`` at ``at``'s Scope as ``command action=<action>``,
-    state ``'*'`` in the stateless Keymap. At a prompt View's Scope that
+    ``ANY_STATE`` in the stateless Keymap. At a prompt View's Scope that
     beats every Keymap at ``PROMPT`` and wider, whatever the Key State."""
     for state, table in keys.items():
-        keymap = at.keymap if state == ANY_STATE else at.state_keymap(KeyState(state))
+        keymap = at.keymap if state is ANY_STATE else at.state_keymap(state)
         keymap.bind(*(KeyBind(spec, command, {"action": action}) for spec, action in table.items()))
 
 

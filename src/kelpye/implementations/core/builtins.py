@@ -277,11 +277,11 @@ def register(core: Core) -> None:
 
     @command(LOG_COMMAND)
     async def show_agent_log(ctx: CommandContext, session: str | None = None) -> None:
-        """Show an Agent Session's Agent Log, chosen by its label; ended
-        sessions' logs stay until closed."""
+        """Show an Agent Session's Agent Log, chosen by its label; a shown
+        log stays after its session ends, until closed."""
         logs = {g.label: g for g in core.agents.logs()}
         label = await _choose(ctx, "Agent Log: ", list(logs), session)
-        ctx.view.show(logs[label].open())
+        ctx.view.show(logs[label].show())
 
     for fn in (close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, reload_config,
                close_init_report, set_buffer_type, show_buffer, set_view_chrome, agent_stop, show_agent_log):

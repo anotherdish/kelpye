@@ -30,7 +30,7 @@ from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.keymap import Bound, parse_keys
 from tests.unit.interfaces.harness import async_test, core, edit, file, view
-from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import ANY_STATE, KeyState
 
 INSERT = KeyState("insert")
 NORMAL = KeyState("normal")
@@ -39,7 +39,7 @@ NORMAL = KeyState("normal")
 
 @dataclass(frozen=True)
 class FruitConfig(PickerConfig):
-    keys: KeyTable = keys_field({"normal": {"d d": "peel"}, "*": {"C-o": "default"}})
+    keys: KeyTable = keys_field({NORMAL: {"d d": "peel"}, ANY_STATE: {"C-o": "default"}})
 
 
 class FruitPicker(Picker[str]):
@@ -63,24 +63,26 @@ class FruitPlugin(Plugin):
 
 
 def test_check_keys_freezes_a_valid_table() -> None:
-    table = check_keys({"*": {"TAB": "mark"}, "normal": {"d d": "kill"}})
-    assert table == {"*": {"TAB": "mark"}, "normal": {"d d": "kill"}}
+    table = check_keys({ANY_STATE: {"TAB": "mark"}, NORMAL: {"d d": "kill"}})
+    assert table == {ANY_STATE: {"TAB": "mark"}, NORMAL: {"d d": "kill"}}
     with pytest.raises(TypeError):
-        table["insert"] = {}  # type: ignore[index]
+        table[INSERT] = {}  # type: ignore[index]
     with pytest.raises(TypeError):
-        table["*"]["C-x"] = "x"  # type: ignore[index]
+        table[ANY_STATE]["C-x"] = "x"  # type: ignore[index]
 
 
 @pytest.mark.security
 @pytest.mark.parametrize("bad", [
     "TAB=mark",
-    {"Normal": {"x": "a"}},
-    {"normal": {"C-g": "a"}},
-    {"normal": {"<NotAKey>": "a"}},
-    {"normal": {"x": "Bad Action"}},
-    {"normal": {"x": "a" * 65}},
-    {"normal": {f"<f{i}>": "a" for i in range(1, 66)}},
-    {"normal": ["x"]},
+    {"normal": {"x": "a"}},  # a state by name, not by its KeyState value
+    {"*": {"x": "a"}},
+    {None: {"x": "a"}},
+    {NORMAL: {"C-g": "a"}},
+    {NORMAL: {"<NotAKey>": "a"}},
+    {NORMAL: {"x": "Bad Action"}},
+    {NORMAL: {"x": "a" * 65}},
+    {NORMAL: {f"<f{i}>": "a" for i in range(1, 66)}},
+    {NORMAL: ["x"]},
 ])
 def test_check_keys_rejects_bad_tables(bad: object) -> None:
     with pytest.raises(ValueError):
@@ -88,7 +90,7 @@ def test_check_keys_rejects_bad_tables(bad: object) -> None:
 
 
 def test_keys_field_gives_a_frozen_default_per_picker() -> None:
-    assert FruitConfig().keys == {"normal": {"d d": "peel"}, "*": {"C-o": "default"}}
+    assert FruitConfig().keys == {NORMAL: {"d d": "peel"}, ANY_STATE: {"C-o": "default"}}
     assert PickerConfig().keys == {}
 
 
@@ -107,12 +109,12 @@ async def test_registering_a_picker_declares_its_keys_setting_read_globally() ->
 async def test_configure_sets_a_pickers_keys_by_class() -> None:
     def setup(api: UserApi) -> None:
         api.enable(FruitPlugin)
-        api.configure(FruitPicker, keys={"insert": {"M-p": "peel"}})
+        api.configure(FruitPicker, keys={INSERT: {"M-p": "peel"}})
 
     async with core(setup, attach=False) as (api, _):
         setting = api.settings.find("findandpick-fruit.keys")
         assert setting is not None
-        assert api.settings.get(setting) == {"insert": {"M-p": "peel"}}
+        assert api.settings.get(setting) == {INSERT: {"M-p": "peel"}}
 
 
 @async_test
@@ -124,7 +126,7 @@ async def test_attach_binds_keys_as_findandpick_action() -> None:
         dd = api.keys.resolve(parse_keys("d d"), v, NORMAL)
         assert isinstance(dd, Bound) and (dd.command, dd.args) == ("findandpick-action", (("action", "peel"),))
         assert dd.owner == "fruit/findandpick-fruit"
-        for state in (None, INSERT, NORMAL):  # "*" is every state
+        for state in (None, INSERT, NORMAL):  # ANY_STATE is every state
             bound = api.keys.resolve(parse_keys("C-o"), v, state)
             assert isinstance(bound, Bound) and bound.args == (("action", "default"),)
         [d] = [c for c in api.keys.describe((), v, NORMAL) if c.chord == parse_keys("d")[0]]

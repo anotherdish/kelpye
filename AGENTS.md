@@ -21,7 +21,8 @@
 - As we go along and build new features, we have an opporutnity to refine/simplify/clarify existing logic and abstration, performing "opportunistic refinement" on code paths we encounter. Try to evauate the interfaces and abstractions met with code we interact with, and make improvements and refactors to better align with the direction the codebase needs. We dont need to catch everything in each pass, but should aim to improve a few things (if possible) with each pass. DO NOT OVER OPTIMIZE, since we dont need to fix everything we see. Be selective with the optimizations you plan to make, using a 80/20 optimization strategy 
 - Narrative and documentation should not be the primary encoding for knowledge and truth of the codebase, but should be used to provide context and clarity for the codebase. The code itself should be the primary source of truth, and should be written in a way that is clear, concise, and self-documenting. 
 - Documentation and comments should not be behavior contracts, if there arae things we need to constrain, do them via interface engineering principals via interface/implementation/dependency constraint
-
+- Prefer to not use strings to denote types, instead use variables/structs/enums to denote types, and use type hinting to enforce type safety. 
+- Agressively delete stale tests and code that are no longer needed
 ## Models
 
 - Use opus 5.5 for subagents 

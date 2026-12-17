@@ -19,7 +19,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.prompt import USER
-from kelpye_core_plugins.evil.interfaces import NORMAL
+from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
 from kelpye_core_plugins import (
     AgentPermissionsPicker,
     BuffersPicker,
@@ -102,7 +102,7 @@ async def test_buffers_lists_the_current_one_last_and_kills(tmp_path: Path) -> N
         [e] = [e for e in entries if e.value == other.id]
         preview = picker.preview(e, ctx)
         assert preview is not None and preview.buffer is other
-        assert picker.config.keys == {"normal": {"d d": "kill"}, "insert": {"M-d": "kill"}}
+        assert picker.config.keys == {NORMAL: {"d d": "kill"}, INSERT: {"M-d": "kill"}}
         assert await picker.act("kill", [e], ctx) is True
         assert api.buffers.get(other.id) is None
 

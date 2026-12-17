@@ -25,6 +25,7 @@ from tests.unit.interfaces.harness import (
     isolate_state,
     logged,
     register,
+    screen,
 )
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
@@ -74,6 +75,22 @@ async def test_backspace_edits_the_input_but_not_past_its_start() -> None:
         await d.press("C-h")  # at the input's start: would delete the transcript's last newline
         assert text(v) == drawn
         assert v.buffer.read_only
+
+
+@async_test
+async def test_the_input_is_drawn_after_a_prompt_numbered_for_the_next_evaluation() -> None:
+    async with core(setup) as (api, d):
+        assert d is not None
+        v = await opened(api)
+        await d.type("7")
+        await until(lambda: "In [1]: 7" in screen(d))
+        await d.press("RET")
+        await until(lambda: "Out[1]: " in text(v))
+        await d.type("if 1:")
+        await d.press("RET")  # incomplete: a newline and an indent
+        await d.type("2")
+        await until(lambda: "In [2]: if 1:" in screen(d) and "   ...:     2" in screen(d))
+        assert "In [" not in text(v).split("\n\n")[-1]  # drawn, not in the Buffer
 
 
 @async_test

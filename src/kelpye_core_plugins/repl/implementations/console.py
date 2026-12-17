@@ -27,12 +27,15 @@ from kelpye.interfaces.runtime.python import KEPT_EVALUATIONS, Evaluation, Statu
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
-from kelpye.interfaces.ui.decoration import DecorationLayer, EmbedBlock
+from kelpye.interfaces.ui.decoration import Decoration, DecorationLayer, EmbedBlock, VirtualText
 from kelpye.interfaces.ui.embed import EmbedId, Image
+from kelpye.interfaces.ui.style import StyledRun
 from kelpye.interfaces.ui.view import View
 
-PYTHON_PERMISSIONS = "agent-python-"
 from kelpye_core_plugins.repl.implementations import render
+from kelpye_core_plugins.repl.implementations.settings import PROMPT
+
+PYTHON_PERMISSIONS = "agent-python-"
 
 IMAGE_ROWS = 12
 PAGE_ROWS = 16
@@ -62,6 +65,7 @@ class Console:
         self.api = api
         self.entries: list[Entry] = []
         self.numbered: dict[int, Entry] = {}
+        self.last_number = 0  # the newest Evaluation's number: the input runs as the next
         self.embeds: dict[tuple[int, int], Any] = {}  # (number, output index) -> Embed
         self.labels: dict[str, str] = {}  # session owner -> Owner Label, for notes after it ends
         self._buffer: Buffer | None = None
@@ -113,6 +117,7 @@ class Console:
             self.show(ev)
 
     def show(self, ev: Evaluation) -> None:
+        self.last_number = max(self.last_number, ev.number)
         blk = render.block(ev)
         placed = self._embed(ev.number, blk)
         entry = self.numbered.get(ev.number)
@@ -210,6 +215,21 @@ class Console:
     def input_text(self) -> str:
         t = self.need_buffer().text
         return t.slice(Range(t.position_at(self.transcript_len), end_of(t)))
+
+    def decorate(self, view: View, first: int, last: int) -> list[Decoration]:
+        """ViewDecorator: the prompt before each visible input line,
+        ``In [n]:`` on the first and ``...:`` on the rest. Drawn, not
+        stored, so the input region holds only code."""
+        b = self.buffer
+        if b is None or view.buffer.id != b.id:
+            return []
+        t = b.text
+        start = t.position_at(self.transcript_len)
+        head = render.prompt(self.last_number + 1)
+        more = render.continuation(head)
+        return [VirtualText(Position(line, start.col if line == start.line else 0),
+                            (StyledRun(head if line == start.line else more, (PROMPT,)),))
+                for line in range(max(first, start.line), min(last, t.line_count - 1) + 1)]
 
     def in_input(self, view: View) -> bool:
         start = self.input_start()

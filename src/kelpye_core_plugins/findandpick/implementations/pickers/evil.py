@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
-from kelpye_core_plugins.evil.interfaces import Evil
+from kelpye_core_plugins.evil.interfaces import NORMAL, Evil
 from kelpye_core_plugins.findandpick.interfaces import (
     Entry,
     FindContext,
@@ -43,7 +43,7 @@ type MarkKey = tuple[str, BufferId]
 
 @dataclass(frozen=True)
 class MarksConfig(PickerConfig):
-    keys: KeyTable = keys_field({"normal": {"d d": "delete"}})
+    keys: KeyTable = keys_field({NORMAL: {"d d": "delete"}})
 
 
 class MarksPicker(Picker[MarkKey]):
@@ -90,7 +90,7 @@ class MarksPicker(Picker[MarkKey]):
 
 @dataclass(frozen=True)
 class RegistersConfig(PickerConfig):
-    keys: KeyTable = keys_field({"normal": {"d d": "clear"}})
+    keys: KeyTable = keys_field({NORMAL: {"d d": "clear"}})
 
 
 class RegistersPicker(Picker[str]):

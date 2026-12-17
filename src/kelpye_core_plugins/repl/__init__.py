@@ -40,6 +40,7 @@ class ReplPlugin(Plugin):
                       for keys, target in CONSOLE_KEYS.items()))
         keymap.set_default("insert-text")
         console = Console(api)
+        at.view_decorator(console.decorate)
         commands.register(api, console)
         api.add_middleware(console.guard)
         api.subscribe(AgentPermissionChanged, console.on_permission)

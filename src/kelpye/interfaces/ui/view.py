@@ -497,6 +497,13 @@ class Layout(Protocol):
         """Floating Views, bottom-most first."""
         ...
 
+    def recent_tree_view(self) -> View:
+        """The most recently active focusable View in the tree (never a float
+        or the prompt): where a command run from the prompt acts. Else any
+        focusable tree View; else the first, which may be chrome such as a
+        tab bar when Settings made every View unfocusable."""
+        ...
+
     def close(self, view: View) -> None:
         """Remove ``view``. In the tree, Containers left with one child collapse.
         If the closed View was active, the most recently active focusable

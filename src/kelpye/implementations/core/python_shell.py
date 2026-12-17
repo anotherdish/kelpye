@@ -168,7 +168,7 @@ class RoutingStream(io.TextIOBase):
         return len(s)
 
     def flush(self) -> None:
-        if _live() is None:
+        if _live() is None and not getattr(self.real, "closed", False):
             self.real.flush()
 
     def writable(self) -> bool:

@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, ClassVar
 
+from kelpye.interfaces.core_settings import FOCUSABLE
+from kelpye.interfaces.ui.keymap import ANY_STATE
+from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.findandpick.interfaces import Entry, KeyTable, bind_keys, go_to, keys_field
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
@@ -37,7 +40,7 @@ def export_line(entry: Entry[Any], root: PurePosixPath) -> str:
 
 @dataclass(frozen=True)
 class ExportConfig:
-    keys: KeyTable = keys_field({"*": {"RET": "goto"}, "normal": {"g f": "goto"}})
+    keys: KeyTable = keys_field({ANY_STATE: {"RET": "goto"}, NORMAL: {"g f": "goto"}})
 
 
 class ExportKeys(Extension):
@@ -80,7 +83,7 @@ class Exports:
         self._live()
         self._exports[buffer.id] = Export(buffer, tuple(entries))
         self.api.attach(ExportKeys, buffer)
-        target = ctx.view if not ctx.view.prompt else next(iter(ctx.layout.views()))
+        target = ctx.view if not ctx.view.prompt else ctx.layout.recent_tree_view()
         ctx.layout.open(buffer, beside=target, side=Direction.DOWN)
         return buffer
 
@@ -111,12 +114,14 @@ class Exports:
 
     async def jump(self, ctx: CommandContext, entry: Entry[Any]) -> View:
         """Open ``entry`` in a View that isn't showing results: the current one,
-        else another in the tree, else a new one above."""
+        else the most recently active tree View, else another focusable one in
+        the tree, else a new one above."""
         if entry.location is None:
             raise ValueError(f"{entry.label!r} has no location")
         view = ctx.view
         if view.buffer.id in self._exports or view.prompt:
-            others = [v for v in ctx.layout.views() if v.buffer.id not in self._exports]
+            others = [v for v in (ctx.layout.recent_tree_view(), *ctx.layout.views())
+                      if v.buffer.id not in self._exports and self.api.settings.get(FOCUSABLE, v)]
             buffer = await self.api.buffers.open(entry.location, create=False)
             if others:
                 view = others[0]

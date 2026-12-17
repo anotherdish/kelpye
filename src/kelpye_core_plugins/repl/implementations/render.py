@@ -65,10 +65,20 @@ def header(ev: Evaluation) -> str:
     return f"In [{ev.number}]{who}{queued}: "
 
 
+def prompt(number: int) -> str:
+    """The input region's prompt: the number its code will run as."""
+    return f"In [{number}]: "
+
+
+def continuation(head: str) -> str:
+    """The prefix of a code line after the first, aligned under ``head``."""
+    return "...: ".rjust(len(head))
+
+
 def block(ev: Evaluation) -> Block:
     head = header(ev)
     code = ev.code.rstrip("\n").split("\n")
-    more = "...: ".rjust(len(head))
+    more = continuation(head)
     lines = [head + code[0], *(more + line for line in code[1:])]
     rich: list[Rich] = []
     stream = ""  # Stream text not yet ended by a newline
@@ -108,4 +118,4 @@ def note(text: str) -> Block:
     return Block(f"-- {text}\n\n")
 
 
-__all__ = ["Block", "Rich", "block", "image", "note", "plain", "rich_content"]
+__all__ = ["Block", "Rich", "block", "continuation", "image", "note", "plain", "prompt", "rich_content"]

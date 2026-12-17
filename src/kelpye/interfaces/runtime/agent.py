@@ -47,8 +47,9 @@ Sessions:
   attached; an Agent Session may stop only itself.
 - ``show-agent-log`` (``LOG_COMMAND``) opens a session's Agent Log
   ``*<label>*``, e.g. ``*agent:claude-code#3*``, asking which session only
-  when there is more than one: a listed Buffer, read-only, owned by the core, and kept after the
-  session ends until the user closes it. An Agent Session can't close it.
+  when there is more than one: an unlisted Buffer, read-only, owned by the core. Once shown it
+  is kept after the session ends until the user closes it; a log never shown is closed when
+  its session ends. An Agent Session can't close it.
   Each entry is one call's tool, arguments and result, each cut to
   ``LOG_ENTRY_BYTES``, with images written as ``[image <type> <bytes>]``
   and the call's allowed Permission checks listed; or one Agent Permission prompt or

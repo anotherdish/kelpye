@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -68,6 +69,11 @@ def active(client: ClientContext) -> ActivePrompt:
 
 def labels(client: ClientContext) -> list[str]:
     return [c.label for c in active(client).candidates]
+
+
+def editor_views(api: UserApi, client: ClientContext) -> list[View]:
+    """Tree Views that can take focus: not chrome such as the bufferline bar."""
+    return [v for v in client.layout.views() if api.settings.get(FOCUSABLE, v)]
 
 
 def floats(client: ClientContext) -> dict[str, View]:
@@ -153,7 +159,7 @@ async def test_marks_export_and_step_through_results(tmp_path: Path) -> None:
         first_path, first_line = lines[0].split(":")[0], int(lines[0].split(":")[1])
         # ]q from the results opens the first entry elsewhere, ]q again the second.
         await d.press("] q")
-        target = next(v for v in client.layout.views() if v.buffer is not export)
+        target = next(v for v in editor_views(api, client) if v.buffer is not export)
         assert target.buffer.location == Location.parse((root / first_path).as_uri())
         assert target.selections.main.head.line == first_line - 1
         await d.press("] q")
@@ -306,7 +312,7 @@ async def test_configuring_an_open_picker_rebuilds_its_keys(tmp_path: Path) -> N
         await d.press("SPC b b")
         await settled(client, lambda: "doomed" in labels(client))
         view = active(client).view
-        api.configure(BuffersPicker, keys={"normal": {"x x": "kill"}})
+        api.configure(BuffersPicker, keys={NORMAL: {"x x": "kill"}})
         xx = api.keys.resolve(parse_keys("x x"), view, NORMAL)
         assert isinstance(xx, Bound) and xx.args == (("action", "kill"),)
         assert xx.owner == "findandpick/findandpick-buffers"
@@ -390,7 +396,7 @@ async def test_wide_screens_put_the_preview_beside_and_ctrl_v_opens_beside(tmp_p
         assert results.width == int(140 * 0.8) and abs(preview.width - results.width // 2) <= 1
         await d.press("C-v")
         assert client.prompt.active is None
-        [left, right] = client.layout.views()
+        [left, right] = editor_views(api, client)
         assert left.buffer.name == "README.md" and right.buffer.location == Location.parse(
             (root / "src/alpha.py").as_uri())
 

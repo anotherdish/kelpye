@@ -11,7 +11,10 @@ Console (``CONSOLE``, a Buffer the Plugin owns):
   An agent's Evaluation shows its Owner Label after ``In [n]``. A queued
   one shows ``(queued)`` until it runs.
 - Below it, an editable input region; only that region can be edited,
-  and opening the Console puts the cursor at its end. The Console is a
+  and opening the Console puts the cursor at its end. Its first line is
+  drawn after an ``In [n]: `` prompt, ``n`` the number after the newest
+  Evaluation's, and each further line after ``...: `` aligned under it,
+  in the ``repl-prompt`` face. The prompt isn't Buffer text. The Console is a
   ``REPL`` Buffer, and ``keys.initial_state`` at ``REPL`` is ``IPYTHON``,
   the Console's own input scheme, shown in the mode line; no other Plugin
   binds it, so evil's Keymaps don't apply there. ``CONSOLE_KEYS`` are bound for ``IPYTHON`` at

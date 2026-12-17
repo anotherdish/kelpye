@@ -357,14 +357,14 @@ class FindAndPick:
         return cls(cls.Config(**values))
 
     async def context(self, ctx: CommandContext, cwd: str | None) -> FindContext:
-        """Where pickers opened from ``ctx.view`` (or, from a prompt, the first
-        View in the tree) run; see ``FindContext``. A run without a Client
+        """Where pickers opened from ``ctx.view`` (or, from a prompt, the most
+        recently active tree View) run; see ``FindContext``. A run without a Client
         (an agent) has no View: it searches ``cwd``, else the only open
         Workspace, else home, on the local Host, with Settings read globally
         and the search Settings at that root."""
         if not ctx.has_client:
             return await self._headless(cwd)
-        view = ctx.view if not ctx.view.prompt else next(iter(ctx.layout.views()), ctx.view)
+        view = ctx.view if not ctx.view.prompt else ctx.layout.recent_tree_view()
         buffer = view.buffer
         host_id = buffer.directory.host
         host = await self.api.host(host_id)

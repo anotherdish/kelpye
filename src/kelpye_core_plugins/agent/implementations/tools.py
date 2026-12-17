@@ -71,7 +71,7 @@ def target_view(ctx: ToolContext) -> View | None:
     never the prompt View (runtime/command.py)."""
     view = ctx.view
     if view is not None and view.prompt and ctx.client is not None:
-        view = next(iter(ctx.client.layout.views()), view)
+        view = ctx.client.layout.recent_tree_view()
     return view
 
 

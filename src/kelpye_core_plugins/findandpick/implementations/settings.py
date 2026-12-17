@@ -16,6 +16,7 @@ from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.settings import Setting, Settings
 from kelpye.interfaces.hosts.location import Location
 from kelpye_core_plugins.findandpick.interfaces import FindOptions, KeyTable, check_keys
+from kelpye.interfaces.ui.keymap import ANY_STATE
 from kelpye.interfaces.ui.style import Style
 from kelpye_core_plugins.findandpick.implementations.search import check_rg_args
 
@@ -46,8 +47,8 @@ def _layout(value: Any) -> str:
     return str(value)
 
 
-DEFAULT_KEYS: Mapping[str, Mapping[str, str]] = {
-    "*": {
+DEFAULT_KEYS: KeyTable = {
+    ANY_STATE: {
         "TAB": "mark",
         "C-q": "export",
         "C-v": "vsplit",
@@ -101,7 +102,7 @@ PREVIEW_OPENS_BUFFERS: Setting[bool] = Setting(
     read_at="global")
 KEYS: Setting[KeyTable] = Setting(
     "findandpick.keys", Mapping, check_keys(DEFAULT_KEYS),
-    "Keys every picker has while it is open, {state: {key: action}}; state '*' means any state. Actions: "
+    "Keys every picker has while it is open, {state: {key: action}}; state ANY_STATE means any state. Actions: "
     "next, previous, mark, preview-up, preview-down, export, refine, default, split, vsplit, or one of the "
     "picker's own.",
     read_at="global", validate=check_keys)

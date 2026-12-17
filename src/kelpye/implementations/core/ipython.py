@@ -16,7 +16,7 @@ checked again). We rely on these IPython internals:
   (``DisplayHook.write_format_data``, ``write_output_prompt``),
   ``_showtraceback`` (what ipykernel overrides), ``init_virtualenv``,
   ``init_prompts``, ``init_builtins``, ``debugger``, ``debugger_cls``, the
-  ``show_in_pager`` hook.
+  ``show_in_pager`` hook, ``enable_matplotlib`` and ``enable_gui``.
 
 Process-wide effects we neutralize:
 
@@ -35,6 +35,13 @@ Process-wide effects we neutralize:
   ``StdinNotImplementedError``.
 - ``atexit``: the shell's ``atexit_operations`` is unregistered and called
   by ``close`` instead.
+- matplotlib: a GUI backend would run its event loop in the core's process,
+  so ``%matplotlib`` allows only non-GUI backends, and while the shell is
+  open, matplotlib's default backend is matplotlib_inline's (figures show
+  as images), unless ``MPLBACKEND`` or a matplotlibrc chose one. That is
+  set when matplotlib is imported, by a ``sys.meta_path`` finder that
+  ``close`` removes, not through ``MPLBACKEND``, which processes the core
+  starts would inherit.
 - Not neutralized: a ``warnings`` filter that turns IPython's own
   ``ProvisionalCompleterWarning`` into an error.
 
@@ -45,14 +52,18 @@ Output: everything the shell shows goes to the running Evaluation that
 from __future__ import annotations
 
 import atexit
+import base64
+import binascii
 import builtins
+import importlib.util
 import inspect
 import json
 import os
 import re
 import sys
 import types
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 from typing import Any, Literal, NoReturn, Protocol
 
@@ -60,13 +71,14 @@ from IPython.core.builtin_trap import BuiltinTrap
 from IPython.core.completer import provisionalcompleter, rectify_completions
 from IPython.core.displayhook import DisplayHook
 from IPython.core.displaypub import DisplayPublisher
-from IPython.core.error import StdinNotImplementedError
+from IPython.core.error import StdinNotImplementedError, UsageError
 from IPython.core.interactiveshell import ExecutionResult, InteractiveShell
 from IPython.core.profiledir import ProfileDir
 from IPython.display import display
 from traitlets.config import Config
 
 from kelpye.interfaces.runtime.python import Completion, Completions, Display, Failure, MimeBundle, Output, Result
+from kelpye.interfaces.ui.embed import IMAGE_TYPES
 
 
 class Sink(Protocol):
@@ -81,10 +93,17 @@ class Sink(Protocol):
 
 
 def bundle(data: Mapping[str, Any]) -> MimeBundle:
-    """A MIME bundle with str or bytes values and always ``text/plain``."""
+    """A MIME bundle with str or bytes values and always ``text/plain``.
+    IPython's formatters give images as base64 text: an image type's value
+    is decoded to bytes, and dropped if it isn't valid base64."""
     out: dict[str, str | bytes] = {}
     for mime, value in data.items():
-        if isinstance(value, (str, bytes)):
+        if mime in IMAGE_TYPES and isinstance(value, str):
+            try:
+                out[mime] = base64.b64decode("".join(value.split()), validate=True)
+            except binascii.Error:
+                pass
+        elif isinstance(value, (str, bytes)):
             out[mime] = value
         elif isinstance(value, (dict, list)):
             out[mime] = json.dumps(value, default=str)
@@ -164,6 +183,18 @@ class KelpyeShell(InteractiveShell):
     def debugger_cls(self) -> Any:
         _no_input()
 
+    def enable_matplotlib(self, gui: str | None = None) -> Any:
+        from IPython.core.pylabtools import find_gui_and_backend
+
+        gui = "inline" if gui in (None, "auto") else gui
+        if find_gui_and_backend(gui)[0] is not None:
+            raise UsageError(f"the Python Shell can't run a GUI event loop for {gui!r}: use %matplotlib inline")
+        return super().enable_matplotlib(gui)
+
+    def enable_gui(self, gui: str | None = None) -> None:
+        if gui is not None:
+            raise UsageError(f"the Python Shell can't run a GUI event loop for {gui!r}")
+
     def _showtraceback(self, etype: Any, evalue: Any, stb: Any) -> None:
         if isinstance(etype, type) and issubclass(etype, BaseException) and etype.__name__ == "CancelledError":
             return  # the Evaluation's status says it was cancelled
@@ -195,10 +226,16 @@ def create(state: Path, user_ns: dict[str, Any], live: Callable[[], Sink | None]
     atexit.unregister(shell.atexit_operations)
     shell.live = live
     shell.set_hook("show_in_pager", _pager)
+    if "matplotlib" in sys.modules:
+        _default_to_inline(sys.modules["matplotlib"])
+    else:
+        sys.meta_path.insert(0, _INLINE_DEFAULT)
     return shell
 
 
 def close(shell: KelpyeShell) -> None:
+    if _INLINE_DEFAULT in sys.meta_path:
+        sys.meta_path.remove(_INLINE_DEFAULT)
     shell.atexit_operations()
     if KelpyeShell.initialized() and KelpyeShell.instance() is shell:
         KelpyeShell.clear_instance()
@@ -235,6 +272,51 @@ def cell_on_stack(shell: KelpyeShell, frame: types.FrameType | None) -> bool:
             return True
         frame = frame.f_back
     return False
+
+
+# --- matplotlib ------------------------------------------------------------------------------
+
+INLINE = "module://matplotlib_inline.backend_inline"
+
+
+def _default_to_inline(matplotlib: types.ModuleType) -> None:
+    """Make matplotlib_inline the backend if it is installed and nothing chose one."""
+    try:
+        chosen = matplotlib.get_backend(auto_select=False)
+    except TypeError:  # matplotlib < 3.10 can't tell chosen from automatic
+        return
+    if chosen is None and importlib.util.find_spec("matplotlib_inline") is not None:
+        matplotlib.rcParams["backend"] = INLINE
+
+
+class _InlineDefault:
+    """A ``sys.meta_path`` finder that calls ``_default_to_inline`` once
+    matplotlib has been imported, before a cell can make a figure."""
+
+    def find_spec(self, name: str, path: Sequence[str] | None, target: types.ModuleType | None = None) -> ModuleSpec | None:
+        if name != "matplotlib":
+            return None
+        for finder in sys.meta_path:
+            find = getattr(finder, "find_spec", None)
+            if finder is self or find is None:
+                continue
+            spec = find(name, path, target)
+            if spec is not None:
+                break
+        else:
+            return None
+        loader = spec.loader
+        run = getattr(loader, "exec_module", None)
+        if run is not None:
+            def exec_module(module: types.ModuleType) -> None:
+                run(module)
+                _default_to_inline(module)
+
+            loader.exec_module = exec_module  # type: ignore[union-attr]
+        return spec
+
+
+_INLINE_DEFAULT = _InlineDefault()
 
 
 # --- completion --------------------------------------------------------------------------------
