@@ -525,6 +525,13 @@ def register(api: PluginApi, service: EditingService) -> None:
             if v is not ctx.view and not api.settings.get(core_settings.DEDICATED, v):
                 ctx.layout.close(v)
 
+    @command("toggle-zoom-view", label="toggle zoom view")
+    def toggle_zoom_view(ctx: CommandContext, count: Count = None) -> None:
+        """Unzoom this View's Containers, or if none is zoomed, show only this View (and dedicated ones,
+        such as a tab bar) in its ``count`` nearest Containers, or all of them."""
+        if not ctx.layout.unzoom(ctx.view):
+            ctx.layout.zoom(ctx.view, count)
+
     @command("focus-view", label="focus view")
     def focus_view(ctx: CommandContext, direction: Direction) -> None:
         """Focus the View in ``direction``."""
@@ -689,7 +696,8 @@ def register(api: PluginApi, service: EditingService) -> None:
                change_case, shift_lines, join_lines, transpose_chars, move, select_object, select_ranges, select_all,
                collapse_selections, goto_line, scroll, scroll_page, recenter, undo, redo, undo_travel, find_file,
                save_buffer, write_file, save_all, revert_buffer, switch_buffer, kill_buffer, next_buffer,
-               previous_buffer, split_view, close_view, close_other_views, focus_view, move_view, digit_argument,
-               negative_argument, universal_argument, prompt_accept, prompt_cancel, prompt_history_previous,
-               prompt_history_next, prompt_next, prompt_previous, prompt_select, prompt_toggle_mark, ignore):
+               previous_buffer, split_view, close_view, close_other_views, toggle_zoom_view, focus_view, move_view,
+               digit_argument, negative_argument, universal_argument, prompt_accept, prompt_cancel,
+               prompt_history_previous, prompt_history_next, prompt_next, prompt_previous, prompt_select,
+               prompt_toggle_mark, ignore):
         api.register_command(fn)

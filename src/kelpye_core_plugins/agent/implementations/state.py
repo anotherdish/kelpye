@@ -65,7 +65,7 @@ def view(v: View) -> Json:
 
 def layout(node: LayoutNode) -> Json:
     if isinstance(node, Container):
-        return {"mode": node.mode.value, "focused": node.focused, "children": [layout(c) for c in node.children],
+        return {"mode": node.mode.value, "focused": node.focused, "zoomed": node.zoomed, "children": [layout(c) for c in node.children],
                 "sizes": [{"cells": s.n} if isinstance(s, Cells) else {"share": s.weight} for s in node.sizes]}
     return {"view": node.view}
 

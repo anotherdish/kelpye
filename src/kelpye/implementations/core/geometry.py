@@ -19,6 +19,9 @@ exists.
 - ``Cells`` sizes come first, then ``Share`` weights; Shares shrink first.
 - A TABBED Container has one row of tabs and a STACKED one a title row per
   child, above the focused child, which is the only one shown.
+- A zoomed Container (``Layout.zoom``) lays out only its focused child:
+  a split keeps its dedicated leaves beside it, and the focused child
+  takes all the rest; a TABBED or STACKED one draws no tab or title rows.
 - A View showing a Terminal has no gutter: the screen fills its text area.
 - Header rows are drawn by the core at the top of a View, outside its text
   and Embeds: the owner label of a View without a mode line, the
@@ -29,7 +32,7 @@ exists.
   large as allowed with an Embed set; an axis with a fixed size (cells, or
   a fraction of the anchor's base) has that size, clamped to the screen. A
   float is moved in to stay on screen. A float whose anchor View isn't
-  shown (behind a tab) is hidden.
+  shown (behind a tab or a zoom) is hidden.
 
 A View's gutter is as wide as its GutterMarks want (``View.gutter_width``,
 set by the Frame builder, since view decorators run only while a Frame is
@@ -350,6 +353,9 @@ class _Layout:
             self.views[node.view.id] = _box(node.view, area, is_float=False)
             return
         if node.mode in (Mode.TABBED, Mode.STACKED):
+            if node.zoomed:
+                self.place(node.children[node.focused], area)
+                return
             if node.mode is Mode.TABBED:
                 n = min(1, area.height)
                 if n:
@@ -362,16 +368,19 @@ class _Layout:
             self.place(node.children[node.focused], inner)
             return
         horizontal = node.mode is Mode.SPLIT_H
-        k = len(node.children)
+        # The zoomed child takes a Share, so a Cells size can't leave the rest to a kept bar.
+        shown = [(c, Share() if node.zoomed and i == node.focused else s)
+                 for i, (c, s) in enumerate(zip(node.children, node.sizes)) if not node.zoomed or node.kept(i)]
+        k = len(shown)
         total = area.width if horizontal else area.height
         gap = self.gap[0] if horizontal else self.gap[1]
         if k > 1:  # narrowed so each child keeps a cell
             gap = min(gap, max(total - k, 0) // (k - 1))
         else:
             gap = 0
-        lengths = _split(total - gap * (k - 1), list(node.sizes))
+        lengths = _split(total - gap * (k - 1), [s for _, s in shown])
         offset = 0
-        for i, (child, n) in enumerate(zip(node.children, lengths)):
+        for i, ((child, _), n) in enumerate(zip(shown, lengths)):
             if horizontal:
                 self.place(child, Rect(area.top, area.left + offset, n, area.height))
             else:

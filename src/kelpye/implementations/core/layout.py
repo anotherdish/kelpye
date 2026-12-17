@@ -6,14 +6,14 @@ Status: implemented.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import running
 from kelpye.implementations.core.view import ViewImpl
-from kelpye.interfaces.runtime.events import ViewClosed, ViewCreated, ViewFocused
+from kelpye.interfaces.runtime.events import ViewClosed, ViewCreated, ViewFocused, ZoomChanged
 from kelpye.interfaces.ui.view import (
     Anchor,
     AtCenter,
@@ -42,6 +42,7 @@ _AXIS = {
     Direction.UP: (Mode.SPLIT_V, Mode.STACKED),
     Direction.DOWN: (Mode.SPLIT_V, Mode.STACKED),
 }
+_SPLITS = (Mode.SPLIT_H, Mode.SPLIT_V)
 _SIDES = {"right": Direction.RIGHT, "left": Direction.LEFT, "below": Direction.DOWN, "above": Direction.UP}
 
 
@@ -53,11 +54,22 @@ class _Node:
     sizes: list[Size] = field(default_factory=list)
     focused: int = 0
     parent: _Node | None = None
+    zoomed: bool = False
 
     def snapshot(self) -> LayoutNode:
         if self.view is not None:
             return Leaf(self.view.id)
-        return Container(self.mode, tuple(c.snapshot() for c in self.children), tuple(self.sizes), self.focused)
+        return Container(self.mode, tuple(c.snapshot() for c in self.children), tuple(self.sizes), self.focused,
+                         self.zoomed)
+
+    def kept(self, i: int) -> bool:
+        """Whether a zoomed split still lays out child ``i``: the focused one and dedicated leaves."""
+        c = self.children[i]
+        return i == self.focused or (c.view is not None and c.view.dedicated)
+
+    def hides(self) -> bool:
+        """Whether this zoomed Container hides something: siblings, or tab/title rows."""
+        return self.zoomed and (self.mode not in _SPLITS or not all(map(self.kept, range(len(self.children)))))
 
     def leaves(self) -> list[ViewImpl]:
         if self.view is not None:
@@ -167,6 +179,7 @@ class LayoutImpl:
             raise ValueError("beside must be a View in this Layout's tree")
         view = self._new_view(b)
         self._insert(view, beside, side, size, tab=tab)
+        self._set_zoom(self._hiding(view), False, view)
         if focus and view.focusable:
             self._set_active(view)
         self.core.invalidate()
@@ -306,11 +319,12 @@ class LayoutImpl:
         if target is not active and target.focusable:
             self._set_active(target)
 
-    def _set_active(self, view: ViewImpl, *, silent: bool = False) -> None:
+    def _set_active(self, view: ViewImpl) -> None:
         if view in self._history:
             self._history.remove(view)
         self._history.insert(0, view)
         view.focused_at = next(_FOCUS_CLOCK)
+        hiding = self._hiding(view)
         self._mark_focused(view)
         changed = view is not self._active
         self._active = view
@@ -318,16 +332,14 @@ class LayoutImpl:
             keyboard = getattr(self.client, "keyboard", None)  # None while the Client is being built
             if keyboard is not None:
                 keyboard.focus_changed(view)
-            if not silent:
-                self.core.publish(ViewFocused(scope=view.scope, view=view.id))
+            self.core.publish(ViewFocused(scope=view.scope, view=view.id))
+        self._set_zoom(hiding, False, view)
         self.core.invalidate()
 
     def _mark_focused(self, view: ViewImpl) -> None:
         """Point every Container on ``view``'s path at it."""
-        node = self._leaf.get(view)
-        while node is not None and node.parent is not None:
-            node.parent.focused = node.parent.children.index(node)
-            node = node.parent
+        for parent, i in self._path(self._leaf.get(view)):
+            parent.focused = i
 
     def focus_prompt(self) -> ViewImpl | None:
         """Focus the prompt View; returns the View that was active."""
@@ -361,9 +373,7 @@ class LayoutImpl:
     # --- arranging ----------------------------------------------------------------------
 
     def set_mode(self, view: Any, mode: Mode) -> None:
-        leaf = self._leaf.get(view)
-        if leaf is None:
-            raise ValueError("not a View of this Layout's tree")
+        leaf = self._tree_leaf(view)
         if leaf.parent is None:
             wrapper = _Node(mode=mode, children=[leaf], sizes=[Share()])
             leaf.parent = wrapper
@@ -373,9 +383,7 @@ class LayoutImpl:
         self.core.invalidate()
 
     def resize(self, view: Any, size: Size) -> None:
-        leaf = self._leaf.get(view)
-        if leaf is None:
-            raise ValueError("not a View of this Layout's tree")
+        leaf = self._tree_leaf(view)
         parent = leaf.parent
         if parent is None:
             return
@@ -389,6 +397,57 @@ class LayoutImpl:
         if leaf is None:
             raise ValueError("not a View of this Layout's tree")
         return leaf
+
+    # --- zoom ------------------------------------------------------------------------------
+
+    @staticmethod
+    def _path(leaf: _Node | None) -> Iterator[tuple[_Node, int]]:
+        """The Containers holding ``leaf``, nearest first, each with the index of the child on the path."""
+        node = leaf
+        while node is not None and (parent := node.parent) is not None:
+            yield parent, parent.children.index(node)
+            node = parent
+
+    def _hiding(self, view: ViewImpl) -> list[_Node]:
+        """The zoomed splits on ``view``'s path that hide it."""
+        return [p for p, i in self._path(self._leaf.get(view)) if p.zoomed and p.mode in _SPLITS and not p.kept(i)]
+
+    def _set_zoom(self, nodes: list[_Node], value: bool, view: ViewImpl) -> None:
+        changed = [n for n in nodes if n.zoomed != value]
+        for n in changed:
+            n.zoomed = value
+        if changed:
+            self.core.publish(ZoomChanged(scope=view.scope, view=view.id, zoomed=value))
+            self.core.invalidate()
+
+    def zoomed_for(self, view: ViewImpl) -> bool:
+        """``View.zoomed``."""
+        return any(p.hides() for p, _ in self._path(self._leaf.get(view)))
+
+    def zoom(self, view: Any, levels: int | None = None) -> None:
+        leaf = self._tree_leaf(view)
+        if levels is not None and levels < 1:
+            raise ValueError("levels is at least 1")
+        self.focus(view)
+        self._set_zoom([p for p, _ in self._path(leaf)][:levels], True, view)
+
+    def unzoom(self, view: Any) -> bool:
+        zoomed = [p for p, _ in self._path(self._tree_leaf(view)) if p.zoomed]
+        self._set_zoom(zoomed, False, view)
+        return bool(zoomed)
+
+    def _zoom_lost(self, leaf: _Node) -> list[_Node]:
+        """Zoomed Containers that closing ``leaf`` unzooms: those showing it, and its own if it collapses."""
+        out: list[_Node] = []
+        node = leaf
+        while (p := node.parent) is not None and p.children[p.focused] is node:
+            if p.zoomed:
+                out.append(p)
+            node = p
+        p = leaf.parent
+        if p is not None and p.zoomed and len(p.children) == 2 and p not in out:
+            out.append(p)
+        return out
 
     def neighbor(self, view: Any, direction: Direction) -> ViewImpl | None:
         if view in self._floats:
@@ -464,7 +523,9 @@ class LayoutImpl:
         if view in self._floats:
             self._floats.remove(view)
         else:
-            self._detach(self._leaf.pop(view))
+            leaf = self._leaf.pop(view)
+            self._set_zoom(self._zoom_lost(leaf), False, view)
+            self._detach(leaf)
         if view in self._history:
             self._history.remove(view)
         for f in [f for f in self._floats if f.anchor is not None and f.anchor.view == view.id]:

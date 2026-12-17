@@ -288,6 +288,16 @@ class ViewSwitched(ViewEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class ZoomChanged(ViewEvent):
+    """Containers holding ``view`` were zoomed (``Layout.zoom``) or unzoomed:
+    ``Layout.unzoom``, focusing or opening a View they hid, or closing the
+    View they showed.
+    """
+
+    zoomed: bool
+
+
+@dataclass(frozen=True, kw_only=True)
 class SelectionChanged(ViewEvent):
     selections: SelectionSet
 

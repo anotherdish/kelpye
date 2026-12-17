@@ -182,6 +182,14 @@ class View(Protocol):
         """
         ...
 
+    @property
+    def zoomed(self) -> bool:
+        """True while a Container holding this View is zoomed and hides
+        something for it (siblings or tab/title rows). The default mode
+        line shows ``[Z]``.
+        """
+        ...
+
 
 class Mode(StrEnum):
     """How a Container arranges its children."""
@@ -226,12 +234,15 @@ class Container:
     """Has at least one child. ``sizes`` has one entry per child and is
     ignored in TABBED and STACKED modes. ``focused`` is the index of the
     child that was focused last, which is the one shown in those modes.
+    A ``zoomed`` Container lays out only its focused child (and dedicated
+    leaves); see ``Layout.zoom``.
     """
 
     mode: Mode
     children: tuple[LayoutNode, ...]
     sizes: tuple[Size, ...]
     focused: int = 0
+    zoomed: bool = False
 
 
 type LayoutNode = Leaf | Container
@@ -301,7 +312,7 @@ class Layout(Protocol):
 
     def views(self) -> Sequence[View]:
         """Views in the tree, depth first, in child order, including those
-        hidden behind a tab. Excludes floats.
+        hidden behind a tab or by a zoom. Excludes floats.
         """
         ...
 
@@ -389,6 +400,26 @@ class Layout(Protocol):
         """
         ...
 
+    def zoom(self, view: View, levels: int | None = None) -> None:
+        """Focus ``view``, then zoom its ``levels`` nearest Containers (all
+        with None); the tree is unchanged.
+
+        - A zoomed split lays out only the child holding ``view``, filling
+          its area, plus dedicated leaves (``ui.dedicated``), such as a tab bar.
+        - A zoomed TABBED or STACKED Container drops its tab or title rows.
+
+        Publishes ``ZoomChanged`` when a flag changed. Zoom ends with
+        ``unzoom``, when a View it hides is focused or opened (only the
+        Containers hiding it clear), or when the View it shows closes.
+        Raises ValueError for a View not in the tree, an unfocusable one,
+        or ``levels`` less than 1.
+        """
+        ...
+
+    def unzoom(self, view: View) -> bool:
+        """Clear zoom on every Container holding ``view``; returns whether any was zoomed."""
+        ...
+
     def resize(self, view: View, size: Size) -> None:
         """Set ``view``'s size within its parent Container. Raises
         ValueError for a float, or when the parent is TABBED or STACKED.
@@ -449,8 +480,8 @@ class Layout(Protocol):
           doesn't change.
 
         Visibility: an open float is drawn whenever the View it is anchored
-        to is. While that View is hidden behind a tab, the float is hidden
-        too, and it comes back with it.
+        to is. While that View is hidden behind a tab or by a zoom, the
+        float is hidden too, and it comes back with it.
 
         Lifetime: it closes when its Buffer closes, when the View it is
         anchored to closes, when the owner that first floated it goes away

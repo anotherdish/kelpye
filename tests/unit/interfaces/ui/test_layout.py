@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from kelpye.interfaces.core_settings import DEDICATED
-from kelpye.interfaces.runtime.events import ViewClosed, ViewCreated, ViewFocused
+from kelpye.interfaces.core_settings import DEDICATED, FOCUSABLE
+from kelpye.interfaces.runtime.events import ViewClosed, ViewCreated, ViewFocused, ZoomChanged
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.view import (
@@ -850,3 +850,244 @@ async def test_labelled_actors_views_close_with_it():
         a.close()
         assert ids(layout.views()) == [v.id]
         assert list(layout.floats()) == []
+
+
+# --- zoom ---------------------------------------------------------------------------
+
+
+def nested(api):
+    """``SPLIT_H [v, SPLIT_V [b, c]]``; returns (layout, v, b, c)."""
+    layout, v = client(api).layout, view(api)
+    b = layout.split(v)
+    c = layout.open(api.buffers.create("c"), beside=b, side=Direction.DOWN)
+    return layout, v, b, c
+
+
+def zooms(api) -> list[bool]:
+    return [r.event.zoomed for r in logged(api, ZoomChanged)]
+
+
+async def area(d, v) -> Rect | None:
+    await d.press("C-c z")  # any input, to wait for a Frame
+    vf = d.view_frame(v.id)
+    return vf.area if vf is not None else None
+
+
+@async_test
+async def test_zoom_sets_its_nearest_containers_and_focuses_the_view():
+    async with core() as (api, _):
+        layout, v, b, c = nested(api)
+        layout.focus(v)
+        layout.zoom(c, 1)
+        root = layout.root
+        assert isinstance(root, Container) and isinstance(inner := root.children[1], Container)
+        assert inner.zoomed and not root.zoomed and layout.active is c
+        layout.unzoom(c)
+        layout.zoom(c)
+        root = layout.root
+        assert isinstance(root, Container) and isinstance(inner := root.children[1], Container)
+        assert root.zoomed and inner.zoomed
+
+
+@async_test
+async def test_zoom_on_the_whole_tree_does_nothing():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.zoom(v)
+        assert layout.root == Leaf(v.id) and zooms(api) == [] and not layout.unzoom(v)
+
+
+@async_test
+async def test_zoom_raises_for_a_float_an_unfocusable_view_and_levels_below_one():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, focus=False)
+        f = layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=5, max_height=5)
+        with pytest.raises(ValueError):
+            layout.zoom(f)
+        with pytest.raises(ValueError):
+            layout.zoom(v, 0)
+        api.at(b).values.set(FOCUSABLE, False)
+        with pytest.raises(ValueError):
+            layout.zoom(b)
+        assert zooms(api) == []
+
+
+@async_test
+async def test_unzoom_clears_and_says_whether_anything_was_zoomed():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.split(v, focus=False)
+        layout.zoom(v)
+        assert layout.unzoom(v)
+        root = layout.root
+        assert isinstance(root, Container) and not root.zoomed
+        assert not layout.unzoom(v)
+        assert zooms(api) == [True, False]
+
+
+@async_test
+async def test_zoom_changed_only_when_a_flag_changes():
+    async with core() as (api, _):
+        layout, v, b, c = nested(api)
+        layout.zoom(c)
+        layout.zoom(c)
+        layout.zoom(c, 1)
+        assert zooms(api) == [True]
+        assert logged(api, ZoomChanged)[0].event.view == c.id
+
+
+@async_test
+async def test_a_zoomed_split_lays_out_only_the_view():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, focus=False)
+        layout.zoom(v)
+        assert await area(d, v) == SCREEN
+        assert await area(d, b) is None
+
+
+@async_test
+async def test_a_zoomed_split_keeps_dedicated_views():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        bar = layout.open(api.buffers.create("bar", listed=False), beside=None, side=Direction.UP, size=Cells(1),
+                          focus=False)
+        api.at(bar).values.set(DEDICATED, True)
+        other = layout.split(v, focus=False)
+        layout.zoom(v)
+        bar_area, v_area = await area(d, bar), await area(d, v)
+        assert bar_area is not None and bar_area.top == 0 and bar_area.height == 1
+        assert v_area is not None and v_area.width == SCREEN.width and v_area.top + v_area.height == SCREEN.height
+        assert await area(d, other) is None
+
+
+@async_test
+async def test_zoom_one_level_hides_only_the_inner_siblings():
+    async with core() as (api, d):
+        layout, v, b, c = nested(api)
+        layout.zoom(c, 1)
+        assert await area(d, b) is None
+        assert await area(d, v) is not None
+
+
+@async_test
+async def test_a_zoomed_view_sized_in_cells_still_fills():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        layout.split(v, focus=False)
+        layout.resize(v, Cells(10))
+        layout.zoom(v)
+        assert await area(d, v) == SCREEN
+
+
+@async_test
+async def test_a_zoomed_tabbed_container_has_no_tab_row():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        t = layout.open_tab(api.buffers.create("t"), beside=v)
+        assert (await area(d, t) or SCREEN).top == 1
+        layout.zoom(t)
+        assert await area(d, t) == SCREEN
+
+
+@async_test
+async def test_a_float_anchored_to_a_hidden_view_isnt_drawn():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, focus=False)
+        f = layout.float(api.buffers.create("f", text="x"), AtCorner(Corner.TOP_LEFT, b.id))
+        layout.zoom(v)
+        await d.press("C-c z")
+        assert d.frame is not None and f.id not in [vf.view for vf in d.frame.floats]
+
+
+@async_test
+async def test_focusing_a_hidden_view_clears_only_the_containers_hiding_it():
+    async with core() as (api, _):
+        layout, v, b, c = nested(api)
+        layout.zoom(c)
+        layout.focus(b)
+        root = layout.root
+        assert isinstance(root, Container) and isinstance(inner := root.children[1], Container)
+        assert root.zoomed and not inner.zoomed
+        assert zooms(api) == [True, False]
+
+
+@async_test
+async def test_focusing_the_hidden_neighbor_reveals_it():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, focus=False)
+        layout.zoom(v)
+        other = layout.neighbor(v, Direction.RIGHT)
+        assert other is b
+        layout.focus(other)
+        assert await area(d, v) is not None and await area(d, b) is not None
+
+
+@async_test
+async def test_opening_into_a_zoomed_split_clears_it():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.split(v, focus=False)
+        layout.zoom(v)
+        layout.open(api.buffers.create("n"), beside=v, focus=False)
+        root = layout.root
+        assert isinstance(root, Container) and not root.zoomed and layout.active is v
+
+
+@async_test
+async def test_move_and_resize_keep_zoom():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, focus=False)
+        layout.split(b, focus=False)
+        layout.zoom(b)
+        layout.move(b, Direction.RIGHT)
+        layout.resize(b, Cells(5))
+        root = layout.root
+        assert isinstance(root, Container) and root.zoomed and root.children[root.focused] == Leaf(b.id)
+        assert zooms(api) == [True]
+
+
+@async_test
+async def test_closing_the_zoomed_view_clears_the_containers_showing_it():
+    async with core() as (api, _):
+        layout, v, b, c = nested(api)
+        layout.zoom(c)
+        layout.close(c)
+        root = layout.root
+        assert isinstance(root, Container) and not root.zoomed
+        assert zooms(api) == [True, False]
+
+
+@async_test
+async def test_closing_a_hidden_sibling_collapses_and_clears():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, focus=False)
+        layout.zoom(v)
+        layout.close(b)
+        assert layout.root == Leaf(v.id)
+        assert zooms(api) == [True, False]
+
+
+@async_test
+async def test_view_zoomed_and_the_default_mode_line():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        layout.split(v, focus=False)
+        f = layout.float(api.buffers.create("f", text="x"), TOP_RIGHT)
+
+        async def mode_line() -> str:
+            await d.press("C-c z")
+            vf = d.view_frame(v.id)
+            assert vf is not None and vf.mode_line is not None
+            return "".join(r.text for r in vf.mode_line)
+
+        assert not v.zoomed and "[Z]" not in await mode_line()
+        layout.zoom(v)
+        assert v.zoomed and not f.zoomed and "[Z]" in await mode_line()
+        layout.unzoom(v)
+        assert not v.zoomed and "[Z]" not in await mode_line()

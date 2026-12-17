@@ -951,6 +951,8 @@ def _default_mode_line(view: ViewImpl) -> tuple[StyledRun, ...]:
     buffer = view.buffer
     flags = (" *" if buffer.modified else "") + (" [read-only]" if buffer.read_only else "") + _disk_flag(buffer)
     state = f" <{view.key_state.name}>" if view.key_state else ""
+    if view.zoomed:
+        state += " [Z]"
     return (StyledRun(f"{state} {buffer.name}{flags}  ({buffer.type.label}) "),)
 
 

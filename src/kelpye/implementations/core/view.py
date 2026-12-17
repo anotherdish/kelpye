@@ -251,6 +251,10 @@ class ViewImpl:
         """``ui.dedicated``, which the prompt View ignores."""
         return not self.is_prompt and self.core.settings.get(core_settings.DEDICATED, self)
 
+    @property
+    def zoomed(self) -> bool:
+        return not self.is_prompt and self.client.layout.zoomed_for(self)
+
     def switch(self, buffer: BufferImpl) -> None:
         """Show ``buffer``, dedicated or not (also used when the shown
         Buffer closes). Publishes ``ViewSwitched`` except for the prompt View."""
