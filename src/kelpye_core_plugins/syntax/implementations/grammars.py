@@ -16,6 +16,7 @@ from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
+from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import USER, PromptCancelled
 from kelpye.interfaces.ui.view import Direction
 from kelpye_core_plugins.syntax.interfaces import (
@@ -164,8 +165,8 @@ class SyntaxGrammars:
         stale = tuple(i.name for i in installed if i.name in self._loaded and self._loaded[i.name] != i.library_sha256)
         if stale:
             self._restart.update(stale)
-            self._api.warn(f"restart kelpye to use the newly installed {', '.join(stale)} grammar"
-                           f"{'s' if len(stale) > 1 else ''}: a loaded grammar stays in use until then")
+            self._api.notifications.notify(f"restart kelpye to use the newly installed {', '.join(stale)} grammar"
+                                           f"{'s' if len(stale) > 1 else ''}: a loaded grammar stays in use until then", Level.WARNING)
         return stale
 
     # --- installing --------------------------------------------------------------------------
@@ -217,7 +218,7 @@ class SyntaxGrammars:
         try:
             await self.install(names, reason)
         except GrammarError as e:
-            self._api.warn(f"couldn't install the grammars {', '.join(names)}: {e}")
+            self._api.notifications.notify(f"couldn't install the grammars {', '.join(names)}: {e}", Level.WARNING)
 
     def _install_label(self, names: tuple[str, ...], trust: Trust) -> str:
         source = self._source() or "the tree-sitter-language-pack release on GitHub"
@@ -247,7 +248,7 @@ class SyntaxGrammars:
         try:
             missing = self.missing()
         except GrammarError as e:
-            self._api.warn(f"the grammar cache can't be used: {e}")
+            self._api.notifications.notify(f"the grammar cache can't be used: {e}", Level.WARNING)
             return
         if not missing:
             return

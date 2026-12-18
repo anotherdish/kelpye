@@ -12,9 +12,21 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from enum import StrEnum
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from kelpye.interfaces.text.undo import Batch
 
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+class PositionEncoding(StrEnum):
+    """The unit an external column counts (LSP ``PositionEncodingKind``)."""
+
+    UTF8 = "utf-8"
+    UTF16 = "utf-16"
+    UTF32 = "utf-32"
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -123,5 +135,27 @@ class Text(Protocol):
         """The nearest valid Position: the line is clamped first, then the
         column. Past the last line gives the last line with its column
         clamped, not the end of the text.
+        """
+        ...
+
+    def to_units(self, positions: Sequence[Position], encoding: PositionEncoding) -> list[tuple[int, int]]:
+        """Each Position as ``(line, col)`` with ``col`` counted in
+        ``encoding``'s code units. Raises ValueError if a Position is invalid.
+        """
+        ...
+
+    def from_units(self, units: Sequence[tuple[int, int]], encoding: PositionEncoding) -> list[Position]:
+        """The inverse of ``to_units``, forgiving like ``clamp``: a column past
+        its line's end is the line's end, a column inside a code point rounds
+        down to its start, and a line past the last is the end of the text.
+        Lines are this Text's lines (a lone ``"\\r"`` doesn't break one).
+        Raises ValueError for a negative value or one past 32 bits.
+        """
+        ...
+
+    def applied(self, batch: Batch) -> Text:
+        """An immutable Text of this one with ``batch`` applied (see
+        ``TextEdit``), sharing structure with it; this Text is unchanged.
+        Raises ValueError as ``TextStorage.apply`` does.
         """
         ...

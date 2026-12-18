@@ -21,13 +21,14 @@ from kelpye.interfaces.runtime.events import (
     BufferChanged,
     BufferClosed,
     BufferCreated,
-    BufferDirectoryChanged,
+    BufferMoved,
     BufferSaved,
     FileChangedOnDisk,
 )
 from kelpye.interfaces.runtime.extension import ActivationRule, ChildRegistrar, Extension, Registrar, ScopeTarget
-from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
+from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from kelpye.interfaces.text.codec import Newline
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
@@ -306,15 +307,16 @@ def owned(api: UserApi | PluginApi, name: str = "b") -> tuple[ChildRegistrar, Bu
 
 
 @async_test
-async def test_set_directory_publishes_buffer_directory_changed_at_the_new_path(tmp_path: Path) -> None:
+async def test_set_directory_publishes_buffer_moved_at_the_new_path(tmp_path: Path) -> None:
     async with core() as (api, _):
         owner, b = owned(api)
         old, new = b.directory, Location(LOCAL, PurePosixPath(str(tmp_path)))
         with owner.acting():
             api.buffers.set_directory(b, new)
         await api.commands.run(register(api, lambda: None, "t-noop"))
-        [rec] = [r for r in logged(api, BufferDirectoryChanged) if r.event.buffer == b.id]
-        assert (rec.event.directory, rec.event.previous) == (new, old)
+        [rec] = [r for r in logged(api, BufferMoved) if r.event.buffer == b.id]
+        assert (rec.event.directory, rec.event.previous_directory) == (new, old)
+        assert rec.event.location is None and rec.event.previous_location is None
         assert rec.event.scope == b.scope and directory(LOCAL, str(tmp_path)) in rec.event.scope
 
 
@@ -327,7 +329,7 @@ async def test_set_directory_to_the_current_directory_does_nothing() -> None:
             api.buffers.set_directory(b, b.directory)
         await api.commands.run(register(api, lambda: None, "t-noop"))
         assert b.scope == scope
-        assert not [r for r in logged(api, BufferDirectoryChanged) if r.event.buffer == b.id]
+        assert not [r for r in logged(api, BufferMoved) if r.event.buffer == b.id]
 
 
 @async_test
@@ -384,7 +386,7 @@ async def test_set_directory_reruns_rules_and_rebuilds_extensions_whose_config_c
 
 
 @async_test
-async def test_save_to_another_directory_publishes_buffer_directory_changed(tmp_path: Path) -> None:
+async def test_save_to_another_directory_publishes_buffer_moved(tmp_path: Path) -> None:
     (tmp_path / "t-sub").mkdir()
     loc = file(tmp_path, "a.txt", "x")
     to = Location(LOCAL, PurePosixPath(str(tmp_path / "t-sub" / "a.txt")))
@@ -393,8 +395,9 @@ async def test_save_to_another_directory_publishes_buffer_directory_changed(tmp_
         await api.buffers.save(b, to=to)
         assert b.directory == Location(LOCAL, PurePosixPath(str(tmp_path / "t-sub")))
         await api.commands.run(register(api, lambda: None, "t-noop"))
-        [rec] = [r for r in logged(api, BufferDirectoryChanged) if r.event.buffer == b.id]
-        assert (rec.event.directory, rec.event.previous) == (b.directory, loc.parent)
+        [rec] = [r for r in logged(api, BufferMoved) if r.event.buffer == b.id]
+        assert (rec.event.directory, rec.event.previous_directory) == (b.directory, loc.parent)
+        assert (rec.event.location, rec.event.previous_location) == (to, loc)
         assert rec.event.scope == b.scope
 
 
@@ -558,6 +561,133 @@ async def test_save_to_a_location_open_in_another_buffer_raises(tmp_path: Path) 
         with pytest.raises(ValueError):
             await api.buffers.save(b, to=taken)
         assert path_of(taken).read_text(encoding="utf-8") == "t"
+
+
+@async_test
+async def test_save_to_publishes_moved_before_saved(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "x")
+    to = Location(LOCAL, PurePosixPath(str(tmp_path / "b.txt")))
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        await api.buffers.save(b, to=to)
+        await api.commands.run(register(api, lambda: None, "t-noop"))
+        events = [r.event for r in api.events.recent(limit=10**6)
+                  if isinstance(r.event, (BufferMoved, BufferSaved)) and r.event.buffer == b.id]
+        assert [type(e) for e in events] == [BufferMoved, BufferSaved]
+        moved = events[0]
+        assert isinstance(moved, BufferMoved)
+        assert (moved.location, moved.previous_location) == (to, loc)
+        assert moved.directory == moved.previous_directory == loc.parent
+
+
+# --- relocate -------------------------------------------------------------------
+
+
+PYTHON = BufferType("python", "Python", parent=TEXT)
+
+
+class _Types(Plugin):
+    name: ClassVar[str] = "t-types"
+
+    def activate(self, api: PluginApi) -> None:
+        api.register_buffer_type(PYTHON)
+
+
+def with_python(api: UserApi) -> None:
+    api.enable(_Types)
+    api.buffer_type_files(PYTHON, "*.py")
+    with_marker(api)
+
+
+@async_test
+async def test_relocate_writes_nothing_keeps_undo_and_modified(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "one\n")
+    to = Location(LOCAL, PurePosixPath(str(tmp_path / "b.txt")))
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        edit(b, ORIGIN, "zero\n")
+        await api.buffers.relocate(b, to)
+        assert b.location == to
+        assert api.buffers.find(to) is b and api.buffers.find(loc) is None
+        assert not path_of(to).exists()
+        assert path_of(loc).read_text(encoding="utf-8") == "one\n"
+        assert b.modified
+        assert b.undo() and text(b) == "one\n"
+
+
+@async_test
+async def test_relocate_restats_destination(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "x")
+    present = file(tmp_path, "present.txt", "longer text")
+    absent = Location(LOCAL, PurePosixPath(str(tmp_path / "absent.txt")))
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        await api.buffers.relocate(b, present)
+        assert b.disk_stat is not None and b.disk_stat.size == len("longer text")
+        await api.buffers.relocate(b, absent)
+        assert b.disk_stat is None
+
+
+@async_test
+async def test_relocate_rechooses_type_and_rules(tmp_path: Path) -> None:
+    root = workspace(tmp_path)
+    loc = file(tmp_path, "a.txt", "x = 1\n")
+    to = Location(LOCAL, PurePosixPath(str(root / "sub" / "a.py")))
+    async with core(with_python) as (api, _):
+        b = await api.buffers.open(loc)
+        assert b.type == TEXT and Marker.attached == []
+        await api.buffers.relocate(b, to)
+        assert b.type == PYTHON
+        assert Marker.attached == [b.name]
+        assert b.directory == to.parent
+        assert b.workspace is not None and path_of(b.workspace.root) == root
+
+
+@async_test
+async def test_relocate_refusals(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", "a")
+    taken = file(tmp_path, "taken.txt", "t")
+    async with core() as (api, _):
+        b = await api.buffers.open(loc)
+        await api.buffers.open(taken)
+        scratch = api.buffers.create("scratch")
+        for buffer, to in [
+            (scratch, Location(LOCAL, PurePosixPath(str(tmp_path / "s.txt")))),
+            (b, Location(HostId("t-other"), PurePosixPath(str(tmp_path / "b.txt")))),
+            (b, taken),
+        ]:
+            with pytest.raises(ValueError):
+                await api.buffers.relocate(buffer, to)
+        assert b.location == loc and scratch.location is None
+
+
+@async_test
+async def test_buffer_moved_from_relocate_save_to_and_set_directory(tmp_path: Path) -> None:
+    """Every way a Buffer moves publishes BufferMoved with both Locations and
+    both directories, at the new Scope path."""
+    (tmp_path / "sub").mkdir()
+    a = file(tmp_path, "a.txt", "x")
+    b_loc = Location(LOCAL, PurePosixPath(str(tmp_path / "b.txt")))
+    c_loc = Location(LOCAL, PurePosixPath(str(tmp_path / "sub" / "c.txt")))
+    sub = Location(LOCAL, PurePosixPath(str(tmp_path / "sub")))
+    async with core() as (api, _):
+        b = await api.buffers.open(a)
+        await api.buffers.save(b, to=b_loc)
+        await api.buffers.relocate(b, c_loc)
+        owner, free = owned(api)
+        home = free.directory
+        with owner.acting():
+            api.buffers.set_directory(free, sub)
+        await api.commands.run(register(api, lambda: None, "t-noop"))
+        moved = [(r.event.buffer, r.event.location, r.event.previous_location,
+                  r.event.directory, r.event.previous_directory) for r in logged(api, BufferMoved)]
+        assert moved == [
+            (b.id, b_loc, a, a.parent, a.parent),
+            (b.id, c_loc, b_loc, sub, a.parent),
+            (free.id, None, None, sub, home),
+        ]
+        assert all(r.event.scope == api.buffers.get(r.event.buffer).scope  # type: ignore[union-attr]
+                   for r in logged(api, BufferMoved))
 
 
 # --- save transforms ------------------------------------------------------------

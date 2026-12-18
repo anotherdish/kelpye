@@ -55,6 +55,6 @@ class Services:
             raise ServiceUnavailable(interface)
         return found.impl
 
-    def provider(self, interface: type, path: ScopePath) -> Provenance | None:
+    def provenance(self, interface: type, path: ScopePath) -> Provenance | None:
         found = self._find(interface, path)
         return Provenance(found.owner.name, found.scope) if found is not None else None

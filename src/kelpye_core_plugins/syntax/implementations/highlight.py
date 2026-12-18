@@ -14,6 +14,7 @@ from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, LoadEnde
 from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
 from kelpye.interfaces.ui.decoration import Span
+from kelpye.interfaces.ui.notification import Level
 from kelpye_core_plugins.syntax.interfaces import (
     ENABLED,
     GRAMMAR_NAME,
@@ -142,7 +143,7 @@ class SyntaxHighlighting(Highlighting):
             try:
                 user = user_part(config, grammar)
             except ValueError as e:
-                self._api.warn(f"your {grammar} highlight query isn't used: {e}")
+                self._api.notifications.notify(f"your {grammar} highlight query isn't used: {e}", Level.WARNING)
                 user = None
             if user is not None:
                 parts.append(user)
@@ -175,9 +176,9 @@ class SyntaxHighlighting(Highlighting):
                     part = used.pop(i)
                     d = DroppedPart(part, e.kind, e.row - starts[i], e.column, e.reason)
                     dropped.append(d)
-                    self._api.warn(f"a {grammar} highlight query part ({part.origin}"
-                                   f"{f' {part.owner}' if part.owner else ''}) is left out: "
-                                   f"{d.kind} at {d.row + 1}:{d.column + 1}: {d.reason}")
+                    self._api.notifications.notify(f"a {grammar} highlight query part ({part.origin}"
+                                                   f"{f' {part.owner}' if part.owner else ''}) is left out: "
+                                                   f"{d.kind} at {d.row + 1}:{d.column + 1}: {d.reason}", Level.WARNING)
                     continue
                 self._grammars.note_loaded(grammar)
                 q = _Query("ok", ComposedQuery(grammar, tuple(used)), native, starts)

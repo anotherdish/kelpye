@@ -27,6 +27,7 @@ from kelpye_core_plugins.bufferline.interfaces import (
 )
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye_core_plugins.editing import EditingPlugin
+from kelpye.interfaces.ui.notification import Level
 
 
 class BufferlinePlugin(Plugin):
@@ -86,9 +87,7 @@ class BufferlinePlugin(Plugin):
         at.keymap.bind(*(KeyBind(keys, name) for keys, name in BAR_KEYS.items()))
 
         def report(text: str) -> None:
-            client = api.active_client()
-            if client is not None:
-                client.message(text)
+            api.notifications.notify(text, Level.WARNING)
 
         bars = Bars(api, Strip(api, report))
         at.view_decorator(bars.decorate)

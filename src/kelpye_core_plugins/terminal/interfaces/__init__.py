@@ -33,7 +33,7 @@ first, then report prompts, commands, exit codes and the working directory
 Directory: the Buffer's ``directory`` starts as the directory the shell
 started in and follows the directory the program reports (OSC 7, through
 ``Buffers.set_directory``, on the same Host only), for the title, search
-roots and ``BufferDirectoryChanged``. What the program reports is
+roots and ``BufferMoved``. What the program reports is
 untrusted, so the Plugin's Settings (``SETTINGS``: ``shell``, ``env``,
 clipboard policy ...) read at ``"directory"`` are resolved once, at the
 directory the shell started in (``at=Location``), and are not read again

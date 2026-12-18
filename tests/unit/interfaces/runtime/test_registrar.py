@@ -251,7 +251,7 @@ async def test_service_closest_provider_wins() -> None:
         assert api.service(KEY) is everywhere
         assert api.service(KEY, b) is here
         assert api.at(b).service(KEY) is everywhere  # None is GLOBAL, whatever the Registrar's Scope
-        assert api.at(b).provider(KEY) == api.provider(KEY, None)
+        assert api.at(b).provenance(KEY) == api.provenance(KEY, None)
 
 
 @async_test
@@ -271,16 +271,16 @@ async def test_service_unavailable() -> None:
     async with core(attach=False) as (api, _):
         with pytest.raises(ServiceUnavailable):
             api.service(KEY)
-        assert api.provider(KEY) is None
+        assert api.provenance(KEY) is None
 
 
 @async_test
-async def test_provider_reports_provenance() -> None:
+async def test_provenance_reports_who_provides() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
         api.provide(KEY, Hello("x"))
-        assert api.provider(KEY) == Provenance("user", GLOBAL)
-        assert api.provider(KEY, b) == Provenance("user", GLOBAL)
+        assert api.provenance(KEY) == Provenance("user", GLOBAL)
+        assert api.provenance(KEY, b) == Provenance("user", GLOBAL)
 
 
 class Concrete:
@@ -347,7 +347,7 @@ async def test_any_plugin_may_provide_a_shared_interface() -> None:
     async with core(lambda api: api.enable(p), attach=False) as (api, _):
         api.provide(Greeter, Hello("user"))
         assert api.service(Greeter).greet() == "user"
-        assert api.provider(Greeter) == Provenance("user", GLOBAL)
+        assert api.provenance(Greeter) == Provenance("user", GLOBAL)
 
 
 @pytest.mark.security

@@ -11,6 +11,7 @@ from typing import Protocol
 
 from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.embed import EmbedId
+from kelpye.interfaces.ui.notification import NotificationId
 from kelpye.interfaces.ui.style import Face, StyledRun
 from kelpye.interfaces.ui.view import View
 
@@ -84,7 +85,21 @@ class EmbedBlock:
     cols: int | None = None
 
 
-type Decoration = Span | VirtualText | GutterMark | EmbedBlock
+@dataclass(frozen=True, slots=True)
+class OriginLabel:
+    """A notification's ``origin`` (``ui/notification.py``), drawn by the
+    core at ``at`` like INLINE VirtualText, in the ``owner-label`` face no
+    Plugin can draw with. The Plugin chooses where; only the core chooses
+    the text, so a notification's own text can never pass for its origin.
+    Draws nothing once the notification has left the history. Dropped when
+    a deletion spans ``at``.
+    """
+
+    at: Position
+    notification: NotificationId
+
+
+type Decoration = Span | VirtualText | GutterMark | EmbedBlock | OriginLabel
 
 type ViewDecorator = Callable[[View, int, int], Iterable[Decoration]]
 """``fn(view, first_line, last_line)`` returns Decorations for the visible

@@ -182,7 +182,7 @@ The `reload-config` Command bringing the running Configuration back in line with
 _Avoid_: hot reload, restart, refresh
 
 **Init Report**:
-The `*init*` Buffer, written at startup and after each Reload: what loaded, which files changed, who asked, any error, Plugins' warnings (`api.warn`), leftover objects from the previous load and what still needs a restart. It pops up in a Floating View after each Reload and when startup fails.
+The `*init*` Buffer, written at startup and after each Reload: what loaded, which files changed, who asked, any error, WARNING and ERROR notifications raised during the load, leftover objects from the previous load and what still needs a restart. It pops up in a Floating View after each Reload and when startup fails.
 _Avoid_: init errors, reload log
 
 **Extension**:
@@ -190,8 +190,20 @@ An instance of a class provided by a plugin, attached to one Scope. While attach
 _Avoid_: major mode, minor mode, feature
 
 **Service**:
-An object that a Plugin or Extension provides at a Scope for other Plugins to call, found by its interface (an abstract class it implements) through the Scope chain.
+An object that a Plugin or Extension provides at a Scope for other Plugins to call, found by its interface (an abstract class it implements) through the Scope chain. The one closest provider answers; when many should, use Providers.
 _Avoid_: export, token, hook, API, service key
+
+**Provider**:
+A named source of Answers that an owner adds at a Scope, with one handler per Request type it answers. Every Provider along a Scope path is asked at once, ranked like Setting values; a closer Provider hides a farther one with the same name, and `providers.disabled` turns one off.
+_Avoid_: backend, contributor
+
+**Request**:
+A typed question asked of Providers, such as hover text at a Position. Its type has a name and says whether its Answers edit text or files; a Buffer Request belongs to one version of its Buffer.
+_Avoid_: query, method, message
+
+**Answer**:
+One Provider's reply to a Request, with that Provider and its rank. A Provider with nothing to say gives none. The asker decides what to do with the Answers: take the best, or show them all.
+_Avoid_: result, response
 
 **Owner Label**:
 A display name the core draws on everything a sub-owner shows, such as an Agent Session's Views, Embeds, messages and prompts, so it can't pass for the editor's own UI. Sub-owners inherit it. It is provenance, not a limit: a labelled owner can do whatever any other owner can.

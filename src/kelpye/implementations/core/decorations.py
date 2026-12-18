@@ -35,7 +35,15 @@ from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import ScopeRef
 from kelpye.interfaces.text.selection import map_position
 from kelpye.interfaces.text.text import Position, Range, TextEdit
-from kelpye.interfaces.ui.decoration import Decoration, EmbedBlock, GutterMark, Span, ViewDecorator, VirtualText
+from kelpye.interfaces.ui.decoration import (
+    Decoration,
+    EmbedBlock,
+    GutterMark,
+    OriginLabel,
+    Span,
+    ViewDecorator,
+    VirtualText,
+)
 from kelpye.interfaces.ui.embed import Browser, Terminal
 
 if TYPE_CHECKING:
@@ -46,7 +54,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("kelpye.decorations")
 
-_DECORATIONS = (Span, VirtualText, GutterMark, EmbedBlock)
+_DECORATIONS = (Span, VirtualText, GutterMark, EmbedBlock, OriginLabel)
 _order = count()
 
 type Batch = Sequence[TextEdit]
@@ -87,6 +95,11 @@ def map_decoration(d: Decoration, batch: Batch) -> Decoration | None:
             return None
         at = map_position(d.at, batch)
         return d if at == d.at else VirtualText(at, d.runs, d.placement)
+    if isinstance(d, OriginLabel):
+        if any(e.range.start < d.at < e.range.end for e in batch):
+            return None
+        at = map_position(d.at, batch)
+        return d if at == d.at else OriginLabel(at, d.notification)
     line = _line_of(d.line, batch)
     if line is None:
         return None
@@ -109,7 +122,7 @@ def _map_all(decorations: Iterable[Decoration], batch: Batch) -> list[Decoration
 def start_of(d: Decoration) -> Position:
     if isinstance(d, Span):
         return d.range.start
-    if isinstance(d, VirtualText):
+    if isinstance(d, (VirtualText, OriginLabel)):
         return d.at
     return Position(d.line, 0)
 
@@ -118,7 +131,7 @@ def lines_of(d: Decoration) -> tuple[int, int]:
     """First and last line ``d`` touches."""
     if isinstance(d, Span):
         return d.range.start.line, d.range.end.line
-    if isinstance(d, VirtualText):
+    if isinstance(d, (VirtualText, OriginLabel)):
         return d.at.line, d.at.line
     return d.line, d.line
 
@@ -126,7 +139,7 @@ def lines_of(d: Decoration) -> tuple[int, int]:
 def _intersects(d: Decoration, r: Range) -> bool:
     if isinstance(d, Span):
         return d.range.start <= r.end and r.start <= d.range.end
-    if isinstance(d, VirtualText):
+    if isinstance(d, (VirtualText, OriginLabel)):
         return r.start <= d.at <= r.end
     return r.start.line <= d.line <= r.end.line
 

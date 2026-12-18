@@ -18,6 +18,7 @@ from kelpye.interfaces.ui.view import (
     Anchor,
     AtCenter,
     AtCorner,
+    AtPosition,
     Container,
     Extent,
     Direction,
@@ -278,6 +279,8 @@ class LayoutImpl:
         return view
 
     def _check_anchor(self, anchor: Anchor) -> None:
+        if isinstance(anchor, AtPosition):
+            raise NotImplementedError
         if not isinstance(anchor, (AtCorner, AtCenter)):
             raise TypeError(f"not an Anchor: {anchor!r}")
         target = anchor.view

@@ -13,6 +13,7 @@ from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.view import (
     AtCenter,
     AtCorner,
+    AtPosition,
     Cells,
     Container,
     Corner,
@@ -20,6 +21,7 @@ from kelpye.interfaces.ui.view import (
     Leaf,
     Mode,
     Share,
+    Side,
     ViewId,
 )
 from kelpye.interfaces.ui.client import Rect
@@ -1122,3 +1124,83 @@ async def test_view_zoomed_and_the_default_mode_line():
         assert v.zoomed and not f.zoomed and "[Z]" in await mode_line()
         layout.unzoom(v)
         assert not v.zoomed and "[Z]" not in await mode_line()
+
+
+# --- AtPosition ------------------------------------------------------------------------
+
+
+async def cell(d, v, pos: Position) -> tuple[int, int]:
+    """The window Cell of ``pos`` in ``v`` (no tabs or wide characters)."""
+    await d.press("C-c z")  # any input, to wait for a Frame
+    vf = d.view_frame(v.id)
+    assert vf is not None
+    return vf.text.top + pos.line - v.top_line, vf.text.left + vf.gutter_width + pos.col
+
+
+def lines(n: int) -> str:
+    return "".join(f"line {i}\n" for i in range(n))
+
+
+@async_test
+async def test_at_position_below_flips_above():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        v.show(api.buffers.create("t", text=lines(100)))
+        near_top, near_bottom = Position(1, 2), Position(v.top_line + 20, 2)
+        f = layout.float(api.buffers.create("f", text="x"), AtPosition(v.id, near_top), width=10, height=3)
+        row, col = await cell(d, v, near_top)
+        assert await float_area(api, d, f) == Rect(row + 1, col, 10, 3)
+        layout.float(f.buffer, AtPosition(v.id, near_top, Side.ABOVE), width=10, height=3)
+        assert await float_area(api, d, f) == Rect(row + 1, col, 10, 3)  # no room above
+        layout.float(f.buffer, AtPosition(v.id, near_bottom), width=10, height=3)
+        row, col = await cell(d, v, near_bottom)
+        assert await float_area(api, d, f) == Rect(row - 3, col, 10, 3)  # no room below
+
+
+@async_test
+async def test_at_position_follows_edits():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        buf = api.buffers.create("t", text=lines(10))
+        v.show(buf)
+        f = layout.float(api.buffers.create("f", text="x"), AtPosition(v.id, Position(3, 4)), width=5, height=1)
+        edit(buf, Position(0, 0), "new\nlines\n")
+        edit(buf, Position(5, 0), "ab")
+        row, col = await cell(d, v, Position(5, 6))
+        assert await float_area(api, d, f) == Rect(row + 1, col, 5, 1)
+
+
+@async_test
+async def test_at_position_hidden_when_scrolled_out():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        v.show(api.buffers.create("t", text=lines(200)))
+        f = layout.float(api.buffers.create("f", text="x"), AtPosition(v.id, Position(1, 0)), width=5, height=1)
+        v.scroll_to(150)
+        await d.press("C-c z")  # any input, to wait for a Frame
+        assert d.frame is not None and f.id not in [vf.view for vf in d.frame.floats]
+        v.scroll_to(0)
+        assert await float_area(api, d, f) is not None
+
+
+@async_test
+async def test_at_position_closes_on_view_close_or_switch():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        v.show(api.buffers.create("t", text=lines(5)))
+        b = layout.split(v)
+        b.show(v.buffer)
+        layout.float(api.buffers.create("f"), AtPosition(b.id, Position(1, 0)), width=5, height=1)
+        layout.close(b)
+        assert list(layout.floats()) == []
+        layout.float(api.buffers.create("g"), AtPosition(v.id, Position(1, 0)), width=5, height=1)
+        v.show(api.buffers.create("other"))
+        assert list(layout.floats()) == []
+
+
+@async_test
+async def test_at_position_unknown_view_raises():
+    async with core() as (api, _):
+        with pytest.raises(ValueError):
+            client(api).layout.float(api.buffers.create("f"), AtPosition(ViewId("nope"), Position(0, 0)),
+                                     width=5, height=1)

@@ -23,6 +23,7 @@ from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import Direction, View
 from kelpye_core_plugins.repl.implementations.console import Console, end_of
 from kelpye_core_plugins.repl.implementations.render import plain
+from kelpye.interfaces.ui.notification import Ack, Level
 
 
 def summary(ev: Evaluation) -> str:
@@ -45,7 +46,8 @@ def register(api: PluginApi, console: Console) -> None:
         ev = await api.python.evaluate(code, view=target(ctx), console=True)
         text = summary(ev)
         if ctx.has_client:
-            ctx.message(text)
+            failed = any(isinstance(out, Failure) for out in ev.outputs)
+            ctx.notify(text, Level.ERROR if failed else Level.INFO, ack=Ack.TRANSIENT)
         return text
 
     @command(EVAL_REGION, label="eval region")
@@ -103,7 +105,7 @@ def register(api: PluginApi, console: Console) -> None:
         waiting = console.unfinished()
         running = [e for e in waiting if e.status == "running"] or waiting
         if not running or running[0].number is None or not api.python.cancel(running[0].number):
-            ctx.message("No Evaluation is running")
+            ctx.notify("No Evaluation is running")
 
     @command(CONSOLE_HISTORY, label="recall input")
     def console_history(ctx: CommandContext, delta: int) -> None:
@@ -123,7 +125,7 @@ def register(api: PluginApi, console: Console) -> None:
         code, at = console.input_text(), console.cursor(ctx.view)
         found = await api.python.complete(code, at)
         if not found.matches:
-            ctx.message("No completions")
+            ctx.notify("No completions")
             return
         cands = [Candidate(m.text, m.text, m.kind) for m in found.matches]
         picked = await ctx.prompt.pick("Complete: ", cands)

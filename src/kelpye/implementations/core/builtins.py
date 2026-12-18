@@ -37,6 +37,8 @@ A Plugin can shadow any of them by name, as with any Command.
 - ``set-view-chrome``: sets ``ui/chrome.py``'s ``AGENT_SETTINGS`` at this
   View's own Scope, as the Agent Session running it (only at a View it is
   a sub-owner of: the agent exception) or else as the ``user`` Owner.
+- the notification Commands (``core_defaults``, ``ui/notification.py``):
+  each acts as the run's source, the ``user`` Owner for a run from code.
 - ``agent-stop`` and ``show-agent-log``: end an Agent Session and show its
   Agent Log (runtime/agent.py). Each takes the session's label, and asks
   which one only when there is more than one to choose from.
@@ -52,7 +54,7 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.agent_permissions import approval
 from kelpye.implementations.core.geometry import owners_of
-from kelpye.implementations.core.owners import actor, session_of
+from kelpye.implementations.core.owners import Owner, actor, session_of
 from kelpye.implementations.core.settings import validate
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.core_defaults import (
@@ -62,10 +64,17 @@ from kelpye.interfaces.core_defaults import (
     CLOSE_INIT_REPORT,
     CLOSE_WINDOW,
     DESCRIBE_PLUGINS,
+    DESCRIBE_PROVIDERS,
     EXIT_KELPYE,
     RELOAD_CONFIG,
     SET_BUFFER_TYPE,
     SHOW_BUFFER,
+    ACKNOWLEDGE_ALL_NOTIFICATIONS,
+    ACKNOWLEDGE_NOTIFICATION,
+    LIST_NOTIFICATIONS,
+    OPEN_NOTIFICATION,
+    RAISE_NOTIFICATION,
+    SHOW_NOTIFICATIONS,
 )
 from kelpye.interfaces.config.scope import GLOBAL, ScopeKind, ScopeRef
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied, Policy
@@ -75,7 +84,9 @@ from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.agent import LOG_COMMAND, STOP_COMMAND
 from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.events import CommandInvoked
 from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.ui.notification import Ack, Level, Notification, NotificationId
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import PLACEMENTS
 from kelpye.interfaces.ui.visit import VISIT_ABORT, VISIT_DONE, VISIT_FILES
@@ -84,6 +95,7 @@ if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
 
 PLUGINS_BUFFER = "*plugins*"
+NOTIFICATIONS_BUFFER = "*notifications*"
 AUTO_TYPE = "auto"
 
 _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
@@ -143,7 +155,7 @@ def register(core: Core) -> None:
             shown = layout.place(opened[0], placement, beside=ctx.view)
             created = shown.id if shown not in before else None
         if errors:
-            ctx.message("; ".join(errors))
+            ctx.notify("; ".join(errors), Level.ERROR)
         return {"buffers": [b.id for b in opened], "view": created}
 
     @command(VISIT_DONE)
@@ -161,6 +173,11 @@ def register(core: Core) -> None:
         buffer = _waited(core, ctx)
         core.visits.finish(buffer, False)
         core.buffers.close(buffer)
+
+    @command(DESCRIBE_PROVIDERS)
+    def describe_providers(ctx: CommandContext, request: str) -> str:
+        """Show the Providers of the Request type ``request`` here: rank, owner, Scope, and why any is excluded."""
+        raise NotImplementedError
 
     @command(DESCRIBE_PLUGINS)
     def describe_plugins(ctx: CommandContext) -> str:
@@ -330,9 +347,106 @@ def register(core: Core) -> None:
         label = await _choose(ctx, "Agent Log: ", list(logs), session)
         ctx.view.show(logs[label].show())
 
-    for fn in (close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, reload_config,
-               close_init_report, set_buffer_type, show_buffer, set_view_chrome, agent_stop, show_agent_log):
+    def _actor() -> Owner:
+        """The run's source; the ``user`` Owner for a run from code with no actor."""
+        who = actor()
+        return who if who is not None and who is not core.owner else core.user
+
+    def _newest(who: Owner) -> Notification:
+        notifications = core.notifications
+        for n in reversed(notifications.history(live=True)):
+            if notifications.may_acknowledge(who, n):
+                return n
+        raise ValueError("no live notification to acknowledge")
+
+    def _read_only(ctx: CommandContext, name: str, text: str) -> Buffer:
+        existing = core.buffers.named(name)
+        if existing is not None:
+            core.buffers.close(existing)
+        buffer = core.buffers.create_unowned(name, text=text, read_only=True)
+        ctx.layout.show_buffer(buffer, view=ctx.view)
+        return buffer
+
+    @command(RAISE_NOTIFICATION)
+    def raise_notification(body: str, level: str = Level.INFO.value, title: str | None = None,
+                           key: str | None = None, ack: str | None = None) -> int:
+        """Raise a notification as the running actor: ``level`` is info,
+        success, warning or error; ``ack`` is transient, timed or manual, or
+        None to pick by level. Returns its id."""
+        n = core.notifications.notify(_actor(), body, Level(level), title=title, key=key,
+                                      ack=Ack(ack) if ack is not None else None)
+        return n.id
+
+    @command(LIST_NOTIFICATIONS)
+    def list_notifications(live: bool = True) -> list[dict[str, Any]]:
+        """Notifications oldest first, only live ones unless ``live`` is
+        false, each with who raised it (source, label) and the Event it was
+        raised for (cause)."""
+        return [_row(n) for n in core.notifications.history(live=live)]
+
+    @command(OPEN_NOTIFICATION)
+    def open_notification(ctx: CommandContext, id: int | None = None) -> int:
+        """Show a notification's full text in a read-only Buffer and
+        acknowledge it; without ``id``, the newest live one this actor may
+        acknowledge. Returns its id."""
+        who = _actor()
+        n = core.notifications.get(NotificationId(id)) if id is not None else _newest(who)
+        if n is None:
+            raise ValueError(f"no notification {id}")
+        _read_only(ctx, f"*notification {n.id}*", _describe(core, n) + "\n\n" + n.text)
+        core.notifications.acknowledge(who, n.id)
+        return n.id
+
+    @command(ACKNOWLEDGE_NOTIFICATION)
+    def acknowledge_notification(id: int | None = None) -> int:
+        """Acknowledge a live notification; without ``id``, the newest live
+        one this actor may acknowledge. Returns its id."""
+        who = _actor()
+        target = NotificationId(id) if id is not None else _newest(who).id
+        core.notifications.acknowledge(who, target)
+        return target
+
+    @command(ACKNOWLEDGE_ALL_NOTIFICATIONS)
+    def acknowledge_all_notifications() -> int:
+        """Acknowledge every live notification this actor may acknowledge. Returns how many."""
+        who = _actor()
+        notifications = core.notifications
+        mine = [n for n in notifications.history(live=True) if notifications.may_acknowledge(who, n)]
+        return sum(notifications.acknowledge(who, n.id) for n in mine)
+
+    @command(SHOW_NOTIFICATIONS)
+    def show_notifications(ctx: CommandContext) -> None:
+        """Show every kept notification, oldest first, with who raised it and why."""
+        entries = [_describe(core, n) + "\n" + "\n".join(f"  {line}" for line in n.text.splitlines())
+                   for n in core.notifications.history()]
+        _read_only(ctx, NOTIFICATIONS_BUFFER, "\n\n".join(entries) if entries else "No notifications")
+
+    for fn in (close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, describe_providers,
+               reload_config, close_init_report, set_buffer_type, show_buffer, set_view_chrome, agent_stop, show_agent_log,
+               raise_notification, list_notifications, open_notification, acknowledge_notification,
+               acknowledge_all_notifications, show_notifications):
         core.commands.register(fn, core.owner)
+
+
+def _row(n: Notification) -> dict[str, Any]:
+    return {"id": n.id, "level": n.level.value, "text": n.text, "title": n.title, "source": n.source,
+            "label": n.label, "origin": n.origin, "ack": n.ack.value,
+            "acknowledged": n.acknowledged.value if n.acknowledged is not None else None, "cause": n.cause}
+
+
+def _describe(core: Core, n: Notification) -> str:
+    """One header line: id, level, title, who raised it, why, and whether it is live."""
+    title = f" {n.title}" if n.title is not None else ""
+    label = f" [{n.label}]" if n.label is not None else ""
+    cause = ""
+    if n.cause is not None:
+        record = core.bus.get(n.cause)
+        event = record.event if record is not None else None
+        what = (f"{type(event).__name__} {event.command}" if isinstance(event, CommandInvoked)
+                else type(event).__name__ if event is not None else "event")
+        cause = f", for {what} #{n.cause}"
+    state = f"acknowledged ({n.acknowledged.value})" if n.acknowledged is not None else "live"
+    return f"#{n.id} {n.level.value}{title} from {n.source}{label}{cause}; {state}"
 
 
 async def _choose(ctx: CommandContext, label: str, labels: list[str], given: str | None) -> str:
@@ -358,7 +472,7 @@ async def _exit(core: Core, ctx: CommandContext) -> None:
             else [Candidate("exit anyway", _DISCARD)]
         choice = await ctx.prompt.choose("; ".join(parts + others) + ": ", [*choices, Candidate("cancel", _CANCEL)])
         if choice not in (_SAVE, _DISCARD):
-            ctx.message("exit cancelled")
+            ctx.notify("exit cancelled")
             return
         if choice == _SAVE:
             for b in modified:

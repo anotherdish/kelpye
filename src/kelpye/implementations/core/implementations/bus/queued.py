@@ -165,6 +165,10 @@ class QueuedEventBus:
             return current[1]
         return self._depths.get(cause, self.max_depth)  # forgotten: at the limit, so a loop can't restart
 
+    def current_cause(self) -> EventId | None:
+        current = self._cause.get()
+        return current[0] if current is not None else None
+
     def handling(self, id: EventId) -> AbstractContextManager[None]:
         return self._handling(id, self._depth_of(id))
 

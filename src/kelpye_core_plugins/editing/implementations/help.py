@@ -158,7 +158,7 @@ def register(api: PluginApi) -> None:
                                        answerer=api.agent_permissions.answerer())
 
     async def read_key_sequence(ctx: CommandContext, label: str) -> str:
-        ctx.message(label)
+        ctx.notify(label)
         keys: KeySequence = ()
         kb = ctx.keyboard
         while True:
@@ -195,7 +195,7 @@ def register(api: PluginApi) -> None:
             line = f"{keys} is undefined here"
         else:
             line = f"{keys} runs {describe_bound(bound)}"
-        ctx.message(line)
+        ctx.notify(line)
         found = api.keys.bindings(seq, ctx.view, ctx.view.key_state)
         if len(found) < 2:
             return line

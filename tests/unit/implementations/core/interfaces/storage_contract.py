@@ -7,43 +7,12 @@ from abc import abstractmethod
 
 import pytest
 from hypothesis import given
-from hypothesis import strategies as st
 
 from kelpye.implementations.core.interfaces.storage import TextStorage
-from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
-from tests.unit.interfaces.text.text_contract import CONTRACT, TextContract
+from kelpye.interfaces.text.text import Position, Text, TextEdit
+from tests.unit.interfaces.text.text_contract import CONTRACT, E, TextContract, apply_flat, batches, to_batch
 
 P = Position
-
-
-def E(sl: int, sc: int, el: int, ec: int, text: str) -> TextEdit:
-    return TextEdit(Range(P(sl, sc), P(el, ec)), text)
-
-
-# A test-owned oracle: positions and batches by flat offset on a str.
-def pos_of(s: str, offset: int) -> Position:
-    before = s[:offset]
-    return P(before.count("\n"), offset - (before.rfind("\n") + 1))
-
-
-def apply_flat(s: str, edits: list[tuple[int, int, str]]) -> str:
-    out, at = [], 0
-    for start, end, text in sorted(edits, key=lambda e: e[0]):  # stable: same start keeps list order
-        out += [s[at:start], text]
-        at = end
-    return "".join(out) + s[at:]
-
-
-@st.composite
-def batches(draw: st.DrawFn) -> tuple[str, list[tuple[int, int, str]]]:
-    s = draw(st.text(st.sampled_from("ab\n\r"), max_size=16))
-    cuts = sorted(draw(st.lists(st.integers(0, len(s)), max_size=8)))
-    edits = [(a, b, draw(st.text(st.sampled_from("xy\n"), max_size=3))) for a, b in zip(cuts[::2], cuts[1::2])]
-    return s, draw(st.permutations(edits)) if all(a != b for a, b, _ in edits) else edits
-
-
-def to_batch(s: str, edits: list[tuple[int, int, str]]) -> tuple[TextEdit, ...]:
-    return tuple(TextEdit(Range(pos_of(s, a), pos_of(s, b)), t) for a, b, t in edits)
 
 
 class TextStorageContract(TextContract):

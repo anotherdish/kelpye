@@ -25,6 +25,7 @@ from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.prompt import PromptCancelled
 from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.notification import Ack, Level
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
@@ -44,7 +45,8 @@ async def find(ev: EvilState, ctx: CommandContext | None, view: View, pattern: s
     if result.range is None:
         raise CannotMove(f"pattern not found: {pattern}")
     if result.wrapped and ctx is not None:
-        ctx.message("search hit TOP, continuing at BOTTOM" if backward else "search hit BOTTOM, continuing at TOP")
+        ctx.notify("search hit TOP, continuing at BOTTOM" if backward else "search hit BOTTOM, continuing at TOP",
+                   Level.WARNING, ack=Ack.TRANSIENT)
     return result.range.start
 
 

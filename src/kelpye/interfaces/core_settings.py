@@ -16,6 +16,8 @@ from kelpye.interfaces.ui.keymap import KeyState, parse_keys
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.provider import DisabledProvider
+from kelpye.interfaces.runtime.trace import LABEL
 from kelpye.interfaces.ui.view import PLACEMENTS, Placement, View
 
 type ModeLine = Callable[[View], tuple[StyledRun, ...]]
@@ -378,6 +380,56 @@ COMMANDS_DISABLED: Setting[frozenset[str]] = Setting(
     "adds Commands; api.values.remove re-enables one for everything below it in the stack. Config files only add, "
     "so a Workspace can't re-enable a Command.",
     read_at="view", validate=_command_names, merge=True,
+)
+def _provider_names(value: Any) -> tuple[str, ...]:
+    if isinstance(value, str) or not isinstance(value, (list, tuple)) or len(value) > 256:
+        raise ValueError("expected a list of at most 256 provider names")
+    for name in value:
+        if not isinstance(name, str) or not LABEL.fullmatch(name):
+            raise ValueError(f"bad provider name {name!r:.60}: expected {LABEL.pattern}")
+    return tuple(value)
+
+
+def _disabled_providers(value: Any) -> frozenset[DisabledProvider]:
+    if isinstance(value, str) or not isinstance(value, (list, tuple, set, frozenset)) or len(value) > 1024:
+        raise ValueError("expected a list of at most 1024 {name =, request =} tables")
+    out: set[DisabledProvider] = set()
+    for entry in value:
+        if isinstance(entry, DisabledProvider):
+            out.add(entry)
+            continue
+        if not isinstance(entry, Mapping) or not set(entry) <= {"name", "request"}:
+            raise ValueError(f"expected a {{name =, request =}} table, not {entry!r:.60}")
+        out.add(DisabledProvider(name=entry.get("name"), request=entry.get("request")))
+    return frozenset(out)
+
+
+def _provider_timeout(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 60:
+        raise ValueError("must be seconds above 0, at most 60")
+    return float(value)
+
+
+PROVIDERS_ORDER: Setting[tuple[str, ...]] = Setting(
+    "providers.order", tuple, (),
+    "Provider names asked first, in this order (runtime/provider.py); the rest keep their rank.",
+    read_at="buffer", validate=_provider_names,
+)
+PROVIDERS_DISABLED: Setting[frozenset[DisabledProvider]] = Setting(
+    "providers.disabled", frozenset, frozenset(),
+    "Providers never asked, as {name =, request =} tables; a missing key matches any. Merged like "
+    "commands.disabled, so a Workspace only adds.",
+    read_at="buffer", validate=_disabled_providers, merge=True,
+)
+PROVIDERS_TIMEOUT: Setting[float] = Setting(
+    "providers.timeout", float, 2.0,
+    "Seconds a Provider has to answer before it is cancelled and gives no Answer, above 0 and at most 60.",
+    read_at="buffer", validate=_provider_timeout,
+)
+PROVIDERS_LABELLED_EDITS: Setting[bool] = Setting(
+    "providers.labelled_edits", bool, False,
+    "Whether labelled owners' Providers (such as an agent's) are asked Requests whose answers edit.",
+    read_at="global", user_only=True,
 )
 INDENT_FUNCTION: Setting[IndentFunction | None] = Setting(
     "editing.indent_function", object, None, "Computes indentation for a line.", read_at="buffer",

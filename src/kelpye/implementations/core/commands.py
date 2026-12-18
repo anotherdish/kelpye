@@ -51,6 +51,7 @@ from kelpye.interfaces.ui.keymap import ArgValue, Bound, Key, KeySequence
 from kelpye.interfaces.ui.prompt import Candidate, PromptCancelled
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState
@@ -201,7 +202,7 @@ class CommandRegistry:
         exception, or is cancelled with it.
         """
         if name not in self._specs:
-            client.message(f"{name} is undefined")
+            client.notify(f"{name} is undefined", Level.ERROR, ack=Ack.TRANSIENT)
             _settle(outcome, error=KeyError(name))
             return False
         given = dict(binding.args) if binding is not None else {}
@@ -213,7 +214,7 @@ class CommandRegistry:
             _settle(outcome, cancelled=True)
             raise
         except Exception as e:  # noqa: BLE001 - reported to the user, not raised into the input loop
-            client.message(str(e) or type(e).__name__)
+            client.notify(str(e) or type(e).__name__, Level.ERROR, ack=Ack.TRANSIENT)
             _settle(outcome, error=e)
             return False
         finally:
@@ -476,8 +477,9 @@ class CommandContextImpl:
     def keyboard(self) -> Any:
         return self._need().context.keyboard
 
-    def message(self, text: Any) -> None:
-        self._need().context.message(text)
+    def notify(self, body: Body, level: Level = Level.INFO, *, title: str | None = None, key: str | None = None,
+               ack: Ack | None = None) -> Notification:
+        return self._need().context.notify(body, level, title=title, key=key, ack=ack)
 
     @property
     def dark(self) -> bool | None:

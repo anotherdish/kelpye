@@ -53,7 +53,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, NewType, Protocol
+from typing import TYPE_CHECKING, Any, Literal, NewType, Protocol
 
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.buffer_type import BufferType
@@ -67,6 +67,9 @@ from kelpye.interfaces.text.undo import Batch
 from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.view import ViewId
 from kelpye.interfaces.hosts.workspace import Workspace
+
+if TYPE_CHECKING:  # provider.py imports trace.py, which imports this module
+    from kelpye.interfaces.runtime.provider import ProviderRef
 
 EventId = NewType("EventId", int)
 """Increases with every publish within a process. Never reused."""
@@ -239,14 +242,17 @@ class BufferTypeChanged(BufferEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
-class BufferDirectoryChanged(BufferEvent):
-    """A Buffer's ``directory`` changed: ``Buffers.set_directory``, or
-    ``Buffers.save(to=)`` into another directory. ``scope`` is the new
-    path, so a Subscription at a DIRECTORY Scope it left doesn't get it.
+class BufferMoved(BufferEvent):
+    """A Buffer's ``location`` or ``directory`` changed: ``Buffers.relocate``,
+    ``Buffers.save(to=)`` (before its BufferSaved) or ``Buffers.set_directory``.
+    ``scope`` is the new path, so a Subscription at a DIRECTORY Scope it
+    left doesn't get it.
     """
 
+    location: Location | None
+    previous_location: Location | None
     directory: Location
-    previous: Location
+    previous_directory: Location
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -429,8 +435,8 @@ class LoadEnded(Event):
 
     Published once per load, before its Init Report is built. The core
     delivers it to sync callbacks first, and the load lasts until they
-    return, so what they report with ``PluginApi.warn`` is in that Init
-    Report. Use it for work that needs the whole Configuration, such as
+    return, so a WARNING or ERROR they raise (``Registrar.notifications``)
+    is in that Init Report. Use it for work that needs the whole Configuration, such as
     the ``theme`` Plugin applying ``theme.name`` to every declared face.
 
     ``scope`` is ``GLOBAL_PATH``. Its record's ``source`` is ``"core"``;
@@ -466,3 +472,13 @@ class ExtensionAttached(ExtensionEvent):
 @dataclass(frozen=True, kw_only=True)
 class ExtensionDetached(ExtensionEvent):
     pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProvidersChanged(Event):
+    """``provider`` was added or withdrawn. ``scope`` is its registration
+    Scope's path.
+    """
+
+    provider: ProviderRef
+    added: bool

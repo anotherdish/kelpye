@@ -9,7 +9,7 @@ finish or park on the user.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Coroutine, Sequence
+from collections.abc import Awaitable, Coroutine
 from collections.abc import Mapping
 from itertools import count
 from typing import TYPE_CHECKING, Any
@@ -36,7 +36,7 @@ from kelpye.interfaces.ui.client import (
 )
 from kelpye.interfaces.ui.embed import EmbedId
 from kelpye.interfaces.ui.keymap import ArgValue
-from kelpye.interfaces.ui.style import StyledRun
+from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
 from kelpye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
@@ -60,7 +60,6 @@ class ClientState:
         self.dark = hello.dark
         self.previous_command: str | None = None
         self.handled_seq = 0
-        self.message_runs: tuple[StyledRun, ...] = ()
         self.closed = False
         self.session: SessionImpl | None = None
         self.runs: list[asyncio.Task[Any]] = []  # commands started from input, newest last
@@ -79,13 +78,12 @@ class ClientState:
         self.prompt_buffer: BufferImpl = core.buffers.create_unowned("*prompt*", listed=False, silent=True,
                                                                          type=PROMPT)
 
-    # --- messages -------------------------------------------------------------------
+    # --- notifications ----------------------------------------------------------------
 
-    def message(self, runs: str | Sequence[StyledRun]) -> None:
-        if isinstance(runs, str):
-            runs = (StyledRun(runs),)
-        self.message_runs = tuple(runs)
-        self.core.invalidate()
+    def notify(self, body: Body, level: Level = Level.INFO, *, ack: Ack | None = None) -> None:
+        """A notification from the core itself to this Client, if it is still attached."""
+        if self.core.clients.get(self.id) is not None:
+            self.core.notifications.notify(self.core.owner, body, level, ack=ack, client=self.id)
 
     @property
     def secret_active(self) -> bool:
@@ -158,7 +156,7 @@ class ClientState:
             if not t.done():
                 t.cancel(KEYBOARD_QUIT)
                 return
-        self.message("Quit")
+        self.notify("Quit")
 
     # --- Views -------------------------------------------------------------------------
 
@@ -286,14 +284,11 @@ class ClientContextImpl:
     def keyboard(self) -> KeyboardImpl:
         return self._client.keyboard
 
-    def message(self, text: str | Sequence[StyledRun]) -> None:
-        runs = (StyledRun(text),) if isinstance(text, str) else tuple(text)
-        # A Plugin can't draw the owner label itself; the core adds it.
-        runs = tuple(StyledRun(r.text, tuple(f for f in r.faces if f != "owner-label")) for r in runs)
-        a = actor()
-        if a is not None and a.label is not None:
-            runs = (StyledRun(f"[{a.label}] ", ("owner-label",)), *runs)
-        self._client.message(runs)
+    def notify(self, body: Body, level: Level = Level.INFO, *, title: str | None = None, key: str | None = None,
+               ack: Ack | None = None) -> Notification:
+        core = self._client.core
+        return core.notifications.notify(actor() or core.user, body, level, title=title, key=key, ack=ack,
+                                         client=self._client.id)
 
     @property
     def dark(self) -> bool | None:
@@ -331,9 +326,6 @@ class ClientRegistry:
         listed = [b for b in self.core.buffers.all() if b is not report]
         first = listed[0] if listed else self.core.buffers.create_unowned(SCRATCH)
         client.layout.init(first, client.prompt_buffer)
-        notice, self.core.plugins.notice = self.core.plugins.notice, None
-        if notice is not None:
-            client.message(notice)
         self._clients.append(client)
         self._attached.append(client)
         self.core.plugins.attached(client)

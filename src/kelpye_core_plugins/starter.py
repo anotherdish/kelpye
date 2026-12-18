@@ -25,6 +25,7 @@ from kelpye_core_plugins import (
     FileSyncPlugin,
     FindAndPickPlugin,
     ImagePlugin,
+    NotifyPlugin,
     PrettyviewPlugin,
     ReplPlugin,
     SyntaxPlugin,
@@ -38,6 +39,7 @@ PLUGINS = (
     EditingPlugin,      # editing commands; q closes Plugin-owned Buffers (image, review, Console)
     EvilPlugin,         # vim's modal editing
     WhichKeyPlugin,     # the next keys, after a pause in a sequence
+    NotifyPlugin,       # notifications as toasts in a corner (SPC n)
     CompletionPlugin,   # a prompt's candidates under it
     AgentPlugin,        # Agent Tools for Agent Sessions (kelpye-core mcp)
     FindAndPickPlugin,  # pickers: files, grep, buffers, commands, ...

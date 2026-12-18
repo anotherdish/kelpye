@@ -4,8 +4,8 @@ each came from. This Plugin owns the grammar cache; highlighting with them
 is ``highlight.py``.
 
 A Grammar loaded in this process is never unloaded. After an install
-replaces the library of one already loaded, the Plugin warns
-(``PluginApi.warn``), ``syntax-install-grammars`` says so in its result and
+replaces the library of one already loaded, the Plugin raises a
+WARNING notification, ``syntax-install-grammars`` says so in its result and
 ``syntax-grammars`` lists it as needing a restart: the new library is used
 only after kelpye restarts.
 
@@ -16,7 +16,7 @@ changes that Setting. A store refuses a cache directory another user could
 write, or under one (``"cache"``, naming it and the ``chmod`` that fixes
 it; a group counts as another user unless it is the user's private group,
 and a sticky directory such as ``/tmp`` is allowed above the cache), when it
-is made (the Plugin then warns, ``PluginApi.warn``, and every Command fails
+is made (the Plugin then raises a WARNING notification, and every Command fails
 with that ``GrammarError`` until the Setting changes) and at each operation
 after. Loading a Grammar never downloads, and only a library matching the
 digest recorded when it was installed is ever loaded: while a directory
@@ -60,8 +60,8 @@ A local directory source installs as usual.
 An install runs on a worker thread, never on the event loop and never
 holding the GIL, so the UI keeps going while it downloads; its progress is
 the three Events below. At most one install runs at a time; another waits
-for it. An install that fails changes nothing in the cache, is reported in
-the Echo Area (``PluginApi.warn``) and isn't retried until asked again.
+for it. An install that fails changes nothing in the cache, is reported as
+a WARNING notification and isn't retried until asked again.
 
 Sources (``syntax.install_from``): None installs from the release of
 tree-sitter-language-pack this kelpye was built with, on GitHub; an

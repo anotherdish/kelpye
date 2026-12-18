@@ -50,7 +50,7 @@ part says so with ``replace``, a user file replaces unless one of its
 leading comment lines is ``; extends`` (Neovim's modeline, any number of
 ``;``). The parts in use are joined in order, so a later pattern wins a
 tie (native/src/interfaces/syntax.rs, Precedence). A part that doesn't
-compile is left out and reported (``PluginApi.warn`` and
+compile is left out and reported (a WARNING notification and
 ``ComposedQuery.dropped``), and the rest is used. Queries are composed and
 compiled again after a load (``reload-config``) or a contribution change.
 

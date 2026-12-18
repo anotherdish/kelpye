@@ -358,13 +358,25 @@ class Buffers(Protocol):
         there, its Buffer Type is chosen again unless it was set explicitly,
         and Activation Rules run again. If that changes its ``directory``,
         its Scope path and Workspace change with it (a Workspace is
-        discovered and config files read as by ``open``) and
-        ``BufferDirectoryChanged`` is published.
+        discovered and config files read as by ``open``). ``BufferMoved``
+        is published before ``BufferSaved``.
 
         Raises WriteConflict; ValueError if there is no Location, if
         ``codec`` is None and ``to`` isn't given (undecodable content), or
         if another open Buffer has ``to``. If writing fails, the transform
         edits stay.
+        """
+        ...
+
+    async def relocate(self, buffer: Buffer, to: Location) -> None:
+        """Move a Buffer with a Location to ``to`` without writing, e.g.
+        after its file was renamed. Undo history and modified state stay;
+        ``disk_stat`` becomes ``to``'s (None if absent). Buffer Type,
+        Activation Rules, directory and Workspace follow as for
+        ``save(to=)``, and ``BufferMoved`` is published.
+
+        Raises ValueError if the Buffer has no Location, ``to`` is on
+        another Host, or another open Buffer has ``to``.
         """
         ...
 
@@ -435,7 +447,7 @@ class Buffers(Protocol):
         change, but no config file is read (``hosts/workspace.py``); values
         already loaded for its directories apply. Activation Rules are
         checked again, Extensions whose Config changed are rebuilt, and
-        ``BufferDirectoryChanged`` is published.
+        ``BufferMoved`` is published.
         Setting the current directory does nothing.
 
         Raises ValueError for a Buffer with a Location or a ``directory`` on

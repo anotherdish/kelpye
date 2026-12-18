@@ -232,7 +232,7 @@ def _echo(driver: Driver) -> str:
 async def _says(api: UserApi, driver: Driver, registrar: Any, text: str) -> None:
     """``registrar`` acting shows ``text``; it is drawn after ``[LABEL]``."""
     with registrar.acting():
-        _client(api).message(text)
+        _client(api).notify(text)
     await until(lambda: text in _echo(driver))
     echo = _echo(driver)
     assert echo.index(f"[{LABEL}]") < echo.index(text)

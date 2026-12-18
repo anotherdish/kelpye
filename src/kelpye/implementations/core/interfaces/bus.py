@@ -45,6 +45,10 @@ class EventBus(EventLog, Protocol):
         """
         ...
 
+    def current_cause(self) -> EventId | None:
+        """The id the innermost ``handling`` block set, if any."""
+        ...
+
     def subscribe[E: Event](
         self, type: type[E], callback: Callback[E], *, owner: Any, within: ScopeRef
     ) -> Subscription:

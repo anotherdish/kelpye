@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.implementations.trace.otel import check_attr
 from kelpye.implementations.core.faces import FacesImpl
+from kelpye.implementations.core.notifications import NotificationsView
 from kelpye.implementations.core.owners import Owner, acting
 from kelpye.implementations.core.scopes import path_of_at
 from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopeRef, directory
@@ -29,6 +30,7 @@ from kelpye.interfaces.runtime.command import ClientContext, Commands, Middlewar
 from kelpye.interfaces.runtime.events import Callback, Event, EventId, EventRecord, Subscription
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension, ScopeTarget
 from kelpye.interfaces.runtime.plugin import Patch, Plugin
+from kelpye.interfaces.runtime.provider import Asking, Handler, ProviderInfo, ProviderRef, Request
 from kelpye.interfaces.runtime.service import interface_name
 from kelpye.interfaces.runtime.trace import Cost, Span, SpanId, SpanRecord, SpanValue
 from kelpye.interfaces.text.buffer import Buffer, Buffers
@@ -107,6 +109,10 @@ class RegistrarImpl:
     def values(self) -> SettingValues:
         return self._core.settings.values_for(self._owner, self._scope)
 
+    @property
+    def notifications(self) -> NotificationsView:
+        return NotificationsView(self._core, self._owner)
+
     def subscribe[E: Event](self, type: type[E], callback: Callback[E]) -> Subscription:
         if not (isinstance(type, builtins.type) and issubclass(type, Event)):
             raise TypeError("subscribe needs an Event class")
@@ -140,9 +146,23 @@ class RegistrarImpl:
         _check_class(interface)
         return self._core.services.get(interface, path_of_at(at))  # type: ignore[no-any-return]
 
-    def provider(self, interface: type[Any], at: At = None) -> Provenance | None:
+    def provenance(self, interface: type[Any], at: At = None) -> Provenance | None:
         _check_class(interface)
-        return self._core.services.provider(interface, path_of_at(at))
+        return self._core.services.provenance(interface, path_of_at(at))
+
+    def add_provider(self, name: str, *handlers: Handler[Any]) -> ProviderRef:
+        raise NotImplementedError
+
+    def ask[R](self, request: Request[R], *, at: At = None, timeout: float | None = None) -> Asking[R]:
+        raise NotImplementedError
+
+    async def ask_one[R](
+        self, provider: ProviderRef, request: Request[R], *, timeout: float | None = None
+    ) -> R | None:
+        raise NotImplementedError
+
+    def describe_providers(self, request: type[Request[Any]], at: At = None) -> Sequence[ProviderInfo]:
+        raise NotImplementedError
 
     def at(self, target: View | Buffer | Location | BufferType | ScopeRef) -> RegistrarImpl:
         if isinstance(target, BufferType):
@@ -255,8 +275,8 @@ class PluginApiImpl(RegistrarImpl):
     def declare_setting(self, setting: Setting[Any]) -> None:
         self._core.settings.declare(setting, self._owner)
 
-    def warn(self, message: str) -> None:
-        self._core.plugins.warn(self._owner, message)
+    def present_notifications(self) -> Subscription:
+        return self._core.notifications.present(self._owner)
 
     def register_extension(self, cls: type[Extension]) -> None:
         self._core.extensions.register(cls, self._owner)

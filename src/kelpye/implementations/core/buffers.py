@@ -29,7 +29,7 @@ from kelpye.interfaces.runtime.command import SaveTransform
 from kelpye.interfaces.runtime.events import (
     BufferClosed,
     BufferCreated,
-    BufferDirectoryChanged,
+    BufferMoved,
     BufferSaved,
     BufferTypeChanged,
     FileChangedOnDisk,
@@ -221,7 +221,7 @@ class Buffers:
             b.disk_stat_ = await host.write(target.path, data, expect=expect)
         finally:
             b.saving = False
-        previous = b.directory
+        previous_location, previous = b.location, b.directory
         if to is not None:
             if to.parent != previous:
                 await self._enter_directory(to)
@@ -233,12 +233,12 @@ class Buffers:
         b.disk_text_ = b.text
         b.disk_changed_ = None
         b.mark_saved()
+        if to is not None and to != previous_location:
+            self._moved(b, previous_location, previous)
         self.core.publish(BufferSaved(scope=b.scope, buffer=b.id, location=target))
-        if to is not None:
-            if b.directory != previous:
-                self._moved(b, previous)
-            else:
-                self.core.extensions.reconcile(b)
+
+    async def relocate(self, buffer: Buffer, to: Location) -> None:
+        raise NotImplementedError
 
     async def revert(self, buffer: Buffer) -> None:
         disk = await self.read_disk(buffer)
@@ -306,17 +306,22 @@ class Buffers:
         if directory == previous:
             return
         b.directory_ = directory
-        self._moved(b, previous)
+        self._moved(b, None, previous)
 
-    def _moved(self, b: BufferImpl, previous: Location) -> None:
-        """``b``'s directory, and so its Scope path, changed: Activation
-        Rules and Configs again, then ``BufferDirectoryChanged``."""
+    def _moved(self, b: BufferImpl, previous_location: Location | None, previous_directory: Location) -> None:
+        """``b``'s Location or directory changed: Activation Rules again, and
+        Configs too if the directory (so the Scope path) changed, then
+        ``BufferMoved``."""
         with self.core.tracer.span("buffers.moved"):
-            self.core.extensions.refresh(b)
-            for view in self.core.clients.views_showing(b):
-                self.core.extensions.refresh(view)
-            self.core.publish(BufferDirectoryChanged(scope=b.scope, buffer=b.id, directory=b.directory,
-                                                     previous=previous))
+            if b.directory != previous_directory:
+                self.core.extensions.refresh(b)
+                for view in self.core.clients.views_showing(b):
+                    self.core.extensions.refresh(view)
+            else:
+                self.core.extensions.reconcile(b)
+            self.core.publish(BufferMoved(scope=b.scope, buffer=b.id, location=b.location,
+                                          previous_location=previous_location, directory=b.directory,
+                                          previous_directory=previous_directory))
             self.core.invalidate()
 
     def workspace_opened(self, root: Location) -> None:

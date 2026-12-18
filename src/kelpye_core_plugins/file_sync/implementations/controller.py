@@ -43,6 +43,7 @@ from kelpye.interfaces.ui.prompt import Candidate, PromptCancelled
 from kelpye.interfaces.ui.view import AtCenter, View
 from kelpye_core_plugins.file_sync.implementations.merge import HUNKS, Kind, merge3, resolve
 from kelpye_core_plugins.file_sync.implementations.review import Review, summary
+from kelpye.interfaces.ui.notification import Level
 
 DEBOUNCE = 0.3
 """Seconds a Buffer's file must be quiet before its change is handled."""
@@ -91,14 +92,14 @@ class FileSync:
             except FileTooLarge:
                 disk, big = await api.buffers.read_disk(b), True
         except (HostError, OSError) as e:
-            self.say(f"{b.name} changed on disk but couldn't be read: {e}")
+            self.say(f"{b.name} changed on disk but couldn't be read: {e}", Level.WARNING)
             return
         if api.buffers.get(id) is not b or (old is None and not review and disk.stat == b.disk_stat):
             return
         if disk.stat is None:
             self.drop(id)
             api.buffers.sync(b, disk, str(b.text))
-            self.say(f"{b.name} was deleted on disk; saving creates it again")
+            self.say(f"{b.name} was deleted on disk; saving creates it again", Level.WARNING)
             return
         if disk.codec is None or b.codec is None or mode == "never" or (
                 old is None and mode == "on-conflict" and not b.modified):
@@ -168,7 +169,8 @@ class FileSync:
             return
         if not force and (r.deferred or client.prompt.active is not None or client.view.buffer is not r.buffer):
             n = len(r.hunks)
-            self.say(f"{r.buffer.name} changed on disk: {n} change{'' if n == 1 else 's'} to review ({REVIEW})")
+            self.say(f"{r.buffer.name} changed on disk: {n} change{'' if n == 1 else 's'} to review ({REVIEW})",
+                     Level.WARNING)
             return
         r.deferred = False
         r.diff = self.api.buffers.create(f"*disk changes: {r.buffer.name}*", type=REVIEW_BUFFER, listed=False,
@@ -208,10 +210,8 @@ class FileSync:
         if diff is not None and self.api.buffers.get(diff.id) is diff:
             self.api.buffers.close(diff)
 
-    def say(self, text: str) -> None:
-        client = self.api.active_client()
-        if client is not None:
-            client.message(text)
+    def say(self, text: str, level: Level = Level.INFO) -> None:
+        self.api.notifications.notify(text, level)
 
     def on_view_focused(self, rec: EventRecord[ViewFocused]) -> None:
         view = self.api.view(rec.event.view)
@@ -310,7 +310,7 @@ class FileSync:
             span.set("conflicts", sum(1 for i in r.hunks if r.chunks[i].kind is Kind.CONFLICT))
             self.drop(b.id)
             self.api.buffers.sync(b, r.disk, resolve(r.chunks, lambda i: bool(r.decisions.get(i))))
-        ctx.message(f"{b.name}: {summary(decisions)}")
+        ctx.notify(f"{b.name}: {summary(decisions)}")
 
     def commands(self) -> list[Callable[..., Any]]:
         @command(REVIEW, label="review disk changes")
@@ -318,7 +318,7 @@ class FileSync:
             """Review how this Buffer's file changed on disk, hunk by hunk."""
             r = self.reviews.get(buffer.id)
             if r is None and buffer.disk_changed is None:
-                ctx.message(f"{buffer.name} has no disk changes to review")
+                ctx.notify(f"{buffer.name} has no disk changes to review")
                 return
             await self.open_review(buffer)
 
@@ -378,6 +378,6 @@ class FileSync:
             r = self.current(ctx)
             r.deferred = True
             self.close_view(r)
-            ctx.message(f"{r.buffer.name} still has disk changes; {REVIEW} reopens them")
+            ctx.notify(f"{r.buffer.name} still has disk changes; {REVIEW} reopens them", Level.WARNING)
 
         return [review, accept, reject, accept_all, reject_all, next_hunk, previous_hunk, goto, defer]

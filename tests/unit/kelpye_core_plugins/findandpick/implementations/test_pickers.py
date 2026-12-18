@@ -129,7 +129,7 @@ async def test_commands_keymaps_and_settings_show_provenance(tmp_path: Path) -> 
         assert commands["find-file"].detail.endswith("[SPC f F]")
         doc = make(CommandsPicker).preview(commands["find-file"], ctx)
         assert doc is not None and doc.text is not None and "Provided by editing" in doc.text
-        assert "Defined at " in doc.text and "editing/implementations/commands.py:434" in doc.text
+        assert "Defined at " in doc.text and "editing/implementations/commands.py:435" in doc.text
         keys = {e.value[0]: e for e in await found(make(KeymapsPicker), ctx)}
         assert keys["SPC f F"].value[1] == "find-file"
         assert "user" in keys["SPC f F"].detail and "starter.py" in keys["SPC f F"].detail

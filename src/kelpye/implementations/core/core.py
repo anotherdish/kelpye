@@ -39,6 +39,8 @@ from kelpye.implementations.core.implementations.history.tree import TreeHistory
 from kelpye.implementations.core.implementations.trace.otel import OtelTracer
 from kelpye.implementations.core.interfaces.storage import TextStorage
 from kelpye.implementations.core.keys import KeyRegistry
+from kelpye.implementations.core.notifications import SETTINGS as NOTIFICATION_SETTINGS
+from kelpye.implementations.core.notifications import Notifications
 from kelpye.implementations.core.owners import Owner, actor, actor_name, command_body, run_as, secret_input
 from kelpye.implementations.core.plugins import PluginManager
 from kelpye.implementations.core.python_shell import PythonShellImpl
@@ -54,6 +56,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import AgentHello, AgentRefused, Peer
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION, Hello, ProtocolMismatch, Session
 from kelpye.interfaces.ui.embed import EmbedKind
+from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.visit import Visit
 
 log = logging.getLogger("kelpye.core")
@@ -113,6 +116,7 @@ class Core:
         self.extensions = ExtensionManager(self)
         self.plugins = PluginManager(self)
         self.clients = ClientRegistry(self)
+        self.notifications = Notifications(self)
         self.decorations = DecorationRegistry(self)
         self.embeds = EmbedRegistry(self)
         self.browser_asks = BrowserAsks(self)
@@ -122,7 +126,7 @@ class Core:
         self.python = PythonShellImpl(self)
         """The Python Shell; IPython itself is created on first use."""
 
-        for setting in _core_settings():
+        for setting in (*_core_settings(), *NOTIFICATION_SETTINGS):
             self.settings.declare(setting, None)
         self.buffer_types.install_core_values()
         builtins.register(self)
@@ -201,9 +205,8 @@ class Core:
         self.spawn(coro, owner=owner, name=f"event callback of {owner}")
 
     def _dropped(self, owner: Owner, failures: int) -> None:
-        client = self.clients.active()
-        if client is not None:
-            client.context.message(f"{owner}: event callbacks failed {failures} times in a row and were unsubscribed")
+        self.notifications.notify(
+            self.owner, f"{owner}: event callbacks failed {failures} times in a row and were unsubscribed", Level.ERROR)
 
     def invalidate(self) -> None:
         """Schedule a new Frame for every Client."""

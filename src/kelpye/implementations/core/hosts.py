@@ -403,6 +403,15 @@ class LocalHost:
         with self._span("list-dir"):
             return await asyncio.to_thread(scan)
 
+    async def rename(self, src: PurePosixPath, dst: PurePosixPath, *, overwrite: bool = False) -> None:
+        raise NotImplementedError
+
+    async def remove(self, path: PurePosixPath, *, recursive: bool = False) -> None:
+        raise NotImplementedError
+
+    async def which(self, name: str, *, env: Mapping[str, str] | None = None) -> PurePosixPath | None:
+        raise NotImplementedError
+
     async def watch(self, path: PurePosixPath) -> AsyncIterator[FsChange]:
         if self._closed.done():
             raise HostUnavailable("the local Host is closed")

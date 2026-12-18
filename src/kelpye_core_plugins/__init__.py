@@ -29,6 +29,7 @@ from kelpye_core_plugins.findandpick import (
     SettingsPicker,
 )
 from kelpye_core_plugins.image import ImagePlugin
+from kelpye_core_plugins.notify import NotifyPlugin
 from kelpye_core_plugins.prettyview import PrettyviewPlugin
 from kelpye_core_plugins.repl import ReplPlugin
 from kelpye_core_plugins.syntax import SyntaxPlugin
@@ -57,6 +58,7 @@ __all__ = [
     "LinesPicker",
     "LiveGrepPicker",
     "MarksPicker",
+    "NotifyPlugin",
     "Picker",
     "PickerConfig",
     "PrettyviewPlugin",

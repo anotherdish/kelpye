@@ -18,6 +18,7 @@ from kelpye.interfaces.runtime.events import EventRecord, LoadEnded, SettingChan
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.trace import Label
+from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.style import Face, Style
 from kelpye_core_plugins.theme.interfaces import (
@@ -195,7 +196,8 @@ class Themes:
                 old.close()
             self._active, self._name = new, name
         if undeclared:
-            self._api.warn(f"theme {name}: skipped faces no one declared: {', '.join(undeclared)}")
+            self._api.notifications.notify(f"theme {name}: skipped faces no one declared: {', '.join(undeclared)}",
+                                           Level.WARNING)
 
     def _configured(self) -> None:
         """Apply ``theme.name``; a bad one warns and keeps what is applied."""
@@ -203,7 +205,7 @@ class Themes:
         try:
             self.apply(self.read(name))
         except ValueError as e:  # ThemeError, or a face's value its Setting refused
-            self._api.warn(f"theme.name {name}: {e}")
+            self._api.notifications.notify(f"theme.name {name}: {e}", Level.WARNING)
 
     def load_ended(self, r: EventRecord[LoadEnded]) -> None:
         self._loaded = True
@@ -242,7 +244,7 @@ class Themes:
             text = self.listing()
             client = self._api.active_client()
             if client is not None:
-                client.message(text)
+                client.notify(text)
             return text
 
         self._api.register_command(load)

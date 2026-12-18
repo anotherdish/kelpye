@@ -65,7 +65,7 @@ class Wait:
             self._end(False)
             return
         hint = ", ".join(f"{k} {c}" for k, c in keys.items())
-        client.message(f"A Visit waits for this file (kelpye --wait): {hint}")
+        client.notify(f"A Visit waits for this file (kelpye --wait): {hint}")
 
     def finish(self, buffer: Buffer, ok: bool) -> None:
         """``buffer`` is finished (ok) or aborted. Shows the next waiting

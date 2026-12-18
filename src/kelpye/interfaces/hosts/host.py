@@ -263,6 +263,37 @@ class Host(Protocol):
 
     async def list_dir(self, path: PurePosixPath) -> Sequence[DirEntry]: ...
 
+    async def rename(self, src: PurePosixPath, dst: PurePosixPath, *, overwrite: bool = False) -> None:
+        """Atomically move the file, directory or symlink ``src`` to ``dst``.
+        A symlink is moved itself, never its target.
+
+        Without ``overwrite`` an existing ``dst`` is never replaced, even by a
+        racing writer: raises FileExistsError. Across filesystems raises
+        OSError(EXDEV); it never falls back to copying.
+        """
+        ...
+
+    async def remove(self, path: PurePosixPath, *, recursive: bool = False) -> None:
+        """Remove the file, symlink or directory ``path``.
+
+        Symlinks are never followed, at ``path`` or inside it: a link is
+        removed itself, and ``recursive`` deletes only what is under the
+        directory. Raises IsADirectoryError for a directory without
+        ``recursive``, FileNotFoundError if ``path`` doesn't exist, and
+        ValueError for ``/``.
+        """
+        ...
+
+    async def which(self, name: str, *, env: Mapping[str, str] | None = None) -> PurePosixPath | None:
+        """The program ``spawn([name], env=env)`` would run: the first regular,
+        executable file called ``name`` on ``PATH``, or None.
+
+        ``PATH`` is the Host's, overridden by ``env``. Relative entries,
+        including empty ones and ``.``, are ignored. Raises ValueError if
+        ``name`` contains ``/`` or NUL.
+        """
+        ...
+
     def watch(self, path: PurePosixPath) -> AsyncIterator[FsChange]:
         """Changes to ``path``, or to its direct children if it's a directory.
 

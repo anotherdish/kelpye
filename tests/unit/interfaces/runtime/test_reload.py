@@ -458,11 +458,11 @@ async def test_the_report_takes_focus_and_q_closes_it_with_evil_enabled() -> Non
         client = api.active_client()
         assert client is not None
         report = api.core.plugins.report_buffer
-        [float_view] = client.layout.floats()
-        assert float_view.buffer is report and client.view is float_view
+        [float_view] = [v for v in client.layout.floats() if v.buffer is report]  # toasts may float too
+        assert client.view is float_view
         assert "evil" in api.core.plugins.enabled()
         await driver.press("q")
-        assert client.layout.floats() == []
+        assert [v for v in client.layout.floats() if v.buffer is report] == []
         assert client.view in client.layout.views()  # back in the tree (the bufferline's bar never takes focus)
 
 

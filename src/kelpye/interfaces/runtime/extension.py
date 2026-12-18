@@ -2,9 +2,9 @@
 Extensions.
 
 Everything registered through a Registrar (Subscriptions, Keymaps, Setting
-values, Decoration Layers and decorators, Services, tasks, children) is
-owned by that Registrar's owner and removed when the owner is unloaded or
-detached. Owners never write cleanup code.
+values, Decoration Layers and decorators, Services, Providers, tasks,
+children) is owned by that Registrar's owner and removed when the owner is
+unloaded or detached. Owners never write cleanup code.
 
 Ownership also covers things made through other interfaces. The core tracks
 the *running owner*, whose code is running (command functions, Event
@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import fnmatch
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol, overload
@@ -55,8 +55,10 @@ from kelpye.interfaces.ui.embed import (
     TerminalHandler,
 )
 from kelpye.interfaces.runtime.events import Callback, Event, Subscription
+from kelpye.interfaces.runtime.provider import Asking, Handler, ProviderInfo, ProviderRef, Request
 from kelpye.interfaces.runtime.trace import Span, SpanValue
 from kelpye.interfaces.ui.keymap import Keymap, KeyState
+from kelpye.interfaces.ui.notification import Notifications
 from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopeRef
 from kelpye.interfaces.config.settings import ReadAt, Settings, SettingValues
 from kelpye.interfaces.hosts.location import Location
@@ -90,6 +92,11 @@ class Registrar(Protocol):
     @property
     def values(self) -> SettingValues:
         """Write Setting values at ``scope``."""
+        ...
+
+    @property
+    def notifications(self) -> Notifications:
+        """Raise, read and acknowledge notifications as this owner (``ui/notification.py``)."""
         ...
 
     def subscribe[E: Event](self, type: type[E], callback: Callback[E]) -> Subscription:
@@ -188,9 +195,58 @@ class Registrar(Protocol):
         """
         ...
 
-    def provider(self, interface: type[Any], at: At = None) -> Provenance | None:
+    def provenance(self, interface: type[Any], at: At = None) -> Provenance | None:
         """Who ``service`` would return right now, for describe commands
         and provenance views.
+        """
+        ...
+
+    def add_provider(self, name: str, *handlers: Handler[Any]) -> ProviderRef:
+        """Answer Requests at ``self.scope`` as the Provider ``name``, one
+        Handler per Request type (see ``runtime/provider.py``). Withdrawn
+        when this owner, Extension or Scope goes away; ``ProvidersChanged``
+        is published on add and withdraw. Registering the same ``name`` at
+        the same Scope again shadows the older Provider until it goes.
+
+        Raises ValueError for a name that isn't a ``trace.LABEL``, no
+        handlers, or one Request type twice; TypeError for a Request type
+        that isn't a frozen dataclass with a ``name``.
+        """
+        ...
+
+    def ask[R](self, request: Request[R], *, at: At = None, timeout: float | None = None) -> Asking[R]:
+        """Ask every Provider along ``at``'s Scope path that answers exactly
+        ``type(request)``, starting all handlers now. ``at`` None means
+        ``request.buffer`` for a ``BufferRequest``, else GLOBAL.
+
+        Rank follows the Settings stack (narrower Scope, higher Layer,
+        later-enabled Plugin), not registration time, then ``providers.order``
+        moves the Providers it names first, in its order. Not asked: those
+        ``providers.disabled`` matches, those shadowed by a closer Provider
+        with the same name, and labelled owners' Providers for an
+        ``edits`` Request unless ``providers.labelled_edits``.
+
+        A handler runs as its Provider's owner with the asker as actor (as a
+        command function does), in a ``provider.answer`` span with
+        ``provider`` and ``request`` attributes. An exception, a timeout
+        (``timeout``, else ``providers.timeout``) or a ``BufferRequest``
+        whose Buffer changed gives no Answer and is logged against the
+        Provider's owner.
+        """
+        ...
+
+    async def ask_one[R](
+        self, provider: ProviderRef, request: Request[R], *, timeout: float | None = None
+    ) -> R | None:
+        """Ask only ``provider``, under ``ask``'s disabled, timeout and
+        staleness rules. Raises ProviderGone if it was withdrawn and
+        TypeError if it doesn't answer ``type(request)``.
+        """
+        ...
+
+    def describe_providers(self, request: type[Request[Any]], at: At = None) -> Sequence[ProviderInfo]:
+        """Every Provider of ``request`` along ``at``'s path, as ``ask``
+        would rank them, the excluded ones with why.
         """
         ...
 
@@ -285,8 +341,8 @@ class Registrar(Protocol):
         View, a label row on an ``EmbedBlock`` (see ``decoration.EmbedBlock``),
         or the start of the mode line on a tree View. The label is on screen
         whenever any part of what it labels is. When the actor is labelled,
-        ``ClientContext.message`` text and the prompt it asks with
-        (``Prompt``) are prefixed with ``[label]`` in the same face.
+        its notifications (``ui/notification.py``) and the prompt it asks with
+        (``Prompt``) carry ``[label]`` in the same face.
         """
         ...
 

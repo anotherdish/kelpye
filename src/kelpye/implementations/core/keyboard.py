@@ -45,6 +45,7 @@ from kelpye.interfaces.ui.keymap import (
     format_keys,
     parse_keys,
 )
+from kelpye.interfaces.ui.notification import Ack, Level
 from kelpye.interfaces.ui.prompt import PromptCancelled
 
 if TYPE_CHECKING:
@@ -445,12 +446,12 @@ class KeyboardImpl:
         if key is None:
             assert text is not None
             if pending.keys:
-                self.client.message(f"{format_keys(pending.keys)} {text[:20]!r} is undefined")
+                self.client.notify(f"{format_keys(pending.keys)} {text[:20]!r} is undefined", Level.WARNING, ack=Ack.TRANSIENT)
                 self.clear_pending()
                 return "text-default", "unbound", None, len(pending.keys) + 1
             d = self.core.keys.default(view, view.key_state)
             if d is None:
-                self.client.message("typed text has no command here")
+                self.client.notify("typed text has no command here", Level.WARNING, ack=Ack.TRANSIENT)
                 return "text-default", "unbound", None, 1
             self._run(d, view=view, key=None, keys=(), text=text, mouse=None, who=who)
             return "text-default", "run", d, 1
@@ -475,7 +476,7 @@ class KeyboardImpl:
         if isinstance(r, Prefix):
             self._set_pending(view, seq, pending.args, who.name)
             return layer, "prefix", None, len(seq)
-        self.client.message(f"{format_keys(seq)} is undefined")
+        self.client.notify(f"{format_keys(seq)} is undefined", Level.WARNING, ack=Ack.TRANSIENT)
         self.clear_pending()
         return layer, "unbound", None, len(seq)
 
@@ -534,9 +535,9 @@ class KeyboardImpl:
             self.clear_pending()
             if self.transients:
                 self.transients[-1].finish("quit")
-            self.client.message("Quit")
+            self.client.notify("Quit")
         elif quit_only:
-            self.client.message("Quit")  # Session.send already cancelled a running command
+            self.client.notify("Quit")  # Session.send already cancelled a running command
         else:
             self.client.quit()
 

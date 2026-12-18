@@ -53,6 +53,7 @@ from kelpye_core_plugins.findandpick.implementations import settings as S
 from kelpye_core_plugins.findandpick.implementations.export import RESULTS_COMMAND, Exports
 from kelpye_core_plugins.findandpick.implementations.search import check_query, resolve_root
 from kelpye_core_plugins.findandpick.implementations.ui import PickerUI
+from kelpye.interfaces.ui.notification import Level
 
 log = logging.getLogger("kelpye.findandpick")
 
@@ -388,7 +389,7 @@ class FindAndPick:
         """Show ``text`` and append it to ``*Messages*``."""
         log.info("%s", text)
         if ctx is not None:
-            ctx.message(text)
+            ctx.notify(text, Level.WARNING)
         b = self._messages
         if b is None or self.api.buffers.get(b.id) is not b:
             b = self._messages = self.api.buffers.create(MESSAGES, read_only=True)

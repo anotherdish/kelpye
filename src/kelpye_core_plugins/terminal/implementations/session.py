@@ -393,7 +393,7 @@ class Session:
 
     def _move(self, directory: Location) -> None:
         """Follow the shell's directory with the Buffer's ``directory``, for
-        its title, search roots and ``BufferDirectoryChanged``; never for
+        its title, search roots and ``BufferMoved``; never for
         the Settings above."""
         if not self.closed:
             self.api.buffers.set_directory(self.buffer, directory)

@@ -19,7 +19,7 @@ from kelpye.interfaces.hosts.location import HostId
 from kelpye.interfaces.ui.embed import EmbedInstance
 from kelpye.interfaces.ui.keymap import MAX_LABEL, ArgValue, Key, Keyboard, KeySequence, check_text
 from kelpye.interfaces.ui.prompt import Prompt
-from kelpye.interfaces.ui.style import StyledRun
+from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
 from kelpye.interfaces.config.scope import At, Provenance
 from kelpye.interfaces.text.text import Position, TextEdit
 from kelpye.interfaces.ui.view import Layout, View, ViewId
@@ -215,10 +215,18 @@ class ClientContext(Protocol):
     @property
     def keyboard(self) -> Keyboard: ...
 
-    def message(self, text: str | Sequence[StyledRun]) -> None:
-        """Show ``text`` in the Echo Area. It's cleared by the Client's next
-        input, other than a mouse button's release. For a labelled actor the
-        text is prefixed with its Owner Label (see ``Registrar.child``).
+    def notify(
+        self,
+        body: Body,
+        level: Level = Level.INFO,
+        *,
+        title: str | None = None,
+        key: str | None = None,
+        ack: Ack | None = None,
+    ) -> Notification:
+        """``Notifications.notify`` with ``client`` this Client, so "Wrote x"
+        from a command is an INFO in its Echo Area until its next input.
+        Raises NoClient without a Client.
         """
         ...
 

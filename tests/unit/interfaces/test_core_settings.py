@@ -142,7 +142,8 @@ VIEW_READ = {
                      cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS, cs.VIEW_CHROME, cs.VISIT_PLACEMENT, cs.PALETTE,
                      *FACES)
 } - {f.name for f in GLOBAL_FACES}
-BUFFER_READ = {s.name for s in (cs.TAB_WIDTH, cs.INDENT_FUNCTION)}
+BUFFER_READ = {s.name for s in (cs.TAB_WIDTH, cs.INDENT_FUNCTION, cs.PROVIDERS_ORDER, cs.PROVIDERS_DISABLED,
+                                cs.PROVIDERS_TIMEOUT)}
 DIRECTORY_READ = {cs.TYPE_FILES.name}  # read at a file's directory, before its type is known
 
 
@@ -511,3 +512,29 @@ def test_per_view_chrome_is_read_at_the_view_and_any_directory_may_set_it(settin
 @pytest.mark.parametrize("setting", [cs.FACE_VIEW_BORDER, cs.FACE_VIEW_BORDER_ACTIVE], ids=lambda s: s.name)
 def test_view_border_faces_are_read_per_view(setting: Setting[Any]) -> None:
     assert setting.read_at == "view"
+
+
+def test_providers_settings_declared_and_disabled_parses_tables() -> None:
+    from kelpye.interfaces.runtime.provider import DisabledProvider
+
+    order, disabled, timeout, labelled = (
+        cs.PROVIDERS_ORDER, cs.PROVIDERS_DISABLED, cs.PROVIDERS_TIMEOUT, cs.PROVIDERS_LABELLED_EDITS)
+    assert (order.name, order.default, order.read_at) == ("providers.order", (), "buffer")
+    assert validate(order, ["pyright", "ruff"]) == ("pyright", "ruff")
+    assert (disabled.name, disabled.default, disabled.read_at) == ("providers.disabled", frozenset(), "buffer")
+    assert disabled.merge and disabled.workspace in (None, "trusted")
+    assert validate(disabled, [{"name": "pyright"}, {"request": "hover"}, {"name": "ruff", "request": "format"}]) == {
+        DisabledProvider(name="pyright"), DisabledProvider(request="hover"),
+        DisabledProvider(name="ruff", request="format")}
+    assert (timeout.name, timeout.default, timeout.read_at) == ("providers.timeout", 2.0, "buffer")
+    assert validate(timeout, 60) == 60.0 and validate(timeout, 0.5) == 0.5
+    assert (labelled.name, labelled.default, labelled.read_at, labelled.user_only) == (
+        "providers.labelled_edits", False, "global", True)
+    for setting, bad in [
+        (order, "pyright"), (order, ["Bad Name"]),
+        (disabled, "pyright"), (disabled, [{}]), (disabled, [{"nme": "x"}]), (disabled, [{"name": "Bad Name"}]),
+        (disabled, [{"request": "Hover"}]), (disabled, [{"name": 1}]),
+        (timeout, 0), (timeout, -1), (timeout, 61), (timeout, True), (timeout, "2"),
+    ]:
+        with pytest.raises(ValueError):
+            validate(setting, bad)

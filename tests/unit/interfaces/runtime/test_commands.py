@@ -207,7 +207,7 @@ async def test_without_client_only_client_commands_raise_noclient() -> None:
             with pytest.raises(NoClient):
                 _ = ctx.view
             with pytest.raises(NoClient):
-                ctx.message("hi")
+                ctx.notify("hi")
             return ctx.has_client
 
         register(api, plain, "t-plain")

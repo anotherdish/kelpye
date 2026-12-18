@@ -54,8 +54,8 @@ value and each of its faces as that face's value, all in the
 - switching closes the old preset owner, so its values vanish, and
   ``default`` leaves the core's own palette and faces;
 - a face the theme names that no one has declared when it is applied is
-  skipped and reported: in the Init Report when applied at a load's end,
-  else in the Echo Area (``PluginApi.warn``).
+  skipped and reported as a WARNING notification (``ui/notification.py``),
+  also listed in the Init Report when applied at a load's end.
 
 Choosing. The active theme is ``theme.name`` (``THEME``; Configuration,
 set in ``init.py``: ``api.enable(ThemePlugin, name="default")``, the
@@ -63,8 +63,8 @@ class ``kelpye_core_plugins.theme.ThemePlugin``) unless ``load-theme``
 chose another since the last load: like ``prettyview-preset``, that choice
 is session state, lasting until the next load (startup or
 ``reload-config``). A ``theme.name`` naming no theme file, or a file that
-fails ``parse_theme``, doesn't fail the load: the Plugin warns
-(``PluginApi.warn``) and writes nothing, so at a load's end the core's
+fails ``parse_theme``, doesn't fail the load: the Plugin raises a
+WARNING notification and writes nothing, so at a load's end the core's
 defaults stay, and after a later change the theme applied before stays.
 
 Commands:

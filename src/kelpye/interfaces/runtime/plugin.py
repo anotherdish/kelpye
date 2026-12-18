@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 from kelpye.interfaces.text.buffer import Buffer, Buffers
 from kelpye.interfaces.text.buffer_type import BufferType, BufferTypes
 from kelpye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
-from kelpye.interfaces.runtime.events import EventLog
+from kelpye.interfaces.runtime.events import EventLog, Subscription
 from kelpye.interfaces.runtime.extension import ActivationRule, ChildRegistrar, Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.trace import Profile
 from kelpye.interfaces.hosts.host import Host, HostFactory
@@ -38,10 +38,6 @@ if TYPE_CHECKING:
     from kelpye.interfaces.runtime.agent_permissions import AgentPermissions, Policy
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
-
-
-MAX_WARNING = 500
-"""The most characters of one ``PluginApi.warn`` message that are kept."""
 
 
 class PluginApi(Registrar, Protocol):
@@ -78,22 +74,10 @@ class PluginApi(Registrar, Protocol):
         """Raises ValueError if the name is taken."""
         ...
 
-    def warn(self, message: str) -> None:
-        """Report a problem the user should fix that doesn't stop this
-        Plugin, such as a configured theme that isn't found. Only the first
-        ``MAX_WARNING`` characters of ``message`` are kept.
-
-        - During a load (startup or ``reload-config``, until its Init
-          Report is built, so ``LoadEnded`` callbacks included) it is
-          listed under this Plugin's name in that load's Init Report
-          (``*init*``), which is then shown, as for a failed load. A call
-          made while one of this Plugin's child owners or presets acts is
-          listed under this Plugin too.
-        - At other times it is shown in the Echo Area of the most recently
-          active Client (``active_client``), as ``ClientContext.message``
-          shows text: a labelled actor's message carries its Owner Label
-          prefix. With no Client attached it only goes to the
-          ``kelpye.plugins`` logger.
+    def present_notifications(self) -> Subscription:
+        """Draw ``TIMED`` and ``MANUAL`` notifications (``ui/notification.py``)
+        in place of the Echo Area, until cancelled or this Plugin goes away.
+        Raises RuntimeError while another Plugin presents them.
         """
         ...
 

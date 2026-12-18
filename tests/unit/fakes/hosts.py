@@ -245,6 +245,15 @@ class FakeHost:
             self.modes[real] = mode
         return FileStat(FileKind.FILE, len(data), 0)
 
+    async def rename(self, src: PurePosixPath, dst: PurePosixPath, *, overwrite: bool = False) -> None:
+        raise NotImplementedError
+
+    async def remove(self, path: PurePosixPath, *, recursive: bool = False) -> None:
+        raise NotImplementedError
+
+    async def which(self, name: str, *, env: Mapping[str, str] | None = None) -> PurePosixPath | None:
+        raise NotImplementedError
+
 
 class _LocalProcess:
     def __init__(self, proc: asyncio.subprocess.Process) -> None:

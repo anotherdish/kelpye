@@ -209,7 +209,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                 continue
             preview = value.text.replace("\n", "^J")[:60]
             rows.append(f'"{name}  {value.kind:4}  {value.writer:12}  {preview}')
-        ctx.message("\n".join(rows) if rows else "no registers")
+        ctx.notify("\n".join(rows) if rows else "no registers")
 
     async def substitute(ctx: CommandContext, view: View, sub: ex.Substitute, first: int, last: int) -> None:
         pattern = sub.pattern
@@ -233,13 +233,13 @@ def register(api: PluginApi, ev: EvilState) -> None:
         if not result.edits:
             raise CannotMove(f"pattern not found: {pattern}")
         if "n" in sub.flags:
-            ctx.message(f"{result.count} match{'es' if result.count != 1 else ''}")
+            ctx.notify(f"{result.count} match{'es' if result.count != 1 else ''}")
             return
         view.buffer.apply(list(result.edits))
         new = view.buffer.text
         last_line = min(result.edits[-1].range.start.line, new.line_count - 1)
         ev.cursors(view, [m.first_non_blank(new, last_line)], 0)
-        ctx.message(f"{result.count} substitution{'s' if result.count != 1 else ''}"
+        ctx.notify(f"{result.count} substitution{'s' if result.count != 1 else ''}"
                     + (" (limit reached)" if result.truncated else ""))
         await _search.highlight(ev, view, pattern)
 
@@ -283,7 +283,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                 view.buffer.apply(edits_all)
             return
         if sub_cmd in ("p", "print"):
-            ctx.message("\n".join(text.line(ln) for ln in lines[:20]))
+            ctx.notify("\n".join(text.line(ln) for ln in lines[:20]))
             return
         raise ValueError("only d, s and p work under :g")
 
@@ -344,7 +344,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         sub = api.subscribe(KeyInput, on_key)
         recording["current"] = {"register": register, "keys": keys, "actor": who, "sub": sub}
         api.emit(MacroRecording(scope=view.scope, view=view.id, register=register))
-        ctx.message(f"recording @{register}")
+        ctx.notify(f"recording @{register}")
 
     @command("evil-execute-macro", label="run macro")
     async def evil_execute_macro(ctx: CommandContext, view: View, register: str | None = None, count: Count = None,

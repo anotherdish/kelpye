@@ -40,6 +40,7 @@ from kelpye_core_plugins.terminal.implementations.session import AGENT, Session
 from kelpye_core_plugins.terminal.implementations.links import resolve_link
 from kelpye_core_plugins.terminal.implementations.terminals import Terminals
 from kelpye_core_plugins.terminal.interfaces.links import FileLink, UrlLink
+from kelpye.interfaces.ui.notification import Ack, Level
 
 WHEEL_LINES = 3
 _MOUSE = re.compile(r"(double-|triple-)?mouse-([0-9]+)(-release|-drag)?|wheel-(up|down|left|right)")
@@ -177,7 +178,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
     @command(TERMINAL_READ_ONLY, label="read-only")
     def terminal_read_only(ctx: CommandContext) -> None:
         """Say that copy mode is read-only."""
-        ctx.message("Copy mode is read-only: i goes back to the terminal")
+        ctx.notify("Copy mode is read-only: i goes back to the terminal", Level.WARNING, ack=Ack.TRANSIENT)
 
     @command(TERMINAL_OPEN_LINK, label="open link")
     async def terminal_open_link(ctx: CommandContext, row: int | None = None, col: int | None = None,
@@ -256,7 +257,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
             pos = text.clamp(Position(min(link.line, text.line_count) - 1, (link.col or 1) - 1))
             opened.select(SelectionSet.cursor(pos))
             opened.reveal(pos)
-        ctx.message(f"Opened {shown}")
+        ctx.notify(f"Opened {shown}")
         return loc.uri()
 
     @command(TERMINAL_MOUSE, label="mouse")

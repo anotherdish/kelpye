@@ -274,7 +274,27 @@ class AtCenter:
     view: ViewId | None = None
 
 
-type Anchor = AtCorner | AtCenter
+class Side(StrEnum):
+    BELOW = "below"
+    ABOVE = "above"
+
+
+@dataclass(frozen=True, slots=True)
+class AtPosition:
+    """Next to ``position`` in ``view``'s Buffer, on ``side`` of its line,
+    or the other side when there's no room, e.g. a hover or completion menu.
+
+    It follows ``position`` through edits and is hidden while ``position``
+    is scrolled out of ``view``. The float closes when ``view`` closes or
+    shows another Buffer.
+    """
+
+    view: ViewId
+    position: Position
+    side: Side = Side.BELOW
+
+
+type Anchor = AtCorner | AtCenter | AtPosition
 
 type Extent = int | float
 """A fixed float size: a number of cells (an ``int`` >= 1), or a fraction

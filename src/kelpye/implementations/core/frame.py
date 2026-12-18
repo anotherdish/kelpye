@@ -38,8 +38,9 @@ For each showing View, from ``top_line``/``top_row`` down (``geometry.walk``):
   ``view-border-agent`` (``StyleTable.agent_border_style``).
   ``Frame.backdrop`` is the ``separator`` style; each SPLIT_H gap's
   first column draws ``SEPARATOR`` while ``ui.view.border`` is 0 at GLOBAL.
-- The Echo Area: a message, or the active prompt, each prefixed with the
-  asker's ``[label]`` in ``owner-label`` when it has an Owner Label.
+- The Echo Area: the active prompt, else a notification
+  (``Notifications.echo``), each prefixed with its owner's ``[label]`` in
+  ``owner-label`` when it has an Owner Label.
 
 A View showing a Terminal Embed draws its screen instead of Buffer text
 (``_terminal``): the rows ``TerminalEmbedImpl.show`` already made safe,
@@ -111,9 +112,10 @@ from kelpye.interfaces.ui.client import (
     ViewFrame,
 )
 from kelpye.interfaces.ui.chrome import SEPARATOR
-from kelpye.interfaces.ui.decoration import GutterMark, Placement, Span, VirtualText
+from kelpye.interfaces.ui.decoration import GutterMark, OriginLabel, Placement, Span, VirtualText
 from kelpye.interfaces.ui.embed import Browser, TermStyle
 from kelpye.interfaces.ui.keymap import format_keys
+from kelpye.interfaces.ui.notification import Ack, Level
 from kelpye.interfaces.ui.style import Face, StyledRun
 from kelpye.interfaces.ui.view import ViewId
 
@@ -478,7 +480,7 @@ class _Build:
         selections: Sequence[Selection],
         primary: int,
         spans: Sequence[tuple[int, int, Face]],
-        inline: Sequence[tuple[int, tuple[StyledRun, ...]]],
+        inline: Sequence[tuple[int, _Inline]],
         eol: Sequence[tuple[StyledRun, ...]],
         head: int | None,
         join_emoji: bool = True,
@@ -531,7 +533,7 @@ class _Build:
             head = snap(min(head, n))
             cuts.add(head)
         cuts = sorted({snap(c) for c in cuts if 0 <= c <= n})
-        vt_at: dict[int, list[tuple[StyledRun, ...]]] = {}
+        vt_at: dict[int, list[_Inline]] = {}
         for c, runs in inline:
             vt_at.setdefault(snap(min(c, n)), []).append(runs)
         found: int | None = None
@@ -576,7 +578,12 @@ class _Build:
             self._virtual(clip, runs, path, base_face)
         return found
 
-    def _virtual(self, clip: _Clip, runs: tuple[StyledRun, ...], path: ScopePath, base_face: Face) -> None:
+    def _virtual(self, clip: _Clip, runs: _Inline, path: ScopePath, base_face: Face) -> None:
+        if isinstance(runs, OriginLabel):
+            n = self.core.notifications.get(runs.notification)
+            if n is not None:
+                clip.put(f" {sanitize(n.origin)} ", self.table.label_style())
+            return
         for run in runs:
             faces = plain(run.faces)
             clip.put_unsafe_aware(run.text, self.table.style(faces, path, base_face),
@@ -778,15 +785,20 @@ class _Build:
         prompt = client.prompt.active
         if prompt is None:
             clip = _Clip(0, area.width)
-            label = self.table.label_style()
-            for run in client.message_runs:
-                # ClientContext.message strips owner-label from Plugin runs and
-                # adds its own, so a label here is the core's.
-                faces = plain(run.faces)
-                style = label if "owner-label" in run.faces else self.table.style(faces, path, "default")
-                clip.put_unsafe_aware(run.text, style, self.table.unsafe_style(faces, path, "default"))
-                if clip.full:
-                    break
+            shown = self.core.notifications.echo(client.id)
+            if shown is not None:
+                # The core strips owner-label from every body, so only the origin drawn here has it.
+                if shown.label is not None or shown.ack is not Ack.TRANSIENT:
+                    clip.put(f"[{sanitize(shown.origin)}] ", self.table.label_style())
+                if shown.ack is not Ack.TRANSIENT:
+                    level = () if shown.level is Level.INFO else (shown.level.value,)
+                    clip.put(f"{shown.level.value}: ", self.table.style(level, path, "default"))
+                for run in shown.body:
+                    if clip.full:
+                        break
+                    faces = plain(run.faces)
+                    clip.put_unsafe_aware(run.text, self.table.style(faces, path, "default"),
+                                          self.table.unsafe_style(faces, path, "default"))
             return ViewFrame(view.id, area, base, (Line(0, 0, clip.result()),), area)
         label = sanitize(prompt.label)
         owner = f"[{sanitize(prompt.owner_label)}] " if prompt.owner_label is not None else ""
@@ -882,9 +894,13 @@ def _split_runs(runs: tuple[Run, ...], cells: int) -> tuple[tuple[Run, ...], tup
 # --- helpers ------------------------------------------------------------------------------------------
 
 
+type _Inline = tuple[StyledRun, ...] | OriginLabel
+"""INLINE Virtual Text's runs, or an OriginLabel the core draws itself."""
+
+
 def _by_line(sources: list[Source], first: int, last: int) -> tuple[
     dict[int, list[tuple[int, int, Face]]],
-    dict[int, list[tuple[int, tuple[StyledRun, ...]]]],
+    dict[int, list[tuple[int, _Inline]]],
     dict[int, list[tuple[StyledRun, ...]]],
 ]:
     """Spans as per-line column ranges (lowest priority first), INLINE
@@ -892,7 +908,7 @@ def _by_line(sources: list[Source], first: int, last: int) -> tuple[
     END_OF_LINE Virtual Text per line (highest priority first).
     """
     spans: dict[int, list[tuple[int, int, Face]]] = {}
-    inline: dict[int, list[tuple[int, tuple[StyledRun, ...]]]] = {}
+    inline: dict[int, list[tuple[int, _Inline]]] = {}
     eol: dict[int, list[tuple[StyledRun, ...]]] = {}
     for source in sources:
         for d in source.decorations:
@@ -910,6 +926,8 @@ def _by_line(sources: list[Source], first: int, last: int) -> tuple[
                     eol.setdefault(d.at.line, []).append(d.runs)
                 else:
                     inline.setdefault(d.at.line, []).append((d.at.col, d.runs))
+            elif isinstance(d, OriginLabel) and first <= d.at.line <= last:
+                inline.setdefault(d.at.line, []).append((d.at.col, d))
     for items in inline.values():
         items.sort(key=lambda item: item[0])  # stable: priority order kept within a column
     return spans, inline, eol

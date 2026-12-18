@@ -14,7 +14,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyNotImplementedError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyTuple, PyType};
@@ -203,6 +203,27 @@ impl RopeSnapshot {
             py_position(py, (line, col))
         }))
     }
+
+    fn py_to_units(
+        &self,
+        _positions: Vec<PyPosition>,
+        _encoding: &str,
+    ) -> PyResult<Vec<(usize, usize)>> {
+        Err(PyNotImplementedError::new_err("to_units"))
+    }
+
+    fn py_from_units(
+        &self,
+        _py: Python<'_>,
+        _units: Vec<(i64, i64)>,
+        _encoding: &str,
+    ) -> PyResult<Vec<Py<PyAny>>> {
+        Err(PyNotImplementedError::new_err("from_units"))
+    }
+
+    fn py_applied(&self, _batch: Vec<PyTextEdit>) -> PyResult<RopeText> {
+        Err(PyNotImplementedError::new_err("applied"))
+    }
 }
 
 /// A `kelpye.interfaces.text.text.Position` as Python passes it, read by
@@ -316,6 +337,28 @@ impl RopeStorage {
     fn clamp(&self, py: Python<'_>, pos: PyPosition) -> PyResult<Py<PyAny>> {
         self.shared.snapshot().py_clamp(py, pos)
     }
+
+    /// `encoding` is a `PositionEncoding` value.
+    fn to_units(
+        &self,
+        positions: Vec<PyPosition>,
+        encoding: &str,
+    ) -> PyResult<Vec<(usize, usize)>> {
+        self.shared.snapshot().py_to_units(positions, encoding)
+    }
+
+    fn from_units(
+        &self,
+        py: Python<'_>,
+        units: Vec<(i64, i64)>,
+        encoding: &str,
+    ) -> PyResult<Vec<Py<PyAny>>> {
+        self.shared.snapshot().py_from_units(py, units, encoding)
+    }
+
+    fn applied(&self, batch: Vec<PyTextEdit>) -> PyResult<RopeText> {
+        self.shared.snapshot().py_applied(batch)
+    }
 }
 
 /// An immutable revision of a `RopeStorage`.
@@ -357,6 +400,28 @@ impl RopeText {
 
     fn clamp(&self, py: Python<'_>, pos: PyPosition) -> PyResult<Py<PyAny>> {
         self.snapshot.py_clamp(py, pos)
+    }
+
+    /// `encoding` is a `PositionEncoding` value.
+    fn to_units(
+        &self,
+        positions: Vec<PyPosition>,
+        encoding: &str,
+    ) -> PyResult<Vec<(usize, usize)>> {
+        self.snapshot.py_to_units(positions, encoding)
+    }
+
+    fn from_units(
+        &self,
+        py: Python<'_>,
+        units: Vec<(i64, i64)>,
+        encoding: &str,
+    ) -> PyResult<Vec<Py<PyAny>>> {
+        self.snapshot.py_from_units(py, units, encoding)
+    }
+
+    fn applied(&self, batch: Vec<PyTextEdit>) -> PyResult<RopeText> {
+        self.snapshot.py_applied(batch)
     }
 }
 

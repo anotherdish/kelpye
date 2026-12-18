@@ -30,6 +30,7 @@ from kelpye.interfaces.text.selection import Selection, SelectionSet, map_positi
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import Direction, View
+from kelpye.interfaces.ui.notification import Level
 
 if TYPE_CHECKING:
     from kelpye_core_plugins.editing.implementations.service import EditingService
@@ -443,7 +444,7 @@ def register(api: PluginApi, service: EditingService) -> None:
         if buffer.location is None:
             raise ValueError(f"{buffer.name} has no file; use write-file")
         await api.buffers.save(buffer, force=force)
-        ctx.message(f"Wrote {buffer.location.path}")
+        ctx.notify(f"Wrote {buffer.location.path}", Level.SUCCESS)
 
     @command("write-file", label="write file as")
     async def write_file(ctx: CommandContext, buffer: Buffer, path: Annotated[str, Ask("Write file: ", using=read_path)],
@@ -451,7 +452,7 @@ def register(api: PluginApi, service: EditingService) -> None:
         """Save the Buffer under ``path``, which it then shows."""
         to = resolve_path(buffer, path)
         await api.buffers.save(buffer, to=to, force=force)
-        ctx.message(f"Wrote {to.path}")
+        ctx.notify(f"Wrote {to.path}", Level.SUCCESS)
 
     @command("save-all", label="save all buffers")
     async def save_all(ctx: CommandContext) -> None:
@@ -461,7 +462,7 @@ def register(api: PluginApi, service: EditingService) -> None:
             if b.modified and b.location is not None:
                 await api.buffers.save(b)
                 n += 1
-        ctx.message(f"Saved {n} buffer{'' if n == 1 else 's'}")
+        ctx.notify(f"Saved {n} buffer{'' if n == 1 else 's'}", Level.SUCCESS)
 
     @command("revert-buffer", label="revert buffer")
     async def revert_buffer(buffer: Buffer) -> None:

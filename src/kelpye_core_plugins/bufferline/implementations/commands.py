@@ -119,7 +119,7 @@ def register(api: PluginApi, bars: Bars) -> None:
             raise ValueError("the bufferline isn't shown")
         bars.picking.add(client)
         try:
-            ctx.message("Pick a tab")  # also draws the letters now
+            ctx.notify("Pick a tab")  # also draws the letters now
             key = await ctx.keyboard.read_key()
         finally:
             bars.picking.discard(client)

@@ -128,7 +128,7 @@ async def test_first_run_writes_the_starter_as_a_private_init(tmp_path: Path) ->
         assert c.plugins.starter is None  # it runs as the user's own init.py
         bound = c.keys.resolve(parse_keys("SPC f F"), None, NORMAL)
         assert isinstance(bound, Bound) and bound.file == "init.py"
-        assert c.plugins.notice is not None and "starter" in c.plugins.notice
+        assert any("starter" in n.text for n in c.notifications.history())
     finally:
         await c.close()
 

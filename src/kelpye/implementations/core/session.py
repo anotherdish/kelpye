@@ -49,6 +49,7 @@ from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.commands import KEYBOARD_QUIT
+from kelpye.implementations.core.notifications import user_input
 from kelpye.implementations.core.owners import Owner, secret_input
 from kelpye.implementations.textsafe import safe_output
 from kelpye.interfaces import core_settings
@@ -391,10 +392,11 @@ class SessionImpl:
         under the input's root span.
         """
         client = self.client
-        if not (isinstance(item.input, Mouse) and item.input.kind is MouseKind.RELEASE):  # the click's own end
-            client.message_runs = ()
+        if not client.secret_active and not (isinstance(item.input, Mouse) and item.input.kind is MouseKind.RELEASE):
+            self.core.notifications.input(client)  # not for the click's own end
         self.core.clients.mark_active(client)
         token = secret_input.set(client.secret_active)
+        by_user = user_input.set(item.actor is None or item.actor.is_user)
         try:
             attrs: dict[str, str | int] = {"kelpye.client": str(self.id), "kelpye.input.kind": _kind(item.input)}
             if item.seq is not None:
@@ -418,6 +420,7 @@ class SessionImpl:
                         self.queue(self._build())
                     self._dirty.clear()
         finally:
+            user_input.reset(by_user)
             secret_input.reset(token)
 
     async def _visit(self) -> None:
@@ -595,6 +598,7 @@ class SessionImpl:
         frame = self.core.frames.build(self.client, frame_id=next(self._frame_ids),
                                        last_input_seq=self.client.handled_seq)
         self.client.frame = frame
+        self.core.notifications.shown(self.client)
         return frame
 
     def mark_dirty(self) -> None:
@@ -668,6 +672,7 @@ class SessionImpl:
         self.core.embeds.detached(self.client)
         self.core.browser_asks.detached(self.client)
         self.core.clients.detached(self.client)
+        self.core.notifications.detached(self.client)
         self.core.publish(ClientDetached(scope=GLOBAL_PATH, client=self.client.id, reason=reason))
         self._wake.set()
         self._input_space.set()

@@ -52,7 +52,8 @@ from kelpye.implementations.core.reload import (
 )
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH
 from kelpye.interfaces.runtime.events import EventId, EventRecord, KeyInput, LoadEnded
-from kelpye.interfaces.runtime.plugin import MAX_WARNING, Patch, Plugin, UserApi
+from kelpye.interfaces.runtime.plugin import Patch, Plugin, UserApi
+from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeyPrefix
 from kelpye.interfaces.ui.view import AtCenter
 
@@ -93,12 +94,8 @@ class PluginManager:
         self.report: InitReport | None = None
         self.report_buffer: BufferImpl | None = None
         """``*init*``, rewritten in place by each load; looked up by reference, never by name."""
-        self.notice: str | None = None
-        """Said in the first Client's Echo Area, e.g. that a starter init.py was written."""
         self.starter: str | None = None
         """Why the starter configuration runs in place of ``init.py``; None if it doesn't."""
-        self._warnings: list[tuple[str, str]] | None = None
-        """``PluginApi.warn`` messages of the load running now, by Plugin; None between loads."""
         self.idle = asyncio.Event()
         """Set except while a Reload runs; Clients' input waits for it."""
         self.idle.set()
@@ -197,7 +194,7 @@ class PluginManager:
         is shown to the first Client.
         """
         self._init, self._config_dir = init, config_dir
-        self._warnings = []
+        self.core.notifications.begin_load()
         self.discover_entry_points()
         rule = self._rule(self._entry_points.values())
         error: str | None
@@ -215,38 +212,22 @@ class PluginManager:
             self._reset_user()
             await self._fallback("init.py failed")
             outcome = "starter"
-            self.notice = f"init.py failed; see {INIT_REPORT}"
         self._hashes = self._config_hashes(rule)
         libraries.track(rule, sys.modules)
         await self._load_ended("startup", None)
         self._check_offers_all()
         report = InitReport("startup", outcome, plugins=tuple(self._enabled), error=error, starter=self.starter,
                             unknown_permissions=tuple(self.core.agent_permissions.unknown_keys()),
-                            warnings=self._end_warnings())
+                            warnings=self.core.notifications.end_load())
         self._publish(report, client=None, show=not report.ok or bool(report.warnings))
+        if error is not None:
+            self.core.notifications.notify(self.core.owner, f"init.py failed; see {INIT_REPORT}", Level.WARNING)
         return report
 
     async def _load_ended(self, kind: Literal["startup", "reload"], cause: EventId | None) -> None:
         """Publish ``LoadEnded`` and deliver it, so what its callbacks warn is in the Init Report."""
         self.core.publish(LoadEnded(scope=GLOBAL_PATH, kind=kind), source="core", cause=cause)
         await self.core.bus.drain()
-
-    def _end_warnings(self) -> tuple[tuple[str, str], ...]:
-        """The load's warnings; from now on ``warn`` goes to the Echo Area."""
-        warnings, self._warnings = self._warnings, None
-        return tuple(warnings or ())
-
-    def warn(self, owner: Owner, message: str) -> None:
-        """``PluginApi.warn`` by ``owner``'s Plugin."""
-        message = message[:MAX_WARNING]
-        if self._warnings is not None:
-            self._warnings.append((owner.plugin, message))
-            return
-        client = self.core.clients.active()
-        if client is not None:
-            client.context.message(message)
-        else:
-            log.warning("%s: %s", owner.plugin, message)
 
     @property
     def reloading(self) -> bool:
@@ -269,7 +250,7 @@ class PluginManager:
 
     async def _run_reload(self, asked_by: str, approved_by: str | None, client: ClientState | None,
                           cause: EventId | None) -> InitReport:
-        self._warnings = []
+        self.core.notifications.begin_load()
         try:
             with self.core.tracer.span("reload", owner="core") as span:
                 span.set_core("kelpye.reload.asked_by", asked_by)
@@ -280,13 +261,13 @@ class PluginManager:
                     await self.core.workspaces.reread()
                 await self._load_ended("reload", cause)
                 self._check_offers_all()
-            report = replace(report, starter=self.starter, warnings=self._end_warnings())
+            report = replace(report, starter=self.starter, warnings=self.core.notifications.end_load())
             self._publish(report, client=client, show=True)
             self.core.python.reloaded()
             await self.core.bus.drain()
             return report
         finally:
-            self._warnings = None
+            self.core.notifications.end_load()
             self._reloading = False
             self.idle.set()
             self.core.agents.tools_changed()
@@ -461,7 +442,8 @@ class PluginManager:
         except OSError as e:
             log.warning("couldn't write a starter init.py in %s: %s", config_dir, e)
             return
-        self.notice = f"Wrote a starter {config_dir / 'init.py'}; edit it to configure kelpye"
+        self.core.notifications.notify(
+            self.core.owner, f"Wrote a starter {config_dir / 'init.py'}; edit it to configure kelpye", Level.INFO)
 
     # --- the Init Report ---------------------------------------------------------
 
@@ -590,7 +572,7 @@ class PluginManager:
         for cls, owner in self._enabled.values():
             problem = self._foreign_permission(cls)
             if problem is not None:
-                self.warn(owner, problem)
+                self.core.notifications.notify(owner, problem, Level.WARNING)
 
     def _apply_config(self, name: str, config: dict[str, Any], by: Owner) -> None:
         if not config:
