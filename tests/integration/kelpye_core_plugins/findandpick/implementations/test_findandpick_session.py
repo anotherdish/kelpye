@@ -18,7 +18,7 @@ from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.plugin import UserApi
-from kelpye.interfaces.ui.client import Hello
+from kelpye.interfaces.ui.client import Hello, Mouse, MouseKind
 from kelpye.interfaces.ui.prompt import ActivePrompt
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins import starter
@@ -85,6 +85,23 @@ async def settled(client: ClientContext, pred: Any = None) -> None:
     """Wait until the picker's source finished (and ``pred`` holds)."""
     await until(lambda: client.prompt.active is not None and not client.prompt.active.loading
                 and (pred is None or pred()))
+
+
+@needs_rg
+@async_test
+async def test_clicking_the_picker_floats_keeps_the_prompt(tmp_path: Path) -> None:
+    async with picker_core(tmp_path) as (api, d, client, root):
+        await d.press("SPC f f")
+        await settled(client, lambda: len(labels(client)) == 3)
+        prompt_view = client.layout.active
+        for name in ("*findandpick*", "*findandpick preview*"):
+            f = floats(client)[name]
+            await until(lambda: d.view_frame(f.id) is not None)  # noqa: B023 - awaited in the loop
+            vf = d.view_frame(f.id)
+            assert vf is not None
+            await d.send(Mouse(MouseKind.PRESS, vf.area.top, vf.area.left, button=1))
+            assert client.prompt.active is not None and client.layout.active is prompt_view, name
+        await d.press("C-g")
 
 
 @needs_rg

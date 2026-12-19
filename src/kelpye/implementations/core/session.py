@@ -44,13 +44,14 @@ import asyncio
 import logging
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.commands import KEYBOARD_QUIT
 from kelpye.implementations.core.notifications import user_input
 from kelpye.implementations.core.owners import Owner, secret_input
+from kelpye.implementations.core.pointer import Pointer
 from kelpye.implementations.textsafe import safe_output
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.runtime.command import MouseTarget, Region
@@ -80,6 +81,7 @@ from kelpye.interfaces.ui.client import (
     Frame,
     Mouse,
     MouseKind,
+    Rect,
     Resize,
     ScreencastFrame,
     ServerOutput,
@@ -220,6 +222,7 @@ class SessionImpl:
         self._tasks: list[asyncio.Task[Any]] = []
         self._closed = False
         self._overflowed = False
+        self._pointer = Pointer(client)
 
     @property
     def id(self) -> ClientId:
@@ -499,23 +502,18 @@ class SessionImpl:
         from kelpye.implementations.core.geometry import compute
 
         geometry = compute(self.client)
-        for view in [*reversed(self.client.layout.floats()), *self.client.layout.views()]:
-            box = geometry.views.get(view.id)
-            if box is None:
-                continue
-            a = box.area
-            if not (a.top <= m.row < a.top + a.height and a.left <= m.col < a.left + a.width):
-                continue
-            row, col = m.row - a.top, m.col - a.left
-            region = Region.MODE_LINE if box.mode_line and row == a.height - 1 else Region.TEXT
-            pos = _text_position(view, box, m) if region is Region.TEXT else None
-            target = MouseTarget(view, region, pos, row, col)
-            if m.kind is MouseKind.PRESS and not view.is_prompt and view.focusable:
-                # Clicking into another View leaves the prompt, as in Vim: cancel it
-                # rather than leave it active with no focus (it would block the next ask).
-                self.client.prompt.quit()
-            self.client.keyboard.handle(Key(KeyChord(_mouse_key(m), m.mods)), mouse=target, actor=actor)
+        layout = self.client.layout
+        hit = next((v for v in [*reversed(layout.floats()), *layout.views()]
+                    if (box := geometry.views.get(v.id)) is not None and _inside(box.area, m)), None)
+        if hit is not None and m.kind is MouseKind.PRESS and not hit.is_prompt and hit.focusable:
+            # Clicking into another View leaves the prompt, as in Vim: cancel it
+            # rather than leave it active with no focus (it would block the next ask).
+            self.client.prompt.quit()
+        view = self._pointer.route(m, hit)
+        box = geometry.views.get(view.id) if view is not None else None
+        if view is None or box is None:
             return
+        self.client.keyboard.handle(Key(KeyChord(_mouse_key(m), m.mods)), mouse=_target(view, box, m), actor=actor)
 
     # --- outputs ------------------------------------------------------------------------
 
@@ -687,6 +685,24 @@ class SessionImpl:
                     await t
                 except (asyncio.CancelledError, Exception):  # noqa: BLE001 - the loops end here
                     pass
+
+
+def _inside(r: Rect, m: Mouse) -> bool:
+    return r.top <= m.row < r.top + r.height and r.left <= m.col < r.left + r.width
+
+
+def _target(view: ViewImpl, box: ViewBox, m: Mouse) -> MouseTarget:
+    """What ``m`` hit in ``view``. A cell outside the View (a drag the
+    Pointer routes to the View its press hit) counts as the nearest cell of
+    its text area."""
+    a, t = box.area, box.text
+    if not _inside(a, m):
+        m = replace(m, row=min(max(m.row, t.top), t.top + max(t.height, 1) - 1),
+                    col=min(max(m.col, t.left), t.left + max(t.width, 1) - 1))
+    row, col = m.row - a.top, m.col - a.left
+    region = Region.MODE_LINE if box.mode_line and row == a.height - 1 else Region.TEXT
+    pos = _text_position(view, box, m) if region is Region.TEXT else None
+    return MouseTarget(view, region, pos, row, col)
 
 
 def _text_position(view: ViewImpl, box: ViewBox, m: Mouse) -> Position:

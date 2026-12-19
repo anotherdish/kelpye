@@ -16,7 +16,6 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.runtime.events import EventId
 from kelpye.interfaces.hosts.location import HostId
-from kelpye.interfaces.ui.embed import EmbedInstance
 from kelpye.interfaces.ui.keymap import MAX_LABEL, ArgValue, Key, Keyboard, KeySequence, check_text
 from kelpye.interfaces.ui.prompt import Prompt
 from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
@@ -84,10 +83,7 @@ class CommandUnavailable(Exception):
 
 class Region(StrEnum):
     TEXT = "text"
-    GUTTER = "gutter"
     MODE_LINE = "mode-line"
-    TITLE = "title"  # the View's tab or title row
-    EMBED = "embed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,10 +91,9 @@ class MouseTarget:
     """What a mouse key hit, as worked out by the core.
 
     ``pos`` is the nearest Buffer position: on Virtual Text or past the end
-    of a line it is the closest real position, and outside the text (mode
-    line, title) it is None. ``row`` and ``col`` are cells relative to the
-    View's area. ``embed`` is set when the region is EMBED; for an
-    ``EmbedBlock``, ``pos`` is the start of its line.
+    of a line it is the closest real position, on an ``EmbedBlock`` the
+    start of its line, and on the mode line None. ``row`` and ``col`` are
+    cells relative to the View's area.
     """
 
     view: View
@@ -106,7 +101,6 @@ class MouseTarget:
     pos: Position | None
     row: int
     col: int
-    embed: EmbedInstance | None = None
 
 
 class Tunnel(Protocol):

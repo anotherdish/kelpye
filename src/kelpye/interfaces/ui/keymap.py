@@ -12,8 +12,11 @@ mouse keys and committed text all go through its ``Keyboard``, in this order:
    Transient Keymap; failing that, it cancels the active prompt; failing
    that, the newest command run from input.
 2. A mouse key: Transient Keymaps' explicit bindings, then the Scope chain
-   of the View under the pointer, in that View's Key State. Mouse keys
-   never join a pending sequence, and an unbound one does nothing.
+   of the View it targets (``MouseTarget.view``), in that View's Key State:
+   the View under the pointer, or for a drag or release the View its
+   button's press hit. A mouse-1 press has already focused that View if it
+   is focusable (``ui.focusable``). Mouse keys never join a pending
+   sequence, and an unbound one does nothing.
 3. Keys from a different actor than the pending keys' clear them first.
 4. Transient Keymaps, newest first, when no keys are pending.
 5. Committed text of more than one code point goes to Keymap defaults.
@@ -617,8 +620,9 @@ class KeyResolver(Protocol):
         wins, so a default taking every key shadows every later one.
 
         For a key, the core passes the active View and its Key State.
-        For a mouse key it passes the View under the pointer, so a
-        click acts on what was clicked without that View needing focus.
+        For a mouse key it passes the View the key targets
+        (``MouseTarget.view``), so a click on an unfocusable View, such as
+        a tab bar, acts on what was clicked.
         """
         ...
 

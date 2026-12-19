@@ -1717,6 +1717,23 @@ async def test_a_ctrl_click_never_reaches_a_program_that_asked_for_the_mouse(tmp
 
 
 @async_test
+async def test_a_click_in_an_unfocused_terminal_that_asked_for_the_mouse_focuses_it_and_reaches_it(
+    tmp_path: Path,
+) -> None:
+    setup, log = probe(tmp_path, b"\x1b[?1000h\x1b[?1006h")
+    async with core(setup) as (api, d):
+        assert d is not None
+        layout = client(api).layout
+        _, v = await new_terminal(api)
+        other = layout.open(api.buffers.create("t-blank"), beside=v)
+        await ready(d, v)
+        assert layout.active is other
+        await click_on(d, v, "t-ready", Mod.NONE)
+        assert layout.active is v
+        await logged_input(log, b"\x1b[<0;")
+
+
+@async_test
 async def test_a_click_in_an_unfocused_terminal_opens_from_that_terminal(tmp_path: Path) -> None:
     a = files(tmp_path, "t-which.txt", under="a")
     b = files(tmp_path, "t-which.txt", under="b")

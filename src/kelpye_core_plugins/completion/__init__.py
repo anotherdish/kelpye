@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye_core_plugins.completion.implementations.fuzzy import Ranker
 
@@ -92,6 +93,7 @@ class CompletionPlugin(Plugin):
             b = state["buffer"]
             if b is None or api.buffers.get(b.id) is not b:
                 b = api.buffers.create("*completions*", text=body, listed=False, read_only=True)
+                api.at(b).values.set(FOCUSABLE, False)
                 state["buffer"] = b
             else:
                 t = b.text

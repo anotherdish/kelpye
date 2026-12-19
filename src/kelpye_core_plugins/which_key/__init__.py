@@ -10,6 +10,7 @@ import asyncio
 from typing import Any, ClassVar
 
 from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 
 
@@ -98,6 +99,7 @@ class WhichKeyPlugin(Plugin):
             b = state["buffer"]
             if b is None or api.buffers.get(b.id) is not b:
                 b = api.buffers.create("*which-key*", text=body, listed=False, read_only=True)
+                api.at(b).values.set(FOCUSABLE, False)
                 state["buffer"] = b
             else:
                 t = b.text

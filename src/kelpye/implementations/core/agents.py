@@ -586,6 +586,7 @@ class AgentManager:
         with run_as(core.owner):  # the core's own question, not the agent's
             facts = core.buffers.create(name, text=facts_text, listed=False, read_only=True)
             facts.user_closes = True
+            core.settings.set_value(core.owner, core_settings.FOCUSABLE, False, facts.ref)
             token = object()
             try:
                 client.layout.float(facts, AtCenter(), width=0.8)
@@ -712,6 +713,7 @@ class AgentManager:
             if buffer is None or buffer.closed:
                 buffer = core.buffers.create("*agents*", listed=False, read_only=True)
                 buffer.user_closes = True
+                core.settings.set_value(core.owner, core_settings.FOCUSABLE, False, buffer.ref)
                 self._indicator = buffer
             if str(buffer.text) != text:
                 buffer.reset_text(text)

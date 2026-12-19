@@ -16,6 +16,7 @@ import pytest
 
 from kelpye_core_plugins.evil.interfaces import EMACS, INSERT, NORMAL, VISUAL, Evil, RegisterValue
 from kelpye.interfaces.ui.client import Mouse, MouseKind, WindowFocus
+from kelpye.interfaces.runtime.events import ViewFocused
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
@@ -23,7 +24,8 @@ from kelpye_core_plugins import EvilPlugin, WhichKeyPlugin
 from kelpye.interfaces.ui.prompt import USER
 from kelpye.interfaces.ui.keymap import KeyState
 from kelpye.interfaces.ui.view import View
-from tests.unit.interfaces.harness import Driver, async_test, core, file, run, view
+from tests.unit.interfaces.harness import Driver, async_test, core, file, logged, run, view
+from tests.unit.interfaces.ui.ui_helpers import until
 
 
 @asynccontextmanager
@@ -377,6 +379,44 @@ async def test_which_key_lists_leader_keys_after_a_pause() -> None:
         listing = str(floats[0].buffer.text)
         assert "+file" in listing and "run command" in listing  # execute-command's label
         await d.press("ESC")
+
+
+async def click(d: Driver, v: View) -> None:
+    await until(lambda: d.frame is not None and d.view_frame(v.id) is not None)
+    vf = d.view_frame(v.id)
+    assert vf is not None
+    await d.send(Mouse(MouseKind.PRESS, vf.area.top, vf.area.left, button=1))
+    await d.send(Mouse(MouseKind.RELEASE, vf.area.top, vf.area.left, button=1))
+
+
+@async_test
+async def test_clicking_the_which_key_float_keeps_focus() -> None:
+    def setup(api: UserApi) -> None:
+        api.enable(WhichKeyPlugin, delay=0.0)
+
+    async with evil("", setup) as (api, d, v):
+        client = api.active_client()
+        assert client is not None
+        await d.press("SPC")
+        await until(lambda: bool(client.layout.floats()))
+        [shown] = client.layout.floats()
+        await click(d, shown)
+        assert client.layout.active is v
+        assert not [r for r in logged(api, ViewFocused) if r.event.view == shown.id]
+
+
+@async_test
+async def test_clicking_the_completion_float_keeps_the_prompt() -> None:
+    async with evil("") as (api, d, v):
+        await d.press("M-x")
+        await d.type("describe-k")
+        client = api.active_client()
+        assert client is not None
+        [float_] = [f for f in client.layout.floats() if f.buffer.name == "*completions*"]
+        prompt_view = client.layout.active
+        await click(d, float_)
+        assert client.prompt.active is not None and client.layout.active is prompt_view
+        await d.press("C-g")
 
 
 @async_test

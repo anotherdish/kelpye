@@ -198,7 +198,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
         if row is not None and col is not None:
             at = (row, col)
         elif m is not None and view.key_state == TERMINAL:
-            if m.region not in (Region.EMBED, Region.TEXT):
+            if m.region is not Region.TEXT:
                 raise ValueError("no link here")
             at = (m.row, m.col)
         elif m is not None:
@@ -273,7 +273,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
         click, button, suffix, wheel = found.groups()
         view = m.view
         if view.key_state == TERMINAL:
-            if s.alive and s.engine is not None and m.region in (Region.EMBED, Region.TEXT):
+            if s.alive and s.engine is not None and m.region is Region.TEXT:
                 kind = (MouseKind(f"wheel-{wheel}") if wheel else MouseKind.RELEASE if suffix == "-release"
                         else MouseKind.DRAG if suffix == "-drag" else MouseKind.PRESS)
                 data = s.engine.encode_mouse(kind, int(button or 0), m.row, m.col, key.chord.mods & ~Mod.SHIFT)
@@ -283,8 +283,6 @@ def register(api: PluginApi, terms: Terminals) -> None:
             if wheel == "up":
                 s.enter_copy(view)
                 _scroll(view, -WHEEL_LINES)
-            elif not wheel and not suffix and ctx.layout.active is not view:
-                ctx.layout.focus(view)
             return
         if wheel in ("up", "down"):
             text = view.buffer.text
@@ -295,8 +293,6 @@ def register(api: PluginApi, terms: Terminals) -> None:
             return
         if button != "1" or m.pos is None:
             return
-        if ctx.layout.active is not view:
-            ctx.layout.focus(view)
         pos, text = m.pos, view.buffer.text
         if suffix == "-drag":
             view.select(SelectionSet((Selection(view.selections.main.anchor, pos),)))

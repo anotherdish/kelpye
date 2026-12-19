@@ -9,8 +9,9 @@ Three Settings, read at each View's Scope path, shape how a View behaves
   ``split`` and ``float`` with ``focus`` leave focus where it is,
   ``neighbor`` skips it, and if the active View becomes unfocusable (its
   Setting or its Buffer changes) the most recently active focusable View
-  becomes active before the next Frame, publishing ``ViewFocused``. It draws no cursor. Mouse
-  keys over it still resolve at it (``KeyResolver.resolve``).
+  becomes active before the next Frame, publishing ``ViewFocused``. It draws no cursor. A
+  mouse-1 press focuses a focusable View but leaves focus where it is for
+  this one; mouse keys over it still resolve at it (``KeyResolver.resolve``).
 - ``ui.dedicated``: True makes a View that keeps its Buffer (``show``
   raises ``ViewDedicated``) and closes when that Buffer closes
   (``Buffers.close``), unless it is the last focusable View in its tree.

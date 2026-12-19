@@ -396,8 +396,8 @@ class KeyboardImpl:
             return "quit", "consumed", None, 1
 
         # 2. Mouse keys: never pending, and an unbound one does nothing. They
-        # resolve at the View under the pointer; the run targets the active
-        # View (``CommandContext.mouse``).
+        # resolve at the View they target (the Pointer has already focused it
+        # for a mouse-1 press); the run targets the active View.
         if mouse is not None:
             assert key is not None and chord is not None
             active = self.client.layout.active

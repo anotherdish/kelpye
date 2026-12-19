@@ -16,7 +16,6 @@ from kelpye_core_plugins.evil.implementations.state import (
     Visual,
     actor,
 )
-from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye_core_plugins.editing.interfaces import CannotMove
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL, OPERATOR_PENDING, STATES, VISUAL, MotionKind, RegisterValue
 from kelpye.interfaces.runtime.command import CommandContext, PendingArg, Region, command
@@ -892,8 +891,6 @@ def register(api: PluginApi, ev: EvilState) -> None:
                 p = Position(line, min(head.col, len(text.line(line))))
                 ev.cursors(view, [m.clamp_normal(text, p) if view.key_state == NORMAL else p], 0)
             return
-        if ctx.layout.active is not view and api.settings.get(FOCUSABLE, view):  # a tab bar's click keeps focus
-            ctx.layout.focus(view)
         if target_.region is not Region.TEXT or target_.pos is None:
             return
         pos = target_.pos

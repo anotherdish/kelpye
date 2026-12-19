@@ -347,9 +347,10 @@ SHOW_MODE_LINE: Setting[bool] = Setting(
 )
 FOCUSABLE: Setting[bool] = Setting(
     "ui.focusable", bool, True,
-    "Whether a View can be focused (ui/view.py Layout): one that can't, such as a tab bar, is skipped by focus "
-    "movement, never becomes active while a focusable View exists and draws no cursor, but its mouse keys "
-    "still act on it. The prompt View ignores it.",
+    "Whether a View can be focused (ui/view.py Layout). A mouse-1 press focuses a focusable View; an "
+    "unfocusable one, such as a tab bar, keeps focus where it is, is skipped by focus movement, never becomes "
+    "active while a focusable View exists and draws no cursor, but its mouse keys still act on it. The prompt "
+    "View ignores it.",
     read_at="view", workspace="never",
 )
 DEDICATED: Setting[bool] = Setting(

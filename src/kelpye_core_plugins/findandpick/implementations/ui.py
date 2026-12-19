@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from kelpye.interfaces.hosts.host import FileKind, FileTooLarge, HostError
+from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.hosts.location import Location
 from kelpye_core_plugins.findandpick.interfaces import Preview
 from kelpye.interfaces.runtime.extension import ChildRegistrar
@@ -109,6 +110,8 @@ class PickerUI:
                                             face="findandpick")
             anchor, w, h = self._preview_place(mode)
             self.preview = layout.float(self.preview_buffer, anchor, width=w, height=h, face="findandpick")
+            for view in (self.results, self.preview):  # the View's Scope: the preview shows other Buffers too
+                owner.at(view).values.set(FOCUSABLE, False)
 
     def _preview_place(self, mode: str) -> tuple[AtCorner, float, float]:
         if mode == "vertical":

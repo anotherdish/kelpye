@@ -53,7 +53,7 @@ The unit of all geometry: one character cell of a Client's base font.
 _Avoid_: terminal cell, pixel, character
 
 **View**:
-One Buffer shown with its own Selection Set and scroll position. Several Views can show the same Buffer. Settings at its Scope can hide its mode line, make it unfocusable (keys never go to it, clicks still do, as for a tab bar) or dedicate it to its Buffer (it can't show another and closes with it).
+One Buffer shown with its own Selection Set and scroll position. Several Views can show the same Buffer. Settings at its Scope can hide its mode line, make it unfocusable (a click acts on it without focusing it and keys never go to it, as for a tab bar; a click focuses any other View) or dedicate it to its Buffer (it can't show another and closes with it).
 _Avoid_: window, pane, editor
 
 **Layout**:

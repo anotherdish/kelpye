@@ -170,8 +170,7 @@ open the link at a cell (see "Links" above) and return its target: the URL,
 or the file's ``Location.uri()``; "" if the user declined.
 
 - Which terminal: ``terminal`` (a terminal Buffer's name), else the clicked
-  View's for a mouse key (``ctx.mouse.view``, focused or not), else the
-  run's View.
+  View's for a mouse key (``ctx.mouse.view``), else the run's View.
 - Which cell: ``row`` and ``col`` (both or neither) are a cell of the live
   screen, 0-based, as ``agent-terminal-read-screen`` counts ``cursor``
   (row 0 is the screen's top, not scrollback). Without them it is the cell
