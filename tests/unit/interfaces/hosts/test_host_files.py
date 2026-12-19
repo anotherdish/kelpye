@@ -1,4 +1,4 @@
-"""``Host.which``, ``Host.rename`` and ``Host.remove`` (hosts/host.py).
+"""``Host.which``, ``Host.realpath``, ``Host.rename`` and ``Host.remove`` (hosts/host.py).
 
 ``which`` must find only what ``spawn`` would run, never a program planted in
 the working directory; ``remove`` must never follow a symlink out of the tree
@@ -7,6 +7,7 @@ it was asked to delete.
 
 from __future__ import annotations
 
+import errno
 import os
 from pathlib import Path, PurePosixPath
 
@@ -80,6 +81,62 @@ async def test_which_name_with_slash_or_nul_raises(tmp_path: Path) -> None:
         for name in ("bin/sh", "/bin/sh", "sh\0"):
             with pytest.raises(ValueError):
                 await host.which(name, env={"PATH": "/bin"})
+
+
+# realpath
+
+
+@async_test
+async def test_realpath_resolves_links(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    (real / "sub").mkdir(parents=True)
+    (tmp_path / "abs").symlink_to(real, target_is_directory=True)
+    (real / "rel").symlink_to("sub", target_is_directory=True)
+    async with core() as (api, _):
+        host = await api.host(LOCAL)
+        assert await host.realpath(P(tmp_path / "abs" / "rel")) == P(real.resolve() / "sub")
+
+
+@async_test
+async def test_realpath_resolves_dotdot_after_link(tmp_path: Path) -> None:
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "c").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "a" / "b", target_is_directory=True)
+    async with core() as (api, _):
+        host = await api.host(LOCAL)
+        # ``..`` applies to the link's target, not lexically to ``link``
+        assert await host.realpath(P(f"{tmp_path}/link/..")) == P((tmp_path / "a").resolve())
+        assert await host.realpath(P(f"{tmp_path}/a/../c")) == P((tmp_path / "c").resolve())
+
+
+@async_test
+async def test_realpath_keeps_missing_tail(tmp_path: Path) -> None:
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real", target_is_directory=True)
+    async with core() as (api, _):
+        host = await api.host(LOCAL)
+        assert await host.realpath(P(tmp_path / "link" / "new" / "file")) == P(
+            (tmp_path / "real").resolve() / "new" / "file")
+
+
+@pytest.mark.security
+@async_test
+async def test_realpath_follows_dangling_link(tmp_path: Path) -> None:
+    (tmp_path / "dangling").symlink_to(tmp_path / "elsewhere" / "f")
+    async with core() as (api, _):
+        host = await api.host(LOCAL)
+        assert await host.realpath(P(tmp_path / "dangling")) == P(tmp_path.resolve() / "elsewhere" / "f")
+
+
+@async_test
+async def test_realpath_loop_raises(tmp_path: Path) -> None:
+    (tmp_path / "a").symlink_to(tmp_path / "b")
+    (tmp_path / "b").symlink_to(tmp_path / "a")
+    async with core() as (api, _):
+        host = await api.host(LOCAL)
+        with pytest.raises(OSError) as raised:
+            await host.realpath(P(tmp_path / "a" / "x"))
+        assert raised.value.errno == errno.ELOOP
 
 
 # rename

@@ -14,6 +14,7 @@ from kelpye.interfaces.ui.view import (
     AtCenter,
     AtCorner,
     AtPosition,
+    Beside,
     Cells,
     Container,
     Corner,
@@ -1196,6 +1197,26 @@ async def test_at_position_closes_on_view_close_or_switch():
         layout.float(api.buffers.create("g"), AtPosition(v.id, Position(1, 0)), width=5, height=1)
         v.show(api.buffers.create("other"))
         assert list(layout.floats()) == []
+
+
+# --- Beside ----------------------------------------------------------------------------
+
+
+@async_test
+async def test_beside_anchor_flips_left():
+    async with core() as (api, d):
+        layout = client(api).layout
+        menu = layout.float(api.buffers.create("m", text="x"), AtCorner(Corner.TOP_LEFT), width=20, height=5)
+        docs = layout.float(api.buffers.create("d", text="x"), Beside(menu.id, 2), width=30, height=4)
+        m = await float_area(api, d, menu)
+        assert await float_area(api, d, docs) == Rect(m.top + 2, m.left + m.width, 30, 4)
+        layout.float(menu.buffer, AtCorner(Corner.TOP_RIGHT), width=20, height=5)
+        m = await float_area(api, d, menu)
+        assert await float_area(api, d, docs) == Rect(m.top + 2, m.left - 30, 30, 4)  # no room right
+        layout.close(menu)
+        assert list(layout.floats()) == []
+        with pytest.raises(ValueError):
+            layout.float(api.buffers.create("e"), Beside(ViewId("nope")), width=5, height=1)
 
 
 @async_test

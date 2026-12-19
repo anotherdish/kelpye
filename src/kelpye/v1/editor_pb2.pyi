@@ -50,6 +50,12 @@ class BrowserAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     BROWSER_ACTION_RELOAD: _ClassVar[BrowserAction]
     BROWSER_ACTION_STOP: _ClassVar[BrowserAction]
 
+class UnderlineStyle(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    UNDERLINE_STYLE_UNSPECIFIED: _ClassVar[UnderlineStyle]
+    UNDERLINE_STYLE_STRAIGHT: _ClassVar[UnderlineStyle]
+    UNDERLINE_STYLE_CURLY: _ClassVar[UnderlineStyle]
+
 class CursorShape(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     CURSOR_SHAPE_UNSPECIFIED: _ClassVar[CursorShape]
@@ -84,6 +90,9 @@ BROWSER_ACTION_BACK: BrowserAction
 BROWSER_ACTION_FORWARD: BrowserAction
 BROWSER_ACTION_RELOAD: BrowserAction
 BROWSER_ACTION_STOP: BrowserAction
+UNDERLINE_STYLE_UNSPECIFIED: UnderlineStyle
+UNDERLINE_STYLE_STRAIGHT: UnderlineStyle
+UNDERLINE_STYLE_CURLY: UnderlineStyle
 CURSOR_SHAPE_UNSPECIFIED: CursorShape
 CURSOR_SHAPE_BLOCK: CursorShape
 CURSOR_SHAPE_BAR: CursorShape
@@ -614,18 +623,22 @@ class TunnelStop(_message.Message):
     def __init__(self, tunnel: _Optional[int] = ...) -> None: ...
 
 class Style(_message.Message):
-    __slots__ = ("fg", "bg", "bold", "italic", "underline")
+    __slots__ = ("fg", "bg", "bold", "italic", "underline", "underline_style", "underline_color")
     FG_FIELD_NUMBER: _ClassVar[int]
     BG_FIELD_NUMBER: _ClassVar[int]
     BOLD_FIELD_NUMBER: _ClassVar[int]
     ITALIC_FIELD_NUMBER: _ClassVar[int]
     UNDERLINE_FIELD_NUMBER: _ClassVar[int]
+    UNDERLINE_STYLE_FIELD_NUMBER: _ClassVar[int]
+    UNDERLINE_COLOR_FIELD_NUMBER: _ClassVar[int]
     fg: str
     bg: str
     bold: bool
     italic: bool
     underline: bool
-    def __init__(self, fg: _Optional[str] = ..., bg: _Optional[str] = ..., bold: _Optional[bool] = ..., italic: _Optional[bool] = ..., underline: _Optional[bool] = ...) -> None: ...
+    underline_style: UnderlineStyle
+    underline_color: str
+    def __init__(self, fg: _Optional[str] = ..., bg: _Optional[str] = ..., bold: _Optional[bool] = ..., italic: _Optional[bool] = ..., underline: _Optional[bool] = ..., underline_style: _Optional[_Union[UnderlineStyle, str]] = ..., underline_color: _Optional[str] = ...) -> None: ...
 
 class Run(_message.Message):
     __slots__ = ("text", "style")

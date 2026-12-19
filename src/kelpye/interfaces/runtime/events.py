@@ -382,11 +382,20 @@ class HostEvent(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class HostConnected(HostEvent):
-    pass
+    """A Host from the ``hosts`` Setting connected, first or again after
+    ``HostDisconnected``; ``PluginApi.host`` now gives the new Host. Never
+    for the local Host. ``scope`` is ``GLOBAL_PATH``.
+    """
 
 
 @dataclass(frozen=True, kw_only=True)
 class HostDisconnected(HostEvent):
+    """A connected Host was lost: ``reason`` is what its ``closed`` returned.
+    Once per loss, never when the core closes it. Until ``HostConnected``,
+    ``PluginApi.host`` raises HostUnavailable while the core reconnects.
+    ``scope`` is ``GLOBAL_PATH``.
+    """
+
     reason: str
 
 

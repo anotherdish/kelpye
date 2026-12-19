@@ -538,7 +538,7 @@ class PluginManager:
     def _check_offers(self, plugin: type[Plugin]) -> None:
         """Raise unless ``plugin``'s offered defaults are well-formed and its
         ``agent_permissions`` name only Permissions it registers (see ``Plugin``)."""
-        for field in ("leader_keybinds", "keybinds"):
+        for field in ("leader_keybinds", "keybinds", "insert_keybinds"):
             entries = getattr(plugin, field)
             if not isinstance(entries, tuple) or not all(isinstance(e, (KeyBind, KeyPrefix)) for e in entries):
                 raise TypeError(f"{plugin.name}.{field} must be a tuple of KeyBind and KeyPrefix")

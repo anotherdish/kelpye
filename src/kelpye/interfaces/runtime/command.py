@@ -409,6 +409,7 @@ class CommandSpec:
     shadows: CommandSpec | None = None  # the command of the same name this one replaced
     consequence: str = ""  # its Permission's line for an agent's ask (agent_permissions.HasPermission): the mark's, else doc's first line
     applies_to: tuple[BufferType, ...] = ()  # the mark's; () applies everywhere (Commands.unavailable)
+    jump: bool = False  # the mark's
 
     @property
     def defined_at(self) -> str | None:
@@ -469,11 +470,12 @@ class CommandMark:
     label: str | None = None
     consequence: str | None = None
     applies_to: tuple[BufferType, ...] = ()
+    jump: bool = False
 
 
 def command[F: Callable[..., Any]](
     name: str | None = None, *, doc: str | None = None, label: str | None = None, consequence: str | None = None,
-    applies_to: BufferType | Sequence[BufferType] = (),
+    applies_to: BufferType | Sequence[BufferType] = (), jump: bool = False,
 ) -> Callable[[F], F]:
     """Mark ``fn`` as a command, used as ``@command()`` or ``@command("name")``.
     Returns ``fn`` itself, or, for a callable that can't carry the mark (a
@@ -496,7 +498,9 @@ def command[F: Callable[..., Any]](
     (``Commands.unavailable``), e.g. a tab bar's click command. Anything
     but Buffer Types raises TypeError. A name that is an Agent Tool's
     refuses ``register_command`` (ValueError). A non-str ``name``, as from
-    a bare ``@command``, raises TypeError.
+    a bare ``@command``, raises TypeError. ``jump``: running it may move the
+    cursor far (e.g. go to a definition), so a jump list records where the
+    View was before it if its Buffer or cursor changed.
 
     Marking doesn't register anything; ``PluginApi.register_command`` does.
     """
@@ -514,7 +518,8 @@ def command[F: Callable[..., Any]](
 
     def mark(fn: F) -> F:
         cmd_name = name if name is not None else check_command_name(fn.__name__.replace("_", "-"))
-        mark = CommandMark(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "", label, consequence, types)
+        mark = CommandMark(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "", label, consequence, types,
+                           jump)
         target = fn
         if inspect.ismethod(fn):
 

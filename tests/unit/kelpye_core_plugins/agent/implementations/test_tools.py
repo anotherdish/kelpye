@@ -4,22 +4,21 @@ result shapes, ranges and refusals, embeds, and the Event Feed tools.
 
 from __future__ import annotations
 
-from kelpye_core_plugins import starter
-
 import asyncio
 import dataclasses
 import json
 import os
 from typing import Annotated, Any
 
-from kelpye_core_plugins.agent.interfaces import command_schema
 from kelpye.interfaces.runtime.command import Ask
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import AgentChannel, ImageContent, Peer, TextContent, ToolResult
 from kelpye.interfaces.ui.embed import EmbedKind, Image
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.prompt import PromptCancelled
-from tests.unit.interfaces.harness import Driver, HELLO, WIRE, agent, allow_agents, async_test, core, register, view
+from kelpye_core_plugins import starter
+from kelpye_core_plugins.agent.interfaces import command_schema
+from tests.unit.interfaces.harness import HELLO, WIRE, Driver, agent, allow_agents, async_test, core, register, view
 from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import until
 

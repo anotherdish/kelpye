@@ -2,7 +2,7 @@
 
 import pytest
 
-from kelpye.interfaces.ui.style import HEX_COLOUR, PALETTE_KEY, Style
+from kelpye.interfaces.ui.style import HEX_COLOUR, PALETTE_KEY, Style, UnderlineStyle
 
 
 def test_accepts_hex_any_case() -> None:
@@ -24,6 +24,8 @@ def test_rejects_what_is_neither_hex_nor_a_palette_key(colour: object) -> None:
         Style(fg=colour)  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         Style(bg=colour)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        Style(underline_color=colour)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("value", ["#abcdef", "#ABCDEF", "#000000"])
@@ -39,9 +41,15 @@ def test_rejects_non_bool_flags(flag: object) -> None:
 
 def test_none_means_take_it_from_below() -> None:
     s = Style()
-    assert (s.fg, s.bg, s.bold, s.italic, s.underline, s.reverse, s.inherit) == (
-        None, None, None, None, None, None, ()
-    )
+    assert (s.fg, s.bg, s.bold, s.italic, s.underline, s.reverse, s.underline_style, s.underline_color,
+            s.inherit) == (None, None, None, None, None, None, None, None, ())
+
+
+def test_curly_underline_with_colour() -> None:
+    s = Style(underline=True, underline_style=UnderlineStyle.CURLY, underline_color="red")
+    assert (s.underline_style, s.underline_color) == (UnderlineStyle.CURLY, "red")
+    with pytest.raises(ValueError):
+        Style(underline_style="wavy")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("inherit", [["keyword"], ("Keyword",), ("",), ("a b",)])

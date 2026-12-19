@@ -4,6 +4,7 @@ pseudo-terminals, and ``RealHost``, a minimal local Host for real-program tests.
 from __future__ import annotations
 
 import asyncio
+import errno
 import os
 import stat as st
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
@@ -17,7 +18,6 @@ from kelpye.interfaces.hosts.host import (
     FileStat,
     FileTooLarge,
     Foreground,
-    HostError,
     PtySize,
 )
 from kelpye.interfaces.hosts.location import LOCAL, HostId
@@ -137,6 +137,7 @@ class FakeHost:
     """``tree`` maps absolute paths to bytes (file), None (directory) or Link.
     ``programs`` and ``ptys`` map ``argv[0]`` to a factory for ``spawn`` and
     ``spawn_pty``. ``modes`` records the mode given to ``mkdir`` and ``write``.
+    ``drop`` ends it as a lost connection does: ``closed`` returns its reason.
     """
 
     def __init__(self, tree: Mapping[str, bytes | None | Link],
@@ -151,6 +152,22 @@ class FakeHost:
         self.pty_processes: list[FakePty] = []
         self.listed: list[PurePosixPath] = []
         self.modes: dict[PurePosixPath, int] = {}
+        self.closed_by_core = False
+        self._ended = asyncio.Event()
+        self._reason = ""
+
+    def drop(self, reason: str = "connection lost") -> None:
+        if not self._ended.is_set():
+            self._reason = reason
+            self._ended.set()
+
+    async def close(self) -> None:
+        self.closed_by_core = True
+        self.drop("closed")
+
+    async def closed(self) -> str:
+        await self._ended.wait()
+        return self._reason
 
     @property
     def id(self) -> HostId:
@@ -160,18 +177,30 @@ class FakeHost:
     def home(self) -> PurePosixPath:
         return P("/home/u")
 
-    def _resolve(self, path: PurePosixPath, depth: int = 0) -> PurePosixPath:
-        if depth > 40:
-            raise HostError("too many links")
-        parts = path.parts
-        cur = P("/")
-        for i, part in enumerate(parts[1:], 1):
-            cur = cur / part
-            node = self.tree.get(cur)
-            if isinstance(node, Link):
-                target = P(node.target) if node.target.startswith("/") else cur.parent / node.target
-                return self._resolve(target.joinpath(*parts[i + 1:]), depth + 1)
-        return cur
+    def _resolve(self, path: PurePosixPath) -> PurePosixPath:
+        """As ``os.path.realpath(strict=ALLOW_MISSING)``: links and ``..``
+        resolved component by component, a missing tail kept as written."""
+        resolved, todo, hops = P("/"), list(path.parts[1:]), 0
+        while todo:
+            part = todo.pop(0)
+            if part == "..":
+                resolved = resolved.parent
+                continue
+            node = self.tree.get(resolved / part)
+            if not isinstance(node, Link):
+                resolved = resolved / part
+                continue
+            hops += 1
+            if hops > 40:
+                raise OSError(errno.ELOOP, "Too many levels of symbolic links", str(path))
+            target = P(node.target)
+            if target.is_absolute():
+                resolved = P("/")
+            todo[:0] = target.parts[1:] if target.is_absolute() else target.parts
+        return resolved
+
+    async def realpath(self, path: PurePosixPath) -> PurePosixPath:
+        return self._resolve(path)
 
     def _kind(self, node: bytes | None | Link) -> FileKind:
         return FileKind.SYMLINK if isinstance(node, Link) else FileKind.DIRECTORY if node is None else FileKind.FILE
@@ -245,14 +274,55 @@ class FakeHost:
             self.modes[real] = mode
         return FileStat(FileKind.FILE, len(data), 0)
 
+    def _entry(self, path: PurePosixPath) -> PurePosixPath:
+        """``path`` with its parent's links followed but not its own."""
+        if path == P("/"):
+            return path
+        return self._resolve(path.parent) / path.name
+
+    def _subtree(self, path: PurePosixPath) -> list[PurePosixPath]:
+        return [p for p in self.tree if p == path or path in p.parents]
+
     async def rename(self, src: PurePosixPath, dst: PurePosixPath, *, overwrite: bool = False) -> None:
-        raise NotImplementedError
+        src, dst = self._entry(src), self._entry(dst)
+        if src not in self.tree:
+            raise FileNotFoundError(str(src))
+        if dst in self.tree:
+            if not overwrite:
+                raise FileExistsError(str(dst))
+            if self.tree[dst] is None and self._subtree(dst) != [dst]:
+                raise OSError(39, "Directory not empty", str(dst))
+            del self.tree[dst]
+        for p in self._subtree(src):
+            self.tree[dst / p.relative_to(src)] = self.tree.pop(p)
+            if p in self.modes:
+                self.modes[dst / p.relative_to(src)] = self.modes.pop(p)
 
     async def remove(self, path: PurePosixPath, *, recursive: bool = False) -> None:
-        raise NotImplementedError
+        if path == P("/"):
+            raise ValueError("refusing to remove /")
+        path = self._entry(path)
+        if path not in self.tree:
+            raise FileNotFoundError(str(path))
+        if self.tree[path] is None and not recursive:
+            raise IsADirectoryError(str(path))
+        for p in self._subtree(path):  # a Link is a leaf: what it points to is untouched
+            del self.tree[p]
+            self.modes.pop(p, None)
 
     async def which(self, name: str, *, env: Mapping[str, str] | None = None) -> PurePosixPath | None:
-        raise NotImplementedError
+        """Files on ``PATH`` (``env``'s, else ``/usr/bin:/bin``) count as
+        executable unless ``modes`` says otherwise."""
+        if not name or "/" in name or "\0" in name:
+            raise ValueError("a program name must be non-empty, without '/' or NUL")
+        for directory in (env or {}).get("PATH", "/usr/bin:/bin").split(":"):
+            if not directory.startswith("/"):
+                continue
+            candidate = P(directory) / name
+            real = self._resolve(candidate)
+            if isinstance(self.tree.get(real), bytes) and self.modes.get(real, 0o755) & 0o111:
+                return candidate
+        return None
 
 
 class _LocalProcess:

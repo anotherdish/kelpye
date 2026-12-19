@@ -143,7 +143,7 @@ A level at which configuration and behaviour can be attached: view, buffer, dire
 _Avoid_: context, level, locality
 
 **Buffer Type**:
-What a Buffer is, such as `python`, `repl` or `prompt`, as a Scope between directory and global. Every Buffer has exactly one; it may have one parent, whose Scope follows it. A Plugin declares one as a value and binds keys, sets Settings and writes Activation Rules for it. File types descend from `text`; types whose content and keys a Plugin owns descend from `special` or `prompt`.
+What a Buffer is, such as `python`, `repl` or `prompt`, as a Scope between directory and global. Every Buffer has exactly one; it may have one parent, whose Scope follows it. A Plugin declares one as a value and binds keys, sets Settings and writes Activation Rules for it. File types descend from `text`; types whose content and keys a Plugin owns descend from `special` or `prompt`. The `lang` Plugin registers the language types, such as `python`, `go` and `tsx` (a child of `typescript`), each chosen by file name; a type's name is, by default, the language id its language servers are sent.
 _Avoid_: major mode, filetype, buffer kind, mode
 
 **Setting**:
@@ -174,7 +174,7 @@ A Plugin's child owner (`api.preset`) for values the user chose from that Plugin
 _Avoid_: profile, variant
 
 **Starter Configuration**:
-`kelpye_core_plugins/starter.py`, an `init.py` shipped with kelpye: it enables the bundled Plugins, binds the keys they offer (`Plugin.leader_keybinds` under `SPC`, `Plugin.keybinds`) in evil's normal and visual states, and merges the Agent Permission rules they offer (`Plugin.agent_permissions`). A first run copies it as the user's `init.py`, which the user then owns; it also runs with `--no-init`, and in place of an `init.py` that fails with no earlier load to fall back to. Plugins never bind or permit their offers themselves, so `init.py` says everything that is bound and allowed.
+`kelpye_core_plugins/starter.py`, an `init.py` shipped with kelpye: it enables the bundled Plugins, binds the keys they offer (`Plugin.leader_keybinds` under `SPC`, `Plugin.keybinds`) in evil's normal and visual states, and merges the Agent Permission rules they offer (`Plugin.agent_permissions`). Language servers stay off: it has one commented line per catalogued server to uncomment. A first run copies it as the user's `init.py`, which the user then owns; it also runs with `--no-init`, and in place of an `init.py` that fails with no earlier load to fall back to. Plugins never bind or permit their offers themselves, so `init.py` says everything that is bound and allowed.
 _Avoid_: system init, default plugins, built-in config
 
 **Reload**:
@@ -194,16 +194,36 @@ An object that a Plugin or Extension provides at a Scope for other Plugins to ca
 _Avoid_: export, token, hook, API, service key
 
 **Provider**:
-A named source of Answers that an owner adds at a Scope, with one handler per Request type it answers. Every Provider along a Scope path is asked at once, ranked like Setting values; a closer Provider hides a farther one with the same name, and `providers.disabled` turns one off.
+A named source of Answers that an owner adds at a Scope, with one handler per Request type it answers. Every Provider along a Scope path is asked at once, ranked like Setting values; a closer Provider hides a farther one with the same name, `providers.disabled` turns one off, and a labelled owner's, such as an Agent Session's, isn't asked Requests that edit unless `providers.labelled_edits` allows it.
 _Avoid_: backend, contributor
 
 **Request**:
-A typed question asked of Providers, such as hover text at a Position. Its type has a name and says whether its Answers edit text or files; a Buffer Request belongs to one version of its Buffer.
+A typed question asked of Providers, such as hover text at a Position. Its type has a name and says whether its Answers edit text or files, and whether asking runs something (such as a code action's command), which is never done for an agent; a Buffer Request belongs to one version of its Buffer, and an Answer finished after the Buffer changed is dropped.
 _Avoid_: query, method, message
 
 **Answer**:
 One Provider's reply to a Request, with that Provider and its rank. A Provider with nothing to say gives none. The asker decides what to do with the Answers: take the best, or show them all.
 _Avoid_: result, response
+
+**Miss**:
+Why an asked Provider gave no Answer: nothing to say, a timeout, an error, a stale Buffer, or the ask closed first. An asker can report misses, so a silent Provider can be told from a broken one.
+_Avoid_: failure, empty answer
+
+**Workspace Edit**:
+Text edits and file creates, renames and deletes across many files, such as a rename's Answer, applied in order by the `lang` Plugin's `WorkspaceEdits` Service. It is refused whole if any operation leaves its root or Host, edits a stale Buffer, or deletes or overwrites a modified one; deletes and overwrites need one yes from the user, never an agent. Files that weren't open are opened, edited and saved; each Buffer gets one Edit Group.
+_Avoid_: refactoring, changeset, patch
+
+**Language Client**:
+The `lsp` Plugin's connection to one running language server, one per Host, server and root. `lsp.language_servers`, set per Buffer Type, names the servers a Buffer is opened with. The server is a program the user installed; in an untrusted Workspace the user is asked before it starts, and one found inside that Workspace is refused. What it shows carries the Owner Label `lsp:<server>`, and an edit it sends unasked is applied only after the user confirms it.
+_Avoid_: LSP session, server instance, language server (that is the program)
+
+**Feature**:
+What the `lsp` Plugin registers each time a Language Client starts running, such as a Provider for hover or a diagnostics Subscription, withdrawn when that run ends. Its Providers are named after the server.
+_Avoid_: capability (that is what the server says it supports)
+
+**Diagnostic**:
+A problem a Provider reports in a range of a Buffer, with a severity and message, such as a type error. The `lang` Plugin draws every Provider's latest report, mapped through edits since, and lists them in pickers; each names its Provider.
+_Avoid_: lint, error, problem, marker
 
 **Owner Label**:
 A display name the core draws on everything a sub-owner shows, such as an Agent Session's Views, Embeds, messages and prompts, so it can't pass for the editor's own UI. Sub-owners inherit it. It is provenance, not a limit: a labelled owner can do whatever any other owner can.

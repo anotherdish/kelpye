@@ -2,8 +2,8 @@
 again on M-x reload-config.
 
 It enables the bundled Plugins, binds the keys each one offers (under the
-SPC leader, in evil's normal and visual states) and allows agents what each
-one offers. Everything is here: change a line, or delete one to leave that
+SPC leader, in evil's normal and visual states; keys for typing in its
+insert state) and allows agents what each one offers. Everything is here: change a line, or delete one to leave that
 part out. Each Plugin's Settings have their defaults until set here, e.g.
 api.enable(EvilPlugin, escape_keys="jj"); SPC h s lists them, and
 describe-setting, describe-key and describe-plugins say where a value or
@@ -25,6 +25,8 @@ from kelpye_core_plugins import (
     FileSyncPlugin,
     FindAndPickPlugin,
     ImagePlugin,
+    LangPlugin,
+    LspPlugin,
     NotifyPlugin,
     PrettyviewPlugin,
     ReplPlugin,
@@ -33,7 +35,11 @@ from kelpye_core_plugins import (
     ThemePlugin,
     WhichKeyPlugin,
 )
-from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL
+from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL, VISUAL
+
+# For the language-server lines in activate:
+from kelpye_core_plugins.lang.interfaces.buffer_types import CPP, GO, JAVASCRIPT, PYTHON, RUST, TYPESCRIPT, C  # noqa: F401
+from kelpye_core_plugins.lsp.interfaces import LANGUAGE_SERVERS  # noqa: F401
 
 PLUGINS = (
     EditingPlugin,      # editing commands; q closes Plugin-owned Buffers (image, review, Console)
@@ -43,6 +49,8 @@ PLUGINS = (
     CompletionPlugin,   # a prompt's candidates under it
     AgentPlugin,        # Agent Tools for Agent Sessions (kelpye-core mcp)
     FindAndPickPlugin,  # pickers: files, grep, buffers, commands, ...
+    LangPlugin,         # language features from Providers: diagnostics, hover, go to definition (SPC l)
+    LspPlugin,          # language servers as those Providers (SPC l I lists them)
     ReplPlugin,         # the Python Console and eval commands
     ImagePlugin,        # show-image
     FileSyncPlugin,     # files changed outside kelpye
@@ -62,6 +70,17 @@ def activate(api: UserApi) -> None:
     # missing syntax.languages without asking. KELPYE_OFFLINE=1 downloads nothing.
     api.enable(SyntaxPlugin, install="auto")
 
+    # Language servers: uncomment a line to start that server for Buffers of its type. Each is a
+    # program you install yourself (kelpye never downloads one); in a Workspace you haven't
+    # trusted, kelpye asks before starting it. TYPESCRIPT and JAVASCRIPT cover tsx and jsx.
+    # api.at(PYTHON).values.set(LANGUAGE_SERVERS, ("pyright", "ruff"))
+    # api.at(GO).values.set(LANGUAGE_SERVERS, ("gopls",))
+    # api.at(RUST).values.set(LANGUAGE_SERVERS, ("rust-analyzer",))
+    # api.at(C).values.set(LANGUAGE_SERVERS, ("clangd",))
+    # api.at(CPP).values.set(LANGUAGE_SERVERS, ("clangd",))
+    # api.at(TYPESCRIPT).values.set(LANGUAGE_SERVERS, ("typescript-language-server",))
+    # api.at(JAVASCRIPT).values.set(LANGUAGE_SERVERS, ("typescript-language-server",))
+
     # Keys: each Plugin's leader keys under SPC, and its other keys as they are.
     binds = (
         *key_prefix("SPC", (*CORE_LEADER_KEYBINDS, *(b for p in PLUGINS for b in p.leader_keybinds))),
@@ -70,6 +89,7 @@ def activate(api: UserApi) -> None:
     )
     for state in (NORMAL, VISUAL):
         api.state_keymap(state).bind(*binds)
+    api.state_keymap(INSERT).bind(*(b for p in PLUGINS for b in p.insert_keybinds))
 
     # What Agent Sessions may do (findandpick picker=agent-permissions lists it). Each Plugin
     # offers rules for its own Commands and Agent Tools; anything no rule names asks you.

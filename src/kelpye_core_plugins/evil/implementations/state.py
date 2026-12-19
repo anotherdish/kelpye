@@ -27,7 +27,7 @@ from kelpye_core_plugins.evil.interfaces import EMACS, INSERT, NORMAL, OPERATOR_
 from kelpye.interfaces.runtime.command import CommandContext, Invocation, Next
 from kelpye.interfaces.text.buffer import Buffer, BufferId, UndoHold
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
-from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.keymap import KeyState
 from kelpye.interfaces.ui.view import View, ViewId
 
@@ -129,6 +129,29 @@ class Session:
     runs: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     escape_at: float | None = None  # when the first escape key was inserted
     one_command: int | None = None  # the C-o run's invocation, while one normal command runs
+    start: tuple[BufferId, Spot] | None = None  # where typing began; a move without an edit resets it
+
+    def inserted(self) -> list[tuple[str, dict[str, Any]]]:
+        """The runs ``.`` and a count repeat: the net text typed since
+        ``start`` as one ``insert-text``, whatever commands made it (e.g. a
+        completion's accept), else the runs themselves when it can't be
+        told (another Buffer, history gone, the cursor before ``start``).
+        """
+        if self.start is None:
+            return []
+        buffer = self.view.buffer
+        buffer_id, spot = self.start
+        batches = buffer.edits_since(spot.version) if buffer.id == buffer_id else None
+        if batches is None:
+            return list(self.runs)
+        pos = spot.pos
+        for batch in batches:
+            pos = map_position(pos, batch)
+        head = self.view.selections.main.head
+        if head < pos:
+            return list(self.runs)
+        text = buffer.text.slice(Range(pos, head))
+        return [("insert-text", {"text": text})] if text else []
 
 
 @dataclass
@@ -289,13 +312,14 @@ class EvilState:
         count, step left, keep the change for ``.``."""
         session = self.sessions.get(view.id)
         if session is not None:
+            runs = session.inserted()
             for _ in range(session.count - 1):
-                await self.replay_runs(view, session.runs)
-            typed = "".join(str(a.get("text", "")) for c, a in session.runs if c == "insert-text")
+                await self.replay_runs(view, runs)
+            typed = "".join(str(a.get("text", "")) for c, a in runs if c == "insert-text")
             if typed:
                 self.last_insert[session.actor] = typed
             if session.record is not None and not self.replaying:
-                session.record.runs = list(session.runs)
+                session.record.runs = runs
                 self.records[session.actor] = session.record
             self.put_mark(view.buffer, "^", view.selections.main.head)
             self.put_mark(view.buffer, ".", view.selections.main.head)
@@ -330,8 +354,9 @@ class EvilState:
             if session is None and ctx.keys and view.key_state == INSERT and inv.spec.name not in SESSION_COMMANDS:
                 # Insert state that evil's commands didn't start: keys.initial_state, another Plugin, a Reload.
                 session = self._open_session(view, inv.source)
-            if session is not None and ctx.keys and session.actor == inv.source and view.key_state == INSERT \
-                    and inv.spec.name not in SESSION_COMMANDS:
+            keyed = session is not None and bool(ctx.keys) and session.actor == inv.source \
+                and inv.spec.name not in SESSION_COMMANDS
+            if session is not None and keyed and view.key_state == INSERT:
                 args = dict(inv.args)
                 if inv.spec.name == "insert-text" and "text" not in args:
                     args["text"] = ctx.text
@@ -339,7 +364,16 @@ class EvilState:
                 escape = self.setting(ESCAPE_KEYS, view)
                 typed = args.get("text") if inv.spec.name == "insert-text" else None
                 session.escape_at = time.monotonic() if escape and typed == escape[0] else None
-            return await nxt(inv)
+                if session.start is None:
+                    session.start = self._spot(view)
+            before = self._spot(view)
+            result = await nxt(inv)
+            moved = self.api.view(view.id) is view and (before[0], before[1].pos) != (view.buffer.id, view.selections.main.head)
+            if session is not None and keyed and moved and view.buffer.version == before[1].version:
+                session.start = None  # moving without typing starts a new insert, as in vim
+            if inv.spec.jump and moved:
+                self.push_jump(view, before)
+            return result
         finally:
             actor.reset(token)
 
@@ -384,9 +418,14 @@ class EvilState:
         else:
             raise ValueError(f"not a mark: {name!r}")
 
-    def push_jump(self, view: View) -> None:
+    @staticmethod
+    def _spot(view: View) -> tuple[BufferId, Spot]:
+        return view.buffer.id, Spot(view.selections.main.head, view.buffer.version)
+
+    def push_jump(self, view: View, here: tuple[BufferId, Spot] | None = None) -> None:
+        """Add ``here`` (default: where ``view`` is) to its jump list."""
         entries, _ = self.jumps.get(view.id, ([], 0))
-        here = (view.buffer.id, Spot(view.selections.main.head, view.buffer.version))
+        here = here if here is not None else self._spot(view)
         entries = [e for e in entries if (e[0], e[1].pos) != (here[0], here[1].pos)] + [here]
         del entries[:-MAX_JUMPS]
         self.jumps[view.id] = (entries, len(entries))

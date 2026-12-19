@@ -3,9 +3,12 @@
 ``LocalHost``'s ``watch`` polls with ``stat`` every ``POLL_INTERVAL``
 seconds. Other Hosts come from the ``hosts`` Setting: each config's
 ``type`` picks the newest ``provide_hosts`` factory for it, which connects
-once per HostId, as its Plugin. Reconnecting is WP3's.
+once per HostId, as its Plugin, and again after ``RECONNECT_DELAYS`` when
+the Host is lost. The local Host is never lost.
 
-Spans are ``host.<op>`` with only ``kelpye.host``: never paths or arguments.
+Spans are ``host.<op>`` with only ``kelpye.host``: never paths or arguments;
+``host.connect`` also has ``attempt``, 0 for the first connect and counting
+up while reconnecting.
 Each pseudo-terminal also has a ``host.pty`` span for its whole life, with
 counts only: ``bytes_in`` (input written), ``bytes_out`` (output read),
 ``resizes``, ``exit_status`` and ``killed``.
@@ -15,10 +18,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ctypes
 import errno
 import hashlib
+import itertools
+import logging
 import os
 import secrets
+import shutil
+import signal
 import stat as stat_mod
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
@@ -28,7 +36,9 @@ from kelpye.implementations.core import pty as local_pty
 from kelpye.implementations.core.owners import Owner, run_as
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH
-from kelpye.interfaces.runtime.events import HostConnected
+from kelpye.interfaces.hosts import host as host_api
+from kelpye.interfaces.runtime.events import HostConnected, HostDisconnected
+from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.hosts.host import (
     ChangeKind,
     DirEntry,
@@ -50,11 +60,20 @@ if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
 
 
+log = logging.getLogger("kelpye.hosts")
+
+
 class HostManager:
+    """Connects each configured Host on first use and keeps it. A lost one
+    (its ``closed`` returned without the core closing it) is unavailable,
+    raising HostUnavailable, until a reconnect gives a new Host.
+    """
+
     def __init__(self, core: Core) -> None:
         self.core = core
         self._hosts: dict[HostId, Host] = {}
         self._connecting: dict[HostId, asyncio.Task[Host]] = {}
+        self._lost: dict[HostId, str] = {}  # reason, while reconnecting
         self._factories: dict[str, list[tuple[HostFactory, Owner]]] = {}
 
     async def get(self, id: HostId) -> Host:
@@ -65,25 +84,63 @@ class HostManager:
             host = LocalHost(self.core)
             self._hosts[id] = host
             return host
+        if (reason := self._lost.get(id)) is not None:
+            raise HostUnavailable(f"host {id!r} was lost ({reason}) and is reconnecting")
         task = self._connecting.get(id)
         if task is None:
             task = self._connecting[id] = asyncio.ensure_future(self._connect(id))
             task.add_done_callback(lambda _: self._connecting.pop(id, None))
         return await asyncio.shield(task)
 
-    async def _connect(self, id: HostId) -> Host:
+    def _config(self, id: HostId) -> Mapping[str, Any] | None:
         config = self.core.settings.get(core_settings.HOSTS).get(id)
-        if not isinstance(config, Mapping):
+        return config if isinstance(config, Mapping) else None
+
+    async def _connect(self, id: HostId, attempt: int = 0) -> Host:
+        config = self._config(id)
+        if config is None:
             raise HostUnavailable(f"host {id!r} isn't configured")
         stack = self._factories.get(str(config.get("type")))
         if not stack:
             raise HostUnavailable(f"no Plugin provides hosts of type {config.get('type')!r} for {id!r}")
         factory, owner = stack[-1]
-        with run_as(owner), self.core.tracer.span("host.connect", owner=owner.name):
+        with run_as(owner), self.core.tracer.span(
+            "host.connect", owner=owner.name, attempt=attempt, **{"kelpye.host": str(id)}
+        ):
             host = await factory.connect(id, config)
         self._hosts[id] = host
         self.core.publish(HostConnected(scope=GLOBAL_PATH, host=id))
+        self.core.spawn_detached(self._watch(id, host), name=f"host {id} connection")
         return host
+
+    async def _watch(self, id: HostId, host: Host) -> None:
+        try:
+            reason = await host.closed()
+        except Exception as e:  # noqa: BLE001 - a Host whose closed() fails is as lost
+            reason = str(e) or type(e).__name__
+        if self._hosts.get(id) is not host:
+            return  # the core closed it
+        del self._hosts[id]
+        self._lost[id] = reason
+        self.core.publish(HostDisconnected(scope=GLOBAL_PATH, host=id, reason=reason))
+        key = f"host:{id}"
+        self.core.notifications.notify(
+            self.core.owner, f"Lost host {id} ({reason}); reconnecting", Level.WARNING, key=key)
+        try:
+            for attempt in itertools.count(1):
+                delays = host_api.RECONNECT_DELAYS
+                await asyncio.sleep(delays[min(attempt, len(delays)) - 1])
+                if self._config(id) is None:
+                    return  # removed from the hosts Setting
+                try:
+                    await self._connect(id, attempt)
+                except Exception:  # noqa: BLE001 - try again after the next delay
+                    log.info("reconnecting host %s failed", id, exc_info=True)
+                    continue
+                self.core.notifications.notify(self.core.owner, f"Reconnected host {id}", Level.INFO, key=key)
+                return
+        finally:
+            self._lost.pop(id, None)
 
     def provide(self, type: str, factory: HostFactory, owner: Owner) -> None:
         stack = self._factories.setdefault(type, [])
@@ -239,6 +296,77 @@ def _mkdir(path: str, mode: int) -> None:
     os.chmod(path, mode)
 
 
+
+_libc = ctypes.CDLL(None, use_errno=True)
+_AT_FDCWD = -100
+_RENAME_NOREPLACE = 1  # Linux renameat2
+_RENAME_EXCL = 0x4  # macOS renamex_np
+
+
+def _rename_noreplace(src: str, dst: str) -> None:
+    """Rename without ever replacing ``dst``, atomically.
+
+    Uses ``renameat2(RENAME_NOREPLACE)`` (Linux) or ``renamex_np(RENAME_EXCL)``
+    (macOS). If the filesystem doesn't support either, a file or symlink is
+    hard-linked to ``dst`` (``link`` refuses an existing name) and ``src``
+    unlinked; a directory can't be moved that way, so the error is raised.
+    """
+    s, d = os.fsencode(src), os.fsencode(dst)
+    if hasattr(_libc, "renameat2"):
+        failed = _libc.renameat2(_AT_FDCWD, s, _AT_FDCWD, d, ctypes.c_uint(_RENAME_NOREPLACE)) != 0
+        err = ctypes.get_errno()
+    elif hasattr(_libc, "renamex_np"):
+        failed = _libc.renamex_np(s, d, ctypes.c_uint(_RENAME_EXCL)) != 0
+        err = ctypes.get_errno()
+    else:
+        failed, err = True, errno.ENOSYS
+    if not failed:
+        return
+    if err not in (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP):
+        raise OSError(err, os.strerror(err), src, None, dst)
+    if stat_mod.S_ISDIR(os.lstat(src).st_mode):
+        raise OSError(err, "this filesystem can't rename a directory without replacing", src, None, dst)
+    os.link(src, dst, follow_symlinks=False)
+    os.unlink(src)
+
+
+def _rename(src: str, dst: str, overwrite: bool) -> None:
+    if overwrite:
+        os.rename(src, dst)
+    else:
+        _rename_noreplace(src, dst)
+
+
+def _remove(path: str, recursive: bool) -> None:
+    if os.path.normpath(path) == "/":
+        raise ValueError("refusing to remove /")
+    if not stat_mod.S_ISDIR(os.lstat(path).st_mode):
+        os.unlink(path)  # a file, or a symlink itself
+        return
+    if not recursive:
+        raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), path)
+    if not shutil.rmtree.avoids_symlink_attacks:
+        raise OSError(errno.ENOTSUP, "no symlink-safe recursive delete on this platform", path)
+    shutil.rmtree(path)  # fd-based: never follows a symlink, and refuses a root swapped for one
+
+
+def _which(name: str, env: Mapping[str, str] | None) -> PurePosixPath | None:
+    if not name or "/" in name or "\0" in name:
+        raise ValueError("a program name must be non-empty, without '/' or NUL")
+    search = (env or {}).get("PATH", os.environ.get("PATH", os.defpath))
+    for directory in search.split(os.pathsep):
+        if not os.path.isabs(directory):
+            continue  # "", "." and relative entries would depend on the working directory
+        candidate = os.path.join(directory, name)
+        try:
+            st = os.stat(candidate)
+        except OSError:
+            continue
+        if stat_mod.S_ISREG(st.st_mode) and os.access(candidate, os.X_OK):
+            return PurePosixPath(candidate)
+    return None
+
+
 POLL_INTERVAL = 1.0
 """Seconds between ``LocalHost.watch`` polls."""
 
@@ -310,9 +438,12 @@ class LocalProcess:
         return await self._proc.wait()
 
     async def kill(self) -> None:
-        if self._proc.returncode is None:
-            self._proc.kill()
-            await self._proc.wait()
+        """SIGKILL the process group, which the child leads (``spawn`` starts a
+        new session): its descendants go too, even once the child itself has
+        exited, unless they moved to a group of their own."""
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(self._proc.pid, signal.SIGKILL)
+        await self._proc.wait()
 
 
 class TcpStream:
@@ -385,6 +516,10 @@ class LocalHost:
         with self._span("stat"):
             return _stat(await asyncio.to_thread(os.stat, str(path)))
 
+    async def realpath(self, path: PurePosixPath) -> PurePosixPath:
+        with self._span("realpath"):  # ALLOW_MISSING: only a missing component is tolerated, so loops raise
+            return PurePosixPath(await asyncio.to_thread(os.path.realpath, str(path), strict=os.path.ALLOW_MISSING))
+
     async def mkdir(self, path: PurePosixPath, *, mode: int = 0o700) -> None:
         _check_mode(mode)
         with self._span("mkdir"):
@@ -404,13 +539,16 @@ class LocalHost:
             return await asyncio.to_thread(scan)
 
     async def rename(self, src: PurePosixPath, dst: PurePosixPath, *, overwrite: bool = False) -> None:
-        raise NotImplementedError
+        with self._span("rename"):
+            await asyncio.to_thread(_rename, str(src), str(dst), overwrite)
 
     async def remove(self, path: PurePosixPath, *, recursive: bool = False) -> None:
-        raise NotImplementedError
+        with self._span("remove"):
+            await asyncio.to_thread(_remove, str(path), recursive)
 
     async def which(self, name: str, *, env: Mapping[str, str] | None = None) -> PurePosixPath | None:
-        raise NotImplementedError
+        with self._span("which"):
+            return await asyncio.to_thread(_which, name, env)
 
     async def watch(self, path: PurePosixPath) -> AsyncIterator[FsChange]:
         if self._closed.done():
@@ -437,6 +575,7 @@ class LocalHost:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                start_new_session=True,
             )
         p = LocalProcess(proc)
 

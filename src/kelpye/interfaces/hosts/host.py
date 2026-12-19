@@ -94,7 +94,11 @@ class Process(Protocol):
         """Exit status. Negative values mean killed by that signal."""
         ...
 
-    async def kill(self) -> None: ...
+    async def kill(self) -> None:
+        """Kill the process and everything it started (its process group),
+        even after it has exited itself. Returns once it has exited; ``wait``
+        then returns a negative status unless it had already exited."""
+        ...
 
 
 class ByteStream(Protocol):
@@ -251,6 +255,13 @@ class Host(Protocol):
 
     async def stat(self, path: PurePosixPath) -> FileStat: ...
 
+    async def realpath(self, path: PurePosixPath) -> PurePosixPath:
+        """``path`` with every symlink and ``..`` resolved. Past the longest
+        prefix that exists, the rest is kept as written, so a missing file
+        never raises. Raises OSError(ELOOP) for a symlink loop.
+        """
+        ...
+
     async def mkdir(self, path: PurePosixPath, *, mode: int = 0o700) -> None:
         """Create ``path`` and any missing parents. ``path`` ends up a
         directory with exactly ``mode``, even if it already existed; missing
@@ -309,7 +320,8 @@ class Host(Protocol):
         cwd: PurePosixPath | None = None,
         env: Mapping[str, str] | None = None,
     ) -> Process:
-        """Run ``argv[0]`` directly, never through a shell. ``env`` adds to
+        """Run ``argv[0]`` directly, never through a shell, in a new session
+        (so the editor's terminal signals don't reach it). ``env`` adds to
         or overrides the Host's environment.
 
         Raises ValueError, starting nothing, for an empty ``argv``, a NUL in
@@ -358,15 +370,26 @@ class Host(Protocol):
         ...
 
     async def closed(self) -> str:
-        """Wait until the Host closes for any reason, then return the reason."""
+        """Wait until the Host closes for any reason, then return the reason.
+
+        A Host is one connection: once this returns, the core treats the
+        Host as lost (unless the core closed it) and reconnects through its
+        HostFactory, which gives a new Host.
+        """
         ...
+
+
+RECONNECT_DELAYS: tuple[float, ...] = (1.0, 2.0, 5.0, 30.0)
+"""Seconds before each attempt to reconnect a lost Host; the last repeats
+until it connects, leaves the ``hosts`` Setting, or the core stops."""
 
 
 class HostFactory(Protocol):
     """Provided by a Plugin for one ``type`` of Host config, e.g. ``"ssh"``.
 
     ``config`` comes only from the ``hosts`` Setting, which is read globally,
-    so directory config files can't define or redirect Hosts.
+    so directory config files can't define or redirect Hosts. ``connect`` is
+    called again, after ``RECONNECT_DELAYS``, when a Host it gave is lost.
     """
 
     async def connect(self, id: HostId, config: Mapping[str, Any]) -> Host: ...

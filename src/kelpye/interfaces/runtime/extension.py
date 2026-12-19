@@ -231,22 +231,29 @@ class Registrar(Protocol):
         ``provider`` and ``request`` attributes. An exception, a timeout
         (``timeout``, else ``providers.timeout``) or a ``BufferRequest``
         whose Buffer changed gives no Answer and is logged against the
-        Provider's owner.
+        Provider's owner; ``Asking.misses`` says which and why.
         """
         ...
 
     async def ask_one[R](
         self, provider: ProviderRef, request: Request[R], *, timeout: float | None = None
     ) -> R | None:
-        """Ask only ``provider``, under ``ask``'s disabled, timeout and
-        staleness rules. Raises ProviderGone if it was withdrawn and
-        TypeError if it doesn't answer ``type(request)``.
+        """Ask only ``provider``, under ``ask``'s disabled, labelled-edits,
+        timeout and staleness rules (an excluded Provider answers None).
+        Raises ProviderGone if it was withdrawn and TypeError if it doesn't
+        answer ``type(request)``.
         """
         ...
 
     def describe_providers(self, request: type[Request[Any]], at: At = None) -> Sequence[ProviderInfo]:
         """Every Provider of ``request`` along ``at``'s path, as ``ask``
         would rank them, the excluded ones with why.
+        """
+        ...
+
+    def request_types(self, name: str | None = None) -> Sequence[type[Request[Any]]]:
+        """The Request types some live Provider answers, anywhere; only
+        those named ``name`` if given (a Reload may leave two).
         """
         ...
 

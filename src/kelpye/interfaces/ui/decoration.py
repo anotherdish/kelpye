@@ -36,11 +36,15 @@ class VirtualText:
     """Text that is drawn but isn't in the Buffer, e.g. an inline diagnostic
     or a type hint. It can't be selected, searched or saved, and cursors
     skip over it. Dropped when a deletion spans ``at``.
+
+    ``cursor_line_only``: drawn only in Views whose primary cursor is on
+    ``at``'s line.
     """
 
     at: Position
     runs: tuple[StyledRun, ...]
     placement: Placement = Placement.INLINE
+    cursor_line_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)

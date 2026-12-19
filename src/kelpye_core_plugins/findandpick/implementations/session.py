@@ -30,6 +30,8 @@ from typing import Annotated, Any
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye_core_plugins.findandpick.interfaces import (
+    DEFAULT_LIMIT,
+    Pickers,
     NAVIGATION,
     OPEN_ACTIONS,
     SOURCE,
@@ -59,7 +61,6 @@ log = logging.getLogger("kelpye.findandpick")
 
 MESSAGES = "*Messages*"
 MAX_MESSAGES = 1000
-DEFAULT_LIMIT = 50
 _NOTHING: Any = object()
 
 type AnyPicker = Picker[Any]
@@ -611,3 +612,17 @@ class FindAndPick:
                    findandpick_next_result, findandpick_previous_result, *map(picker_command, pickers)):
             api.register_command(fn)
 
+
+
+class PickersService(Pickers):
+    """The ``Pickers`` Service: ``FindAndPick.run`` without dispatching to
+    the Picker's command, which is the caller."""
+
+    def __init__(self, fap: FindAndPick) -> None:
+        self._fap = fap
+
+    async def run(self, ctx: CommandContext, picker: type[AnyPicker], *, query: str = "", cwd: str = "",
+                  limit: int = DEFAULT_LIMIT) -> Any:
+        if picker not in self._fap.pickers():
+            raise ValueError(f"{picker.name} isn't a registered picker")
+        return await self._fap.run(ctx, picker.name, query, cwd, limit)

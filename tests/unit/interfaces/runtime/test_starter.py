@@ -6,9 +6,10 @@ offer, the ``*init*`` Init Report and describe-plugins.
 from __future__ import annotations
 
 import os
+import re
 import stat
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType
 from typing import ClassVar
 
 import pytest
@@ -16,14 +17,18 @@ import pytest
 from kelpye.implementations.core.plugins import STARTER
 from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_LEADER_KEYBINDS
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, TAB_WIDTH
+from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_permissions import ATTACH
 from kelpye.interfaces.runtime.command import CommandContext, command
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.client import start_core
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, KeyPrefix, key_prefix, parse_keys
 from kelpye_core_plugins import EditingPlugin, starter
-from kelpye_core_plugins.evil.interfaces import NORMAL
+from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
+from kelpye_core_plugins.lsp.interfaces import CATALOGUE, LANGUAGE_SERVERS
+from kelpye_core_plugins.lsp.interfaces.client import Clients, NotStarted
 from tests.unit.interfaces.harness import async_test, core
+from tests.unit.interfaces.ui.ui_helpers import until
 
 BUNDLED = {p.name for p in starter.PLUGINS}
 
@@ -62,6 +67,22 @@ async def test_the_starter_binds_every_offered_key_to_a_registered_command() -> 
                 bound = api.keys.resolve(e.keys, None, NORMAL)
                 assert isinstance(bound, Bound) and bound.command == e.command, e
                 assert api.commands.get(e.command) is not None, e.command
+        for e in (e for p in starter.PLUGINS for e in p.insert_keybinds):
+            if isinstance(e, KeyBind):
+                bound = api.keys.resolve(e.keys, None, INSERT)
+                assert isinstance(bound, Bound) and bound.command == e.command, e
+
+
+@async_test
+async def test_starter_binds_insert_keybinds(monkeypatch: pytest.MonkeyPatch) -> None:
+    plugin = offering({})
+    plugin.insert_keybinds = (KeyBind("C-c C-x", "own-thing"),)  # type: ignore[misc]
+    monkeypatch.setattr(starter, "PLUGINS", (*starter.PLUGINS, plugin))
+    async with core(starter.activate, attach=False) as (api, _):
+        bound = api.keys.resolve(parse_keys("C-c C-x"), None, INSERT)
+        assert isinstance(bound, Bound) and (bound.command, bound.file) == ("own-thing", "starter.py")
+        normal = api.keys.resolve(parse_keys("C-c C-x"), None, NORMAL)
+        assert not (isinstance(normal, Bound) and normal.command == "own-thing")
 
 
 @async_test
@@ -220,10 +241,14 @@ async def test_a_plugin_offers_rules_for_its_own_permissions() -> None:
 @async_test
 async def test_offered_keybinds_must_be_a_tuple_of_entries() -> None:
     plugin = offering({}, ["b j"])
+    inserting = offering({})
+    inserting.insert_keybinds = ["C-n"]  # type: ignore[assignment,misc]
 
     def setup(api: UserApi) -> None:
         with pytest.raises(TypeError, match="keybinds"):
             api.enable(plugin)
+        with pytest.raises(TypeError, match="insert_keybinds"):
+            api.enable(inserting)
 
     async with core(setup, attach=False) as (api, _):
         assert "offering" not in api.core.plugins.enabled()
@@ -322,3 +347,57 @@ async def test_the_starter_is_the_only_place_grammars_install_without_asking() -
     assert INSTALL.default == "ask"
     async with core(starter.activate, attach=False) as (api, _):
         assert api.settings.get(INSTALL) == "auto"
+
+
+# --- language servers ----------------------------------------------------------------------------
+
+SERVER_LINE = re.compile(r"^(\s+)# (api\.at\((\w+)\)\.values\.set\(LANGUAGE_SERVERS, .*\))$", re.MULTILINE)
+
+
+def uncommented_starter() -> ModuleType:
+    """The starter with every commented language-server line uncommented."""
+    source = Path(starter.__file__).read_text()
+    module = ModuleType("starter_uncommented")
+    module.__file__ = starter.__file__
+    exec(compile(SERVER_LINE.sub(r"\1\2", source), starter.__file__, "exec"), module.__dict__)  # noqa: S102
+    return module
+
+
+def test_the_starter_offers_a_line_for_every_catalogued_server() -> None:
+    lines = SERVER_LINE.findall(Path(starter.__file__).read_text())
+    named = {s for _, line, _ in lines for s in re.findall(r'"([^"]+)"', line)}
+    assert named == set(CATALOGUE)
+
+
+@async_test
+async def test_the_starters_language_server_lines_work_uncommented(tmp_path: Path) -> None:
+    from kelpye_core_plugins.lang.interfaces import buffer_types
+
+    module = uncommented_starter()
+    lines = SERVER_LINE.findall(Path(starter.__file__).read_text())
+    async with core(module.activate, attach=False) as (api, _):
+        clients = api.service(Clients)
+        for _, line, name in lines:
+            t = getattr(buffer_types, name)
+            path = tmp_path / f"a{buffer_types.FILES[t][0].removeprefix('*')}"
+            path.write_text("")
+            b = await api.buffers.open(Location.parse(path.as_uri()))
+            assert b.type == t, line
+            servers = tuple(re.findall(r'"([^"]+)"', line))
+            assert api.settings.get(LANGUAGE_SERVERS, b) == servers
+            # Nothing starts: tmp_path is untrusted and no Client is attached to ask in.
+            await until(lambda b=b, s=servers: len(clients.explain(b)) == len(s))
+            assert tuple(e.server for e in clients.explain(b)) == servers
+            assert all(isinstance(e, NotStarted) for e in clients.explain(b))
+
+
+@async_test
+async def test_describe_plugins_lists_each_plugins_settings_and_buffer_types() -> None:
+    async with core(starter.activate) as (api, _):
+        body = await api.commands.run("describe-plugins")
+        lang = body[body.index("\nlang:"):].split("\n\n", 1)[0]
+        assert "lang.format_on_save" in lang
+        [types] = [line for line in lang.splitlines() if "buffer types" in line]
+        assert "python" in types and "tsx" in types
+        lsp = body[body.index("\nlsp:"):].split("\n\n", 1)[0]
+        assert "l I" in lsp and "lsp.language_servers" in lsp and "lsp-servers" in lsp

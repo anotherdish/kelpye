@@ -209,7 +209,7 @@ class BufferTypesImpl:
         """Choose again for every Buffer whose type rules chose (an input changed)."""
         if self._held or self.core.closed:
             return
-        for b in list(self.core.buffers.open_buffers()):
+        for b in list(self.core.buffers.all(unlisted=True)):
             if not b.type_explicit and b.location is not None:
                 self.core.buffers.retype(b, *self.choose(b))
 

@@ -7,6 +7,7 @@ requires-python = ">=3.13"
 dependencies = [
     # The Python Shell relies on IPython internals (implementations/core/ipython.py).
     "ipython>=9.19,<10",
+    "lsprotocol>=2025.0,<2025.1",
     "opentelemetry-sdk>=1.46.1",
     "par-term-emu-core-rust>=0.99,<0.100",
     "pathspec>=1.1.1",
@@ -40,6 +41,8 @@ bufferline = "kelpye_core_plugins.bufferline:BufferlinePlugin"
 prettyview = "kelpye_core_plugins.prettyview:PrettyviewPlugin"
 theme = "kelpye_core_plugins.theme:ThemePlugin"
 syntax = "kelpye_core_plugins.syntax:SyntaxPlugin"
+lang = "kelpye_core_plugins.lang:LangPlugin"
+lsp = "kelpye_core_plugins.lsp:LspPlugin"
 
 [build-system]
 requires = ["maturin==1.14.1"]

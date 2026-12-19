@@ -132,3 +132,14 @@ def test_applies_to_one_type_or_a_sequence_is_kept_as_a_tuple() -> None:
 def test_applies_to_anything_but_buffer_types_raises_type_error(bad: object) -> None:
     with pytest.raises(TypeError):
         command(applies_to=bad)  # type: ignore[arg-type]
+
+
+def test_jump_is_recorded_on_the_mark() -> None:
+    @command()
+    def stay() -> None: ...
+
+    @command(jump=True)
+    def go() -> None: ...
+
+    assert mark_of(stay).jump is False  # type: ignore[union-attr]
+    assert mark_of(go).jump is True  # type: ignore[union-attr]

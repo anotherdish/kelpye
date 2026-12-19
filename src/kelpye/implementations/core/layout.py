@@ -19,6 +19,7 @@ from kelpye.interfaces.ui.view import (
     AtCenter,
     AtCorner,
     AtPosition,
+    Beside,
     Container,
     Extent,
     Direction,
@@ -270,7 +271,8 @@ class LayoutImpl:
         if view is None:
             view = self._new_view(b, anchor=anchor, face=face)
             self._floats.append(view)
-        view.anchor, view.face = anchor, face
+        view.set_anchor(anchor, self.core.clients.view(anchor.view) if anchor.view is not None else None)
+        view.face = face
         view.fixed_width, view.fixed_height = width, height
         view.max_width, view.max_height = max_width, max_height
         if focus and view.focusable:
@@ -278,10 +280,14 @@ class LayoutImpl:
         self.core.invalidate()
         return view
 
+    def close_positioned_at(self, view: ViewImpl) -> None:
+        """``view`` is about to show another Buffer: close the floats
+        ``AtPosition`` in it, whose position belongs to the old one."""
+        for f in [f for f in self._floats if isinstance(f.anchor, AtPosition) and f.anchor.view == view.id]:
+            self._remove(f)
+
     def _check_anchor(self, anchor: Anchor) -> None:
-        if isinstance(anchor, AtPosition):
-            raise NotImplementedError
-        if not isinstance(anchor, (AtCorner, AtCenter)):
+        if not isinstance(anchor, (AtCorner, AtCenter, AtPosition, Beside)):
             raise TypeError(f"not an Anchor: {anchor!r}")
         target = anchor.view
         if target is None:

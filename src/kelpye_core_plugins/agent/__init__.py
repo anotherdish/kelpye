@@ -11,9 +11,8 @@ from types import MappingProxyType
 from typing import ClassVar
 
 from kelpye.interfaces.runtime.agent_permissions import Policy
-
-from kelpye_core_plugins.agent.interfaces import BUILTIN_TOOLS, PLUGIN
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
+from kelpye_core_plugins.agent.interfaces import BUILTIN_TOOLS, PLUGIN
 
 
 class AgentPlugin(Plugin):
@@ -26,7 +25,7 @@ class AgentPlugin(Plugin):
     })
 
     def activate(self, api: PluginApi) -> None:
-        from kelpye_core_plugins.agent.implementations.tools import TOOLS
+        from kelpye_core_plugins.agent.implementations import requests, tools
 
-        for tool in TOOLS:
+        for tool in (*tools.TOOLS, *requests.TOOLS):
             api.register_extension(tool)

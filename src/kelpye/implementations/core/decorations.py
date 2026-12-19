@@ -24,6 +24,7 @@ removed after ``events.max_failures`` failures in a row.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -94,7 +95,7 @@ def map_decoration(d: Decoration, batch: Batch) -> Decoration | None:
         if any(e.range.start < d.at < e.range.end for e in batch):
             return None
         at = map_position(d.at, batch)
-        return d if at == d.at else VirtualText(at, d.runs, d.placement)
+        return d if at == d.at else dataclasses.replace(d, at=at)
     if isinstance(d, OriginLabel):
         if any(e.range.start < d.at < e.range.end for e in batch):
             return None

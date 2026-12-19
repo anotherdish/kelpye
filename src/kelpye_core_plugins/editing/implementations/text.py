@@ -13,9 +13,9 @@ from __future__ import annotations
 import unicodedata
 from collections.abc import Callable
 
-from kelpye_core_plugins.editing.interfaces import CannotMove, TextObject, Unit
 from kelpye.interfaces.text.text import Position, Range, Text
 from kelpye.interfaces.ui.cells import graphemes
+from kelpye_core_plugins.editing.interfaces import CannotMove, TextObject, Unit
 
 SCAN_LIMIT = 10_000
 """Lines a bracket, sentence or paragraph scan looks through at most."""

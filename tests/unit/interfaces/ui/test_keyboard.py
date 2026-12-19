@@ -18,7 +18,7 @@ from kelpye.interfaces.ui.client import Mouse, MouseKind, TextInput
 from kelpye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Image, Page
 from kelpye.interfaces.ui.keymap import MAX_FEED, MAX_TRANSIENT_DEPTH, Key, KeyBind, KeyChord, Pending, parse_keys
 from kelpye.interfaces.ui.view import ViewId
-from tests.unit.interfaces.harness import HELLO, allow_agents, async_test, core, editing, logged, register, view
+from tests.unit.interfaces.harness import HELLO, allow_agents, async_test, clients_core, core, editing, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, recorder, start_prompt, until
 from kelpye.interfaces.ui.keymap import KeyState
 
@@ -450,6 +450,32 @@ async def test_pend_merges_and_publishes_and_only_the_same_view_takes_it():
         await d.press("l")
         assert dict(runs[0].pending) == {"count": 3, "register": "a"}
         assert kb.pending == Pending()
+
+
+@async_test
+async def test_a_command_that_pends_again_is_never_seen_with_its_pending_taken():
+    async with core() as (api, d):
+        @command("count-up")
+        def count_up(ctx: CommandContext) -> None:
+            ctx.keyboard.pend(count=int(ctx.pending.get("count", 0)) + 1)
+
+        api.register_command(count_up)
+        api.keymap.bind(KeyBind("u", "count-up"))
+        kb = client(api).keyboard
+        seen: list[dict[str, object]] = []
+        api.subscribe(KeyPending, lambda r: seen.append(dict(kb.pending.args)))
+        # Deliver Events right after dispatch, as a Frame's drain may, before the run's first step.
+        [state] = clients_core(api).clients.all()
+        settle, bus = state.settle, clients_core(api).bus
+
+        async def drain_then_settle() -> None:
+            await bus.drain()
+            await settle()
+
+        state.settle = drain_then_settle  # type: ignore[method-assign]
+        await d.press("u u")
+        assert dict(kb.pending.args) == {"count": 2}
+        assert seen and all(s for s in seen)
 
 
 @async_test

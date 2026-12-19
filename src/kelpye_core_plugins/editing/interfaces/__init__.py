@@ -25,8 +25,14 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
+from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
 from kelpye.interfaces.ui.view import View
+
+INDENT_UNIT: Setting[str] = Setting(
+    "editing.indent_unit", str, "    ", "What one level of indentation inserts and shifts by.", read_at="buffer",
+    workspace="always")
+"""Also what language formatting is told to indent with (``lang``)."""
 
 
 class Unit(StrEnum):

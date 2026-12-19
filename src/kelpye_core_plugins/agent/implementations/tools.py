@@ -10,7 +10,6 @@ import json
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
-from kelpye_core_plugins.agent.interfaces import MAX_READ_LINES, command_schema
 from kelpye.interfaces.runtime.agent import MAX_WAIT_SECONDS, AgentTool, FeedPage, ToolContext
 from kelpye.interfaces.runtime.command import CommandSpec
 from kelpye.interfaces.runtime.events import EventId
@@ -23,6 +22,7 @@ from kelpye.interfaces.ui.keymap import ArgValue, format_keys
 from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.agent.implementations import state
 from kelpye_core_plugins.agent.implementations.screen import ViewInfo, render_screen
+from kelpye_core_plugins.agent.interfaces import MAX_READ_LINES, command_schema
 
 MAX_RESULT_TEXT = 64 * 1024
 """A run's result or a Page's HTML, in characters, before it is cut."""

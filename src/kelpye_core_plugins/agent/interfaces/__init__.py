@@ -63,6 +63,10 @@ agent-read-events       since?                                  events (id, type
 agent-wait-events       since?, timeout (s, MAX_WAIT_SECONDS)   as agent-read-events; returns at the
                                                                 first new record or at the timeout
 agent-read-clipboard    (targets)                               text or null
+agent-describe-requests name? (targets)                         requests: name, doc, edits, args (JSON
+                                                                Schema), providers ranked at the View
+agent-ask               request, args, timeout? (targets)       answers (provider, label, rank, value),
+                                                                misses (provider, reason)
 ======================  ======================================  ========================================
 
 Every tool is also its own Agent Permission (``runtime/agent_permissions.py``): a
@@ -81,6 +85,24 @@ accepts:
   ``waiting``.
 - ``Ask(secret=True)`` parameters, and parameters of any other type, are
   left out and refused if passed.
+
+Requests (``runtime/provider.py``), what ``agent-describe-requests`` lists
+and ``agent-ask`` asks: the Request types some Provider answers, except
+those that act (``Request.acts``) or have a field that can't be written as
+JSON (``object``, ``Any``, a callable). Asking never applies an answer, so
+an edit comes back as data and nothing changes. ``args`` are the Request's
+fields, from their type hints:
+
+- a ``Buffer``: a Buffer id or name, default the target View's Buffer; a
+  ``View``: the target View, never passed.
+- ``Position``: ``[line, col]``, 1-based; ``Range``: ``{start, end}``;
+  ``Location``: a path or URI (``Location.parse``).
+- enums by value; frozen dataclasses as objects; tuples and frozensets as
+  arrays; a field with a default may be left out.
+
+Answers come back the same way, display text made safe and each value cut
+to ``MAX_VALUE_CHARS`` of JSON; fields of type ``object`` (a Provider's own
+``data``) are left out. ``timeout`` is at most ``MAX_ASK_SECONDS``.
 """
 
 from __future__ import annotations
@@ -96,10 +118,12 @@ PLUGIN = "agent"
 BUILTIN_TOOLS = frozenset({
     "agent-get-state", "agent-get-screen", "agent-read-buffer", "agent-read-embed", "agent-list-commands",
     "agent-describe-command", "agent-run-command", "agent-send-keys", "agent-read-events", "agent-wait-events",
-    "agent-read-clipboard",
+    "agent-read-clipboard", "agent-describe-requests", "agent-ask",
 })
 """The bundled tools' names, which are also their Agent Permissions (runtime/agent_permissions.py)."""
 MAX_READ_LINES = 2000
+MAX_ASK_SECONDS = 10.0
+MAX_VALUE_CHARS = 16 * 1024
 
 
 def command_schema(spec: CommandSpec) -> JsonObject:
@@ -111,4 +135,4 @@ def command_schema(spec: CommandSpec) -> JsonObject:
     return _command_schema(spec)
 
 
-__all__ = ["BUILTIN_TOOLS", "MAX_READ_LINES", "PLUGIN", "command_schema"]
+__all__ = ["BUILTIN_TOOLS", "MAX_ASK_SECONDS", "MAX_READ_LINES", "MAX_VALUE_CHARS", "PLUGIN", "command_schema"]

@@ -383,10 +383,12 @@ class ClientRegistry:
         for c in self._clients:
             c.layout.buffer_closing(buffer)
 
-    def invalidate(self) -> None:
-        for c in self._clients:
-            if c.session is not None:
-                c.session.mark_dirty()
+    def invalidate(self) -> bool:
+        """Mark every session's Frame dirty; False when there is none."""
+        sessions = [c.session for c in self._clients if c.session is not None]
+        for session in sessions:
+            session.mark_dirty()
+        return bool(sessions)
 
     async def close_all(self) -> None:
         for c in list(self._clients):
