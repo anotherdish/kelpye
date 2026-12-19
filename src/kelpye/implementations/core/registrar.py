@@ -20,7 +20,7 @@ from kelpye.implementations.core.faces import FacesImpl
 from kelpye.implementations.core.notifications import NotificationsView
 from kelpye.implementations.core.owners import Owner, acting
 from kelpye.implementations.core.scopes import path_of_at
-from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopeRef, directory
+from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopePath, ScopeRef, directory
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.config.settings import Setting, Settings, SettingValues
 from kelpye.interfaces.runtime import agent as _agent
@@ -30,7 +30,7 @@ from kelpye.interfaces.runtime.command import ClientContext, Commands, Middlewar
 from kelpye.interfaces.runtime.events import Callback, Event, EventId, EventRecord, Subscription
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension, ScopeTarget
 from kelpye.interfaces.runtime.plugin import Patch, Plugin
-from kelpye.interfaces.runtime.provider import Asking, Handler, ProviderInfo, ProviderRef, Request
+from kelpye.interfaces.runtime.provider import Asking, BufferRequest, Handler, ProviderInfo, ProviderRef, Request
 from kelpye.interfaces.runtime.service import interface_name
 from kelpye.interfaces.runtime.trace import Cost, Span, SpanId, SpanRecord, SpanValue
 from kelpye.interfaces.text.buffer import Buffer, Buffers
@@ -151,18 +151,23 @@ class RegistrarImpl:
         return self._core.services.provenance(interface, path_of_at(at))
 
     def add_provider(self, name: str, *handlers: Handler[Any]) -> ProviderRef:
-        raise NotImplementedError
+        return self._core.providers.add(self._owner, self._scope, name, handlers)
 
     def ask[R](self, request: Request[R], *, at: At = None, timeout: float | None = None) -> Asking[R]:
-        raise NotImplementedError
+        return self._core.providers.ask(request, _request_path(request, at), timeout)
 
     async def ask_one[R](
         self, provider: ProviderRef, request: Request[R], *, timeout: float | None = None
     ) -> R | None:
-        raise NotImplementedError
+        return await self._core.providers.ask_one(provider, request, _request_path(request, None), timeout)
 
     def describe_providers(self, request: type[Request[Any]], at: At = None) -> Sequence[ProviderInfo]:
-        raise NotImplementedError
+        if not (isinstance(request, type) and issubclass(request, Request)):
+            raise TypeError(f"describe_providers takes a Request type, not {request!r:.60}")
+        return self._core.providers.describe(request, path_of_at(at))
+
+    def request_types(self, name: str | None = None) -> Sequence[type[Request[Any]]]:
+        return self._core.providers.request_types(name)
 
     def at(self, target: View | Buffer | Location | BufferType | ScopeRef) -> RegistrarImpl:
         if isinstance(target, BufferType):
@@ -409,6 +414,14 @@ class UserApiImpl(PluginApiImpl):
 
     def patches(self) -> Sequence[Patch]:
         return self._core.plugins.patches()
+
+
+def _request_path(request: Request[Any], at: At) -> ScopePath:
+    if not isinstance(request, Request):
+        raise TypeError(f"expected a Request, not {type(request).__name__}")
+    if at is None and isinstance(request, BufferRequest):
+        at = request.buffer
+    return path_of_at(at)
 
 
 def _check_class(interface: object) -> None:

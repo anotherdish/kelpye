@@ -45,6 +45,7 @@ from kelpye.implementations.core.owners import Owner, actor, actor_name, command
 from kelpye.implementations.core.plugins import PluginManager
 from kelpye.implementations.core.python_shell import PythonShellImpl
 from kelpye.implementations.core.scopes import ScopeTargets
+from kelpye.implementations.core.providers import Providers
 from kelpye.implementations.core.services import Services
 from kelpye.implementations.core.settings import SettingsStore
 from kelpye.implementations.core.tunnels import TunnelManager
@@ -79,6 +80,7 @@ class Core:
         self.disk = self.owner.child("disk")
         """The actor of Edit Groups that take in a changed file (``Buffers.sync``)."""
         self._tasks: set[asyncio.Task[Any]] = set()
+        self._drain_pending = False
         self.closed = False
         """Set once ``close`` starts: teardown doesn't choose Buffer Types again."""
 
@@ -107,6 +109,7 @@ class Core:
         self.agents = AgentManager(self)
         self.agent_permissions = AgentPermissionsImpl(self)
         self.services = Services(self)
+        self.providers = Providers(self)
         self.commands = CommandRegistry(self)
         self.keys = KeyRegistry(self)
         self.buffer_types = BufferTypesImpl(self)
@@ -199,18 +202,31 @@ class Core:
 
         task.add_done_callback(done)
 
-    def _spawn_callback(self, owner: Owner, coro: Coroutine[Any, Any, None]) -> None:
+    def _spawn_callback(self, owner: Owner, coro: Coroutine[Any, Any, None]) -> asyncio.Task[Any]:
         # Called by the bus inside the delivery, so the task inherits the
         # delivery's cause and span; ``spawn`` re-enters ``run_as(owner)``.
-        self.spawn(coro, owner=owner, name=f"event callback of {owner}")
+        return self.spawn(coro, owner=owner, name=f"event callback of {owner}")
 
     def _dropped(self, owner: Owner, failures: int) -> None:
         self.notifications.notify(
             self.owner, f"{owner}: event callbacks failed {failures} times in a row and were unsubscribed", Level.ERROR)
 
     def invalidate(self) -> None:
-        """Schedule a new Frame for every Client."""
-        self.clients.invalidate()
+        """Schedule a new Frame for every Client. With none attached there
+        are no Frames, so the event queue is drained soon instead: a headless
+        core (agents, tests, a server between Clients) still delivers Events."""
+        if self.clients.invalidate() or self._drain_pending:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._drain_pending = True
+        loop.call_soon(self._drain_headless)
+
+    def _drain_headless(self) -> None:
+        self._drain_pending = False
+        self.spawn_detached(self.bus.drain(), name="event drain")
 
     def request_exit(self, reason: str) -> None:
         """Detach every Client with ``Exit(reason)`` and set ``exit_requested``."""

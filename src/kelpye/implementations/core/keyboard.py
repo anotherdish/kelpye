@@ -515,19 +515,25 @@ class KeyboardImpl:
             self.clear_pending()
         if not self._pending.keys:
             self._end_transients("other-key")
-        taken = dict(self._pending.args) if self._pending.view == view.id else {}
-        self.clear_pending()
-        self._started = self.client.start_run(self.core.commands.run_from_input(
-            command, client=self.client, view=view, actor=who, pending=taken, args=args, outcome=outcome))
+        self._start(view, command, actor=who, args=args, outcome=outcome)
         return "run"
 
     def _run(self, bound: Bound, *, view: ViewImpl, key: Key | None, keys: KeySequence, text: str | None,
              mouse: MouseTarget | None, who: Owner) -> None:
-        args = dict(self._pending.args) if self._pending.view == view.id else {}
-        self.clear_pending()
-        self._started = self.client.start_run(self.core.commands.run_from_input(
-            bound.command, client=self.client, view=view, key=key, keys=keys, text=text, mouse=mouse,
-            binding=bound, pending=args, actor=who))
+        self._start(view, bound.command, key=key, keys=keys, text=text, mouse=mouse, binding=bound, actor=who)
+
+    def _start(self, view: ViewImpl, command: str, **run: Any) -> None:
+        """Start a run that takes Pending input in its own first step, so an
+        Event drained before the command starts (a Frame's) never sees it
+        taken but not yet pended again (a count's next digit)."""
+
+        async def take_and_run() -> bool:
+            pending = dict(self._pending.args) if self._pending.view == view.id else {}
+            self.clear_pending()
+            return await self.core.commands.run_from_input(command, client=self.client, view=view,
+                                                           pending=pending, **run)
+
+        self._started = self.client.start_run(take_and_run())
 
     def _quit(self, quit_only: bool) -> None:
         """C-g: the first of these that applies."""

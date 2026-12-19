@@ -428,12 +428,20 @@ message TunnelStop {
   uint64 tunnel = 1;
 }
 
+enum UnderlineStyle {
+  UNDERLINE_STYLE_UNSPECIFIED = 0;  // read as STRAIGHT
+  UNDERLINE_STYLE_STRAIGHT = 1;
+  UNDERLINE_STYLE_CURLY = 2;
+}
+
 message Style {
   string fg = 1;
   string bg = 2;
   bool bold = 3;
   bool italic = 4;
   bool underline = 5;
+  UnderlineStyle underline_style = 6;
+  string underline_color = 7;  // "#rrggbb"; empty: the fg
 }
 
 message Run {

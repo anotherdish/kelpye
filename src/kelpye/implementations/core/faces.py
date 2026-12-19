@@ -41,7 +41,7 @@ from kelpye.interfaces.ui.chrome import MIN_CONTRAST
 from kelpye.interfaces.ui.client import ResolvedStyle
 from kelpye.interfaces.ui.embed import TermColor, TermStyle
 from kelpye.interfaces.ui.faces import FaceExplanation, FieldSource, StyleField
-from kelpye.interfaces.ui.style import HEX_COLOUR, Face, PaletteKey, Style
+from kelpye.interfaces.ui.style import HEX_COLOUR, Face, PaletteKey, Style, UnderlineStyle
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
@@ -49,7 +49,9 @@ if TYPE_CHECKING:
 OWNER_LABEL = "owner-label"
 VIEW_BORDER_AGENT = "view-border-agent"
 _CORE_ONLY = frozenset({OWNER_LABEL, VIEW_BORDER_AGENT})
-_FIELDS: tuple[StyleField, ...] = ("fg", "bg", "bold", "italic", "underline", "reverse")
+_FIELDS: tuple[StyleField, ...] = ("fg", "bg", "bold", "italic", "underline", "reverse", "underline_style",
+                                   "underline_color")
+_COLOURS: frozenset[StyleField] = frozenset({"fg", "bg", "underline_color"})
 _BUILT_IN = core_settings.DEFAULT_PALETTE
 _FALLBACK_FG: str = _BUILT_IN["base-5"]
 _FALLBACK_BG: str = _BUILT_IN["base-0"]
@@ -132,7 +134,7 @@ class StyleTable:
         for name in _FIELDS:
             value = getattr(style, name)
             key: PaletteKey | None = None
-            if name in ("fg", "bg") and value is not None:
+            if name in _COLOURS and value is not None:
                 key = None if HEX_COLOUR.match(value) else value
                 value = self._colour(value, path)
                 if value is None and trace is not None and key is not None and (face, key) not in trace.missing:
@@ -293,7 +295,7 @@ def _over_built_in(label: Style) -> ResolvedStyle:
     }
     for name in _FIELDS:
         value = getattr(label, name)
-        if name in ("fg", "bg"):
+        if name in _COLOURS:
             value = _hex_only(value)
         if value is not None:
             acc[name] = value
@@ -304,4 +306,5 @@ def _finish(acc: dict[str, Any]) -> ResolvedStyle:
     fg, bg = acc["fg"], acc["bg"]
     if acc.get("reverse"):
         fg, bg = bg, fg
-    return ResolvedStyle(fg, bg, bool(acc.get("bold")), bool(acc.get("italic")), bool(acc.get("underline")))
+    return ResolvedStyle(fg, bg, bool(acc.get("bold")), bool(acc.get("italic")), bool(acc.get("underline")),
+                         acc.get("underline_style", UnderlineStyle.STRAIGHT), acc.get("underline_color"))

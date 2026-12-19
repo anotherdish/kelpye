@@ -14,12 +14,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use pyo3::exceptions::{PyIndexError, PyNotImplementedError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyTuple, PyType};
+use pyo3::types::{PyInt, PyTuple, PyType};
 
-use crate::implementations::rope::{RopeShared, RopeSnapshot};
+use crate::implementations::rope::{Encoding, RopeShared, RopeSnapshot};
 use crate::implementations::trace;
 use crate::interfaces::text::SharedText;
 use crate::interfaces::trace::{Anchor, AttrValue, in_anchor};
@@ -206,23 +206,57 @@ impl RopeSnapshot {
 
     fn py_to_units(
         &self,
-        _positions: Vec<PyPosition>,
-        _encoding: &str,
+        py: Python<'_>,
+        positions: Vec<PyPosition>,
+        encoding: &str,
     ) -> PyResult<Vec<(usize, usize)>> {
-        Err(PyNotImplementedError::new_err("to_units"))
+        let encoding: Encoding = encoding.parse().map_err(value_error)?;
+        let positions: Vec<_> = positions.into_iter().map(|p| (p.line, p.col)).collect();
+        py.detach(|| {
+            guarded(AssertUnwindSafe(|| {
+                self.to_units(&positions, encoding).map_err(value_error)
+            }))
+        })
     }
 
     fn py_from_units(
         &self,
-        _py: Python<'_>,
-        _units: Vec<(i64, i64)>,
-        _encoding: &str,
+        py: Python<'_>,
+        units: Vec<(PyUnit, PyUnit)>,
+        encoding: &str,
     ) -> PyResult<Vec<Py<PyAny>>> {
-        Err(PyNotImplementedError::new_err("from_units"))
+        let encoding: Encoding = encoding.parse().map_err(value_error)?;
+        let units: Vec<_> = units.into_iter().map(|(l, c)| (l.0, c.0)).collect();
+        let positions =
+            py.detach(|| guarded(AssertUnwindSafe(|| Ok(self.from_units(&units, encoding)))))?;
+        positions.into_iter().map(|p| py_position(py, p)).collect()
     }
 
-    fn py_applied(&self, _batch: Vec<PyTextEdit>) -> PyResult<RopeText> {
-        Err(PyNotImplementedError::new_err("applied"))
+    fn py_applied(&self, py: Python<'_>, batch: Vec<PyTextEdit>) -> PyResult<RopeText> {
+        let edits = batch
+            .into_iter()
+            .map(proto::TextEdit::try_from)
+            .collect::<PyResult<Vec<_>>>()?;
+        let snapshot = anchored(py, || {
+            py.detach(|| guarded(AssertUnwindSafe(|| self.applied(&edits).map_err(value_error))))
+        })?;
+        Ok(RopeText { snapshot })
+    }
+}
+
+/// An external `(line, col)` value: any int outside `u32` (negative or past
+/// 32 bits, however large) is a `ValueError`, never an `OverflowError`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PyUnit(u32);
+
+impl<'a, 'py> FromPyObject<'a, 'py> for PyUnit {
+    type Error = PyErr;
+
+    fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        let int = ob.cast::<PyInt>()?;
+        int.extract::<u32>().map(PyUnit).map_err(|_| {
+            PyValueError::new_err(format!("{} is not a 32-bit unsigned value", int.as_any()))
+        })
     }
 }
 
@@ -341,23 +375,24 @@ impl RopeStorage {
     /// `encoding` is a `PositionEncoding` value.
     fn to_units(
         &self,
+        py: Python<'_>,
         positions: Vec<PyPosition>,
         encoding: &str,
     ) -> PyResult<Vec<(usize, usize)>> {
-        self.shared.snapshot().py_to_units(positions, encoding)
+        self.shared.snapshot().py_to_units(py, positions, encoding)
     }
 
     fn from_units(
         &self,
         py: Python<'_>,
-        units: Vec<(i64, i64)>,
+        units: Vec<(PyUnit, PyUnit)>,
         encoding: &str,
     ) -> PyResult<Vec<Py<PyAny>>> {
         self.shared.snapshot().py_from_units(py, units, encoding)
     }
 
-    fn applied(&self, batch: Vec<PyTextEdit>) -> PyResult<RopeText> {
-        self.shared.snapshot().py_applied(batch)
+    fn applied(&self, py: Python<'_>, batch: Vec<PyTextEdit>) -> PyResult<RopeText> {
+        self.shared.snapshot().py_applied(py, batch)
     }
 }
 
@@ -405,23 +440,24 @@ impl RopeText {
     /// `encoding` is a `PositionEncoding` value.
     fn to_units(
         &self,
+        py: Python<'_>,
         positions: Vec<PyPosition>,
         encoding: &str,
     ) -> PyResult<Vec<(usize, usize)>> {
-        self.snapshot.py_to_units(positions, encoding)
+        self.snapshot.py_to_units(py, positions, encoding)
     }
 
     fn from_units(
         &self,
         py: Python<'_>,
-        units: Vec<(i64, i64)>,
+        units: Vec<(PyUnit, PyUnit)>,
         encoding: &str,
     ) -> PyResult<Vec<Py<PyAny>>> {
         self.snapshot.py_from_units(py, units, encoding)
     }
 
-    fn applied(&self, batch: Vec<PyTextEdit>) -> PyResult<RopeText> {
-        self.snapshot.py_applied(batch)
+    fn applied(&self, py: Python<'_>, batch: Vec<PyTextEdit>) -> PyResult<RopeText> {
+        self.snapshot.py_applied(py, batch)
     }
 }
 

@@ -19,6 +19,7 @@ from kelpye.interfaces.ui import agent as a
 from kelpye.interfaces.ui import client as c
 from kelpye.interfaces.ui.embed import BrowserAction, BrowserState, EmbedId, EmbedKind, Pointer, PointerKind
 from kelpye.interfaces.ui.keymap import Key, KeyChord, Mod
+from kelpye.interfaces.ui.style import UnderlineStyle
 from kelpye.interfaces.ui.view import ViewId
 from kelpye.interfaces.ui.visit import Visit
 from kelpye.v1 import editor_pb2 as pb
@@ -90,7 +91,8 @@ CLIENT: dict[type, st.SearchStrategy[Any]] = {
 
 @st.composite
 def frames(draw: st.DrawFn) -> c.Frame:
-    styles = draw(st.lists(st.builds(c.ResolvedStyle, colours, colours, st.booleans(), st.booleans(), st.booleans()),
+    styles = draw(st.lists(st.builds(c.ResolvedStyle, colours, colours, st.booleans(), st.booleans(), st.booleans(),
+                                     st.sampled_from(UnderlineStyle), st.none() | colours),
                            min_size=1, max_size=3))
     style = st.integers(0, len(styles) - 1)
     runs = st.lists(st.builds(c.Run, text, style), max_size=2).map(tuple)

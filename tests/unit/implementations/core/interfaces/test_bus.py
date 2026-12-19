@@ -72,3 +72,27 @@ def test_delivery_spans_are_parented_on_the_publisher() -> None:
     [delivery] = tracer.for_event(id)
     assert root.name == "command" and delivery.parent == root.id and delivery.owner == "p"
     assert ("kelpye.event.type", f"{Ping.__module__}.{Ping.__qualname__}") in delivery.attrs
+
+
+def test_async_callback_cancelled_before_it_starts_is_closed_not_reported() -> None:
+    import gc
+    import warnings
+
+    async def on_ping(r: EventRecord[Ping]) -> None:
+        pass
+
+    async def scenario() -> None:
+        bus = QueuedEventBus(max_depth=8, max_failures=5, log_size=10, path_of=PATHS.__getitem__)
+        bus.subscribe(Ping, on_ping, owner="b", within=G)
+        bus.publish(Ping(scope=GLOBAL), source="core")
+        await bus.drain()
+        for task in [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]:
+            task.cancel()  # as an owner going away does, before the task's first step
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        asyncio.run(scenario())
+        gc.collect()
+    assert not [w for w in caught if "never awaited" in str(w.message)]

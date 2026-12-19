@@ -121,6 +121,7 @@ from kelpye.interfaces.ui.embed import (
     PointerKind,
 )
 from kelpye.interfaces.ui.keymap import Key, KeyChord, Mod
+from kelpye.interfaces.ui.style import UnderlineStyle
 from kelpye.interfaces.ui.view import ViewId
 from kelpye.v1 import editor_pb2 as pb
 
@@ -195,6 +196,7 @@ _POINTER = _enum(pb.PointerKind, PointerKind)
 _ASK = _enum(pb.BrowserAskKind, BrowserAskKind)
 _ACTION = _enum(pb.BrowserAction, BrowserAction)
 _SHAPE = _enum(pb.CursorShape, CursorShape)
+_UNDERLINE = _enum(pb.UnderlineStyle, UnderlineStyle)
 
 _ALL_MODS = int(Mod.SHIFT | Mod.CTRL | Mod.META | Mod.SUPER | Mod.HYPER)
 _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -505,7 +507,10 @@ class _FrameReader:
     @staticmethod
     def _style(s: pb.Style) -> ResolvedStyle:
         _check(bool(_COLOUR.fullmatch(s.fg) and _COLOUR.fullmatch(s.bg)), "colour isn't #rrggbb")
-        return ResolvedStyle(s.fg, s.bg, s.bold, s.italic, s.underline)
+        _check(not s.underline_color or bool(_COLOUR.fullmatch(s.underline_color)), "colour isn't #rrggbb")
+        underline = (UnderlineStyle.STRAIGHT if s.underline_style == pb.UNDERLINE_STYLE_UNSPECIFIED
+                     else _member(_UNDERLINE, s.underline_style, "UnderlineStyle"))
+        return ResolvedStyle(s.fg, s.bg, s.bold, s.italic, s.underline, underline, s.underline_color or None)
 
     def style(self, index: int) -> int:
         _check(index < len(self.styles), "style index outside the Frame's table")
@@ -638,7 +643,9 @@ def _frame_out(f: Frame) -> pb.Frame:
     return pb.Frame(
         frame_id=f.frame_id,
         last_input_seq=f.last_input_seq,
-        styles=[pb.Style(fg=s.fg, bg=s.bg, bold=s.bold, italic=s.italic, underline=s.underline) for s in f.styles],
+        styles=[pb.Style(fg=s.fg, bg=s.bg, bold=s.bold, italic=s.italic, underline=s.underline,
+                         underline_style=_UNDERLINE[1][s.underline_style], underline_color=s.underline_color or "")
+                for s in f.styles],
         views=[_view_out(v) for v in f.views],
         echo=_view_out(f.echo),
         active=f.active,

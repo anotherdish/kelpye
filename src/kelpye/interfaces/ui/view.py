@@ -294,13 +294,23 @@ class AtPosition:
     side: Side = Side.BELOW
 
 
-type Anchor = AtCorner | AtCenter | AtPosition
+@dataclass(frozen=True, slots=True)
+class Beside:
+    """To the right of ``view``'s box, its top ``row`` rows below the box's
+    top, or to the left when there's more room there, e.g. documentation
+    beside a completion menu.
+    """
+
+    view: ViewId
+    row: int = 0
+
+
+type Anchor = AtCorner | AtCenter | AtPosition | Beside
 
 type Extent = int | float
 """A fixed float size: a number of cells (an ``int`` >= 1), or a fraction
 in (0, 1] (a ``float``) of the anchor's base, which is the anchored View's
-text area for ``AtCorner`` and ``AtCenter`` with a ``view``, and the screen
-otherwise. Always clamped to the screen; a fraction is at least one cell.
+text area for an Anchor with a ``view``, and the screen otherwise. Always clamped to the screen; a fraction is at least one cell.
 """
 
 

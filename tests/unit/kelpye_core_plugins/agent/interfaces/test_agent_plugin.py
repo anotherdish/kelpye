@@ -4,8 +4,6 @@ Agent Tools after the starter, and the Command schema they advertise.
 
 from __future__ import annotations
 
-from kelpye_core_plugins import starter
-
 import json
 import os
 from collections.abc import Callable
@@ -15,7 +13,6 @@ import pytest
 
 from kelpye.implementations.core.params import command_params
 from kelpye.interfaces.config.scope import GLOBAL, Provenance
-from kelpye_core_plugins.agent.interfaces import BUILTIN_TOOLS, MAX_READ_LINES, command_schema
 from kelpye.interfaces.runtime.agent import AgentToolCalled
 from kelpye.interfaces.runtime.command import Ask, CommandContext, CommandSpec, PendingArg, command
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -23,10 +20,12 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from kelpye.interfaces.ui.agent import AgentChannel, Peer, TextContent, ToolResult, check_schema
 from kelpye.interfaces.ui.view import View
+from kelpye_core_plugins import starter
+from kelpye_core_plugins.agent.interfaces import BUILTIN_TOOLS, MAX_READ_LINES, command_schema
 from tests.unit.interfaces.harness import (
     AGENT_HELLO,
-    Driver,
     WIRE,
+    Driver,
     agent,
     allow_agents,
     async_test,

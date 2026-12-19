@@ -30,7 +30,7 @@ action asks, so an agent runs the same Picker unattended
 from __future__ import annotations
 
 import re
-from abc import abstractmethod
+from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
@@ -299,6 +299,24 @@ class Picker[T](Extension):
         bind_keys(at, self.config.keys)
 
 
+DEFAULT_LIMIT = 50
+"""Entries an unattended run returns unless it asks for another ``limit``."""
+
+
+class Pickers(ABC):
+    """The Service (at GLOBAL) through which a Plugin's own command opens
+    its Picker, as ``findandpick picker=<name>`` would: interactive with a
+    Client, ranked Entries (``entry_row``) unattended or without one. So a
+    Plugin names its Picker's command after it (``findandpick-<what>``) and
+    ``findandpick picker=<what>`` dispatches to that command.
+    """
+
+    @abstractmethod
+    async def run(self, ctx: CommandContext, picker: type[Picker[Any]], *, query: str = "", cwd: str = "",
+                  limit: int = DEFAULT_LIMIT) -> Any:
+        """Raises ValueError when ``picker`` isn't registered or isn't available here."""
+
+
 def go_to(view: View, line: int | None, col: int | None) -> None:
     """Put ``view``'s cursor at ``line``:``col`` (clamped) and scroll to it."""
     from kelpye.interfaces.text.selection import SelectionSet
@@ -321,9 +339,11 @@ def short_name(picker: type[Picker[Any]]) -> str:
 def entry_row(entry: Entry[Any], positions: Sequence[int] | None = None) -> dict[str, Any]:
     """An Entry as unattended ``findandpick`` returns it: 1-based ``line`` and
     ``col`` as in ``path:line:col``, None when unknown; ``positions`` (default
-    ``entry.positions``) are the label's matched code points."""
+    ``entry.positions``) are the label's matched code points; ``detail`` is
+    what the picker shows beside it, such as where it came from."""
     return {
         "label": entry.label,
+        "detail": entry.detail,
         "path": str(entry.location.path) if entry.location is not None else None,
         "line": entry.line + 1 if entry.line is not None else None,
         "col": entry.col + 1 if entry.col is not None else None,
@@ -334,6 +354,7 @@ def entry_row(entry: Entry[Any], positions: Sequence[int] | None = None) -> dict
 __all__ = [
     "ACTION_COMMAND",
     "ANY_STATE",
+    "DEFAULT_LIMIT",
     "NAVIGATION",
     "OPEN_ACTIONS",
     "SOURCE",
@@ -343,6 +364,7 @@ __all__ = [
     "KeyTable",
     "Picker",
     "PickerConfig",
+    "Pickers",
     "Preview",
     "bind_keys",
     "check_keys",

@@ -102,6 +102,7 @@ from typing import TYPE_CHECKING, NewType, Protocol
 
 from kelpye.interfaces.ui.embed import BrowserAction, BrowserState, EmbedId, EmbedInput, EmbedKind
 from kelpye.interfaces.ui.keymap import Key, KeyChord, Mod, check_text
+from kelpye.interfaces.ui.style import UnderlineStyle
 from kelpye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
@@ -529,6 +530,7 @@ type ClientReport = (
 class ResolvedStyle:
     """A concrete style, with every face already applied. Colours are
     ``"#rrggbb"``. The core has already swapped them for a reversed face.
+    ``underline_color`` None means the fg.
     """
 
     fg: str
@@ -536,6 +538,8 @@ class ResolvedStyle:
     bold: bool = False
     italic: bool = False
     underline: bool = False
+    underline_style: UnderlineStyle = UnderlineStyle.STRAIGHT
+    underline_color: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

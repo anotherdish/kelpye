@@ -1,0 +1,57 @@
+"""The ``lsp`` Plugin: language servers as Providers of the ``lang``
+Requests (``lsp/interfaces/__init__.py``)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import ClassVar
+
+from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
+from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry
+from kelpye_core_plugins.lang import LangPlugin
+from kelpye_core_plugins.lsp.interfaces import AGENT_LSP_SERVERS, LSP_RESTART, LSP_SERVERS, PLUGIN
+
+
+class LspPlugin(Plugin):
+    name: ClassVar[str] = PLUGIN
+    requires: ClassVar[tuple[type[Plugin], ...]] = (LangPlugin,)
+    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (  # under lang's ``l`` prefix
+        KeyBind("l I", LSP_SERVERS),
+        KeyBind("l R", LSP_RESTART),
+    )
+    # Listing servers only reads; starting, stopping and restarting run programs, so they prompt.
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
+        dict.fromkeys((LSP_SERVERS, AGENT_LSP_SERVERS), "allow"))
+
+    def activate(self, api: PluginApi) -> None:
+        from kelpye_core_plugins.lsp.implementations import commands
+        from kelpye_core_plugins.lsp.implementations.clients import LspClients
+        from kelpye_core_plugins.lsp.implementations.features import (
+            actions,
+            apply_edit,
+            completion,
+            diagnostics,
+            format,
+            hover,
+            navigation,
+            rename,
+            symbols,
+        )
+        from kelpye_core_plugins.lsp.implementations.features.base import family_feature
+        from kelpye_core_plugins.lsp.implementations.tools import ServersTool
+        from kelpye_core_plugins.lsp.interfaces import ALL_SETTINGS
+        from kelpye_core_plugins.lsp.interfaces.client import Clients
+
+        for setting in ALL_SETTINGS:
+            api.declare_setting(setting)
+        clients = LspClients(api)
+        api.provide(Clients, clients)
+        commands.register(api, clients)
+        for family in (hover.FAMILY, navigation.FAMILY, symbols.FAMILY, rename.FAMILY, actions.FAMILY,
+                       format.FAMILY, completion.FAMILY):
+            clients.add_feature(family_feature(api, family))
+        clients.add_feature(diagnostics.feature(api))
+        clients.add_feature(apply_edit.feature(api))
+        api.register_extension(ServersTool)

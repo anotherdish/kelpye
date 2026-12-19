@@ -201,9 +201,7 @@ class Buffers:
         if to is None and b.codec is None:
             raise ValueError(f"{b.name} couldn't be decoded; save it with to=")
         if to is not None:
-            other = self.find(to)
-            if other is not None and other is not b:
-                raise ValueError(f"{other.name} is already open at {to.uri()}")
+            self._check_free(b, to)
         with b.group():
             for t in sorted(self._transforms, key=lambda t: (t.order, t.seq)):
                 with run_as(t.owner), self.core.tracer.span("save.transform", owner=t.owner.name):
@@ -223,13 +221,8 @@ class Buffers:
             b.saving = False
         previous_location, previous = b.location, b.directory
         if to is not None:
-            if to.parent != previous:
-                await self._enter_directory(to)
-            b.location_ = to
             b.codec_ = b.codec_ or NEW_FILE_CODEC
-            self.watch(b)
-            if not b.type_explicit:
-                self.retype(b, *self.core.buffer_types.choose(b))
+            await self._move_to(b, to)
         b.disk_text_ = b.text
         b.disk_changed_ = None
         b.mark_saved()
@@ -238,7 +231,34 @@ class Buffers:
         self.core.publish(BufferSaved(scope=b.scope, buffer=b.id, location=target))
 
     async def relocate(self, buffer: Buffer, to: Location) -> None:
-        raise NotImplementedError
+        b = self._impl(buffer)
+        if b.location is None:
+            raise ValueError(f"{b.name} has no Location")
+        if to.host != b.location.host:
+            raise ValueError(f"{b.name} is on {b.location.host}; a Buffer never changes Host")
+        self._check_free(b, to)
+        if to == b.location:
+            return
+        previous_location, previous = b.location, b.directory
+        b.disk_stat_ = await self._stat(await self.core.hosts.get(to.host), to)
+        b.disk_changed_ = None
+        await self._move_to(b, to)
+        self._moved(b, previous_location, previous)
+
+    def _check_free(self, b: BufferImpl, to: Location) -> None:
+        other = self.find(to)
+        if other is not None and other is not b:
+            raise ValueError(f"{other.name} is already open at {to.uri()}")
+
+    async def _move_to(self, b: BufferImpl, to: Location) -> None:
+        """Point ``b`` at ``to``: its directory's Configs, the watch and the
+        Buffer Type follow. The caller publishes ``BufferMoved``."""
+        if to.parent != b.directory:
+            await self._enter_directory(to)
+        b.location_ = to
+        self.watch(b)
+        if not b.type_explicit:
+            self.retype(b, *self.core.buffer_types.choose(b))
 
     async def revert(self, buffer: Buffer) -> None:
         disk = await self.read_disk(buffer)
@@ -440,12 +460,8 @@ class Buffers:
     def named(self, name: str) -> BufferImpl | None:
         return next((b for b in self._buffers.values() if b.name == name), None)
 
-    def all(self) -> Sequence[BufferImpl]:
-        return [b for b in self._mru if b.listed]
-
-    def open_buffers(self) -> list[BufferImpl]:
-        """Every open Buffer, unlisted ones included."""
-        return list(self._buffers.values())
+    def all(self, *, unlisted: bool = False) -> Sequence[BufferImpl]:
+        return [b for b in self._mru if unlisted or b.listed]
 
     def touch(self, buffer: BufferImpl) -> None:
         """Mark ``buffer`` most recently shown."""

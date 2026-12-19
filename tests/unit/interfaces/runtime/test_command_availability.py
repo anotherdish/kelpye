@@ -89,7 +89,7 @@ async def test_a_command_without_applies_to_is_available_everywhere() -> None:
 async def test_spec_applies_to_is_the_marks() -> None:
     async with core(setup, attach=False) as (api, _):
         spec = api.commands.get("t-md")
-        assert spec is not None and spec.applies_to == (MARKDOWN,)
+        assert spec is not None and spec.applies_to == (MARKDOWN,) and not spec.jump
 
 
 @async_test

@@ -15,7 +15,8 @@ from kelpye.interfaces.config.scope import At, Provenance
 from kelpye.interfaces.ui.client import ResolvedStyle
 from kelpye.interfaces.ui.style import Face, PaletteKey
 
-type StyleField = Literal["fg", "bg", "bold", "italic", "underline", "reverse"]
+type StyleField = Literal["fg", "bg", "bold", "italic", "underline", "reverse", "underline_style",
+                          "underline_color"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,7 +24,8 @@ class FieldSource:
     """Where one field of the resolved style came from.
 
     - ``value``: the field's value as resolved: a ``"#rrggbb"`` colour for
-      ``fg`` and ``bg``, a bool for the flags.
+      ``fg``, ``bg`` and ``underline_color``, a bool for the flags, an
+      ``UnderlineStyle`` for ``underline_style``.
     - ``face``: the face in the chain whose value set it; ``provenance``:
       who set that face's value (``Settings.resolve`` of ``face.<face>``).
     - ``key`` and ``key_provenance``: for a colour the face gave as a

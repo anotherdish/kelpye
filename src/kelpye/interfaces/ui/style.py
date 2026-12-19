@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 
 type Face = str
 """A semantic style name such as ``"keyword"``.
@@ -45,6 +46,13 @@ HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}\Z")
 _FACE = re.compile(r"[a-z0-9][a-z0-9.-]*\Z")
 
 
+class UnderlineStyle(StrEnum):
+    """How an underline is drawn. A Client that can't draw one draws STRAIGHT."""
+
+    STRAIGHT = "straight"
+    CURLY = "curly"  # e.g. under a diagnostic
+
+
 @dataclass(frozen=True, slots=True)
 class Style:
     """How a face is drawn.
@@ -58,6 +66,8 @@ class Style:
       Client's job.
     - Every field is three-state: None means "take it from below". So a
       face can turn bold off with ``bold=False``.
+    - ``underline_style`` and ``underline_color`` (a colour or key, None:
+      the fg) shape the underline; they draw nothing without ``underline``.
     - ``inherit`` names faces this one builds on, lowest priority first.
       Cycles are cut at the first repeat.
 
@@ -70,10 +80,12 @@ class Style:
     italic: bool | None = None
     underline: bool | None = None
     reverse: bool | None = None
+    underline_style: UnderlineStyle | None = None
+    underline_color: str | None = None
     inherit: tuple[Face, ...] = ()
 
     def __post_init__(self) -> None:
-        for colour in (self.fg, self.bg):
+        for colour in (self.fg, self.bg, self.underline_color):
             if colour is not None and not (
                 isinstance(colour, str) and (HEX_COLOUR.match(colour) or PALETTE_KEY.match(colour))
             ):
@@ -81,6 +93,8 @@ class Style:
         for flag in (self.bold, self.italic, self.underline, self.reverse):
             if flag is not None and not isinstance(flag, bool):
                 raise ValueError(f"not a boolean: {flag!r}")
+        if self.underline_style is not None and not isinstance(self.underline_style, UnderlineStyle):
+            raise ValueError(f"not an UnderlineStyle: {self.underline_style!r:.40}")
         if not isinstance(self.inherit, tuple) or not all(
             isinstance(f, str) and _FACE.match(f) for f in self.inherit
         ):

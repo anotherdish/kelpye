@@ -253,7 +253,8 @@ class PluginApi(Registrar, Protocol):
         """Get the Host, connecting it if needed.
 
         Raises HostUnavailable if the Host isn't configured (the global
-        ``hosts`` Setting) or can't be reached.
+        ``hosts`` Setting), can't be reached, or was lost and isn't
+        reconnected yet (between ``HostDisconnected`` and ``HostConnected``).
         """
         ...
 
@@ -289,8 +290,8 @@ class UserApi(PluginApi, Protocol):
     describe commands say where they were set.
 
     Nothing is bound or permitted for a Plugin's commands until ``init.py``
-    says so: Plugins offer ``leader_keybinds``, ``keybinds`` and
-    ``agent_permissions`` for it to bind and merge.
+    says so: Plugins offer ``leader_keybinds``, ``keybinds``,
+    ``insert_keybinds`` and ``agent_permissions`` for it to bind and merge.
     """
 
     def enable(self, plugin: type[Plugin], **config: Any) -> None:
@@ -388,6 +389,8 @@ class Plugin(ABC):
     - ``leader_keybinds``: keys relative to a leader, e.g. ``"b j"`` and
       ``KeyPrefix("b", "buffer")``; bound with ``key_prefix("SPC", ...)``.
     - ``keybinds``: absolute keys, e.g. ``"] b"`` or ``"M-1"``.
+    - ``insert_keybinds``: absolute keys for while text is typed (a modal
+      editor's insert state), e.g. ``"C-n"``.
     - ``agent_permissions``: Agent Permission rules for its own commands and
       Agent Tools, merged with ``api.values.update(AGENT_PERMISSIONS, ...)``.
       Every key must be a Permission this Plugin registers, or a prefix
@@ -399,6 +402,7 @@ class Plugin(ABC):
     capabilities: ClassVar[frozenset[str]] = frozenset()
     leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = ()
     keybinds: ClassVar[tuple[KeyEntry, ...]] = ()
+    insert_keybinds: ClassVar[tuple[KeyEntry, ...]] = ()
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({})
 
     @abstractmethod

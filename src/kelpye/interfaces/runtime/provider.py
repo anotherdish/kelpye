@@ -13,7 +13,7 @@ Handlers return None when they have nothing to say, never an empty value.
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -34,11 +34,13 @@ class Request[R]:
 
     ``name`` is what Settings and describe views call the type; it needn't
     be unique, since a reloaded module makes a new class with the old name.
-    ``edits``: answers change text or files.
+    ``edits``: answers change text or files. ``acts``: asking it changes
+    things (runs something), so it is never asked on an agent's behalf.
     """
 
     name: ClassVar[str]
     edits: ClassVar[bool] = False
+    acts: ClassVar[bool] = False
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -101,6 +103,16 @@ class Answer[R]:
     rank: int
 
 
+class Miss(StrEnum):
+    """Why a Provider gave no Answer."""
+
+    NONE = "none"  # it had nothing to say
+    TIMEOUT = "timeout"
+    ERROR = "error"  # its handler raised
+    STALE = "stale"  # the BufferRequest's Buffer changed first
+    CANCELLED = "cancelled"  # the Asking closed first
+
+
 class Asking[R](AsyncIterator[Answer[R]], AbstractAsyncContextManager["Asking[R]"], Protocol):
     """One ``Registrar.ask`` in flight. Iterating yields Answers in arrival
     order; a None answer is never yielded. Leaving ``async with`` closes it.
@@ -109,6 +121,13 @@ class Asking[R](AsyncIterator[Answer[R]], AbstractAsyncContextManager["Asking[R]
     @property
     def providers(self) -> Sequence[ProviderRef]:
         """Who was asked, best rank first."""
+        ...
+
+    @property
+    def misses(self) -> Mapping[ProviderRef, Miss]:
+        """The Providers that finished without an Answer so far, and why.
+        Once closed, every Provider still running counts as CANCELLED.
+        """
         ...
 
     async def first(self) -> Answer[R] | None:

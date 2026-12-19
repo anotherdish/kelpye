@@ -116,7 +116,7 @@ class WorkspacesImpl:
         """``reload-config``: read every loaded file again, and the chains
         of open file Buffers and Workspaces as ``scope.config_files`` now
         allows; files it no longer allows lose their values."""
-        dirs = {b.location.parent for b in self.core.buffers.open_buffers() if b.location is not None}
+        dirs = {b.location.parent for b in self.core.buffers.all(unlisted=True) if b.location is not None}
         dirs |= set(self._open)
         again: set[Location] = set()
         for d in sorted(dirs, key=lambda d: d.uri()):

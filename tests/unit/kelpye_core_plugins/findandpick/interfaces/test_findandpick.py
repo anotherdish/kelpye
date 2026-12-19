@@ -141,9 +141,9 @@ async def test_attach_binds_keys_as_findandpick_action() -> None:
 def test_entry_row_is_one_based() -> None:
     loc = Location(LOCAL, PurePosixPath("/w/a.py"))
     row = entry_row(Entry("a.py:3:5: x", 1, location=loc, line=2, col=4, positions=(0, 1)))
-    assert row == {"label": "a.py:3:5: x", "path": "/w/a.py", "line": 3, "col": 5, "positions": [0, 1]}
+    assert row == {"label": "a.py:3:5: x", "detail": "", "path": "/w/a.py", "line": 3, "col": 5, "positions": [0, 1]}
     assert entry_row(Entry("cmd", "cmd"), positions=(2,)) == {
-        "label": "cmd", "path": None, "line": None, "col": None, "positions": [2]}
+        "label": "cmd", "detail": "", "path": None, "line": None, "col": None, "positions": [2]}
 
 
 @async_test

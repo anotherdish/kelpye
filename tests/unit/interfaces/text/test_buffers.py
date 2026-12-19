@@ -78,6 +78,8 @@ async def test_unlisted_buffer_is_left_out_of_all() -> None:
         ids = [b.id for b in api.buffers.all()]
         assert listed.id in ids and hidden.id not in ids
         assert api.buffers.get(hidden.id) is not None
+        every = [b.id for b in api.buffers.all(unlisted=True)]
+        assert listed.id in every and hidden.id in every
 
 
 @async_test
@@ -673,11 +675,14 @@ async def test_buffer_moved_from_relocate_save_to_and_set_directory(tmp_path: Pa
     async with core() as (api, _):
         b = await api.buffers.open(a)
         await api.buffers.save(b, to=b_loc)
+        scopes = [b.scope]
         await api.buffers.relocate(b, c_loc)
+        scopes.append(b.scope)
         owner, free = owned(api)
         home = free.directory
         with owner.acting():
             api.buffers.set_directory(free, sub)
+        scopes.append(free.scope)
         await api.commands.run(register(api, lambda: None, "t-noop"))
         moved = [(r.event.buffer, r.event.location, r.event.previous_location,
                   r.event.directory, r.event.previous_directory) for r in logged(api, BufferMoved)]
@@ -686,8 +691,7 @@ async def test_buffer_moved_from_relocate_save_to_and_set_directory(tmp_path: Pa
             (b.id, c_loc, b_loc, sub, a.parent),
             (free.id, None, None, sub, home),
         ]
-        assert all(r.event.scope == api.buffers.get(r.event.buffer).scope  # type: ignore[union-attr]
-                   for r in logged(api, BufferMoved))
+        assert [r.event.scope for r in logged(api, BufferMoved)] == scopes
 
 
 # --- save transforms ------------------------------------------------------------

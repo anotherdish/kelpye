@@ -117,10 +117,13 @@ def _split(query: str) -> list[str]:
     return words
 
 
-def parse(query: str) -> Query:
+def parse(query: str, *, literal: bool = False) -> Query:
     """The terms of ``query``. A term that is only operators (``!``,
-    ``^``, ``'``, ``$``) is ignored."""
+    ``^``, ``'``, ``$``) is ignored. ``literal``: the whole query is one
+    fuzzy term, spaces and operators included (text typed in a Buffer)."""
     ignore_case = query == _lower(query)
+    if literal:
+        return Query((Term(_lower(query) if ignore_case else query, Kind.FUZZY),) if query else (), ignore_case)
     terms: list[Term] = []
     for word in _split(query):
         negate = word.startswith("!")
@@ -313,11 +316,15 @@ def _matches(q: Query, hay: str, label: str, want_positions: bool) -> tuple[int,
     return total, tuple(sorted(found))
 
 
-def score(query: str, text: str) -> tuple[int, tuple[int, ...]] | None:
+def score(query: str, text: str, *, literal: bool = False) -> tuple[int, tuple[int, ...]] | None:
     """``text``'s score for ``query`` (higher is better) and the matched
     positions (code-point indices, ascending), or None if it doesn't match."""
-    q = parse(query)
-    return _matches(q, _lower(text) if q.ignore_case else text, text, True)
+    return match(parse(query, literal=literal), text)
+
+
+def match(q: Query, text: str, positions: bool = True) -> tuple[int, tuple[int, ...]] | None:
+    """``score`` for a parsed query; without ``positions`` they come back empty."""
+    return _matches(q, _lower(text) if q.ignore_case else text, text, positions)
 
 
 # --- ranking ---------------------------------------------------------------------------

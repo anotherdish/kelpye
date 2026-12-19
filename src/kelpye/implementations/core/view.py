@@ -22,7 +22,7 @@ from kelpye.interfaces.text.selection import Selection, SelectionSet, map_positi
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.text.undo import Batch
 from kelpye.interfaces.ui.keymap import KeyState
-from kelpye.interfaces.ui.view import Anchor, Extent, ViewDedicated, ViewId
+from kelpye.interfaces.ui.view import Anchor, AtPosition, Extent, ViewDedicated, ViewId
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
@@ -91,6 +91,7 @@ class ViewImpl:
         self.opener = opener
         self.is_prompt = prompt
         self.anchor = anchor
+        self._unlisten_anchor: Callable[[], None] = lambda: None
         # A float's size on each axis: fixed (``width``/``height``), or fitting
         # its content up to ``max_*`` (None: the screen). See ``Layout.float``.
         self.fixed_width: Extent | None = None
@@ -154,6 +155,27 @@ class ViewImpl:
         """Set Selections without ``SelectionChanged`` (undo, edits)."""
         self._selections = clamp_selections(s, self._buffer)
         self.core.invalidate()
+
+    def set_anchor(self, anchor: Anchor, target: ViewImpl | None) -> None:
+        """Float at ``anchor``; an ``AtPosition`` follows edits to the Buffer
+        of ``target``, its View, which closes this float before showing
+        another Buffer (``Layout.close_positioned_at``)."""
+        self._unlisten_anchor()
+        self._unlisten_anchor = lambda: None
+        self.anchor = anchor
+        if isinstance(anchor, AtPosition) and target is not None:
+            buffer = target.buffer
+
+            def edited(batch: Batch) -> None:
+                a = self.anchor
+                if isinstance(a, AtPosition):
+                    try:
+                        moved = map_position(a.position, batch)
+                    except ValueError:
+                        moved = a.position
+                    self.anchor = AtPosition(a.view, buffer.text.clamp(moved), a.side)
+
+            self._unlisten_anchor = buffer.add_listener(edited)
 
     def _edited(self, batch: Batch) -> None:
         scope = current_edit_scope()
@@ -260,6 +282,7 @@ class ViewImpl:
         Buffer closes). Publishes ``ViewSwitched`` except for the prompt View."""
         if buffer is self._buffer:
             return
+        self.client.layout.close_positioned_at(self)
         previous = self._buffer
         self._saved[self._buffer.id] = self._selections
         self._unlisten()
@@ -320,4 +343,5 @@ class ViewImpl:
     def detach_buffer(self) -> None:
         """Stop following the Buffer (the View closed)."""
         self._unlisten()
+        self._unlisten_anchor()
         self.closed = True

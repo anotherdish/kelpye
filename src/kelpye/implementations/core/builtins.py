@@ -19,7 +19,8 @@ A Plugin can shadow any of them by name, as with any Command.
 - ``describe-plugins``: lists installed Plugins, whether each is enabled,
   and where it comes from (installed isn't enabled); then the keys and
   Agent Permission rules the core and each enabled Plugin offer, with
-  where each key is bound and what each rule is now.
+  where each key is bound and what each rule is now, and each Plugin's
+  Settings and Buffer Types.
 - ``reload-config``: loads the configuration again (Reload, see
   ``plugins.PluginManager``) and shows the Init Report. For an Agent
   Session it is an ordinary Agent Permission; the core's ask for it lists the
@@ -76,7 +77,7 @@ from kelpye.interfaces.core_defaults import (
     RAISE_NOTIFICATION,
     SHOW_NOTIFICATIONS,
 )
-from kelpye.interfaces.config.scope import GLOBAL, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, ScopeRef
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied, Policy
 from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, format_keys
 from kelpye.interfaces.ui.chrome import SET_VIEW_CHROME
@@ -95,10 +96,16 @@ if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
 
 PLUGINS_BUFFER = "*plugins*"
+PROVIDERS_BUFFER = "*providers*"
 NOTIFICATIONS_BUFFER = "*notifications*"
 AUTO_TYPE = "auto"
 
 _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
+
+
+def _where(p: Provenance) -> str:
+    at = f" at {p.scope.kind.name.lower()}{':' + p.scope.key if p.scope.key else ''}" if p.scope is not None else " (default)"
+    return p.source + at + (f" ({p.file}:{p.line})" if p.file else "")
 
 
 def _waited(core: Core, ctx: CommandContext) -> Buffer:
@@ -177,7 +184,25 @@ def register(core: Core) -> None:
     @command(DESCRIBE_PROVIDERS)
     def describe_providers(ctx: CommandContext, request: str) -> str:
         """Show the Providers of the Request type ``request`` here: rank, owner, Scope, and why any is excluded."""
-        raise NotImplementedError
+        kinds = core.providers.request_types(request)
+        if not kinds:
+            raise ValueError(f"no Provider answers a Request named {request!r:.60}")
+        rows: list[str] = []
+        for kind in kinds:
+            rows.append(f"{kind.name} ({kind.__module__}.{kind.__qualname__}{', edits' if kind.edits else ''})")
+            for info in core.providers.describe(kind, ctx.view.scope):
+                p = info.provider
+                place = f"{info.rank:>4}" if info.rank is not None else "   -"
+                why = "" if info.excluded is None else (
+                    f"  {info.excluded}" + (f" by {_where(info.by)}" if info.by is not None else ""))
+                rows.append(f"{place}  {p.name:24} {_where(p.provenance)}{why}")
+            rows.append("")
+        body = "\n".join(rows)
+        existing = next((b for b in core.buffers.all() if b.name == PROVIDERS_BUFFER), None)
+        if existing is not None:
+            core.buffers.close(existing)
+        ctx.view.show(core.buffers.create_unowned(PROVIDERS_BUFFER, text=body, read_only=True))
+        return body
 
     @command(DESCRIBE_PLUGINS)
     def describe_plugins(ctx: CommandContext) -> str:
@@ -190,7 +215,7 @@ def register(core: Core) -> None:
         offers = [_offers("core", CORE_LEADER_KEYBINDS, CORE_KEYBINDS, CORE_AGENT_PERMISSIONS)]
         for name in manager.enabled():
             cls = manager.plugin_class(name)
-            offers.append(_offers(name, cls.leader_keybinds, cls.keybinds, cls.agent_permissions))
+            offers.append(_offers(name, cls.leader_keybinds, cls.keybinds, cls.agent_permissions, cls.insert_keybinds))
         body = (f"Plugins (running {init})\n\n" + "\n".join(rows) + "\n\n"
                 "What each offers for init.py to bind or allow, and what is bound or set now:\n"
                 + "".join(o for o in offers if o))
@@ -202,11 +227,11 @@ def register(core: Core) -> None:
         return body
 
     def _offers(name: str, leader: Sequence[KeyEntry], absolute: Sequence[KeyEntry],
-                permissions: Mapping[str, Policy]) -> str:
+                permissions: Mapping[str, Policy], insert: Sequence[KeyEntry] = ()) -> str:
         """``name``'s offered keys and Agent Permission rules, each with what holds now."""
         lines: list[str] = []
         bound = [(info, kb, file) for info in core.keys.keymaps(GLOBAL) for kb, file in info.bindings]
-        for entries, relative in ((leader, True), (absolute, False)):
+        for entries, relative, kind in ((leader, True, "leader "), (absolute, False, ""), (insert, False, "insert ")):
             for e in entries:
                 if not isinstance(e, KeyBind):
                     continue
@@ -219,7 +244,7 @@ def register(core: Core) -> None:
                         states.setdefault((format_keys(kb.keys), by), []).append(
                             info.state.name if info.state else "every state")
                 at = [f"{keys} in {', '.join(names)} ({by})" for (keys, by), names in states.items()]
-                shown = f"{'leader ' if relative else ''}{format_keys(e.keys)}"
+                shown = f"{kind}{format_keys(e.keys)}"
                 lines.append(f"  {shown:16} {e.command:30} {'; '.join(at) if at else 'not bound'}")
         if permissions:
             resolved = core.settings.resolve(core_settings.AGENT_PERMISSIONS)
@@ -232,6 +257,13 @@ def register(core: Core) -> None:
                     where = (resolved.keys or {}).get(key)
                     now = f"{live}" + (f" ({where.file or where.source})" if where is not None else "")
                 lines.append(f"  {key:47} offers {policy:6}  now {now}")
+        settings = sorted(s.name for s in core.settings.declared_by(name)) if name != "core" else []
+        if settings:
+            lines.append(f"  settings (describe-setting): {', '.join(settings)}")
+        types = [t.name for t in core.buffer_types.all()
+                 if (p := core.buffer_types.provenance(t)) is not None and p.source == name]
+        if types:
+            lines.append(f"  buffer types (describe-buffer-type): {', '.join(types)}")
         return f"\n{name}:\n" + "\n".join(lines) + "\n" if lines else ""
 
     @command(RELOAD_CONFIG)

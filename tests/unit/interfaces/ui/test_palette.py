@@ -19,7 +19,7 @@ from kelpye.interfaces.text.text import Range
 from kelpye.interfaces.ui.client import Frame, ResolvedStyle
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.embed import Terminal, TermScreen, TermSpan, TermStyle
-from kelpye.interfaces.ui.style import HEX_COLOUR, Style
+from kelpye.interfaces.ui.style import HEX_COLOUR, Style, UnderlineStyle
 from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import Driver, async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, until
@@ -30,10 +30,11 @@ INK = cs.face("t-ink", Style(fg="t-ink"))
 OVER = cs.face("t-over", Style(fg="#00ff00", inherit=("t-ink",)))
 GHOST = cs.face("t-ghost", Style(fg="t-missing", bg="t-missing"))
 """Names a key no palette defines."""
+SQUIGGLE = cs.face("t-squiggle", Style(underline=True, underline_style=UnderlineStyle.CURLY, underline_color="t-ink"))
 
 
 def declare(api: UserApi) -> None:
-    for s in (INK, OVER, GHOST):
+    for s in (INK, OVER, GHOST, SQUIGGLE):
         api.declare_setting(s)
 
 
@@ -81,6 +82,16 @@ async def test_the_core_faces_resolve_through_the_default_palette() -> None:
     async with core() as (api, d):
         await until(lambda: d is not None and d.frame is not None)
         assert frame(d).styles[0] == ResolvedStyle(cs.DEFAULT_PALETTE["base-5"], cs.DEFAULT_PALETTE["base-0"])
+
+
+@async_test
+async def test_curly_underline_colour_is_a_palette_key_resolved_to_hex() -> None:
+    async with core(setup(lambda api: api.values.update(cs.PALETTE, {"t-ink": "#112233"}))) as (api, d):
+        s = await painted(api, d, view(api), "bad", "t-squiggle")
+        assert (s.underline, s.underline_style, s.underline_color) == (True, UnderlineStyle.CURLY, "#112233")
+        plain = await painted(api, d, view(api), "fine", "t-ink")
+        assert (plain.underline, plain.underline_style, plain.underline_color) == (
+            False, UnderlineStyle.STRAIGHT, None)
 
 
 @async_test

@@ -6,13 +6,22 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from kelpye_core_plugins.editing.implementations import search as _search
-from kelpye_core_plugins.editing.implementations import text as _text
 from kelpye.interfaces.config.settings import Setting
-from kelpye_core_plugins.editing.interfaces import Case, Editing, FindAll, Replacements, SearchResult, TextObject, Unit
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, Text
 from kelpye.interfaces.ui.view import View, ViewId
+from kelpye_core_plugins.editing.implementations import search as _search
+from kelpye_core_plugins.editing.implementations import text as _text
+from kelpye_core_plugins.editing.interfaces import (
+    INDENT_UNIT,
+    Case,
+    Editing,
+    FindAll,
+    Replacements,
+    SearchResult,
+    TextObject,
+    Unit,
+)
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
@@ -28,9 +37,6 @@ def _between(low: float, high: float):  # type: ignore[no-untyped-def]
     return check
 
 
-INDENT_UNIT: Setting[str] = Setting(
-    "editing.indent_unit", str, "    ", "What one level of indentation inserts and shifts by.", read_at="buffer",
-    workspace="always")
 PROMPT_HISTORY: Setting[int] = Setting(
     "editing.prompt_history", int, 100, "Inputs kept per prompt label for C-p and C-n (secret prompts never).",
     read_at="global")

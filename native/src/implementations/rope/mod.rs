@@ -66,6 +66,148 @@ impl RopeSnapshot {
     pub(crate) fn position_of(&self, char: usize) -> (usize, usize) {
         position_of(&self.rope, char)
     }
+
+    /// Each `(line, col)` Position with `col` in `encoding`'s units, or the
+    /// first Position that isn't in the text. Each costs O(log n) whatever
+    /// the line's length; in any order.
+    pub(crate) fn to_units(
+        &self,
+        positions: &[(u64, u64)],
+        encoding: Encoding,
+    ) -> Result<Vec<(usize, usize)>, NotInText> {
+        let mut lines = LineCache::default();
+        positions
+            .iter()
+            .map(|&(line, col)| {
+                let char = self.char_of(line, col).ok_or(NotInText { line, col })?;
+                let line = line as usize; // in the text, so it fits
+                let start = lines.get(&self.rope, line, encoding).start;
+                Ok((line, units_at(&self.rope, char, encoding) - start))
+            })
+            .collect()
+    }
+
+    /// The inverse of `to_units`, forgiving like `kelpye`'s `Text.from_units`:
+    /// a column past its line's end is the line's end, one inside a code
+    /// point rounds down to its start, and a line past the last is the end
+    /// of the text.
+    pub(crate) fn from_units(
+        &self,
+        units: &[(u32, u32)],
+        encoding: Encoding,
+    ) -> Vec<(usize, usize)> {
+        let mut lines = LineCache::default();
+        units
+            .iter()
+            .map(|&(line, col)| {
+                let line = line as usize;
+                if line >= self.rope.len_lines() {
+                    return self.position_of(self.rope.len_chars());
+                }
+                let info = lines.get(&self.rope, line, encoding);
+                let unit = info.start.saturating_add(col as usize).min(info.end);
+                (line, char_at(&self.rope, unit, encoding) - info.start_char)
+            })
+            .collect()
+    }
+
+    /// This text with a batch applied (`TextEdit` semantics), sharing every
+    /// untouched node with it. Keeps this snapshot's revision: it is derived
+    /// text, never a revision of the storage.
+    pub(crate) fn applied(&self, edits: &[proto::TextEdit]) -> Result<RopeSnapshot, EditError> {
+        let edits_len = edits.len() as u64;
+        let _span = tracing::info_span!("native.rope.applied", edits = edits_len).entered();
+        Ok(RopeSnapshot {
+            revision: self.revision,
+            rope: apply_batch(self, edits)?.rope,
+        })
+    }
+}
+
+/// The unit an external column counts (LSP `PositionEncodingKind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Encoding {
+    Utf8,
+    Utf16,
+    Utf32,
+}
+
+impl std::str::FromStr for Encoding {
+    type Err = String;
+
+    /// `s` is a `PositionEncoding` value.
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "utf-8" => Ok(Self::Utf8),
+            "utf-16" => Ok(Self::Utf16),
+            "utf-32" => Ok(Self::Utf32),
+            _ => Err(format!("unknown position encoding {s:?}")),
+        }
+    }
+}
+
+/// A Position that isn't in the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotInText {
+    pub line: u64,
+    pub col: u64,
+}
+
+impl std::fmt::Display for NotInText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Position({}, {}) is not in the text", self.line, self.col)
+    }
+}
+
+/// Char offset `char` as a flat offset in `encoding`'s units.
+fn units_at(rope: &Rope, char: usize, encoding: Encoding) -> usize {
+    match encoding {
+        Encoding::Utf8 => rope.char_to_byte(char),
+        Encoding::Utf16 => rope.char_to_utf16_cu(char),
+        Encoding::Utf32 => char,
+    }
+}
+
+/// The char holding flat unit offset `unit` (its start, inside a code point).
+fn char_at(rope: &Rope, unit: usize, encoding: Encoding) -> usize {
+    match encoding {
+        Encoding::Utf8 => rope.byte_to_char(unit),
+        Encoding::Utf16 => rope.utf16_cu_to_char(unit),
+        Encoding::Utf32 => unit,
+    }
+}
+
+/// A line's bounds: its first char, and its start and end (before any
+/// `"\n"`) as flat offsets in one encoding's units.
+#[derive(Clone, Copy)]
+struct LineUnits {
+    start_char: usize,
+    start: usize,
+    end: usize,
+}
+
+/// The last line looked up, since a batch's positions tend to share lines.
+#[derive(Default)]
+struct LineCache(Option<(usize, LineUnits)>);
+
+impl LineCache {
+    fn get(&mut self, rope: &Rope, line: usize, encoding: Encoding) -> LineUnits {
+        match self.0 {
+            Some((cached, info)) if cached == line => info,
+            _ => {
+                let start_char = rope.line_to_char(line);
+                let l = rope.line(line);
+                let end_char = start_char + l.len_chars() - usize::from(ends_with_lf(l));
+                let info = LineUnits {
+                    start_char,
+                    start: units_at(rope, start_char, encoding),
+                    end: units_at(rope, end_char, encoding),
+                };
+                self.0 = Some((line, info));
+                info
+            }
+        }
+    }
 }
 
 fn ends_with_lf(line: ropey::RopeSlice<'_>) -> bool {
@@ -150,49 +292,14 @@ impl RopeShared {
         let _span = tracing::info_span!("native.rope.apply", edits = edits.len() as u64).entered();
         let mut observers = self.writer();
         let old = self.snapshot();
-        let sorted = plan(&old, edits)?;
-
-        let mut rope = old.rope.clone();
-        let mut byte_edits = Vec::new();
-        // Where each edit's text lands in the new text, in chars.
-        let mut placed = Vec::with_capacity(sorted.len());
-        let mut delta: isize = 0;
-        let mut prev_end = 0;
-        for e in &sorted {
-            // Same-start edits apply in list order, so one starting where a
-            // replacement started lands after the replacement's text.
-            let at = (e.start.saturating_add_signed(delta)).max(prev_end);
-            let removed = e.end - e.start;
-            let inserted = e.text.chars().count();
-            if removed > 0 || !e.text.is_empty() {
-                let start_byte = rope.char_to_byte(at);
-                let old_end_byte = rope.char_to_byte(at + removed);
-                let start = point_of(&rope, start_byte);
-                let old_end = point_of(&rope, old_end_byte);
-                rope.remove(at..at + removed);
-                rope.insert(at, e.text);
-                let new_end_byte = start_byte + e.text.len();
-                byte_edits.push(ByteEdit {
-                    start_byte,
-                    old_end_byte,
-                    new_end_byte,
-                    start,
-                    old_end,
-                    new_end: point_of(&rope, new_end_byte),
-                });
-            }
-            placed.push((
-                at,
-                at + inserted,
-                old.rope.slice(e.start..e.end).to_string(),
-            ));
-            delta += inserted as isize - removed as isize;
-            prev_end = at + inserted;
-        }
-
+        let Applied {
+            rope,
+            byte_edits,
+            placed,
+        } = apply_batch(&old, edits)?;
         let inverse = placed
             .into_iter()
-            .map(|(start, end, text)| text_edit(&rope, start, end, text))
+            .map(|p| text_edit(&rope, p.start, p.end, old.rope.slice(p.old).to_string()))
             .collect();
         if byte_edits.is_empty() {
             return Ok(inverse);
@@ -215,6 +322,68 @@ impl RopeShared {
     fn writer(&self) -> MutexGuard<'_, Vec<Weak<dyn EditObserver>>> {
         self.writer.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// Where one edit's text landed: `start..end` in the new text, in place of
+/// `old` in the old text (char offsets).
+struct Placed {
+    start: usize,
+    end: usize,
+    old: std::ops::Range<usize>,
+}
+
+struct Applied {
+    rope: Rope,
+    byte_edits: Vec<ByteEdit>,
+    placed: Vec<Placed>,
+}
+
+/// `old` with a batch applied (`TextEdit` semantics), on a clone that
+/// shares every untouched node with `old`. The one batch application
+/// behind both `RopeShared::apply` and `RopeSnapshot::applied`.
+fn apply_batch(old: &RopeSnapshot, edits: &[proto::TextEdit]) -> Result<Applied, EditError> {
+    let sorted = plan(old, edits)?;
+    let mut rope = old.rope.clone();
+    let mut byte_edits = Vec::new();
+    let mut placed = Vec::with_capacity(sorted.len());
+    let mut delta: isize = 0;
+    let mut prev_end = 0;
+    for e in &sorted {
+        // Same-start edits apply in list order, so one starting where a
+        // replacement started lands after the replacement's text.
+        let at = (e.start.saturating_add_signed(delta)).max(prev_end);
+        let removed = e.end - e.start;
+        let inserted = e.text.chars().count();
+        if removed > 0 || !e.text.is_empty() {
+            let start_byte = rope.char_to_byte(at);
+            let old_end_byte = rope.char_to_byte(at + removed);
+            let start = point_of(&rope, start_byte);
+            let old_end = point_of(&rope, old_end_byte);
+            rope.remove(at..at + removed);
+            rope.insert(at, e.text);
+            let new_end_byte = start_byte + e.text.len();
+            byte_edits.push(ByteEdit {
+                start_byte,
+                old_end_byte,
+                new_end_byte,
+                start,
+                old_end,
+                new_end: point_of(&rope, new_end_byte),
+            });
+        }
+        placed.push(Placed {
+            start: at,
+            end: at + inserted,
+            old: e.start..e.end,
+        });
+        delta += inserted as isize - removed as isize;
+        prev_end = at + inserted;
+    }
+    Ok(Applied {
+        rope,
+        byte_edits,
+        placed,
+    })
 }
 
 /// One edit of a batch in old-text char offsets.
@@ -312,8 +481,9 @@ impl SharedText for RopeShared {
 mod tests {
     use std::sync::Arc;
 
-    use super::RopeShared;
-    use crate::interfaces::text::contract::{self, Subject};
+    use super::{Encoding, NotInText, RopeShared};
+    use crate::interfaces::text::SharedText;
+    use crate::interfaces::text::contract::{self, Subject, edit};
     use crate::proto;
 
     impl Subject for RopeShared {
@@ -369,5 +539,51 @@ mod tests {
     #[test]
     fn panicking_observer_is_unsubscribed() {
         contract::panicking_observer_is_unsubscribed::<RopeShared>();
+    }
+
+    #[test]
+    fn units_count_each_encoding_unsorted_and_crlf() {
+        // "é€😀" is 2+3+4 UTF-8 bytes and 1+1+2 UTF-16 units; "\r" stays in its line.
+        let snap = RopeShared::new("a\r\né€😀b").snapshot();
+        let positions = [(1, 4), (0, 2), (1, 3), (1, 0)];
+        let utf8 = snap.to_units(&positions, Encoding::Utf8).unwrap();
+        assert_eq!(utf8, [(1, 10), (0, 2), (1, 9), (1, 0)]);
+        let utf16 = snap.to_units(&positions, Encoding::Utf16).unwrap();
+        assert_eq!(utf16, [(1, 5), (0, 2), (1, 4), (1, 0)]);
+        for (encoding, units) in [(Encoding::Utf8, utf8), (Encoding::Utf16, utf16)] {
+            let units: Vec<_> = units.iter().map(|&(l, c)| (l as u32, c as u32)).collect();
+            let back = snap.from_units(&units, encoding);
+            let expected = positions.iter().map(|&(l, c)| (l as usize, c as usize));
+            assert_eq!(back, expected.collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn to_units_rejects_a_position_not_in_the_text() {
+        let snap = RopeShared::new("ab\r\n").snapshot();
+        // The "\r" is a column of line 0, the "\n" isn't.
+        assert!(snap.to_units(&[(0, 3)], Encoding::Utf32).is_ok());
+        let err = snap.to_units(&[(0, 0), (0, 4)], Encoding::Utf32);
+        assert_eq!(err, Err(NotInText { line: 0, col: 4 }));
+    }
+
+    #[test]
+    fn from_units_clamps_and_rounds_down() {
+        let snap = RopeShared::new("😀\nab").snapshot();
+        let got = snap.from_units(&[(0, 3), (0, u32::MAX), (5, 0)], Encoding::Utf8);
+        assert_eq!(got, [(0, 0), (0, 1), (1, 2)]);
+    }
+
+    #[test]
+    fn applied_leaves_the_original_and_the_storage_alone() {
+        let shared = RopeShared::new("abcd\nx");
+        let snap = shared.snapshot();
+        let batch = [edit(1, 1, 1, 1, "!"), edit(0, 1, 0, 3, "")];
+        let after = snap.applied(&batch).unwrap();
+        assert_eq!(after.rope().to_string(), "ad\nx!");
+        assert_eq!(snap.rope().to_string(), "abcd\nx");
+        assert_eq!(shared.snapshot().rope().to_string(), "abcd\nx");
+        assert_eq!(after.revision, snap.revision);
+        assert!(snap.applied(&[edit(0, 0, 0, 3, ""), edit(0, 2, 0, 4, "")]).is_err());
     }
 }

@@ -301,6 +301,27 @@ async def test_virtual_text_inline_and_at_end_of_line() -> None:
 
 
 @async_test
+async def test_cursor_line_only_drawn_on_cursor_line_per_view() -> None:
+    async with client() as (api, d):
+        v, b = await showing(api, d, "ab\ncd")
+        other = d_layout(api).split(v, Direction.RIGHT, focus=False)
+        other.show(b)
+        api.decoration_layer(b, "diag", priority=1).replace(
+            [VirtualText(P(0, 0), (StyledRun("E"),), Placement.END_OF_LINE, cursor_line_only=True),
+             VirtualText(P(1, 0), (StyledRun("A"),), Placement.END_OF_LINE)],
+            version=b.version,
+        )
+        v.select(SelectionSet.cursor(P(0, 1)))
+        other.select(SelectionSet.cursor(P(1, 0)))
+        frame = await d.refresh()
+        assert [text(line_at(view_frame(frame, v.id), n)) for n in range(2)] == ["abE", "cdA"]
+        assert [text(line_at(view_frame(frame, other.id), n)) for n in range(2)] == ["ab", "cdA"]
+        v.select(SelectionSet.cursor(P(1, 1)))
+        frame = await d.refresh()
+        assert text(line_at(view_frame(frame, v.id), 0)) == "ab"
+
+
+@async_test
 async def test_gutter_has_a_column_per_layer() -> None:
     async with client() as (api, d):
         v, b = await showing(api, d, "x\ny\nz")

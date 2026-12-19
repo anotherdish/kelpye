@@ -31,6 +31,7 @@ from kelpye.interfaces.runtime.provider import (
     DisabledProvider,
     Excluded,
     Handler,
+    Miss,
     ProviderGone,
     ProviderId,
     ProviderRef,
@@ -167,6 +168,15 @@ def test_answered_by_pairs_the_type_and_function() -> None:
     assert Ping.answered_by(fn) == Handler(Ping, fn)
 
 
+def test_acts_flag() -> None:
+    @dataclass(frozen=True, kw_only=True)
+    class Run(Request[str]):
+        name: ClassVar[str] = "t-run"
+        acts: ClassVar[bool] = True
+
+    assert (Ping.acts, Fix.acts, Run.acts) == (False, False, True)
+
+
 # --- asking ---------------------------------------------------------------------------
 
 
@@ -295,14 +305,18 @@ async def test_disabled_from_untrusted_directory_ignored(tmp_path: Path) -> None
 @pytest.mark.security
 @async_test
 async def test_labelled_provider_hidden_for_edit_requests_unless_setting() -> None:
-    async with core(attach=False) as (api, _):
-        agent = api.child("agent", label="Agent")
-        ref = agent.add_provider("agent", ping(says("agent")), Fix.answered_by(says("agent")))
+    def providers(api: Registrar) -> ProviderRef:
         api.add_provider("user", Fix.answered_by(says("user")))
+        agent = api.child("agent", label="Agent")
+        return agent.add_provider("agent", ping(says("agent")), Fix.answered_by(says("agent")))
+
+    async with core(attach=False) as (api, _):
+        ref = providers(api)
         assert ref.label == "Agent"
         assert await asked(api, Ping()) == ["agent"]
         assert await asked(api, Fix()) == ["user"]
-        api.values.set(PROVIDERS_LABELLED_EDITS, True)
+    async with core(lambda api: api.values.set(PROVIDERS_LABELLED_EDITS, True), attach=False) as (api, _):
+        providers(api)  # user_only: set by init.py, here the setup
         assert sorted(await asked(api, Fix())) == ["agent", "user"]
 
 
@@ -387,6 +401,62 @@ async def test_error_and_timeout_give_no_answer_and_are_logged(caplog: pytest.Lo
         messages = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
         assert any("user:boom" in m for m in messages), messages
         assert any("user:slow" in m for m in messages), messages
+
+
+@async_test
+async def test_misses_report_timeout_error_stale() -> None:
+    async with core(attach=False) as (api, _):
+        b = api.buffers.create("b")
+        gate, started, cancelled = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def boom(_: Any) -> str | None:
+            raise RuntimeError("boom")
+
+        async def stale(_: Any) -> str | None:
+            await gate.wait()
+            return "stale"
+
+        async def slow(_: Any) -> str | None:
+            await asyncio.sleep(5)
+            return "slow"
+
+        refs = {
+            "ok": api.add_provider("ok", Hover.answered_by(says("ok"))),
+            "none": api.child("n").add_provider("none", Hover.answered_by(says(None))),
+            "boom": api.child("b").add_provider("boom", Hover.answered_by(boom)),
+            "stale": api.child("s").add_provider("stale", Hover.answered_by(stale)),
+            "slow": api.child("t").add_provider("slow", Hover.answered_by(slow)),
+        }
+        asking = api.ask(Hover(buffer=b), timeout=0.1)
+        assert asking.misses == {}
+        await asyncio.sleep(0.01)
+        edit(b, Position(0, 0), "x")
+        gate.set()
+        assert [a.value for a in await asking.collect()] == ["ok"]
+        assert asking.misses == {refs["none"]: Miss.NONE, refs["boom"]: Miss.ERROR,
+                                 refs["stale"]: Miss.STALE, refs["slow"]: Miss.TIMEOUT}
+
+        await three(api, b, says("best"), forever(started, cancelled), says(None))
+        asking = api.ask(Ping(), at=b)
+        await started.wait()
+        await asyncio.sleep(0.01)  # r2 has said None
+        assert (answer := await asking.first()) is not None and answer.value == "best"
+        assert {p.name: m for p, m in asking.misses.items()} == {"r1": Miss.CANCELLED, "r2": Miss.NONE}
+
+
+@async_test
+async def test_request_types_public() -> None:
+    async with core(attach=False) as (api, _):
+        b = api.buffers.create("b")
+        assert Ping not in api.request_types()
+        c = api.child("c")
+        c.add_provider("p", ping(says("x")), Hover.answered_by(says("h")))
+        c.at(b).add_provider("q", Fix.answered_by(says("f")))
+        assert {Ping, Hover, Fix} <= set(api.request_types())
+        assert list(api.request_types("t-ping")) == [Ping]
+        assert list(api.request_types("t-nobody")) == []
+        c.close()
+        assert not {Ping, Hover, Fix} & set(api.request_types())
 
 
 @async_test
@@ -480,6 +550,21 @@ async def test_ask_one_that_provider_only() -> None:
         assert await api.ask_one(a, Ping()) is None
 
 
+@pytest.mark.security
+@async_test
+async def test_ask_one_hides_labelled_edits() -> None:
+    def providers(api: Registrar) -> ProviderRef:
+        return api.child("agent", label="Agent").add_provider(
+            "agent", ping(says("ping")), Fix.answered_by(says("fix")))
+
+    async with core(attach=False) as (api, _):
+        ref = providers(api)
+        assert await api.ask_one(ref, Ping()) == "ping"
+        assert await api.ask_one(ref, Fix()) is None
+    async with core(lambda api: api.values.set(PROVIDERS_LABELLED_EDITS, True), attach=False) as (api, _):
+        assert await api.ask_one(providers(api), Fix()) == "fix"
+
+
 @async_test
 async def test_ask_one_gone_or_wrong_request_raises() -> None:
     async with core(attach=False) as (api, _):
@@ -558,3 +643,19 @@ async def test_add_provider_validation() -> None:
         ref = api.add_provider("fine", ping(says("x")))
         assert isinstance(ref, ProviderRef) and ref.requests == frozenset({Ping})
         assert isinstance(Answer("x", ref, 0), Answer)
+
+
+@async_test
+async def test_describe_providers_command_shows_rank_and_exclusions() -> None:
+    async with core() as (api, _):
+        api.add_provider("lsp", ping(says("old")))
+        api.child("c").add_provider("lsp", ping(says("new")))
+        api.child("d").add_provider("off", ping(says("off")))
+        api.values.set(PROVIDERS_DISABLED, frozenset({DisabledProvider(name="off")}))
+        body = await api.commands.run("describe-providers", request="t-ping")
+        rows = [line for line in body.splitlines()[1:] if line.strip()]
+        assert rows[0].split()[:2] == ["0", "lsp"]
+        assert sorted(r.split()[:2] + [r.split("  ")[-1]] for r in rows[1:]) == [
+            ["-", "lsp", "shadowed by user:c at global"], ["-", "off", "disabled by user at global"]]
+        with pytest.raises(ValueError):
+            await api.commands.run("describe-providers", request="t-nobody")

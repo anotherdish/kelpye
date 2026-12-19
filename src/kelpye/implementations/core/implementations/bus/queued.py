@@ -217,7 +217,11 @@ class QueuedEventBus:
                 result = sub.callback(item.record)
                 if inspect.isawaitable(result):
                     # Started inside the delivery, so the task inherits its cause and span.
-                    self._spawn(sub.owner, self._finish(sub, result))
+                    task = self._spawn(sub.owner, self._finish(sub, result))
+                    if inspect.iscoroutine(result) and isinstance(task, asyncio.Future):
+                        # Cancelled before it started: close the callback's own coroutine too,
+                        # so it isn't reported as never awaited.
+                        task.add_done_callback(lambda _, c=result: _close_unstarted(c))
                     return
         except Exception as exc:  # noqa: BLE001 - isolated per subscriber
             self._failed(sub.owner, exc)
@@ -264,10 +268,16 @@ class QueuedEventBus:
             except Exception:  # noqa: BLE001 - telling the user must not break delivery
                 log.exception("on_dropped hook failed")
 
-    def _create_task(self, owner: Any, coro: Coroutine[Any, Any, None]) -> None:
+    def _create_task(self, owner: Any, coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         task = asyncio.get_running_loop().create_task(coro, name=f"event callback of {owner}")
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
+
+
+def _close_unstarted(coro: Coroutine[Any, Any, Any]) -> None:
+    if inspect.getcoroutinestate(coro) == inspect.CORO_CREATED:
+        coro.close()
 
 
 def _type_name(event: Event) -> str:

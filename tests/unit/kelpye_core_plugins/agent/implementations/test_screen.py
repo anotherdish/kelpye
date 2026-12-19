@@ -93,6 +93,6 @@ def test_pass_through_is_said_last() -> None:
 
 def test_hidden_characters_are_shown() -> None:
     f = frame(views=(ViewFrame(V1, Rect(0, 0, 40, 1), 0, (line(0, "a‮b\x1b"),), Rect(0, 0, 40, 1)),))
-    infos = {**INFOS, V1: ViewInfo("b1", "evil​name")}
+    infos = {**INFOS, V1: ViewInfo("b1", "evil\u200bname")}
     out = render_screen(f, infos)
     assert "a<U+202E>b^[" in out and '"evil<U+200B>name"' in out

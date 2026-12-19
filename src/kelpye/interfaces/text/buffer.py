@@ -422,8 +422,9 @@ class Buffers(Protocol):
         """The open Buffer named exactly ``name``, listed or not."""
         ...
 
-    def all(self) -> Sequence[Buffer]:
-        """Listed Buffers, most recently shown first."""
+    def all(self, *, unlisted: bool = False) -> Sequence[Buffer]:
+        """Listed Buffers, most recently shown first; with ``unlisted``,
+        every open Buffer."""
         ...
 
     def set_type(self, buffer: Buffer, type: BufferType | None) -> None:

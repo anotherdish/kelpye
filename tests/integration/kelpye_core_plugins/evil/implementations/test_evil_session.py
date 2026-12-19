@@ -21,7 +21,8 @@ from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye_core_plugins import EvilPlugin, WhichKeyPlugin
 from kelpye.interfaces.ui.prompt import USER
-from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import KeyBind, KeyState
+from kelpye.interfaces.runtime.command import command
 from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import Driver, async_test, core, file, run, view
 
@@ -85,6 +86,35 @@ async def test_change_inner_word_and_dot_repeat() -> None:
         await d.type("XY")
         await d.press("ESC w .")
         assert body(v) == "foo XY XY"
+
+
+@async_test
+async def test_dot_repeats_inserted_text_after_completion_accept() -> None:
+    offered = ["bar baz"]  # a menu's item, gone once accepted
+
+    @command("t-accept")
+    def accept(view: View) -> None:
+        """Replace the word before the cursor with a menu's item, as completion-accept does."""
+        head = view.selections.main.head
+        start = Position(head.line, head.col - 2)
+        view.buffer.apply([TextEdit(Range(start, head), offered.pop())])
+        view.select(SelectionSet.cursor(Position(head.line, start.col + 7)))
+
+    def setup(api: UserApi) -> None:
+        api.register_command(accept)
+        api.state_keymap(INSERT).bind(KeyBind("<f5>", "t-accept"))
+
+    async with evil("foo\nfoo\nfoo", setup) as (_, d, v):
+        await d.press("A")
+        await d.type(" ba")
+        await d.press("<f5> ESC j .")
+        assert body(v) == "foo bar baz\nfoo bar baz\nfoo"
+        await d.press("j o")  # the newline o opens isn't part of what was typed
+        await d.type("x")
+        await d.press("<left> <right>")  # moving without typing starts a new insert, as in vim
+        await d.type("y")
+        await d.press("ESC .")
+        assert body(v) == "foo bar baz\nfoo bar baz\nfoo\nxy\ny"
 
 
 @async_test
@@ -280,6 +310,33 @@ async def test_insert_one_command_with_c_o() -> None:
         await d.type("X")
         await d.press("ESC")
         assert body(v) == "Xabc"
+
+
+@async_test
+async def test_command_jump_pushes_evil_jump() -> None:
+    @command("t-far", jump=True)
+    def far(view: View) -> None:
+        view.select(SelectionSet.cursor(Position(3, 1)))
+
+    @command("t-near")
+    def near(view: View) -> None:
+        view.select(SelectionSet.cursor(Position(1, 0)))
+
+    @command("t-stay", jump=True)
+    def stay(view: View) -> None: ...
+
+    def setup(api: UserApi) -> None:
+        for fn in (far, near, stay):
+            api.register_command(fn)
+        api.keymap.bind(KeyBind("<f5>", "t-far"), KeyBind("<f6>", "t-near"), KeyBind("<f7>", "t-stay"))
+
+    async with evil("zero\none\ntwo\nthree", setup) as (_, d, v):
+        await d.press("j l <f7> <f5>")
+        assert head(v) == (3, 1)
+        await d.press("C-o")
+        assert head(v) == (1, 1)  # where t-far ran from; t-stay moved nothing, so pushed nothing
+        await d.press("<f6> <f5> C-o")
+        assert head(v) == (1, 0)
 
 
 @async_test

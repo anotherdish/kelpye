@@ -66,6 +66,7 @@ from kelpye.interfaces.ui.client import (
     ViewFrame,
 )
 from kelpye.interfaces.ui.embed import EmbedId
+from kelpye.interfaces.ui.style import UnderlineStyle
 
 _FALLBACK = ResolvedStyle("#d4d4d4", "#1e1e1e")
 _BUTTONS = {Qt.MouseButton.LeftButton: 1, Qt.MouseButton.MiddleButton: 2, Qt.MouseButton.RightButton: 3}
@@ -263,8 +264,12 @@ class GridWidget(QWidget):
             clusters = list(graphemes(run.text))
             width = min(sum(w for _, w in clusters), end - col)
             p.fillRect(QRectF(col * m.cell_w, y, width * m.cell_w, m.cell_h), self._colour(style.bg))
-            p.setFont(m.font(style.bold, style.italic, style.underline))
+            # The font draws a plain underline; a curly or coloured one is drawn below.
+            plain = style.underline_style is UnderlineStyle.STRAIGHT and style.underline_color is None
+            p.setFont(m.font(style.bold, style.italic, style.underline and plain))
             p.setPen(self._colour(style.fg))
+            if style.underline and not plain:
+                self._underline(p, style, col, y, width)
             batch: list[str] = []
             batch_col = col
             for cluster, w in clusters:
@@ -281,6 +286,27 @@ class GridWidget(QWidget):
                     p.restore()
                 col += w
             self._text(p, "".join(batch), batch_col, y)
+
+    def _underline(self, p: QPainter, style: ResolvedStyle, col: int, y: float, width: int) -> None:
+        """A curly or coloured underline under ``width`` Cells from ``col``."""
+        m = self.metrics
+        x0, x1 = col * m.cell_w, (col + width) * m.cell_w
+        base = y + min(m.baseline + 2, m.cell_h - 1)
+        p.save()
+        p.setPen(self._colour(style.underline_color or style.fg))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if style.underline_style is UnderlineStyle.CURLY:
+            amp, step = 1.5, max(m.cell_w / 2, 2.0)
+            path = QPainterPath(QPointF(x0, base))
+            x, up = x0, True
+            while x < x1:
+                path.quadTo(QPointF(x + step / 2, base - amp if up else base + amp), QPointF(x + step, base))
+                x, up = x + step, not up
+            p.setClipRect(QRectF(x0, y, x1 - x0, m.cell_h), Qt.ClipOperation.IntersectClip)
+            p.drawPath(path)
+        else:
+            p.drawLine(QPointF(x0, base), QPointF(x1, base))
+        p.restore()
 
     def _text(self, p: QPainter, text: str, col: int, y: float) -> None:
         if not text:

@@ -19,22 +19,22 @@ from collections.abc import Callable, Sequence
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from kelpye_core_plugins.editing.implementations import text as _text
-from kelpye_core_plugins.editing.implementations.service import INDENT_UNIT, PROMPT_HISTORY
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye_core_plugins.editing.interfaces import CannotMove, TextObject, Unit
 from kelpye.interfaces.runtime.command import Ask, CommandContext, PendingArg, command
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
 from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import Direction, View
-from kelpye.interfaces.ui.notification import Level
+from kelpye_core_plugins.editing.implementations import text as _text
+from kelpye_core_plugins.editing.implementations.service import PROMPT_HISTORY
+from kelpye_core_plugins.editing.interfaces import INDENT_UNIT, CannotMove, TextObject, Unit
 
 if TYPE_CHECKING:
-    from kelpye_core_plugins.editing.implementations.service import EditingService
     from kelpye.interfaces.runtime.plugin import PluginApi
+    from kelpye_core_plugins.editing.implementations.service import EditingService
 
 Count = Annotated[int | None, PendingArg()]
 

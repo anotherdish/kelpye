@@ -567,6 +567,10 @@ pub struct Style {
     pub italic: bool,
     #[prost(bool, tag = "5")]
     pub underline: bool,
+    #[prost(enumeration = "UnderlineStyle", tag = "6")]
+    pub underline_style: i32,
+    #[prost(string, tag = "7")]
+    pub underline_color: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Run {
@@ -1091,6 +1095,35 @@ impl BrowserAction {
             "BROWSER_ACTION_FORWARD" => Some(Self::Forward),
             "BROWSER_ACTION_RELOAD" => Some(Self::Reload),
             "BROWSER_ACTION_STOP" => Some(Self::Stop),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum UnderlineStyle {
+    Unspecified = 0,
+    Straight = 1,
+    Curly = 2,
+}
+impl UnderlineStyle {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "UNDERLINE_STYLE_UNSPECIFIED",
+            Self::Straight => "UNDERLINE_STYLE_STRAIGHT",
+            Self::Curly => "UNDERLINE_STYLE_CURLY",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "UNDERLINE_STYLE_UNSPECIFIED" => Some(Self::Unspecified),
+            "UNDERLINE_STYLE_STRAIGHT" => Some(Self::Straight),
+            "UNDERLINE_STYLE_CURLY" => Some(Self::Curly),
             _ => None,
         }
     }

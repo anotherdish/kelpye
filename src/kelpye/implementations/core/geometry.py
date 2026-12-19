@@ -32,7 +32,12 @@ exists.
   large as allowed with an Embed set; an axis with a fixed size (cells, or
   a fraction of the anchor's base) has that size, clamped to the screen. A
   float is moved in to stay on screen. A float whose anchor View isn't
-  shown (behind a tab or a zoom) is hidden.
+  shown (behind a tab or a zoom) is hidden. An ``AtPosition`` float sits
+  on the row below (or above) its position's cell, starting at its column,
+  on the other side if the asked one lacks room and the other has more;
+  it's hidden while the position is scrolled out of its View. A ``Beside``
+  float sits right of its View's whole box, ``row`` rows down, or left of
+  it if the right lacks room and the left has more.
 
 A View's gutter is as wide as its GutterMarks want (``View.gutter_width``,
 set by the Frame builder, since view decorators run only while a Frame is
@@ -55,7 +60,18 @@ from kelpye.interfaces.ui.cells import cell_width
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.ui.client import MAX_COLS, MAX_ROWS, Rect
 from kelpye.interfaces.ui.embed import Browser, Terminal
-from kelpye.interfaces.ui.view import AtCenter, AtCorner, Cells, Corner, Mode, Share, ViewId
+from kelpye.interfaces.ui.view import (
+    AtCenter,
+    AtCorner,
+    AtPosition,
+    Beside,
+    Cells,
+    Corner,
+    Mode,
+    Share,
+    Side,
+    ViewId,
+)
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState
@@ -395,11 +411,17 @@ class _Layout:
 def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBox | None:
     anchor = view.anchor
     base = screen  # what a fraction, a corner or the centre refers to
-    if isinstance(anchor, (AtCorner, AtCenter)) and anchor.view is not None:
+    anchor_area = screen
+    if anchor is not None and anchor.view is not None:
         anchor_box = views.get(anchor.view)
         if anchor_box is None:
             return None
-        base = anchor_box.text
+        base, anchor_area = anchor_box.text, anchor_box.area
+    at: tuple[int, int] | None = None
+    if isinstance(anchor, AtPosition):
+        at = _position_cell(view, anchor, base)
+        if at is None:
+            return None
     fixed_w = _extent(view.fixed_width, base.width, screen.width)
     fixed_h = _extent(view.fixed_height, base.height, screen.height)
     max_w = fixed_w if fixed_w is not None else min(view.max_width or screen.width, screen.width)
@@ -433,6 +455,18 @@ def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBo
     elif isinstance(anchor, AtCenter):
         top = base.top + (base.height - h) // 2
         left = base.left + (base.width - w) // 2
+    elif isinstance(anchor, AtPosition) and at is not None:
+        row, left = at
+        room = {Side.BELOW: screen.top + screen.height - (row + 1), Side.ABOVE: row - screen.top}
+        other = Side.ABOVE if anchor.side is Side.BELOW else Side.BELOW
+        # The asked side if it fits, else the roomier one (moved in below if neither fits).
+        side = anchor.side if room[anchor.side] >= min(h, room[other]) else other
+        top = row + 1 if side is Side.BELOW else row - h
+    elif isinstance(anchor, Beside):
+        top = anchor_area.top + anchor.row
+        right = anchor_area.left + anchor_area.width
+        room_right, room_left = screen.left + screen.width - right, anchor_area.left - screen.left
+        left = right if room_right >= min(w, room_left) else anchor_area.left - w
     else:
         return None
     # Keep it on screen: a float that would hang off an edge moves in.
@@ -440,6 +474,25 @@ def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBo
     left = max(min(left, screen.left + screen.width - w), screen.left)
     area = Rect(top, left, max(w, 0), max(h, 0))
     return _box(view, area, is_float=True)
+
+
+def _position_cell(view: ViewImpl, anchor: AtPosition, text_area: Rect) -> tuple[int, int] | None:
+    """The screen cell of ``anchor.position`` in the anchor View's
+    ``text_area``, or None while it's scrolled out of it."""
+    target = view.core.clients.view(anchor.view)
+    if target is None or target.embed is not None:
+        return None
+    text = target.buffer.text
+    pos = text.clamp(anchor.position)
+    rows = walk(target, target.core.decorations.blocks(target), text_area.height)
+    i = next((i for i, r in enumerate(rows) if r.line == pos.line and r.block is None), None)
+    if i is None:
+        return None
+    gutter = clamp_gutter(target.gutter_width, text_area.width)
+    x = display_col(text.line(pos.line), pos.col, tab_width(target), joins_emoji(target)) - target.left_col
+    if not 0 <= x < max(text_area.width - gutter, 1):
+        return None
+    return text_area.top + i, text_area.left + gutter + x
 
 
 def _extent(size: int | float | None, base: int, screen: int) -> int | None:

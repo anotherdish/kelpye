@@ -10,9 +10,9 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.ui.prompt import Candidate
-from kelpye_core_plugins.completion import render, runs
 from kelpye_core_plugins.completion.implementations import fuzzy
 from kelpye_core_plugins.completion.implementations.fuzzy import Kind, Ranker, parse, rank, score
+from kelpye_core_plugins.completion.implementations.rows import render, runs
 
 
 def cands(*labels: str) -> list[Candidate[Any]]:
@@ -198,6 +198,19 @@ def test_ranker_narrows_and_stays_correct() -> None:
     assert labels(r("abc", pool, 10)) == labels(rank("abc", pool, 10))
     other = cands("ab")
     assert labels(r("abc", other, 10)) == []
+
+
+def test_literal_mode() -> None:
+    """Literal: the whole query is one subsequence, operators and spaces included."""
+    assert score("!im", "!important", literal=True) is not None
+    assert score("!im", "!important") is None  # extended syntax: does not contain "im"
+    assert score("a b", "a_b", literal=True) is None
+    assert score("a b", "a xb", literal=True) is not None
+    assert score("'x", "'x'", literal=True) is not None
+    assert score("Ab", "abc", literal=True) is None and score("ab", "Abc", literal=True) is not None  # smart case
+    q = parse("^x$", literal=True)
+    assert [(t.text, t.kind) for t in q.terms] == [("^x$", Kind.FUZZY)]
+    assert fuzzy.match(q, "a^bx$") is not None and fuzzy.match(q, "x") is None
 
 
 def test_narrows() -> None:

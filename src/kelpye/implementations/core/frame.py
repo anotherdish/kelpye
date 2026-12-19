@@ -355,8 +355,8 @@ class _Build:
             return ViewFrame(view.id, box.area, base, tuple(lines), origin, 0, mode_line, outline=outline)
 
         # Text rows and blocks
-        spans, inline, eol = _by_line(sources, first, last)
         sels = view.selections
+        spans, inline, eol = _by_line(sources, first, last, sels.main.head.line)
         is_active = view is self.cursor_view
         shown_embed = view.embed is not None and self.core.embeds.shown(self.client, view.embed.id, view.id)
         embeds: list[EmbedPlacement] = []
@@ -898,14 +898,15 @@ type _Inline = tuple[StyledRun, ...] | OriginLabel
 """INLINE Virtual Text's runs, or an OriginLabel the core draws itself."""
 
 
-def _by_line(sources: list[Source], first: int, last: int) -> tuple[
+def _by_line(sources: list[Source], first: int, last: int, cursor_line: int) -> tuple[
     dict[int, list[tuple[int, int, Face]]],
     dict[int, list[tuple[int, _Inline]]],
     dict[int, list[tuple[StyledRun, ...]]],
 ]:
     """Spans as per-line column ranges (lowest priority first), INLINE
     Virtual Text per line (highest priority first at a shared column) and
-    END_OF_LINE Virtual Text per line (highest priority first).
+    END_OF_LINE Virtual Text per line (highest priority first). Virtual
+    Text ``cursor_line_only`` is kept only on ``cursor_line``.
     """
     spans: dict[int, list[tuple[int, int, Face]]] = {}
     inline: dict[int, list[tuple[int, _Inline]]] = {}
@@ -922,6 +923,8 @@ def _by_line(sources: list[Source], first: int, last: int) -> tuple[
     for source in reversed(sources):
         for d in source.decorations:
             if isinstance(d, VirtualText) and first <= d.at.line <= last:
+                if d.cursor_line_only and d.at.line != cursor_line:
+                    continue
                 if d.placement is Placement.END_OF_LINE:
                     eol.setdefault(d.at.line, []).append(d.runs)
                 else:

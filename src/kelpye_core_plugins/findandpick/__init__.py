@@ -83,15 +83,18 @@ class FindAndPickPlugin(Plugin):
     ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
-        from kelpye_core_plugins.findandpick.implementations.session import FindAndPick
+        from kelpye_core_plugins.findandpick.implementations.session import FindAndPick, PickersService
         from kelpye_core_plugins.findandpick.implementations.settings import FACES, SETTINGS
+        from kelpye_core_plugins.findandpick.interfaces import Pickers
 
         for setting in (*SETTINGS, *FACES):
             api.declare_setting(setting)
         for picker in PICKERS:
             api.register_extension(picker)
         api.register_extension(ExportKeys)
-        FindAndPick(api).register(PICKERS)
+        fap = FindAndPick(api)
+        fap.register(PICKERS)
+        api.provide(Pickers, PickersService(fap))
 
 
 __all__ = [
