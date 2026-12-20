@@ -18,7 +18,7 @@ another machine would need to send its version in ``Hello``.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from functools import lru_cache
 
 from wcwidth import iter_graphemes, width
@@ -45,3 +45,44 @@ def cell_width(text: str) -> int:
     if text.isascii():
         return len(text)
     return sum(w for _, w in graphemes(text))
+
+
+def wrap_rows(widths: Sequence[int], spaces: Sequence[bool], width: int) -> list[tuple[int, int]]:
+    """Break a line of clusters (each cluster's Cells, and whether it is a
+    space) into rows of at most ``width`` Cells, as ``[start, end)`` cluster
+    indices. A row breaks after the last space that fits, which is dropped;
+    a word longer than ``width`` breaks mid-word. An empty line is one row.
+    """
+    rows: list[tuple[int, int]] = []
+    start = used = 0
+    for i, w in enumerate(widths):
+        if used + w > width and spaces[i]:
+            rows.append((start, i))
+            start, used = i + 1, 0
+            continue
+        if used + w > width and i > start:
+            space = next((j for j in range(i - 1, start, -1) if spaces[j]), None)
+            rows.append((start, i if space is None else space))
+            start = i if space is None else space + 1
+            used = sum(widths[start:i])
+        used += w
+    rows.append((start, len(widths)))
+    return rows
+
+
+def wrap(line: str, width: int, indent: str = "") -> list[str]:
+    """``line`` (one line, already safe) broken into rows of at most
+    ``width`` Cells (``wrap_rows``); rows after the first start with
+    ``indent``, whose Cells count against ``width``."""
+    clusters = list(graphemes(line))
+    if sum(w for _, w in clusters) <= width:
+        return [line]
+    head = list(wrap_rows([w for _, w in clusters], [c == " " for c, _ in clusters], width))
+    first = "".join(c for c, _ in clusters[head[0][0]:head[0][1]])
+    rest = "".join(c for c, _ in clusters[head[0][1]:]).lstrip(" ")
+    if not rest:
+        return [first]
+    room = max(width - cell_width(indent), 1)
+    tail = list(graphemes(rest))
+    rows = wrap_rows([w for _, w in tail], [c == " " for c, _ in tail], room)
+    return [first, *(indent + "".join(c for c, _ in tail[s:e]) for s, e in rows)]

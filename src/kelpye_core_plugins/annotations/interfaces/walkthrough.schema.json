@@ -41,7 +41,7 @@
           "title": "Selector"
         },
         "body": {
-          "description": "Markdown.",
+          "description": "Markdown, shown under the label as its heading: don't repeat the label.",
           "maxLength": 8000,
           "minLength": 1,
           "title": "Body",
@@ -50,7 +50,7 @@
         "label": {
           "anyOf": [
             {
-              "description": "A short title drawn at the end of the line.",
+              "description": "A short title, shown as the popup's heading and at the end of the line. Not numbered: a Walkthrough's outline numbers its steps.",
               "maxLength": 60,
               "minLength": 1,
               "type": "string"

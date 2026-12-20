@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
 from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
+from kelpye_core_plugins.annotations.implementations.walkthrough import step_title
 from kelpye_core_plugins.annotations.interfaces import (
     AGENT_ADD,
     AGENT_CLEAR,
@@ -43,8 +44,10 @@ from kelpye_core_plugins.annotations.interfaces.service import (
 _SCHEMA = ("Selectors: symbol {symbol: 'Class.method', path|buffer} and quote {exact, prefix?, suffix?, path|buffer} "
            "stay anchored as the code changes, so prefer them; range {start_line, end_line?, start_col?, end_col?, "
            "path|buffer} (1-based) for anything else; file {path}; directory {path}; terminal-command {command: an "
-           "agent-terminal-history id, terminal?}. path is relative to the Workspace root of the target View. "
-           "body is Markdown; label is a short single-line title; follow_ups are questions the user may want to "
+           "agent-terminal-history id, terminal?}. path is relative to the root of the Workspace of the target "
+           "View's Buffer (a terminal's follows its shell's directory). label is a short single-line title, "
+           "shown as the popup's heading and, in a Walkthrough, after the step's number: don't number it or "
+           "repeat it in body. body is Markdown. follow_ups are questions the user may want to "
            "ask next (never commands). The full JSON Schema of a saved Walkthrough is "
            ".kelpye/walkthroughs/walkthrough.schema.json once one is saved (walkthrough-save).")
 
@@ -186,8 +189,7 @@ class WalkthroughTool(AgentTool):
         state = await ctx.api.service(Walkthroughs).start(Origin.of_tool_call(ctx), draft, client=ctx.client,
                                                           view=ctx.view)
         root = _root(ctx)
-        outline: list[Json] = [f"{p.step}. {p.annotation.label or p.annotation.body.split(chr(10), 1)[0][:60]}"
-                   for p in state.steps]
+        outline: list[Json] = [f"{p.step}. {step_title(p.annotation)}" for p in state.steps]
         return ToolResult.json({"walkthrough": state.id, "outline": outline,
                                 "steps": [row(p, root) for p in state.steps], "current": state.current})
 

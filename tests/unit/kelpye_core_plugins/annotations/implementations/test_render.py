@@ -10,23 +10,28 @@ from pathlib import Path
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range
+from kelpye.interfaces.ui.cells import cell_width
 from kelpye.interfaces.ui.decoration import GutterMark, Span, VirtualText
+from kelpye_core_plugins.annotations.implementations.render import MAX_WIDTH, wrap_markdown
 from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
+from kelpye_core_plugins.annotations.implementations.walkthrough import WRAP_CELLS
 from kelpye_core_plugins.annotations.interfaces import (
     CLEAR,
     LABEL_TEXT,
     NEXT,
+    OUTLINE,
     POPUP_BUFFER,
     POPUP_ON_CURSOR,
     PREVIOUS,
     SHOW,
     TOGGLE,
+    WALKTHROUGH,
     LabelText,
 )
-from kelpye_core_plugins.annotations.interfaces.service import Annotations
+from kelpye_core_plugins.annotations.interfaces.service import Annotations, WalkthroughControl
 from tests.unit.interfaces.harness import async_test, screen
 from tests.unit.interfaces.ui.ui_helpers import client
-from tests.unit.kelpye_core_plugins.annotations.helpers import ORIGIN, OTHER_ORIGIN, Env, env, note, quote
+from tests.unit.kelpye_core_plugins.annotations.helpers import ORIGIN, OTHER_ORIGIN, Env, draft, env, note, quote
 
 EVERYTHING = Range(Position(0, 0), Position(10**6, 0))
 
@@ -93,6 +98,23 @@ async def test_the_cursor_entering_opens_the_popup_and_leaving_closes_it(tmp_pat
         move(e, 4)
         await asyncio.sleep(0.05)
         assert popup_text(e) is None
+
+
+def test_markdown_wraps_lines_but_not_code() -> None:
+    text = "one two three\n- four five six\n```\nseven eight nine\n```"
+    assert wrap_markdown(text, 9).split("\n") == [
+        "one two", "three", "- four", "  five", "  six", "```", "seven eight nine", "```"]
+
+
+@async_test
+async def test_the_popup_wraps_long_lines(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        await e.add(note(body="word " * 40, label="ret"))
+        move(e, 1, 6)
+        await asyncio.sleep(0.05)
+        text = popup_text(e)
+        assert text is not None and text.count("word") == 40
+        assert all(cell_width(line) <= MAX_WIDTH for line in text.split("\n"))
 
 
 @async_test
@@ -167,3 +189,21 @@ async def test_an_ended_origin_is_hidden_until_shown_again(tmp_path: Path) -> No
         assert state.ended and not state.visible and layer(e) == []
         await e.api.commands.run(TOGGLE, origin=ORIGIN.label)
         assert len(layer(e)) == 2
+
+
+@async_test
+async def test_long_outline_entries_wrap_and_every_row_goes_to_its_step(tmp_path: Path) -> None:
+    long = "a step title long enough that it wraps"
+    async with env(tmp_path) as e:
+        await e.walkthroughs.start(ORIGIN, draft(note(quote("def f"), label=long), note(quote("class A"), label="A")),
+                                  client=client(e.api), view=e.view)
+        outline = next(v for v in client(e.api).layout.views() if v.buffer.type.is_a(OUTLINE))
+        lines = str(outline.buffer.text).split("\n")
+        assert all(cell_width(line) <= WRAP_CELLS for line in lines)
+        rows = lines[2:lines.index("  2. A")]  # step 1's
+        assert len(rows) == 3 and rows[0].startswith("▶ 1. a step") and rows[2] == "     m.py:1"
+        client(e.api).layout.focus(outline)
+        for n in (len(rows) + 2, 3):  # step 2's title, then step 1's wrapped title
+            outline.select(SelectionSet.cursor(Position(n, 0)))
+            await e.d.press("RET")
+            assert e.api.service(WalkthroughControl, at=WALKTHROUGH).state.current == (2 if n > 3 else 1)

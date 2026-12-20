@@ -14,9 +14,9 @@ from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.ui.prompt import USER, Candidate
 from kelpye_core_plugins.annotations.implementations import files
-from kelpye_core_plugins.annotations.implementations.render import FOLLOW_UP, follow_ups_for
+from kelpye_core_plugins.annotations.implementations.render import follow_ups_for
 from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore, Entry
-from kelpye_core_plugins.annotations.implementations.walkthrough import HEADER, WalkthroughsService
+from kelpye_core_plugins.annotations.implementations.walkthrough import WalkthroughsService
 from kelpye_core_plugins.annotations.interfaces import (
     ASK,
     CLEAR,
@@ -122,9 +122,8 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
         entry: Entry | None
         if p is not None:
             entry = store.entries.get(p.entry)
-            line = view.buffer.text.line(view.selections.main.head.line)
-            if question is None and line.startswith(FOLLOW_UP):
-                question = line[len(FOLLOW_UP):]
+            if question is None:
+                question = p.asks.get(view.selections.main.head.line)
         else:
             under = store.under(view.buffer, view.selections.main.head)
             entry = under[0] if under else None
@@ -199,9 +198,7 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
             line = mouse.pos.line if mouse is not None and mouse.pos is not None else view.selections.main.head.line
             if not view.buffer.type.is_a(OUTLINE):
                 raise ValueError(f"{WALKTHROUGH_GOTO} without a step works in a Walkthrough's outline")
-            step = line - HEADER + 1
-            if not 1 <= step <= len(c.state.steps):
-                raise ValueError("not on a step")
+            step = c.step_at(line)
         await c.go(ctx, step)
 
     @command(WALKTHROUGH_OUTLINE, label="walkthrough outline", during=WALKTHROUGH)

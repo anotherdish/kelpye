@@ -165,9 +165,11 @@ class Annotation(_Model):
     the user may ask next, shown as text and never run."""
 
     selector: Selector
-    body: Annotated[Text, Field(min_length=1, max_length=MAX_BODY, description="Markdown.")]
-    label: Annotated[Line, Field(min_length=1, max_length=MAX_LABEL,
-                                 description="A short title drawn at the end of the line.")] | None = None
+    body: Annotated[Text, Field(min_length=1, max_length=MAX_BODY, description=(
+        "Markdown, shown under the label as its heading: don't repeat the label."))]
+    label: Annotated[Line, Field(min_length=1, max_length=MAX_LABEL, description=(
+        "A short title, shown as the popup's heading and at the end of the line. Not numbered: a "
+        "Walkthrough's outline numbers its steps."))] | None = None
     follow_ups: tuple[Annotated[Line, Field(min_length=1, max_length=MAX_FOLLOW_UP)], ...] = Field(
         (), max_length=MAX_FOLLOW_UPS, description="Questions the user might ask next.")
 

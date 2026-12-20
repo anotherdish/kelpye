@@ -7,6 +7,7 @@ go and ``WalkthroughEnded`` says why.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from kelpye.interfaces.config.scope import GLOBAL_PATH
@@ -15,9 +16,9 @@ from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.events import ActivityEnded, EventRecord
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
-from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.cells import wrap
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.prompt import USER
 from kelpye.interfaces.ui.view import Cells, Direction, View
@@ -25,7 +26,7 @@ from kelpye_core_plugins.annotations.implementations.render import follow_ups_fo
 from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
 from kelpye_core_plugins.annotations.interfaces import OUTLINE, OUTLINE_PLACEMENT, POPUP_ON_CURSOR, WALKTHROUGH
 from kelpye_core_plugins.annotations.interfaces.follow_ups import NO_ASSISTANT, FollowUp
-from kelpye_core_plugins.annotations.interfaces.models import Walkthrough, WalkthroughDraft
+from kelpye_core_plugins.annotations.interfaces.models import Annotation, Walkthrough, WalkthroughDraft
 from kelpye_core_plugins.annotations.interfaces.service import (
     Origin,
     Placed,
@@ -38,10 +39,10 @@ from kelpye_core_plugins.annotations.interfaces.service import (
     WalkthroughStepped,
 )
 
-HEADER = 2
-"""Outline lines before step 1: the title and a blank line."""
 SIDE_CELLS = 40
 STACK_CELLS = 10
+WRAP_CELLS = SIDE_CELLS - 2
+"""Where outline lines wrap: inside a side outline, with a Cell to spare."""
 MAX_STEP_TEXT = 60
 
 
@@ -60,15 +61,31 @@ def place_text(p: Placed, root: PurePosixPath | None) -> str:
     return f"{path}{line}"
 
 
-def outline_lines(state: WalkthroughState, root: PurePosixPath | None) -> list[str]:
-    lines = [state.walkthrough.title, ""]
+def step_title(a: Annotation) -> str:
+    """A step's title: its label, else its body's first line."""
+    return a.label or a.body.strip().split("\n", 1)[0][:MAX_STEP_TEXT]
+
+
+@dataclass(frozen=True, slots=True)
+class Outline:
+    lines: tuple[str, ...]
+    steps: tuple[int | None, ...]  # per line: the step it shows
+
+
+def outline(state: WalkthroughState, root: PurePosixPath | None) -> Outline:
+    """The title, then each step: its number and title, and below them where
+    it is; every line wrapped to ``WRAP_CELLS``."""
+    lines = [*wrap(state.walkthrough.title, WRAP_CELLS), ""]
+    steps: list[int | None] = [None] * len(lines)
     for p in state.steps:
-        a = p.annotation
-        what = a.label or a.body.strip().split("\n", 1)[0][:MAX_STEP_TEXT]
+        head = f"{'▶' if p.step == state.current else ' '} {p.step}. "
+        indent = " " * len(head)
         stale = f"  (stale: {p.resolution.reason})" if isinstance(p.resolution, Stale) else ""
-        mark = "▶" if p.step == state.current else " "
-        lines.append(f"{mark} {p.step}. {what}  {place_text(p, root)}{stale}")
-    return lines
+        rows = [*wrap(head + step_title(p.annotation), WRAP_CELLS, indent),
+                *wrap(indent + place_text(p, root) + stale, WRAP_CELLS, indent)]
+        lines += rows
+        steps += [p.step] * len(rows)
+    return Outline(tuple(lines), tuple(steps))
 
 
 class WalkthroughRun(WalkthroughControl):
@@ -86,6 +103,7 @@ class WalkthroughRun(WalkthroughControl):
         self.file = file
         self.root = root
         self.current: int | None = None
+        self.drawn = Outline((), ())
         with ui.acting():
             self.outline = self.api.buffers.create("*walkthrough*", type=OUTLINE, read_only=True, listed=False)
 
@@ -102,20 +120,17 @@ class WalkthroughRun(WalkthroughControl):
 
     def draw_outline(self) -> None:
         state = self.state
-        lines = outline_lines(state, self.root)
+        drawn = self.drawn = outline(state, self.root)
         b = self.outline
         t = b.text
         with self.ui.acting():
             b.apply([TextEdit(Range(Position(0, 0), Position(t.line_count - 1, len(t.line(t.line_count - 1)))),
-                              "\n".join(lines))])
-            spans = []
-            for p in state.steps:
-                assert p.step is not None
-                line = HEADER + p.step - 1
-                face = ("walkthrough-current" if p.step == state.current
-                        else "annotation-stale" if isinstance(p.resolution, Stale) else None)
-                if face is not None:
-                    spans.append(Span(Range(Position(line, 0), Position(line, len(lines[line]))), face))
+                              "\n".join(drawn.lines))])
+            faces = {p.step: "walkthrough-current" if p.step == state.current else "annotation-stale"
+                     for p in state.steps if p.step == state.current or isinstance(p.resolution, Stale)}
+            spans = [Span(Range(Position(n, 0), Position(n, len(line))), faces[step])
+                     for n, (line, step) in enumerate(zip(drawn.lines, drawn.steps, strict=True))
+                     if step in faces]
             self.ui.decoration_layer(b, "walkthrough").replace(spans, version=b.version)
 
     def show_outline(self, client: ClientContext, *, focus: bool = True) -> View:
@@ -130,8 +145,8 @@ class WalkthroughRun(WalkthroughControl):
             return client.layout.open(self.outline, beside=self.store.render.work_view(client), side=side, size=size, focus=focus)
 
     def step_at(self, line: int) -> int:
-        step = line - HEADER + 1
-        if not 1 <= step <= len(self.steps):
+        step = self.drawn.steps[line] if 0 <= line < len(self.drawn.steps) else None
+        if step is None:
             raise ValueError("not on a step")
         return step
 

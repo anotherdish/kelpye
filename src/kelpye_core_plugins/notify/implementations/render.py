@@ -9,7 +9,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from kelpye.interfaces.ui.cells import cell_width, graphemes
+from kelpye.interfaces.ui.cells import cell_width, graphemes, wrap_rows
 from kelpye.interfaces.ui.client import safe_text
 from kelpye.interfaces.ui.notification import Ack, Notification, NotificationId
 from kelpye.interfaces.ui.style import Face, StyledRun
@@ -74,29 +74,8 @@ def _lines(body: Sequence[StyledRun]) -> list[_Row]:
 
 
 def _wrap(line: _Row, width: int) -> list[_Row]:
-    """``line`` in rows of at most ``width`` Cells, broken after the last
-    space that fits, else mid-word."""
-    rows: list[_Row] = []
-    row: _Row = []
-    used = 0
-    for cell in line:
-        if used + cell.width > width and cell.text == " ":
-            rows.append(row)
-            row, used = [], 0
-            continue
-        if used + cell.width > width and row:
-            space = next((i for i in range(len(row) - 1, 0, -1) if row[i].text == " "), None)
-            if space is None:
-                rows.append(row)
-                row = []
-            else:
-                rows.append(row[:space])
-                row = row[space + 1:]
-            used = sum(c.width for c in row)
-        row.append(cell)
-        used += cell.width
-    rows.append(row)
-    return rows
+    """``line`` in rows of at most ``width`` Cells (``wrap_rows``)."""
+    return [line[s:e] for s, e in wrap_rows([c.width for c in line], [c.text == " " for c in line], width)]
 
 
 def _cut(row: _Row, width: int) -> _Row:

@@ -214,6 +214,11 @@ class WalkthroughControl(ABC):
         (``annotations.outline_placement``), or go to where it shows."""
 
     @abstractmethod
+    def step_at(self, line: int) -> int:
+        """The step the outline shows on ``line`` (0-based). Raises
+        ValueError for a line showing none."""
+
+    @abstractmethod
     async def ask(self, question: str) -> None:
         """Send a follow-up about the current step (``FollowUps``). Raises
         ValueError when no assistant handles this Walkthrough's Origin."""

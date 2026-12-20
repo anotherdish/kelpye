@@ -52,19 +52,21 @@ async def test_follow_ups_go_to_the_assistant(tmp_path: Path) -> None:
     def provide(api: UserApi) -> None:
         api.provide(FollowUps, assistant)
 
+    long = "Why does f hand back x unchanged, " * 3 + "and when would it not?"
     async with env(tmp_path, provide) as e:
-        [p] = await e.add(note(follow_ups=["Why x?"]))
+        [p] = await e.add(note(follow_ups=[long]))
         e.view.select(SelectionSet.cursor(Position(1, 6)))
         await asyncio.sleep(0.05)
         [popup] = client(e.api).layout.floats()
         lines = str(popup.buffer.text).split("\n")
-        assert "? Why x?" in lines
+        first = next(n for n, line in enumerate(lines) if line.startswith("? Why does f"))
+        assert lines[first + 1].startswith("  ")  # wrapped, lined up after the "? "
         client(e.api).layout.focus(popup)
-        popup.select(SelectionSet.cursor(Position(lines.index("? Why x?"), 0)))
+        popup.select(SelectionSet.cursor(Position(first + 1, 4)))  # RET on any of its rows asks it whole
         await e.d.press("RET")
         await asyncio.sleep(0.05)
         [asked] = assistant.asked
-        assert asked.question == "Why x?" and asked.annotation is not None and asked.annotation.id == p.id
+        assert asked.question == long.strip() and asked.annotation is not None and asked.annotation.id == p.id
 
         await e.walkthroughs.start(ORIGIN, draft(), client=client(e.api), view=e.view)
         await e.api.commands.run(WALKTHROUGH_ASK, question="and   this\nstep?")

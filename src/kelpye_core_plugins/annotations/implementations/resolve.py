@@ -131,7 +131,8 @@ class Resolver:
             host = workspace.root.host if workspace is not None else view.buffer.directory.host if view else LOCAL
             location = Location(host, path)
         elif workspace is None:
-            return Stale(StaleReason.REFUSED, "a relative path needs a Workspace, and the target View's Buffer has none")
+            where = f"{view.buffer.name}'s directory {view.buffer.directory.path}" if view is not None else "no View"
+            return Stale(StaleReason.REFUSED, f"a relative path needs a Workspace: {where:.200} isn't in an open one")
         else:
             location = Location(workspace.root.host, workspace.root.path / path)
         if not directory and (b := self.api.buffers.find(location)) is not None:

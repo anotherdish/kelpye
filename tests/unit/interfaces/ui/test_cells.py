@@ -7,7 +7,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from kelpye.implementations.textsafe import sanitize
-from kelpye.interfaces.ui.cells import cell_width, graphemes
+from kelpye.interfaces.ui.cells import cell_width, graphemes, wrap
 
 
 @pytest.mark.parametrize(
@@ -44,3 +44,28 @@ def test_cell_width_is_the_sum_of_cluster_widths(s: str) -> None:
     assert "".join(c for c, _ in parts) == safe
     assert all(w in (1, 2) for _, w in parts)
     assert cell_width(safe) == sum(w for _, w in parts)
+
+
+# --- wrapping -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("line", "width", "indent", "rows"),
+    [
+        ("short", 10, "", ["short"]),
+        ("", 10, "", [""]),
+        ("one two three", 7, "", ["one two", "three"]),  # the space at the break is dropped
+        ("abcdefghij", 4, "", ["abcd", "efgh", "ij"]),  # a long word breaks mid-word
+        ("- one two three", 9, "  ", ["- one two", "  three"]),  # the indent counts against the width
+        ("中文中文", 5, "", ["中文", "中文"]),  # a wide cluster never splits
+    ],
+)
+def test_wrap_breaks_at_spaces_within_the_width(line: str, width: int, indent: str, rows: list[str]) -> None:
+    assert wrap(line, width, indent) == rows
+
+
+@given(st.text(alphabet="ab 中", max_size=40), st.integers(2, 12))
+def test_wrapped_rows_fit_and_keep_every_non_space(line: str, width: int) -> None:
+    rows = wrap(line, width)
+    assert all(cell_width(r) <= width for r in rows)
+    assert "".join(rows).replace(" ", "") == line.replace(" ", "")

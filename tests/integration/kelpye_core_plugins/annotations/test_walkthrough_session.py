@@ -51,7 +51,7 @@ async def test_an_agents_walkthrough_end_to_end(tmp_path: Path) -> None:
         await until(lambda: e.d.view_frame(outline.id) is not None)
         vf = e.d.view_frame(outline.id)
         assert vf is not None
-        await e.d.send(Mouse(MouseKind.PRESS, vf.area.top + 4, vf.area.left + 2, button=1))  # step 3's line
+        await e.d.send(Mouse(MouseKind.PRESS, vf.area.top + 6, vf.area.left + 2, button=1))  # step 3's line
         await e.settle()
         assert "The package." in screen(e.d)  # a directory's popup sits in a corner
 

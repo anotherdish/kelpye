@@ -81,9 +81,8 @@ async def test_outline_keys(tmp_path: Path) -> None:
         assert control(e).state.current == 2
         await e.d.press("p")
         assert control(e).state.current == 1
-        await e.d.press("j")
-        await e.d.press("j")
-        await e.d.press("j")
+        for _ in range(4):  # the title and a blank line, then two lines a step
+            await e.d.press("j")
         await e.d.press("RET")
         assert control(e).state.current == 2
         assert e.view.selections.main.head == Position(4, 0)  # shown in the View worked in

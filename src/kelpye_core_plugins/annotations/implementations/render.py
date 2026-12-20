@@ -11,7 +11,8 @@ no text range), opened when the cursor enters an annotation
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,7 @@ from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.runtime.trace import Label
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
+from kelpye.interfaces.ui.cells import wrap
 from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.decoration import Decoration, GutterMark, Placement, Span, VirtualText
 from kelpye.interfaces.ui.keymap import KeyBind
@@ -46,7 +48,10 @@ if TYPE_CHECKING:
 LAYER = "annotations"
 GUTTER = "◆"
 MAX_WIDTH = 80
+"""The popup's width at most; its text is wrapped to fit (``wrap_markdown``)."""
 MAX_HEIGHT = 20
+_HANG = re.compile(r" *(?:[-*+]|\d+[.)]|>)? *")
+"""A line's indent and list or quote marker: wrapped rows line up after it."""
 FOLLOW_UP = "? "
 """How a follow-up line in a popup starts; RET there asks it."""
 
@@ -60,6 +65,23 @@ def visible(text: Text, r: Range) -> Range:
     if start.col < width:
         return Range(start, Position(start.line, start.col + 1))
     return Range(Position(start.line, start.col - 1), start) if start.col > 0 else Range(start, end)
+
+
+def wrap_markdown(text: str, width: int) -> str:
+    """``text`` with each line longer than ``width`` Cells wrapped, rows after
+    the first lined up after its indent and list or quote marker. Lines in
+    fenced code blocks are kept whole, since breaking code changes it."""
+    out: list[str] = []
+    fenced = False
+    for line in text.split("\n"):
+        fence = line.lstrip().startswith(("```", "~~~"))
+        fenced ^= fence
+        if fence or fenced:
+            out.append(line)
+            continue
+        hang = m.group() if (m := _HANG.match(line)) is not None and m.end() < len(line) else ""
+        out += wrap(line, width, " " * len(hang) if len(hang) < width // 2 else "")
+    return "\n".join(out)
 
 
 def follow_ups_for(api: PluginApi, origin: Origin) -> FollowUps | None:
@@ -77,6 +99,7 @@ class Popup:
     entry: str
     view: ViewId  # the View it is about
     float: View
+    asks: Mapping[int, str]  # line -> the follow-up RET there asks
 
 
 class Renderer:
@@ -131,17 +154,23 @@ class Renderer:
 
     # --- popups -------------------------------------------------------------------------
 
-    def popup_text(self, e: Entry, more: int) -> str:
+    def popup_text(self, e: Entry, more: int) -> tuple[str, dict[int, str]]:
+        """The popup's text, wrapped to ``MAX_WIDTH``, and the follow-up each of its lines asks."""
         a = e.annotation
         lines = [f"### {a.label}", ""] if a.label else []
-        lines += a.body.split("\n")
+        lines += wrap_markdown(a.body, MAX_WIDTH).split("\n")
         if e.stale is not None:
-            lines += ["", f"_stale ({e.stale.reason}): {e.stale.detail}_"]
+            lines += ["", *wrap_markdown(f"_stale ({e.stale.reason}): {e.stale.detail}_", MAX_WIDTH).split("\n")]
+        asks: dict[int, str] = {}
         if a.follow_ups and follow_ups_for(self.api, e.origin.origin) is not None:
-            lines += ["", "Ask (RET on a line):", *(f"{FOLLOW_UP}{q}" for q in a.follow_ups)]
+            lines += ["", "Ask (RET on a line):"]
+            for q in a.follow_ups:
+                for row in wrap(f"{FOLLOW_UP}{q}", MAX_WIDTH, " " * len(FOLLOW_UP)):
+                    asks[len(lines)] = q
+                    lines.append(row)
         if more:
             lines += ["", f"(+{more} more here)"]
-        return "\n".join(lines)
+        return "\n".join(lines), asks
 
     def show(self, client: ClientContext, view: View, e: Entry, *, more: int = 0, focus: bool = False) -> View:
         """Show ``e``'s popup in ``client``, about ``view``."""
@@ -155,7 +184,8 @@ class Renderer:
                 child.at(b).keymap.bind(KeyBind("q", POPUP_CLOSE), KeyBind("RET", ASK))
             t = b.text
             end = Position(t.line_count - 1, len(t.line(t.line_count - 1)))
-            b.apply([TextEdit(Range(Position(0, 0), end), self.popup_text(e, more))])
+            text, asks = self.popup_text(e, more)
+            b.apply([TextEdit(Range(Position(0, 0), end), text)])
             old = self.popups.get(client.client_id)
             if old is not None and old.float.buffer is not b:
                 self.close(client.client_id)
@@ -164,7 +194,7 @@ class Renderer:
                       else AtCorner(Corner.TOP_RIGHT, view.id))
             f = client.layout.float(b, anchor, max_width=MAX_WIDTH, max_height=MAX_HEIGHT, face="annotation-float",
                                     focus=focus)
-        self.popups[client.client_id] = Popup(client, e.id, view.id, f)
+        self.popups[client.client_id] = Popup(client, e.id, view.id, f, asks)
         return f
 
     def popup_of(self, view: View) -> Popup | None:
