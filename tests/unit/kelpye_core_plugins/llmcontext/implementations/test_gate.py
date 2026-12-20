@@ -24,7 +24,7 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
 
 ME = "core:agent-1"
 FILE = Provenance("user", None, file="init.py")
-PERMISSION = "agent-read-buffer"
+PERMISSION = "agent-buffer-read"
 
 
 def decision(policy: Policy, permission: str = PERMISSION) -> Decision:

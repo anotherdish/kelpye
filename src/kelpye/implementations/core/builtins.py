@@ -1,46 +1,46 @@
 """The core's own Commands, registered under the owner ``core`` at start.
 A Plugin can shadow any of them by name, as with any Command.
 
-- ``close-window``: the default ``input.close_command``. It detaches the
+- ``window-close``: the default ``input.close_command``. It detaches the
   Client, or, for the last Client of a core started to exit with its last
-  Client, runs ``exit-kelpye``.
-- ``exit-kelpye``: offers to save modified Buffers (save all, discard,
+  Client, runs ``kelpye-exit``.
+- ``kelpye-exit``: offers to save modified Buffers (save all, discard,
   cancel), then asks the core to exit. Close-guard reasons, such as a
   running terminal job, are asked about in the same question. A failed save
   stops the exit. In an unattended run with anything to ask it raises
   ``Unattended``.
-- ``visit-files``: opens the files of ``Hello.visit`` or a Visit
+- ``files-visit``: opens the files of ``Hello.visit`` or a Visit
   (``ui/visit.py``). The core runs it as the Client's input, from the user,
   with ``cwd``, the paths and the Visit's ``origin`` as args, so
   ``CommandInvoked`` records why those Buffers exist.
-- ``visit-done`` and ``visit-abort``: finish or abort this View's Buffer
+- ``visit-done`` and ``visit-cancel``: finish or abort this View's Buffer
   for the Visit waiting for it, and close it; ``visit-done`` saves it first
   unless ``save`` is false. Bound by ``visit.keys`` while a Visit waits.
-- ``describe-plugins``: lists installed Plugins, whether each is enabled,
+- ``plugins-show``: lists installed Plugins, whether each is enabled,
   and where it comes from (installed isn't enabled); then the keys and
   Agent Permission rules the core and each enabled Plugin offer, with
   where each key is bound and what each rule is now, and each Plugin's
   Settings and Buffer Types.
-- ``reload-config``: loads the configuration again (Reload, see
+- ``config-reload``: loads the configuration again (Reload, see
   ``plugins.PluginManager``) and shows the Init Report. For an Agent
   Session it is an ordinary Agent Permission; the core's ask for it lists the
   config files changed since the last load. Returns the report's text.
-- ``close-init-report``: closes the Init Report's Floating View (``q`` and
+- ``init-report-close``: closes the Init Report's Floating View (``q`` and
   C-g in that View).
-- ``set-buffer-type``: gives this View's Buffer a registered file type by
+- ``buffer-type-set``: gives this View's Buffer a registered file type by
   name until set again (``Buffers.set_type``), or, with ``auto``, goes back
   to choosing it by rules. It asks which type when none is given. Owned
   types are refused, as ``set_type`` refuses them. Runtime, so Agent
   Sessions may run it under their Agent Permissions.
-- ``show-buffer``: goes to the Buffer with a given name: focuses a View of
+- ``buffer-show``: goes to the Buffer with a given name: focuses a View of
   this Client's Layout already showing it, else shows it in this View
   (``Layout.show_buffer``).
-- ``set-view-chrome``: sets ``ui/chrome.py``'s ``AGENT_SETTINGS`` at this
+- ``view-chrome-set``: sets ``ui/chrome.py``'s ``AGENT_SETTINGS`` at this
   View's own Scope, as the Agent Session running it (only at a View it is
   a sub-owner of: the agent exception) or else as the ``user`` Owner.
 - the notification Commands (``core_defaults``, ``ui/notification.py``):
   each acts as the run's source, the ``user`` Owner for a run from code.
-- ``agent-stop`` and ``show-agent-log``: end an Agent Session and show its
+- ``session-stop`` and ``session-log-show``: end an Agent Session and show its
   Agent Log (runtime/agent.py). Each takes the session's label, and asks
   which one only when there is more than one to choose from.
 """
@@ -120,7 +120,7 @@ def register(core: Core) -> None:
     @command(CLOSE_WINDOW)
     async def close_window(ctx: CommandContext) -> None:
         """Close this Client's window. Closing the last window of a core
-        that exits with its last Client exits kelpye, as ``exit-kelpye``.
+        that exits with its last Client exits kelpye, as ``kelpye-exit``.
         """
         client = core.clients.client_of(ctx.view.id)
         if core.exit_with_last_client and client is not None and core.clients.all() == [client]:
@@ -267,11 +267,11 @@ def register(core: Core) -> None:
                 lines.append(f"  {key:47} offers {policy:6}  now {now}")
         settings = sorted(s.name for s in core.settings.declared_by(name)) if name != "core" else []
         if settings:
-            lines.append(f"  settings (describe-setting): {', '.join(settings)}")
+            lines.append(f"  settings (setting-describe): {', '.join(settings)}")
         types = [t.name for t in core.buffer_types.all()
                  if (p := core.buffer_types.provenance(t)) is not None and p.source == name]
         if types:
-            lines.append(f"  buffer types (describe-buffer-type): {', '.join(types)}")
+            lines.append(f"  buffer types (buffer-type-describe): {', '.join(types)}")
         return f"\n{name}:\n" + "\n".join(lines) + "\n" if lines else ""
 
     @command(RELOAD_CONFIG)
@@ -283,7 +283,7 @@ def register(core: Core) -> None:
         the previous one is restored. Shows and returns the Init Report.
         """
         if core.plugins.reloading:
-            raise RuntimeError("reload-config is already running")
+            raise RuntimeError("config-reload is already running")
         who = actor()  # the run's source, else the core itself for a run from code with no actor
         asked_by = who.name if who is not None and who is not core.owner else "user"
         approved_by = approval.get() if who is not None and who.agent_session else None

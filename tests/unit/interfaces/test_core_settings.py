@@ -201,12 +201,12 @@ def test_commands_disabled_and_type_files_merge_along_the_path() -> None:
 
 
 def test_commands_disabled_takes_a_list_of_command_names() -> None:
-    assert validate(cs.COMMANDS_DISABLED, ["find-file", "t.x"]) == frozenset({"find-file", "t.x"})
+    assert validate(cs.COMMANDS_DISABLED, ["file-open", "t.x"]) == frozenset({"file-open", "t.x"})
     assert validate(cs.COMMANDS_DISABLED, frozenset()) == frozenset()
 
 
 @pytest.mark.parametrize(
-    "bad", ["find-file", ["Bad Name"], [1], {"a": 1}, [f"c{i}" for i in range(1025)], None],
+    "bad", ["file-open", ["Bad Name"], [1], {"a": 1}, [f"c{i}" for i in range(1025)], None],
     ids=["str", "bad-name", "int", "table", "too-many", "none"],
 )
 def test_commands_disabled_rejects_anything_else(bad: Any) -> None:

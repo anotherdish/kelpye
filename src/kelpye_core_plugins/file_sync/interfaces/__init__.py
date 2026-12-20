@@ -75,14 +75,14 @@ MAX_DIFF_BYTES: Setting[int] = Setting(
     read_at="buffer", workspace="always", validate=_size)
 
 REVIEW = "file-sync-review"
-ACCEPT = "file-sync-accept"
-REJECT = "file-sync-reject"
-ACCEPT_ALL = "file-sync-accept-all"
-REJECT_ALL = "file-sync-reject-all"
-NEXT_HUNK = "file-sync-next-hunk"
-PREVIOUS_HUNK = "file-sync-previous-hunk"
-GOTO = "file-sync-goto"
-DEFER = "file-sync-defer"
+ACCEPT = "file-sync-hunk-accept"
+REJECT = "file-sync-hunk-reject"
+ACCEPT_ALL = "file-sync-hunks-accept"
+REJECT_ALL = "file-sync-hunks-reject"
+NEXT_HUNK = "file-sync-hunk-next"
+PREVIOUS_HUNK = "file-sync-hunk-previous"
+GOTO = "file-sync-hunk-goto"
+DEFER = "file-sync-review-defer"
 
 REVIEW_KEYS: tuple[tuple[str, str], ...] = (
     ("a", ACCEPT),

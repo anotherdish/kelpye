@@ -172,7 +172,7 @@ class Visits:
         return client, client.layout.recent_tree_view(), terminal
 
     def wait(self, client: ClientState, opened: Any) -> Wait:
-        """Start waiting for what ``visit-files`` returned (``opened``)."""
+        """Start waiting for what ``files-visit`` returned (``opened``)."""
         buffers = [b for id in opened.get("buffers", ()) if (b := self.core.buffers.get(BufferId(id))) is not None]
         view_id = opened.get("view")
         view = self.core.clients.view(ViewId(view_id)) if view_id else None
@@ -202,7 +202,7 @@ class Visits:
 
 
 def _origin(terminal: BufferImpl | None, peer: Peer | None) -> str:
-    """Where a Visit came from, for ``visit-files``' args: e.g.
+    """Where a Visit came from, for ``files-visit``' args: e.g.
     ``terminal *terminal<2>*, git (pid 4121)``."""
     parts = []
     if terminal is not None:

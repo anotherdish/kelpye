@@ -34,7 +34,7 @@ draw with their general Capture.
 Capture names are nvim-treesitter's current ones, whose first segment is in
 ``CAPTURE_ROOTS``. Older names (``@conditional``, ``@text.title``) are not
 translated: like any unknown name they draw nothing, and
-``ComposedQuery.unknown`` lists them so ``syntax-describe-at-point`` shows
+``ComposedQuery.unknown`` lists them so ``syntax-at-point-describe`` shows
 them. Only the shipped queries are renamed, once, when they are vendored.
 
 Highlight Query parts, lowest precedence first (``compose``):
@@ -52,16 +52,16 @@ leading comment lines is ``; extends`` (Neovim's modeline, any number of
 tie (native/src/interfaces/syntax.rs, Precedence). A part that doesn't
 compile is left out and reported (a WARNING notification and
 ``ComposedQuery.dropped``), and the rest is used. Queries are composed and
-compiled again after a load (``reload-config``) or a contribution change.
+compiled again after a load (``config-reload``) or a contribution change.
 
-Provenance. ``syntax-describe-at-point`` and the Agent Tool
-``agent-syntax-at-point`` (read-only) say, for one position: the Buffer's
+Provenance. ``syntax-at-point-describe`` and the Agent Tool
+``agent-syntax-at-point-describe`` (read-only) say, for one position: the Buffer's
 Grammar, the Syntax Document's state, every Capture there in precedence
 order with the Face it maps to and how (``CaptureFace.tried``), the face
 chain that Face is built from, the query part and line its pattern was
 written at (``CaptureAt.source``), which one is drawn, the query parts in use with where each came from, and the
 unknown Capture names each part uses (``ComposedQuery.unknown``).
-``describe-face`` then explains the Face. Neither includes query text.
+``face-describe`` then explains the Face. Neither includes query text.
 
 Spans: the native ``native.syntax.*`` spans (Grammar name as Label) hang
 under the Frame build or Command that asked.
@@ -91,8 +91,8 @@ if TYPE_CHECKING:
     from kelpye.interfaces.ui.decoration import Span
     from kelpye.interfaces.ui.view import View
 
-DESCRIBE = "syntax-describe-at-point"
-AGENT_DESCRIBE = "agent-syntax-at-point"  # {"line": int, "col": int}: the active View's Buffer
+DESCRIBE = "syntax-at-point-describe"
+AGENT_DESCRIBE = "agent-syntax-at-point-describe"  # {"line": int, "col": int}: the active View's Buffer
 QUERY_FILE = "highlights.scm"
 BASE_QUERIES = Path(__file__).resolve().parent.parent / "queries"
 """The shipped queries, ``<grammar>/highlights.scm``, vendored from
@@ -202,7 +202,7 @@ class CaptureAt:
 
 @dataclass(frozen=True, slots=True)
 class SyntaxAt:
-    """What ``syntax-describe-at-point`` reports. ``state`` is the Syntax
+    """What ``syntax-at-point-describe`` reports. ``state`` is the Syntax
     Document's, or why there is none: ``disabled`` (``syntax.enabled``),
     ``no-grammar`` (no ``syntax.languages`` entry matches),
     ``not-installed``, ``no-query``, ``masked``; ``too-large`` is the

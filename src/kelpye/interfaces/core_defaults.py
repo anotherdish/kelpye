@@ -14,22 +14,22 @@ from kelpye.interfaces.runtime.agent_permissions import ATTACH, Policy
 from kelpye.interfaces.ui.chrome import SET_VIEW_CHROME
 from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
 
-CLOSE_WINDOW = "close-window"
-EXIT_KELPYE = "exit-kelpye"
-DESCRIBE_PLUGINS = "describe-plugins"
-DESCRIBE_PROVIDERS = "describe-providers"  # (request: Request name) ranked and excluded Providers at the View
-RELOAD_CONFIG = "reload-config"
-CLOSE_INIT_REPORT = "close-init-report"
-SET_BUFFER_TYPE = "set-buffer-type"
-SHOW_BUFFER = "show-buffer"
+CLOSE_WINDOW = "window-close"
+EXIT_KELPYE = "kelpye-exit"
+DESCRIBE_PLUGINS = "plugins-show"
+DESCRIBE_PROVIDERS = "providers-describe"  # (request: Request name) ranked and excluded Providers at the View
+RELOAD_CONFIG = "config-reload"
+CLOSE_INIT_REPORT = "init-report-close"
+SET_BUFFER_TYPE = "buffer-type-set"
+SHOW_BUFFER = "buffer-show"
 
 # Notifications (ui/notification.py), each acting as the running actor.
-RAISE_NOTIFICATION = "raise-notification"  # (body, level="info", title=None, key=None, ack=None)
-LIST_NOTIFICATIONS = "list-notifications"  # (live=True) as data, with source, label and cause
-OPEN_NOTIFICATION = "open-notification"  # (id=None: newest live) full body in a read-only Buffer; acknowledges
-ACKNOWLEDGE_NOTIFICATION = "acknowledge-notification"  # (id=None: newest live)
-ACKNOWLEDGE_ALL_NOTIFICATIONS = "acknowledge-all-notifications"  # every live one the actor may acknowledge
-SHOW_NOTIFICATIONS = "show-notifications"  # history, with source and cause, in a read-only Buffer
+RAISE_NOTIFICATION = "notification-raise"  # (body, level="info", title=None, key=None, ack=None)
+LIST_NOTIFICATIONS = "notifications-list"  # (live=True) as data, with source, label and cause
+OPEN_NOTIFICATION = "notification-open"  # (id=None: newest live) full body in a read-only Buffer; acknowledges
+ACKNOWLEDGE_NOTIFICATION = "notification-acknowledge"  # (id=None: newest live)
+ACKNOWLEDGE_ALL_NOTIFICATIONS = "notifications-acknowledge"  # every live one the actor may acknowledge
+SHOW_NOTIFICATIONS = "notifications-show"  # history, with source and cause, in a read-only Buffer
 
 CORE_LEADER_KEYBINDS: tuple[KeyEntry, ...] = (
     KeyPrefix("q", "quit"),
@@ -39,9 +39,9 @@ CORE_LEADER_KEYBINDS: tuple[KeyEntry, ...] = (
 )
 CORE_KEYBINDS: tuple[KeyEntry, ...] = ()
 
-# Prompt (unlisted): reload-config (its ask lists the changed config files), exit-kelpye,
-# close-window (detaches or exits), visit-files (opens files), visit-done and visit-abort
-# (save or close a Buffer a Visit waits for), set-buffer-type.
+# Prompt (unlisted): config-reload (its ask lists the changed config files), kelpye-exit,
+# window-close (detaches or exits), files-visit (opens files), visit-done and visit-cancel
+# (save or close a Buffer a Visit waits for), buffer-type-set.
 CORE_AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType({
     ATTACH.name: "prompt",          # an agent attaching asks you yes or no
     STOP_COMMAND: "allow",          # stops only the agent itself

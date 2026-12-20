@@ -60,7 +60,7 @@ def _line_indent(line: str) -> str:
 def register(api: PluginApi, ev: EvilState) -> None:
     # --- states ------------------------------------------------------------------------------
 
-    @command("evil-set-state", label="set state")
+    @command("evil-state-set", label="set state")
     def evil_set_state(view: View, state: str) -> None:
         """Put the View in a Key State: normal, insert, visual, operator-pending or emacs."""
         key_state = KeyState(state)
@@ -73,12 +73,12 @@ def register(api: PluginApi, ev: EvilState) -> None:
         else:
             ev.set_state(view, key_state)
 
-    @command("evil-normal-state", label="normal state")
+    @command("evil-normal", label="normal state")
     async def evil_normal_state(view: View) -> None:
         """Leave insert state (ESC): repeat the insert for its count and step left."""
         await ev.finish_insert(view)
 
-    @command("evil-normal-escape", label="keep primary cursor")
+    @command("evil--normal-escape", label="keep primary cursor", internal=True)
     def evil_normal_escape(view: View) -> None:
         """ESC in normal state: keep only the primary cursor."""
         ev.cursors(view, [view.selections.main.head], 0)
@@ -86,7 +86,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     # --- prefix arguments --------------------------------------------------------------------
 
-    @command("evil-digit-argument", label="count")
+    @command("evil-argument-digit", label="count")
     async def evil_digit_argument(ctx: CommandContext, view: View, digit: int) -> None:
         """Add a digit to the pending count; 0 with no count moves to the line's start."""
         pending = dict(ctx.pending)
@@ -103,7 +103,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             raise ValueError("count too large")
         ctx.keyboard.pend(**pending)
 
-    @command("evil-use-register", label="use register")
+    @command("evil-register-use", label="use register")
     async def evil_use_register(ctx: CommandContext, name: str | None = None) -> None:
         """Name the register for the next command (vim's ``"``)."""
         if name is None:
@@ -234,7 +234,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         ev.set_state(view, OPERATOR_PENDING)
         ctx.keyboard.pend(**args)
 
-    @command("evil-operator", label="operator")
+    @command("evil-operator-apply", label="operator")
     async def evil_operator(ctx: CommandContext, view: View, operator: Annotated[str | None, PendingArg()] = None,
                             motion: str | None = None, object: str | None = None, inner: bool = False,
                             char: str | None = None, count: Count = None,
@@ -287,7 +287,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             if operator == "change":
                 record = None
                 if not was_visual:
-                    record = ev.record(view, "evil-operator", {
+                    record = ev.record(view, "evil-operator-apply", {
                         "operator": operator, "motion": motion, "object": object, "inner": inner, "char": char,
                         "count": n, "register": register})
                 ev.visual.pop(view.id, None)
@@ -295,7 +295,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                 apply_change(view, ranges, register)
                 return
             if operator in EDIT_OPERATORS and not was_visual:
-                ev.record(view, "evil-operator", {"operator": operator, "motion": motion, "object": object,
+                ev.record(view, "evil-operator-apply", {"operator": operator, "motion": motion, "object": object,
                                                   "inner": inner, "char": char, "count": n, "register": register})
             if was_visual:
                 visual = ev.visual.pop(view.id, Visual("char"))
@@ -500,7 +500,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         kind, vims = ev.vim_selections(view)
         ev.show_visual(view, kind, [m.VimSel(v.head, v.anchor) for v in vims])
 
-    @command("evil-visual-object", label="text object")
+    @command("evil-visual-object-select", label="text object")
     def evil_visual_object(view: View, object: str, inner: bool = False, count: Count = None,
                            char: str | None = None) -> None:
         """Select a text object around each Selection (``viw``, ``va(`` ...)."""
@@ -558,16 +558,16 @@ def register(api: PluginApi, ev: EvilState) -> None:
         rec = ev.record(view, "evil-insert", {"at": at if at != "last-insert" else "here", "count": count})
         ev.start_session(view, count or 1, rec)
 
-    @command("evil-open-line", label="open line")
+    @command("evil-line-open", label="open line")
     async def evil_open_line(view: View, above: bool = False, count: Count = None) -> None:
         """Open a line below (``o``) or above (``O``) and insert there."""
         if view.buffer.read_only:
             raise ValueError(f"{view.buffer.name} is read-only")
-        rec = ev.record(view, "evil-open-line", {"above": above, "count": count})
+        rec = ev.record(view, "evil-line-open", {"above": above, "count": count})
         ev.start_session(view, count or 1, rec)
-        await api.commands.run("open-line", view=view, above=above)
+        await api.commands.run("line-open", view=view, above=above)
 
-    @command("evil-escape-key", label="escape key")
+    @command("evil--escape-key", label="escape key", internal=True)
     async def evil_escape_key(ctx: CommandContext, view: View, key: str) -> None:
         """The second key of ``evil.escape_keys``: leave insert state if the first
         was typed just before, taking it back; otherwise insert ``key``."""
@@ -579,12 +579,12 @@ def register(api: PluginApi, ev: EvilState) -> None:
             session.escape_at = None
             await ev.finish_insert(view)
             return
-        await api.commands.run("insert-text", view=view, text=key)
+        await api.commands.run("text-insert", view=view, text=key)
         if session is not None:
-            session.runs.append(("insert-text", {"text": key}))
+            session.runs.append(("text-insert", {"text": key}))
             session.escape_at = None
 
-    @command("evil-insert-one-command", label="one normal command")
+    @command("evil-normal-once", label="one normal command")
     def evil_insert_one_command(ctx: CommandContext, view: View) -> None:
         """Run one normal-state command, then return to insert state (``C-o``)."""
         session = ev.sessions.get(view.id)
@@ -594,7 +594,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         session.one_command = ctx.invocation
         view.set_key_state(NORMAL)
 
-    @command("evil-insert-register", label="insert register")
+    @command("evil-register-insert", label="insert register")
     async def evil_insert_register(ctx: CommandContext, view: View, name: str | None = None) -> None:
         """Insert a register's text at every cursor (``C-r``)."""
         active = ctx.prompt.active
@@ -605,12 +605,12 @@ def register(api: PluginApi, ev: EvilState) -> None:
         value = await ev.read_register(ctx, view, name)
         if value is None:
             raise ValueError(f"register {name} is empty")
-        await api.commands.run("insert-text", view=view, text=value.text + ("\n" if value.kind == "line" else ""))
+        await api.commands.run("text-insert", view=view, text=value.text + ("\n" if value.kind == "line" else ""))
         session = ev.sessions.get(view.id)
         if session is not None:
-            session.runs.append(("insert-text", {"text": value.text}))
+            session.runs.append(("text-insert", {"text": value.text}))
 
-    @command("evil-delete-to-indent", label="delete to indent")
+    @command("evil-to-indent-delete", label="delete to indent")
     def evil_delete_to_indent(view: View) -> None:
         """Delete back to the line's first non-blank, or to its start (``C-u`` in insert)."""
         text = view.buffer.text
@@ -626,7 +626,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     # --- small changes ----------------------------------------------------------------------
 
-    @command("evil-replace-char", label="replace char")
+    @command("evil-char-replace", label="replace char")
     async def evil_replace_char(ctx: CommandContext, view: View, char: str | None = None, count: Count = None) -> None:
         """Replace ``count`` characters under each cursor with ``char`` (``r``)."""
         if char is None:
@@ -650,7 +650,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             cursors.append(p)
         if not edits:
             raise CannotMove("not enough characters")
-        ev.record(view, "evil-replace-char", {"char": char, "count": count})
+        ev.record(view, "evil-char-replace", {"char": char, "count": count})
         batch = merge(edits)
         view.buffer.apply(batch)
         new = view.buffer.text
@@ -660,7 +660,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             out.append(Position(p.line + 1, 0) if char == "\n" else Position(p.line, p.col + n - 1))
         ev.cursors(view, [m.clamp_normal(new, p) for p in out])
 
-    @command("evil-toggle-case-char", label="toggle case")
+    @command("evil-char-case-toggle", label="toggle case")
     def evil_toggle_case_char(view: View, count: Count = None) -> None:
         """Toggle the case of ``count`` characters and move past them (``~``)."""
         if ev.secret(view):
@@ -675,17 +675,17 @@ def register(api: PluginApi, ev: EvilState) -> None:
             if end > p.col:
                 edits.append(TextEdit(Range(p, Position(p.line, end)), line[p.col:end].swapcase()))
             cursors.append(m.clamp_normal(text, Position(p.line, end)))
-        ev.record(view, "evil-toggle-case-char", {"count": count})
+        ev.record(view, "evil-char-case-toggle", {"count": count})
         if edits:
             view.buffer.apply(merge(edits))
         ev.cursors(view, cursors)
 
-    @command("evil-join", label="join lines")
+    @command("evil-lines-join", label="join lines")
     async def evil_join(view: View, spaces: bool = True, count: Count = None) -> None:
         """Join lines (``J``, ``gJ``)."""
         if view.key_state != VISUAL:
-            ev.record(view, "evil-join", {"spaces": spaces, "count": count})
-        await api.commands.run("join-lines", view=view, count=count, spaces=spaces)
+            ev.record(view, "evil-lines-join", {"spaces": spaces, "count": count})
+        await api.commands.run("lines-join", view=view, count=count, spaces=spaces)
         if view.key_state == VISUAL:
             ev.visual.pop(view.id, None)
             view.set_key_state(NORMAL)
@@ -791,7 +791,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             finally:
                 ev.replaying = False
 
-    @command("evil-undo-boundary", label="undo boundary")
+    @command("evil-undo-boundary-set", label="undo boundary")
     def evil_undo_boundary(view: View) -> None:
         """Start a new undo step inside the current insert session (vim's ``C-g u``)."""
         session = ev.sessions.get(view.id)
@@ -800,14 +800,14 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     # --- marks and jumps ------------------------------------------------------------------
 
-    @command("evil-set-mark", label="set mark")
+    @command("evil-mark-set", label="set mark")
     async def evil_set_mark(ctx: CommandContext, view: View, name: str | None = None) -> None:
         """Set mark ``name`` (a-z in this Buffer, A-Z across Buffers) at the cursor (``m``)."""
         if name is None:
             name = await read_char(ctx)
         ev.set_mark(view, name, view.selections.main.head)
 
-    @command("evil-marks", label="list marks")
+    @command("evil-marks-list", label="list marks")
     def evil_marks(view: View) -> dict[str, list[int]]:
         """This Buffer's marks and the global marks set in it, as [line, col] (0-based)."""
         out = {k: [s.pos.line, s.pos.col] for k, s in ev.marks.get(view.buffer.id, {}).items()}
@@ -838,7 +838,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     # --- emacs state ---------------------------------------------------------------------
 
-    @command("evil-kill-line", label="kill line")
+    @command("evil-line-cut", label="kill line")
     def evil_kill_line(view: View) -> None:
         """Delete to the end of the line, or the line break at its end, into the unnamed register (Emacs C-k)."""
         text = view.buffer.text
@@ -853,12 +853,12 @@ def register(api: PluginApi, ev: EvilState) -> None:
             store(view, take_texts(view, ranges), None, "delete")
             view.buffer.apply(merge([TextEdit(r.range, "") for r in ranges]))
 
-    @command("evil-set-anchor", label="set anchor")
+    @command("evil-anchor-set", label="set anchor")
     def evil_set_anchor(view: View) -> None:
         """Start a Selection at each cursor (Emacs C-SPC); motions with extend grow it."""
         ev.cursors(view, [s.head for s in view.selections.selections])
 
-    @command("evil-kill-region", label="kill region")
+    @command("evil-region-cut", label="kill region")
     def evil_kill_region(view: View, keep: bool = False) -> None:
         """Copy (``keep``) or cut each Selection into the unnamed register (Emacs M-w, C-w)."""
         ranges = [m.OpRange(s.range, False) for s in view.selections.selections if not s.range.empty]
@@ -872,7 +872,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     # --- mouse ---------------------------------------------------------------------------
 
-    @command("evil-mouse", label="mouse")
+    @command("evil--mouse", label="mouse", internal=True)
     def evil_mouse(ctx: CommandContext, action: Literal["click", "drag", "word", "line", "wheel-up", "wheel-down"]
                    ) -> None:
         """Mouse input in evil's states: click moves the cursor, drag and double/triple click select."""

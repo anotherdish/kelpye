@@ -50,6 +50,7 @@ class MarksPicker(Picker[MarkKey]):
     """The current Buffer's marks, then the global ones; ``delete`` removes them."""
 
     name: ClassVar[str] = "findandpick-marks"
+    short: ClassVar[str] = "marks"
     description: ClassVar[str] = "evil marks; dd (normal) deletes"
     Config: ClassVar[type[PickerConfig]] = MarksConfig
 
@@ -98,6 +99,7 @@ class RegistersPicker(Picker[str]):
     pastes it after the cursor, ``clear`` empties it."""
 
     name: ClassVar[str] = "findandpick-registers"
+    short: ClassVar[str] = "registers"
     description: ClassVar[str] = "evil registers; picking pastes, dd (normal) clears"
     Config: ClassVar[type[PickerConfig]] = RegistersConfig
 

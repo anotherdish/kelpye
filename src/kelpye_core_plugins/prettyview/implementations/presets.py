@@ -19,7 +19,7 @@ class Presets:
         self._api = api
         self._active: ChildRegistrar | None = None
         self._name: PresetName | None = None
-        self._chosen = False  # prettyview-preset chose since this load
+        self._chosen = False  # prettyview-preset-set chose since this load
 
     def apply(self, name: PresetName) -> None:
         """Write ``name``'s values through a new preset owner, then close the

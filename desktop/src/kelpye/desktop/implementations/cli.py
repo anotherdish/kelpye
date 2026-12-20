@@ -12,7 +12,7 @@ away with its last window. Each FILE is visited by the core relative to
 this directory. ``--new-window`` always opens a window.
 
 ``--wait`` returns once every FILE is finished (``visit-done``, or closing
-it) or aborted (``visit-abort``), for ``EDITOR``; a window it opened then
+it) or aborted (``visit-cancel``), for ``EDITOR``; a window it opened then
 closes. Ctrl-C stops waiting and leaves the FILEs open.
 
 ``--profile`` writes this process's spans to PATH, one JSON object per
@@ -108,7 +108,7 @@ async def forward(socket: Path, terminal: str | None, files: list[str], cwd: str
             return None
         if not wait:
             return 0
-        print("kelpye: waiting for you to finish (visit-done) or abort (visit-abort)", file=sys.stderr)
+        print("kelpye: waiting for you to finish (visit-done) or abort (visit-cancel)", file=sys.stderr)
         try:
             return 0 if await visiting.wait() else 1
         finally:

@@ -146,7 +146,7 @@ class DirectorySelector(_Model):
 
 
 class TerminalCommandSelector(_Model):
-    """A command's output in a terminal, by its agent-terminal-history id."""
+    """A command's output in a terminal, by its agent-terminal-history-get id."""
 
     kind: Literal[SelectorKind.TERMINAL_COMMAND]
     command: int = Field(ge=1)

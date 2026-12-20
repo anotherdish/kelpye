@@ -52,6 +52,7 @@ class ThreadsConfig(PickerConfig):
 
 class ThreadsPicker(Picker[Value]):
     name: ClassVar[str] = THREADS
+    short: ClassVar[str] = "threads"
     description: ClassVar[str] = ("Assistant threads: RET opens, rr resumes, cc closes, dd deletes; "
                                   "more from an agent lists its own sessions to adopt")
     Config: ClassVar[type[PickerConfig]] = ThreadsConfig

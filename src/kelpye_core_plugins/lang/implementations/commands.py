@@ -8,7 +8,7 @@ from typing import Annotated, Any
 from kelpye.interfaces.runtime.command import CommandContext, PendingArg, command
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer_type import TEXT
-from kelpye_core_plugins.findandpick.interfaces import DEFAULT_LIMIT, Picker, Pickers, go_to, short_name
+from kelpye_core_plugins.findandpick.interfaces import DEFAULT_LIMIT, Picker, Pickers, go_to
 from kelpye_core_plugins.lang.implementations import diagnostics as diag
 from kelpye_core_plugins.lang.implementations import edit_commands, navigation
 from kelpye_core_plugins.lang.implementations.diagnostics import DiagnosticsController
@@ -122,8 +122,8 @@ def register(api: PluginApi, shown: DiagnosticsController, hover: HoverUI) -> No
     def picker_command(cls: type[Picker[Any]]) -> Any:
         in_buffer = cls not in _WORKSPACE
 
-        @command(cls.name, label=f"find {short_name(cls)}"[:32], jump=in_buffer, applies_to=TEXT if in_buffer else (),
-                 doc=f"{cls.description}.\n\nThe {short_name(cls)} picker: see ``findandpick``.")
+        @command(cls.name, label=f"find {cls.short}"[:32], jump=in_buffer, applies_to=TEXT if in_buffer else (),
+                 doc=f"{cls.description}.\n\nThe {cls.short} picker: see ``findandpick``.")
         async def run(ctx: CommandContext, query: str = "", cwd: str = "", limit: int = DEFAULT_LIMIT) -> Any:
             return await api.service(Pickers).run(ctx, cls, query=query, cwd=cwd, limit=limit)
 

@@ -1,5 +1,5 @@
 """The bundled ``image`` Plugin, driven by an Agent Session the way an agent
-uses it: describe ``show-image`` and run it with ``path``; its View gets ``q``.
+uses it: describe ``image-show`` and run it with ``path``; its View gets ``q``.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from tests.unit.interfaces.ui.test_read_embed import PNG
 
 def setup(api: UserApi) -> None:
     starter.activate(api)
-    allow_agents(api, "show-image")
+    allow_agents(api, "image-show")
 
 
 def payload(result: ToolResult) -> Any:
@@ -36,7 +36,7 @@ async def test_an_agent_sees_and_passes_show_image_arguments() -> None:
     async with core(setup) as (api, d):
         assert d is not None
         channel = await agent(api, d)
-        schema = payload(await channel.call("agent-describe-command", {"command": "show-image"}))["input_schema"]
+        schema = payload(await channel.call("agent-command-describe", {"command": "image-show"}))["input_schema"]
         assert schema["properties"] == {
             "path": {"type": "string"}, "where": {"type": "string"}, "side": {"type": "string"}}
         assert "required" not in schema  # path left out is asked on the Client
@@ -44,11 +44,11 @@ async def test_an_agent_sees_and_passes_show_image_arguments() -> None:
         with tempfile.TemporaryDirectory() as tmp:
             png = Path(tmp) / "t.png"
             png.write_bytes(PNG)
-            got = payload(await channel.call("agent-run-command", {"command": "show-image", "args": {"path": str(png)}}))
+            got = payload(await channel.call("agent-command-run", {"command": "image-show", "args": {"path": str(png)}}))
             assert got["outcome"] == "completed", got
 
-        state = payload(await channel.call("agent-get-state", {}))
+        state = payload(await channel.call("agent-state-get", {}))
         assert "Agent Session" not in (state["clients"][0].get("echo") or "")
         image = next(v for v in api.clients()[0].layout.floats() if v.buffer.name == "*image: t.png*")
         q = api.keys.resolve(parse_keys("q"), image, image.key_state)
-        assert isinstance(q, Bound) and (q.command, q.scope) == ("close-view", SPECIAL.scope)
+        assert isinstance(q, Bound) and (q.command, q.scope) == ("view-close", SPECIAL.scope)

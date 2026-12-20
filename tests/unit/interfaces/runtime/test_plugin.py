@@ -84,9 +84,9 @@ async def test_failed_init_shows_traceback_and_falls_back_to_the_starter() -> No
         assert api.commands.get("t-mine") is None
         shown = view(api).buffer
         assert shown.name == "*init*"
-        assert "boom in init" in str(shown.text) and "reload-config" in str(shown.text)
+        assert "boom in init" in str(shown.text) and "config-reload" in str(shown.text)
         # The starter ran for the user, so the editor still works.
-        assert api.commands.get("evil-operator") is not None
+        assert api.commands.get("evil-operator-apply") is not None
 
 
 @async_test
@@ -97,7 +97,7 @@ async def test_failed_init_after_the_starter_still_ends_with_the_starter() -> No
 
     async with core(setup) as (api, _):
         assert view(api).buffer.name == "*init*"
-        assert api.commands.get("evil-operator") is not None
+        assert api.commands.get("evil-operator-apply") is not None
         assert api.keys.resolve(parse_keys("SPC f f"), None, NORMAL) != Unbound()
 
 

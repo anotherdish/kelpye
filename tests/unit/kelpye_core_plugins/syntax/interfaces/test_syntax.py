@@ -119,7 +119,7 @@ def files_under(dir: Path) -> set[Path]:
 
 def test_names() -> None:
     assert (PLUGIN, INSTALL_COMMAND, LIST, CLEAN, AGENT_LIST, BUFFER_NAME) == (
-        "syntax", "syntax-install-grammars", "syntax-grammars", "syntax-clean-grammars", "agent-syntax-grammars",
+        "syntax", "syntax-grammars-install", "syntax-grammars-show", "syntax-grammars-clean", "agent-syntax-grammars-list",
         "*grammars*")
     assert EVENTS == (GrammarInstallStarted, GrammarInstallEnded, GrammarsCleaned, SyntaxParsed)
 

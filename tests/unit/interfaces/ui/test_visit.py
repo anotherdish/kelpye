@@ -110,7 +110,7 @@ async def test_provenance_records_where_the_visit_came_from(tmp_path: Path) -> N
         api.profile.start()
         peer = Peer(pid=4121, parent_command=("/usr/bin/git", "commit"))
         await api.core.visit(visit(tmp_path, "a.txt", terminal=terminal.id), peer=peer)  # type: ignore[attr-defined]
-        invoked = [r for r in logged(api, CommandInvoked) if r.event.command == "visit-files"][-1]
+        invoked = [r for r in logged(api, CommandInvoked) if r.event.command == "files-visit"][-1]
         args = dict(invoked.event.args)
         assert args["origin"] == "terminal *t*, git (pid 4121)"
         assert args["cwd"] == str(tmp_path) and args["paths"] == ["a.txt"]

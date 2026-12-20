@@ -126,12 +126,12 @@ async def test_commands_keymaps_and_settings_show_provenance(tmp_path: Path) -> 
         ctx.view.set_key_state(NORMAL)
         commands = {e.value: e for e in await found(make(CommandsPicker), ctx)}
         assert "findandpick" in commands
-        assert commands["find-file"].detail.endswith("[SPC f F]")
-        doc = make(CommandsPicker).preview(commands["find-file"], ctx)
+        assert commands["file-open"].detail.endswith("[SPC f F]")
+        doc = make(CommandsPicker).preview(commands["file-open"], ctx)
         assert doc is not None and doc.text is not None and "Provided by editing" in doc.text
         assert "Defined at " in doc.text and "editing/implementations/commands.py:435" in doc.text
         keys = {e.value[0]: e for e in await found(make(KeymapsPicker), ctx)}
-        assert keys["SPC f F"].value[1] == "find-file"
+        assert keys["SPC f F"].value[1] == "file-open"
         assert "user" in keys["SPC f F"].detail and "starter.py" in keys["SPC f F"].detail
         settings = {e.value: e for e in await found(make(SettingsPicker), ctx)}
         assert settings["findandpick.layout"].detail.startswith("'horizontal'")
@@ -145,7 +145,7 @@ async def test_marks_list_and_delete(tmp_path: Path) -> None:
         edit(ctx.view.buffer, Position(0, 0), "alpha\nbeta")
         await d.press("<f20>")  # let evil see the edit before the mark is set
         ctx.view.select(SelectionSet.cursor(Position(1, 2)))
-        await api.commands.run("evil-set-mark", name="b")
+        await api.commands.run("evil-mark-set", name="b")
         picker = make(MarksPicker)
         assert picker.available(ctx)
         [mark] = [e for e in await found(picker, ctx) if e.value[0] == "b"]
@@ -193,17 +193,17 @@ async def test_agent_permissions_lists_policy_and_holders_and_revokes_but_not_fo
         owner = await session_owner(api, channel)
         picker = make(AgentPermissionsPicker)
         entries = {e.value: e for e in await found(picker, ctx)}
-        assert {"agent-attach", "agent-python-eval", "save-buffer", "insert-text"} <= set(entries)
-        assert entries["insert-text"].detail.startswith("allow by 'insert-text'")
-        assert entries["save-buffer"].detail.startswith("prompt (no agent.permissions key matches)")
-        api.grant(owner, "agent-python-eval")
+        assert {"agent-attach", "agent-repl-eval", "buffer-save", "text-insert"} <= set(entries)
+        assert entries["text-insert"].detail.startswith("allow by 'text-insert'")
+        assert entries["buffer-save"].detail.startswith("prompt (no agent.permissions key matches)")
+        api.grant(owner, "agent-repl-eval")
         entries = {e.value: e for e in await found(picker, ctx)}
-        assert f"held by {channel.label}" in entries["agent-python-eval"].detail
+        assert f"held by {channel.label}" in entries["agent-repl-eval"].detail
         sub = api.child("t-agent", agent_session=True)
         with sub.acting(), pytest.raises(PermissionError):
-            await picker.act("default", [entries["agent-python-eval"]], ctx)
-        assert all(s.grants == {"agent-python-eval"} for s in api.agent_sessions())
-        assert await picker.act("default", [entries["agent-python-eval"]], ctx) is True
+            await picker.act("default", [entries["agent-repl-eval"]], ctx)
+        assert all(s.grants == {"agent-repl-eval"} for s in api.agent_sessions())
+        assert await picker.act("default", [entries["agent-repl-eval"]], ctx) is True
         assert all(not s.grants for s in api.agent_sessions())
 
 
@@ -212,15 +212,15 @@ async def test_agent_permissions_lists_policy_and_holders_and_revokes_but_not_fo
 async def test_agent_permissions_picked_by_the_user_revokes_and_by_an_agents_keys_doesnt(tmp_path: Path) -> None:
     async with ready(tmp_path) as (api, d, ctx):
         channel = await agent(api, d)
-        api.grant(await session_owner(api, channel), "agent-python-eval")
+        api.grant(await session_owner(api, channel), "agent-repl-eval")
         client = api.active_client()
         assert client is not None
         task = asyncio.create_task(api.commands.run("findandpick", view=ctx.view, picker="agent-permissions"))
         await until(lambda: client.prompt.active is not None and bool(client.prompt.active.candidates))
         assert client.prompt.active is not None and client.prompt.active.answerer == USER
-        await d.type("agent-python-eval")
-        await channel.call("agent-send-keys", {"keys": "RET"})  # dropped: only the user's typing answers
-        await channel.call("agent-run-command", {"command": "prompt-accept"})  # dropped too
+        await d.type("agent-repl-eval")
+        await channel.call("agent-keys-send", {"keys": "RET"})  # dropped: only the user's typing answers
+        await channel.call("agent-command-run", {"command": "prompt-accept"})  # dropped too
         await asyncio.sleep(0.05)
         assert not task.done() and client.prompt.active is not None
         assert all(s.grants for s in api.agent_sessions())

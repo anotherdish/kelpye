@@ -1,12 +1,12 @@
 """Your kelpye configuration: kelpye runs activate(api) when it starts, and
-again on M-x reload-config.
+again on M-x config-reload.
 
 It enables the bundled Plugins, binds the keys each one offers (under the
 SPC leader, in evil's normal and visual states; keys for typing in its
 insert state; keys for while one of its Activities runs) and allows agents what each one offers. Everything is here: change a line, or delete one to leave that
 part out. Each Plugin's Settings have their defaults until set here, e.g.
 api.enable(EvilPlugin, escape_keys="jj"); SPC h s lists them, and
-describe-setting, describe-key and describe-plugins say where a value or
+setting-describe, key-describe and plugins-show say where a value or
 key came from.
 """
 
@@ -56,10 +56,10 @@ PLUGINS = (
     LangPlugin,         # language features from Providers: diagnostics, hover, go to definition (SPC l)
     LspPlugin,          # language servers as those Providers (SPC l I lists them)
     AnnotationsPlugin,  # agents' notes on code and guided walkthroughs (SPC a)
-    LLMContextPlugin,   # what an assistant is sent with a question (show-llm-context)
+    LLMContextPlugin,   # what an assistant is sent with a question (llmcontext-show)
     AssistantPlugin,    # talk to the agents in agent.servers, one buffer per thread (SPC a)
     ReplPlugin,         # the Python Console and eval commands
-    ImagePlugin,        # show-image
+    ImagePlugin,        # image-show
     FileSyncPlugin,     # files changed outside kelpye
     TerminalPlugin,     # terminals (SPC o t)
     BufferlinePlugin,   # a row of tabs
@@ -116,7 +116,7 @@ def activate(api: UserApi) -> None:
 
     # What Agent Sessions may do (findandpick picker=agent-permissions lists it). Each Plugin
     # offers rules for its own Commands and Agent Tools; anything no rule names asks you.
-    # Change one after these, e.g. api.values.update(AGENT_PERMISSIONS, {"save-buffer": "allow"}).
+    # Change one after these, e.g. api.values.update(AGENT_PERMISSIONS, {"buffer-save": "allow"}).
     api.values.update(AGENT_PERMISSIONS, CORE_AGENT_PERMISSIONS)
     for plugin in PLUGINS:
         api.values.update(AGENT_PERMISSIONS, plugin.agent_permissions)

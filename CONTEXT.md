@@ -133,7 +133,7 @@ The user-only Unix socket that carries a Client's messages to and from a core in
 _Avoid_: transport (that is a Host's byte stream), RPC, gRPC
 
 **Visit**:
-Files opened in an attached Client from outside it, such as `kelpye FILE` in a kelpye terminal: beside that terminal, else in the most recently active Client, placed by `visit.placement`. With wait (`kelpye --wait`, the terminal's `EDITOR`), the opener blocks until each Buffer is finished (`visit-done`) or aborted (`visit-abort`).
+Files opened in an attached Client from outside it, such as `kelpye FILE` in a kelpye terminal: beside that terminal, else in the most recently active Client, placed by `visit.placement`. With wait (`kelpye --wait`, the terminal's `EDITOR`), the opener blocks until each Buffer is finished (`visit-done`) or aborted (`visit-cancel`).
 _Avoid_: open request, server-edit, emacsclient
 
 ### Scopes and behaviour
@@ -182,7 +182,7 @@ _Avoid_: profile, variant
 _Avoid_: system init, default plugins, built-in config
 
 **Reload**:
-The `reload-config` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views and layout survive; what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to kelpye itself or to third-party libraries need a restart. An Agent Session's Reload is checked as the `reload-config` Agent Permission.
+The `config-reload` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views and layout survive; what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to kelpye itself or to third-party libraries need a restart. An Agent Session's Reload is checked as the `config-reload` Agent Permission.
 _Avoid_: hot reload, restart, refresh
 
 **Init Report**:
@@ -314,7 +314,7 @@ _Avoid_: highlights file, query (alone)
 ### Configuration and Runtime
 
 **Configuration**:
-What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions never change the running Configuration, not even from the Python Shell; config files they edit take effect only through a Reload, checked as the `reload-config` Agent Permission.
+What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions never change the running Configuration, not even from the Python Shell; config files they edit take effect only through a Reload, checked as the `config-reload` Agent Permission.
 _Avoid_: settings layer, preferences
 
 **Runtime**:
@@ -360,7 +360,7 @@ A named operation an Agent Session calls with JSON arguments, advertised by the 
 _Avoid_: MCP tool, function
 
 **Agent Permission**:
-What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching, and `acp-<kind>` for a launched agent's own tools, which is advisory: the agent runs as the user, so deny is no sandbox). The user's `agent.permissions` Setting maps names and prefixes to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `execute-command` or `:w`) is checked as itself. Not a configuration Scope.
+What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching, and `acp-<kind>` for a launched agent's own tools, which is advisory: the agent runs as the user, so deny is no sandbox). The user's `agent.permissions` Setting maps names and prefixes to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `command-execute` or `:w`) is checked as itself. Not a configuration Scope.
 _Avoid_: scope, capability, privilege
 
 **Annotation**:
@@ -384,7 +384,7 @@ The read-only `*<label>*` Buffer (e.g. `*agent:claude-code#3*`) of one Agent Ses
 _Avoid_: transcript, audit log
 
 **LLM Context**:
-The editor state sent to an LLM with one question: Items that Providers of the LLM Context Request contribute along the target View's Scope path. Each is included, linked (title only) or excluded by the asking Agent Session's Permissions, then redacted and fit to a token budget. `show-llm-context` shows what was sent and why.
+The editor state sent to an LLM with one question: Items that Providers of the LLM Context Request contribute along the target View's Scope path. Each is included, linked (title only) or excluded by the asking Agent Session's Permissions, then redacted and fit to a token budget. `llmcontext-show` shows what was sent and why.
 _Avoid_: context (alone; that is Scope), prompt context, RAG
 
 **Agent Browser**:
@@ -398,7 +398,7 @@ _Avoid_: intervention, manual mode
 ### Python
 
 **Python Shell**:
-The core's one in-process IPython, shared by the user, Plugins and Agent Sessions (through the `agent-python-*` Agent Permissions). It keeps one namespace, survives a Reload, and runs one Evaluation at a time on the core's event loop.
+The core's one in-process IPython, shared by the user, Plugins and Agent Sessions (through the `agent-repl-*` Agent Permissions). It keeps one namespace, survives a Reload, and runs one Evaluation at a time on the core's event loop.
 _Avoid_: REPL, kernel, interpreter
 
 **Evaluation**:

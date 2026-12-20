@@ -131,7 +131,7 @@ def init_report(api: UserApi) -> str:
 
 
 def test_names_and_limits() -> None:
-    assert (PLUGIN, LOAD, LIST, DEFAULT) == ("theme", "load-theme", "list-themes", "default")
+    assert (PLUGIN, LOAD, LIST, DEFAULT) == ("theme", "theme-load", "theme-list", "default")
     assert (MAX_FILE_BYTES, MAX_FACES) == (64 * 1024, 256)
 
 

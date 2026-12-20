@@ -1,4 +1,4 @@
-"""``agent-get-llm-context`` through a real Agent Session, and the LLM
+"""``agent-llmcontext-get`` through a real Agent Session, and the LLM
 Context Request staying out of agents' reach."""
 
 from __future__ import annotations

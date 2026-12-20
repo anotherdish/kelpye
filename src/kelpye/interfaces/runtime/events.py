@@ -361,7 +361,7 @@ type DetachReason = Literal["closed", "detached", "dropped", "core-closed"]
 
 - ``"closed"``: the Client closed its Session (``Session.close``; over the
   Wire, its connection ending).
-- ``"detached"``: ``ClientContext.detach``, e.g. ``close-window`` or
+- ``"detached"``: ``ClientContext.detach``, e.g. ``window-close`` or
   exiting the editor.
 - ``"dropped"``: the core detached it for a failure (``Exit.error``): it
   fell too far behind or broke the Wire contract.
@@ -438,7 +438,7 @@ class ConfigFileLoaded(Event):
 @dataclass(frozen=True, kw_only=True)
 class LoadEnded(Event):
     """A load of the configuration (``kind``: at startup, or a Reload by
-    ``reload-config``) has finished running ``init.py``, and the
+    ``config-reload``) has finished running ``init.py``, and the
     Configuration now in effect is in place: every Plugin it enables is
     active and every value it writes is set, whatever the outcome (a
     failed load's fallback or restored configuration included).
@@ -450,7 +450,7 @@ class LoadEnded(Event):
     the ``theme`` Plugin applying ``theme.name`` to every declared face.
 
     ``scope`` is ``GLOBAL_PATH``. Its record's ``source`` is ``"core"``;
-    its ``cause`` is the ``CommandInvoked`` of the ``reload-config`` run
+    its ``cause`` is the ``CommandInvoked`` of the ``config-reload`` run
     for a Reload, and None at startup.
     """
 

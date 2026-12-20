@@ -272,7 +272,7 @@ class Registrar(Protocol):
 
         A Buffer Type needn't be registered yet: what is contributed at an
         unregistered type waits, applies once a Plugin registers it, and is
-        listed meanwhile (``describe-buffer-type``), so config that names
+        listed meanwhile (``buffer-type-describe``), so config that names
         a disabled Plugin's type doesn't fail. A DIRECTORY Scope is always
         open, whether or not its Host is connected or the directory exists,
         so per-Host and per-directory values can be set ahead of time.

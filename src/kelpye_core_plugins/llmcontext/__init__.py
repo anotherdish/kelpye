@@ -1,9 +1,9 @@
 """The ``llmcontext`` Plugin: assembles the LLM Context, the editor state
 sent to an LLM with one question (``llmcontext/interfaces``).
 
-``show-llm-context`` shows what a build sent and why;
-``describe-llm-context-sources`` lists the sources at the View. Agents get
-the context built for themselves with ``agent-get-llm-context``.
+``llmcontext-show`` shows what a build sent and why;
+``llmcontext-sources-show`` lists the sources at the View. Agents get
+the context built for themselves with ``agent-llmcontext-get``.
 """
 
 from __future__ import annotations

@@ -54,6 +54,7 @@ class FilesPicker(Picker[str]):
     ``.gitignore``), else ``git ls-files`` in a trusted Workspace, else a walk."""
 
     name: ClassVar[str] = "findandpick-files"
+    short: ClassVar[str] = "files"
     description: ClassVar[str] = "Files under the project root"
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
@@ -69,6 +70,7 @@ class LiveGrepPicker(Picker[GrepKey]):
     smart (``rg --smart-case``) unless ``findandpick.rg_args`` says otherwise."""
 
     name: ClassVar[str] = "findandpick-live-grep"
+    short: ClassVar[str] = "live-grep"
     description: ClassVar[str] = "Search file contents as you type (rg regex)"
     live: ClassVar[bool] = True
 
@@ -87,6 +89,7 @@ class GrepWordPicker(Picker[GrepKey]):
     its exact case, narrowed by fuzzy matching as you type."""
 
     name: ClassVar[str] = "findandpick-grep-word"
+    short: ClassVar[str] = "grep-word"
     description: ClassVar[str] = "Search file contents for the word under the cursor"
 
     def available(self, ctx: FindContext) -> bool:

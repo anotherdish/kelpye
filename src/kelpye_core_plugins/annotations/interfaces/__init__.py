@@ -52,21 +52,21 @@ TOGGLE = "annotations-toggle"  # (origin?) hide or show one Origin's annotations
 CLEAR = "annotations-clear"  # (origin?) remove one Origin's annotations
 POPUP_CLOSE = "annotations-popup-close"
 
-WALKTHROUGH_NEXT = "walkthrough-next"
-WALKTHROUGH_PREVIOUS = "walkthrough-previous"
-WALKTHROUGH_GOTO = "walkthrough-goto"  # (step?) None: the outline line at point, or the one clicked
-WALKTHROUGH_OUTLINE = "walkthrough-outline"
-WALKTHROUGH_ASK = "walkthrough-ask"  # (question?) about the current step
-WALKTHROUGH_STOP = "walkthrough-stop"
-WALKTHROUGH_SAVE = "walkthrough-save"  # (name) <workspace>/.kelpye/walkthroughs/<name>.json
-WALKTHROUGH_LOAD = "walkthrough-load"  # (path) a saved file, replayed
+WALKTHROUGH_NEXT = "annotations-walkthrough-next"
+WALKTHROUGH_PREVIOUS = "annotations-walkthrough-previous"
+WALKTHROUGH_GOTO = "annotations-walkthrough-goto"  # (step?) None: the outline line at point, or the one clicked
+WALKTHROUGH_OUTLINE = "annotations-walkthrough-outline-show"
+WALKTHROUGH_ASK = "annotations-walkthrough-ask"  # (question?) about the current step
+WALKTHROUGH_STOP = "annotations-walkthrough-stop"
+WALKTHROUGH_SAVE = "annotations-walkthrough-save"  # (name) <workspace>/.kelpye/walkthroughs/<name>.json
+WALKTHROUGH_LOAD = "annotations-walkthrough-load"  # (path) a saved file, replayed
 
 # --- Agent Tools -----------------------------------------------------------------------
 
 AGENT_ADD = "agent-annotations-add"
 AGENT_CLEAR = "agent-annotations-clear"
 AGENT_LIST = "agent-annotations-list"
-AGENT_WALKTHROUGH = "agent-annotations-walkthrough"
+AGENT_WALKTHROUGH = "agent-annotations-walkthrough-start"
 
 MAX_PER_SESSION = 500
 """Live annotations one Origin may have, walkthrough steps included."""
@@ -75,7 +75,7 @@ MAX_ENDED = 8
 to show again; the oldest is forgotten past this."""
 
 WALKTHROUGHS_DIR = ".kelpye/walkthroughs"
-"""Where ``walkthrough-save`` writes, under the Workspace root."""
+"""Where ``annotations-walkthrough-save`` writes, under the Workspace root."""
 SCHEMA_FILE = "walkthrough.schema.json"
 """The JSON Schema written beside saved Walkthroughs (``models.walkthrough_schema``)."""
 

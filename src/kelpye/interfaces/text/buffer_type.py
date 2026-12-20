@@ -85,7 +85,7 @@ MAX_TYPE_LABEL = 32
 @dataclass(frozen=True, slots=True)
 class BufferType:
     """A Buffer Type. ``label`` is shown in the mode line; ``doc`` by
-    ``describe-buffer-type``. ``parent``'s Scope follows this type's in
+    ``buffer-type-describe``. ``parent``'s Scope follows this type's in
     every path, so what is bound or set for the parent applies here unless
     this type overrides it.
 
@@ -161,7 +161,7 @@ class BufferTypes(Protocol):
     """The registered Buffer Types (``PluginApi.buffer_types``)."""
 
     def get(self, name: str) -> BufferType | None:
-        """The registered type named ``name``, for ``set-buffer-type`` and
+        """The registered type named ``name``, for ``buffer-type-set`` and
         config files."""
         ...
 

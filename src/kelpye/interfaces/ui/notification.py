@@ -39,7 +39,7 @@ other one, prefixed with its level. A ``TRANSIENT`` hidden by a prompt shows
 again when the prompt closes, unless input acknowledged it.
 
 A ``WARNING`` or ``ERROR`` raised during a load (startup or
-``reload-config``, until its Init Report is built) is shown as usual and
+``config-reload``, until its Init Report is built) is shown as usual and
 also listed in that Init Report under the raising owner's Plugin.
 """
 

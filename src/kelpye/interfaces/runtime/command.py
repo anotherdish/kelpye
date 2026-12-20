@@ -410,12 +410,13 @@ class CommandSpec:
     fn: Callable[..., Any]
     provenance: Provenance
     params: tuple[CommandParam, ...]
-    label: str | None = None  # a short name for which-key and describe-key
+    label: str | None = None  # a short name for which-key and key-describe
     shadows: CommandSpec | None = None  # the command of the same name this one replaced
     consequence: str = ""  # its Permission's line for an agent's ask (agent_permissions.HasPermission): the mark's, else doc's first line
     applies_to: tuple[BufferType, ...] = ()  # the mark's; () applies everywhere (Commands.unavailable)
     jump: bool = False  # the mark's
     during: tuple[Activity, ...] = ()  # the mark's; () is available whatever runs (Commands.unavailable)
+    internal: bool = False  # the mark's
 
     @property
     def defined_at(self) -> str | None:
@@ -478,12 +479,18 @@ class CommandMark:
     applies_to: tuple[BufferType, ...] = ()
     jump: bool = False
     during: tuple[Activity, ...] = ()
+    internal: bool = False
+
+    def __post_init__(self) -> None:
+        if self.internal != ("--" in self.name):
+            raise ValueError(f"{self.name!r}: an internal command's name has '--' after its prefix "
+                             "(e.g. bufferline--click), and only an internal command's does")
 
 
 def command[F: Callable[..., Any]](
     name: str | None = None, *, doc: str | None = None, label: str | None = None, consequence: str | None = None,
     applies_to: BufferType | Sequence[BufferType] = (), jump: bool = False,
-    during: Activity | Sequence[Activity] = (),
+    during: Activity | Sequence[Activity] = (), internal: bool = False,
 ) -> Callable[[F], F]:
     """Mark ``fn`` as a command, used as ``@command()`` or ``@command("name")``.
     Returns ``fn`` itself, or, for a callable that can't carry the mark (a
@@ -493,7 +500,7 @@ def command[F: Callable[..., Any]](
     The name defaults to ``fn.__name__`` with underscores turned into
     dashes, and must match ``[a-z0-9][a-z0-9.-]*`` (ValueError otherwise).
     The doc defaults to ``inspect.getdoc(fn) or ""``. ``label`` is a short
-    name shown for the command's keys in which-key and describe-key (at
+    name shown for the command's keys in which-key and key-describe (at
     most ``MAX_LABEL`` characters, no control characters, else
     ValueError); without one they show the doc's first line. Bindings have
     no label of their own. ``consequence`` is the one line an
@@ -512,6 +519,12 @@ def command[F: Callable[..., Any]](
     Activities the command is for, one or a sequence: it is available only
     while one of them has a live run (``Commands.unavailable``), e.g. a
     walkthrough's next step; anything but Activities raises TypeError.
+    ``internal`` marks plumbing a binding runs (a click handler, a key
+    dispatcher): it is left out of ``command-execute``'s and the commands
+    picker's candidates and of ``agent-commands-list``, yet runs by name and
+    shows in key-describe, which-key and ``command-describe``. Its name has
+    ``--`` after its prefix (``bufferline--click``); ``internal`` and a
+    ``--`` in the name disagreeing raises ValueError.
 
     Marking doesn't register anything; ``PluginApi.register_command`` does.
     """
@@ -533,7 +546,7 @@ def command[F: Callable[..., Any]](
     def mark(fn: F) -> F:
         cmd_name = name if name is not None else check_command_name(fn.__name__.replace("_", "-"))
         mark = CommandMark(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "", label, consequence, types,
-                           jump, activities)
+                           jump, activities, internal)
         target = fn
         if inspect.ismethod(fn):
 
@@ -615,7 +628,7 @@ class Commands(Protocol):
            ``resolve(COMMANDS_DISABLED, at).keys[name]``.
 
         Displays hide unavailable Commands (M-x, which-key through
-        ``KeyResolver.describe``, ``agent-list-commands``), and running one
+        ``KeyResolver.describe``, ``agent-commands-list``), and running one
         raises ``CommandUnavailable`` (``run``). Displays check at the
         run's target View (``ctx.view``), never a prompt View. Bindings are
         unaffected: a key bound to one still wins its layer and fails when

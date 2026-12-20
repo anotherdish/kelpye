@@ -1,4 +1,4 @@
-"""``agent-get-llm-context``: the LLM Context for the target View, built for
+"""``agent-llmcontext-get``: the LLM Context for the target View, built for
 and gated by the calling session, as Agent Client Protocol content blocks."""
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ class GetLLMContext(AgentTool):
         "preamble, Workspace, visible lines and selections, other Views, recent Buffers, diagnostics, "
         "annotations and more, each sent in full, linked (title and URI only: your Permissions don't allow "
         "it without asking, or another session wrote it) or left out, secrets redacted, fit to max_tokens. "
-        "Returns context (its id, for show-llm-context), parts (text, resource and resource_link blocks) "
+        "Returns context (its id, for llmcontext-show), parts (text, resource and resource_link blocks) "
         "and entries (title, uri, reason, inclusion, why, tokens).")
     input_schema: ClassVar[JsonObject] = {
         "type": "object",

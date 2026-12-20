@@ -102,8 +102,8 @@ CURSOR_SHAPES = {NORMAL.name: "block", VISUAL.name: "block-within", OPERATOR_PEN
 MAX_JUMPS = 100
 CLIPBOARD_TIMEOUT = 1.0
 """Seconds a paste waits for the Client's clipboard before using the stored register."""
-SESSION_COMMANDS = frozenset({"evil-normal-state", "evil-escape-key", "evil-insert-one-command",
-                              "evil-insert-register"})
+SESSION_COMMANDS = frozenset({"evil-normal", "evil--escape-key", "evil-normal-once",
+                              "evil-register-insert"})
 """Commands that manage an insert session and record what they insert themselves."""
 
 
@@ -133,7 +133,7 @@ class Session:
 
     def inserted(self) -> list[tuple[str, dict[str, Any]]]:
         """The runs ``.`` and a count repeat: the net text typed since
-        ``start`` as one ``insert-text``, whatever commands made it (e.g. a
+        ``start`` as one ``text-insert``, whatever commands made it (e.g. a
         completion's accept), else the runs themselves when it can't be
         told (another Buffer, history gone, the cursor before ``start``).
         """
@@ -151,7 +151,7 @@ class Session:
         if head < pos:
             return list(self.runs)
         text = buffer.text.slice(Range(pos, head))
-        return [("insert-text", {"text": text})] if text else []
+        return [("text-insert", {"text": text})] if text else []
 
 
 @dataclass
@@ -315,7 +315,7 @@ class EvilState:
             runs = session.inserted()
             for _ in range(session.count - 1):
                 await self.replay_runs(view, runs)
-            typed = "".join(str(a.get("text", "")) for c, a in runs if c == "insert-text")
+            typed = "".join(str(a.get("text", "")) for c, a in runs if c == "text-insert")
             if typed:
                 self.last_insert[session.actor] = typed
             if session.record is not None and not self.replaying:
@@ -358,11 +358,11 @@ class EvilState:
                 and inv.spec.name not in SESSION_COMMANDS
             if session is not None and keyed and view.key_state == INSERT:
                 args = dict(inv.args)
-                if inv.spec.name == "insert-text" and "text" not in args:
+                if inv.spec.name == "text-insert" and "text" not in args:
                     args["text"] = ctx.text
                 session.runs.append((inv.spec.name, args))
                 escape = self.setting(ESCAPE_KEYS, view)
-                typed = args.get("text") if inv.spec.name == "insert-text" else None
+                typed = args.get("text") if inv.spec.name == "text-insert" else None
                 session.escape_at = time.monotonic() if escape and typed == escape[0] else None
                 if session.start is None:
                     session.start = self._spot(view)

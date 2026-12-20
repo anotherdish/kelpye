@@ -39,7 +39,7 @@ class TerminalPlugin(Plugin):
     )
     # Copy mode and back only change a View; reading a terminal's screen and command history is
     # like reading any Buffer. Left to prompt: starting terminals, keys and pastes into them
-    # (they run programs), opening links, agent-terminal-run and agent-terminal-send-keys. A
+    # (they run programs), opening links, agent-terminal-run and agent-terminal-keys-send. A
     # program's clipboard read in a terminal an agent has used never goes past
     # agent-read-clipboard.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys(

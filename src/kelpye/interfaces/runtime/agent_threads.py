@@ -17,7 +17,7 @@ binds to the launched Agent Session without the attach prompt:
   local Host the bridge must descend from the session's process, where the
   platform can tell (``ui/agent.py`` ``Peer.ancestors``).
 - A launched session lives until it is closed (its Thread closes,
-  ``agent-stop``, or the core exits). Its bridges' connections closing, or
+  ``session-stop``, or the core exits). Its bridges' connections closing, or
   its process exiting or being shut down when idle (``agent.idle_seconds``),
   only unbind them; its grants, Owner Label and what it shows stay.
 
@@ -26,7 +26,7 @@ with a launched agent and its conversation, hosted by the core so it
 survives a Reload. A frontend draws from ``watch``.
 
 - A Thread is open while it has an Agent Session: from ``start``,
-  ``resume`` or ``adopt`` until ``close``, ``agent-stop`` or exit. Its
+  ``resume`` or ``adopt`` until ``close``, ``session-stop`` or exit. Its
   agent process is started on demand, shared per Agent Server and Host,
   and may exit or be shut down when idle without closing the Thread; the
   next prompt starts it again with a new launch token and reopens the ACP

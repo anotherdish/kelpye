@@ -1,5 +1,5 @@
 """Exported results: a read-only Buffer of ``path:line:col: text`` lines
-(``C-q`` in a picker), and moving through them with ``findandpick-results``
+(``C-q`` in a picker), and moving through them with ``findandpick-result-goto``
 (``RET``/``gf`` in that Buffer, ``]q``/``[q`` from any View while an export
 is live, as keys of the ``RESULTS`` Activity).
 """
@@ -32,7 +32,7 @@ from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.view import Direction, View
 
-RESULTS_COMMAND = "findandpick-results"
+RESULTS_COMMAND = "findandpick-result-goto"
 MAX_NAME_QUERY = 40
 
 
@@ -57,7 +57,7 @@ class ExportConfig:
 
 class ExportKeys(Extension):
     """The keys of an exported results Buffer, bound as
-    ``findandpick-results action=<action>`` (``goto``, ``next``, ``previous``)."""
+    ``findandpick-result-goto action=<action>`` (``goto``, ``next``, ``previous``)."""
 
     name: ClassVar[str] = "findandpick-export"
     Config: ClassVar[type] = ExportConfig

@@ -1,5 +1,5 @@
 """The ``theme`` Plugin (``theme/interfaces``): colour themes from TOML
-files, chosen with ``theme.name`` or, for the session, ``load-theme``.
+files, chosen with ``theme.name`` or, for the session, ``theme-load``.
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ class ThemePlugin(Plugin):
         KeyPrefix("h", "help"),
         KeyBind("h t", LOAD),
     )
-    # load-theme writes Configuration, so agents are refused it anyway; deny shows agents
-    # that up front (agent-list-commands lists each policy) and never asks you.
+    # theme-load writes Configuration, so agents are refused it anyway; deny shows agents
+    # that up front (agent-commands-list lists each policy) and never asks you.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({LIST: "allow", LOAD: "deny"})
 
     def activate(self, api: PluginApi) -> None:

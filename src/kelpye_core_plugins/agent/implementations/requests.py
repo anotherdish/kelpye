@@ -1,4 +1,4 @@
-"""``agent-describe-requests`` and ``agent-ask`` (``agent/interfaces``):
+"""``agent-requests-describe`` and ``agent-ask`` (``agent/interfaces``):
 Requests as JSON, read from their dataclass fields' type hints.
 """
 
@@ -288,7 +288,7 @@ class DescribeRequests(AgentTool):
 class Ask(AgentTool):
     name: ClassVar[str] = ASK
     description: ClassVar[str] = (
-        "Ask a Request (see agent-describe-requests) of every Provider that answers it, e.g. hover, definition, "
+        "Ask a Request (see agent-requests-describe) of every Provider that answers it, e.g. hover, definition, "
         "references, diagnostics, rename. Nothing is applied: an edit comes back as data. Returns answers "
         "(provider, label, rank: lower is preferred, value) and misses (provider, reason: none, timeout, error, "
         f"stale or cancelled). timeout is in seconds, at most {MAX_ASK_SECONDS:g}.")
@@ -304,7 +304,7 @@ class Ask(AgentTool):
         name = str(args["request"])
         found = askable(ctx, name)
         if not found:
-            raise ValueError(f"no Request named {safe_text(name)[:60]!r} can be asked; agent-describe-requests "
+            raise ValueError(f"no Request named {safe_text(name)[:60]!r} can be asked; agent-requests-describe "
                              "lists those that can")
         [(cls, _)] = found
         raw = args["args"]

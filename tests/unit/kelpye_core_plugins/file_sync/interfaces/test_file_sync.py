@@ -98,7 +98,7 @@ async def test_an_overlapping_change_opens_a_review_and_accept_takes_the_file(tm
         diff = str(v.buffer.text)
         assert "-my two" in diff and "+their two" in diff and "conflict" in diff
         assert client(api).view.id == v.id  # focused
-        await api.commands.run("file-sync-accept")
+        await api.commands.run("file-sync-hunk-accept")
         assert str(b.text) == "one\ntheir two\nthree\nfour\nFIVE\n"
         assert not b.modified and review_view(api) is None
         assert b.undo()
@@ -113,7 +113,7 @@ async def test_reject_keeps_the_buffer_and_the_next_save_overwrites(tmp_path: Pa
         edit(b, Position(1, 0), "my ")
         write(loc, "one\ntheir two\nthree\nfour\nfive\n")
         await reviewing(api)
-        await api.commands.run("file-sync-reject")
+        await api.commands.run("file-sync-hunk-reject")
         assert str(b.text) == "one\nmy two\nthree\nfour\nfive\n" and b.modified
         await api.buffers.save(b)
         assert Path(loc.path).read_text(encoding="utf-8") == str(b.text)
@@ -126,9 +126,9 @@ async def test_hunks_can_be_decided_by_number(tmp_path: Path) -> None:
         b = await shown(api, loc)
         write(loc, "ONE\ntwo\nthree\nfour\nFIVE\n")
         await reviewing(api)
-        await api.commands.run("file-sync-reject", hunk=2)
+        await api.commands.run("file-sync-hunk-reject", hunk=2)
         assert review_view(api) is not None  # hunk 1 still undecided
-        await api.commands.run("file-sync-accept", hunk=1)
+        await api.commands.run("file-sync-hunk-accept", hunk=1)
         assert str(b.text) == "ONE\ntwo\nthree\nfour\nfive\n"
 
 
@@ -164,7 +164,7 @@ async def test_defer_keeps_the_mark_and_a_refused_save_reopens_the_review(tmp_pa
         edit(b, Position(1, 0), "my ")
         write(loc, "one\ntheir two\nthree\nfour\nfive\n")
         await reviewing(api)
-        await api.commands.run("file-sync-defer")
+        await api.commands.run("file-sync-review-defer")
         assert review_view(api) is None and b.disk_changed is not None
 
         @command("test-save")
@@ -204,7 +204,7 @@ async def test_the_review_follows_a_file_changed_again(tmp_path: Path) -> None:
         v = await reviewing(api)
         write(loc, "one\ntheir second two\nthree\nfour\nfive\n")
         await until(lambda: "+their second two" in str(v.buffer.text) if review_view(api) else False)
-        await api.commands.run("file-sync-accept")
+        await api.commands.run("file-sync-hunk-accept")
         assert str(b.text) == "one\ntheir second two\nthree\nfour\nfive\n"
 
 

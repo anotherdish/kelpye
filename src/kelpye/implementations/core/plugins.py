@@ -3,10 +3,10 @@ configuration, loading and reloading the configuration, the ``*init*``
 Init Report and ``UserApi.patch``.
 
 Installed isn't enabled: ``kelpye.plugins`` entry points are listed by name
-without importing them, for describe-plugins. A Plugin runs only when
+without importing them, for plugins-show. A Plugin runs only when
 configuration imports its class and passes it to ``UserApi.enable``.
 
-Startup and ``reload-config`` load the configuration the same way, in two
+Startup and ``config-reload`` load the configuration the same way, in two
 steps: ``_load`` runs ``init.py``'s module body (its imports happen here),
 then ``_activate`` runs its ``activate`` as the ``user`` Plugin. A Reload
 first takes the configuration's modules out of ``sys.modules``
@@ -235,18 +235,18 @@ class PluginManager:
 
     def start_reload(self, *, asked_by: str, approved_by: str | None, client: ClientState | None,
                      cause: EventId | None = None) -> asyncio.Task[InitReport]:
-        """Start ``reload-config`` as a core task, which nobody's C-g or
+        """Start ``config-reload`` as a core task, which nobody's C-g or
         closing cancels. Clients' input waits until it ends. The Init
         Report is shown on ``client`` (else on the next Client to attach).
-        ``cause``, the ``reload-config`` run's ``CommandInvoked``, is
+        ``cause``, the ``config-reload`` run's ``CommandInvoked``, is
         ``LoadEnded``'s. Raises RuntimeError while a Reload is running.
         """
         if self._reloading:
-            raise RuntimeError("reload-config is already running")
+            raise RuntimeError("config-reload is already running")
         self._reloading = True
         self.idle.clear()
         self.core.agents.withdraw_asks()  # an answer would be for a provider the Reload replaces
-        return self.core.spawn_detached(self._run_reload(asked_by, approved_by, client, cause), name="reload-config")
+        return self.core.spawn_detached(self._run_reload(asked_by, approved_by, client, cause), name="config-reload")
 
     async def _run_reload(self, asked_by: str, approved_by: str | None, client: ClientState | None,
                           cause: EventId | None) -> InitReport:
@@ -317,7 +317,7 @@ class PluginManager:
             del snapshot, old_classes, old_good
             return report("ok", changed=changed, leaks=survivors(refs), not_reloaded=not_reloaded)
 
-        log.error("reload-config failed:\n%s", error)
+        log.error("config-reload failed:\n%s", error)
         with tracer.span("reload.rollback", owner="core"):
             self._reset_user()
             snapshot.restore()
@@ -473,7 +473,7 @@ class PluginManager:
 
     def show_report(self, client: ClientState) -> None:
         """Show ``*init*`` in a Floating View that takes focus. ``q``
-        (``close-init-report``, in a Keymap of that View, so it wins over
+        (``init-report-close``, in a Keymap of that View, so it wins over
         any Key State's) and C-g close it, and focus goes back."""
         buffer = self.report_buffer
         if buffer is None or buffer.closed:

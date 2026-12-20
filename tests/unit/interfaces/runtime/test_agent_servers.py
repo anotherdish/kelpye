@@ -106,7 +106,7 @@ async def test_describe_setting_never_shows_environment_values() -> None:
         api.values.set(AGENT_SERVERS, SERVERS)
 
     async with core(init) as (api, _):
-        body = await api.commands.run("describe-setting", name=AGENT_SERVERS.name)
+        body = await api.commands.run("setting-describe", name=AGENT_SERVERS.name)
         assert isinstance(body, str) and "claude-acp" in body and "API_KEY" in body and SECRET not in body
 
 

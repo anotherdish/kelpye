@@ -123,7 +123,7 @@ async def entries(api: PluginApi, found: Sequence[Target], root: PurePosixPath |
 
 
 async def go(api: PluginApi, ctx: CommandContext, kind: type[Navigation], open_picker: Any) -> Any:
-    """What ``lang-definition`` and its kin do. ``open_picker(ctx)`` opens
+    """What ``lang-definition-goto`` and its kin do. ``open_picker(ctx)`` opens
     the picker for ``kind``. Unattended, returns the entries' rows."""
     view = ctx.view
     found = await targets(api, ask_at(kind, view))

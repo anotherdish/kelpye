@@ -115,8 +115,8 @@ CORE_TEXT_ATTRS = frozenset(
         "kelpye.key.scope",  # the binding's Scope kind
         "kelpye.key.state",  # the binding's Key State name
         "kelpye.key.reason",  # why a Transient Keymap ended (keymap.EndReason)
-        "kelpye.reload.asked_by",  # the owner name that ran reload-config
-        "kelpye.reload.approved_by",  # who allowed an Agent Session's reload-config
+        "kelpye.reload.asked_by",  # the owner name that ran config-reload
+        "kelpye.reload.approved_by",  # who allowed an Agent Session's config-reload
         "kelpye.visit.placement",  # a Visit's visit.placement value (ui/visit.py)
     }
 )

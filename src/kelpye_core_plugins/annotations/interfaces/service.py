@@ -278,7 +278,7 @@ class WalkthroughStepped(Event):
 
 
 class WalkthroughEndReason(StrEnum):
-    STOPPED = "stopped"  # walkthrough-stop, a tool, or end-activity
+    STOPPED = "stopped"  # annotations-walkthrough-stop, a tool, or activity-stop
     REPLACED = "replaced"  # another Walkthrough started
     GONE = "gone"  # the Plugin unloaded
 

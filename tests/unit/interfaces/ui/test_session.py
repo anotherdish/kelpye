@@ -231,7 +231,7 @@ async def test_files_named_in_hello_open_before_any_input(tmp_path: Path) -> Non
         assert {"a.txt", "b.txt", "new.txt"} <= set(names)
         assert view(api).buffer.name == "a.txt"
         assert view(api).buffer.text.line(0) == "xalpha"
-        invoked = [r for r in logged(api, CommandInvoked) if r.event.command == "visit-files"]
+        invoked = [r for r in logged(api, CommandInvoked) if r.event.command == "files-visit"]
         assert len(invoked) == 1 and invoked[0].source == "user"
         new = next(b for b in api.buffers.all() if b.name == "new.txt")
         assert new.text.line(0) == ""

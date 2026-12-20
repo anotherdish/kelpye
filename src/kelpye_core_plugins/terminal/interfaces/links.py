@@ -2,7 +2,7 @@
 under a cell, or the OSC 8 hyperlink on it, into a ``LinkTarget``.
 
 Resolving is pure: no I/O, no Settings, no Session. Whether a file exists,
-whether to ask first, and where it opens are ``terminal-open-link``'s
+whether to ask first, and where it opens are ``terminal-link-open``'s
 (``plugins/terminal.py``). Everything here comes from program output, so it
 is untrusted: a result is either a well-formed target or None, and no input
 makes resolving raise.

@@ -685,10 +685,10 @@ async def test_describe_providers_command_shows_rank_and_exclusions() -> None:
         api.child("c").add_provider("lsp", ping(says("new")))
         api.child("d").add_provider("off", ping(says("off")))
         api.values.set(PROVIDERS_DISABLED, frozenset({DisabledProvider(name="off")}))
-        body = await api.commands.run("describe-providers", request="t-ping")
+        body = await api.commands.run("providers-describe", request="t-ping")
         rows = [line for line in body.splitlines()[1:] if line.strip()]
         assert rows[0].split()[:2] == ["0", "lsp"]
         assert sorted(r.split()[:2] + [r.split("  ")[-1]] for r in rows[1:]) == [
             ["-", "lsp", "shadowed by user:c at global"], ["-", "off", "disabled by user at global"]]
         with pytest.raises(ValueError):
-            await api.commands.run("describe-providers", request="t-nobody")
+            await api.commands.run("providers-describe", request="t-nobody")

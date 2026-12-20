@@ -72,7 +72,7 @@ async def test_the_default_answerer_is_anyone_and_an_agent_may_answer() -> None:
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Name: "))
         active = client(api).prompt.active
         assert active is not None and active.answerer == ANYONE
-        await channel.call("agent-send-keys", {"keys": "b o b RET"})
+        await channel.call("agent-keys-send", {"keys": "b o b RET"})
         assert await finish(task) == "bob"
 
 
@@ -88,8 +88,8 @@ async def test_a_user_prompt_drops_an_agents_keys_and_submits() -> None:
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Name: ", answerer=USER))
         active = client(api).prompt.active
         assert active is not None and active.answerer == USER
-        await channel.call("agent-send-keys", {"keys": "e v e RET"})
-        await channel.call("agent-run-command", {"command": "prompt-accept"})
+        await channel.call("agent-keys-send", {"keys": "e v e RET"})
+        await channel.call("agent-command-run", {"command": "prompt-accept"})
         await still_asking(api, task)
         assert str(client(api).prompt.active.view.buffer.text) == ""  # type: ignore[union-attr]
         await d.type("bob")
@@ -145,9 +145,9 @@ async def test_a_prompt_for_an_agent_session_is_answered_by_it_and_not_by_the_us
         await d.press("RET")
         await still_asking(api, task)
         assert f"for {channel.label}" in screen(d)
-        state = payload(await channel.call("agent-get-state", {}))
+        state = payload(await channel.call("agent-state-get", {}))
         assert owner in json.dumps(state) and "eve" not in json.dumps(state)
-        await channel.call("agent-send-keys", {"keys": "b o b RET"})
+        await channel.call("agent-keys-send", {"keys": "b o b RET"})
         assert await finish(task) == "bob"
 
 

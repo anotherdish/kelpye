@@ -1,5 +1,5 @@
 """The bundled ``repl`` Plugin's contract: the Console, the eval Commands
-and the ``agent-python-*`` Agent Tools. All of them are frontends on the core's
+and the ``agent-repl-*`` Agent Tools. All of them are frontends on the core's
 Python Shell (``runtime/python.py``); ``repl`` holds no Python state, so
 a Reload rebuilds the Console from ``PythonShell.watch``.
 
@@ -19,7 +19,7 @@ Console (``CONSOLE``, a Buffer the Plugin owns):
   the Console's own input scheme, shown in the mode line; no other Plugin
   binds it, so evil's Keymaps don't apply there. ``CONSOLE_KEYS`` are bound for ``IPYTHON`` at
   ``REPL``; keys bound with no Key State at GLOBAL (``M-x``) still reach it. History recall replaces the region.
-  ``console-submit`` runs it with ``console=True`` when
+  ``repl-console-submit`` runs it with ``console=True`` when
   ``PythonShell.check`` says it is complete, else inserts a newline and
   the indent ``check`` gives; ``invalid`` runs it too, to show the error.
 - Outputs are drawn from their bundles in this order: an image of
@@ -27,19 +27,19 @@ Console (``CONSOLE``, a Buffer the Plugin owns):
   with ``scripts=True`` and no handler, so its scripts can't reach the
   Shell; otherwise ``text/plain``. Every Embed's text alternative is the
   bundle's ``text/plain``.
-- ``AgentPermissionChanged`` for an ``agent-python-*`` Permission appears as a note line.
+- ``AgentPermissionChanged`` for an ``agent-repl-*`` Permission appears as a note line.
 
-Commands: ``eval-expression`` asks for code in a Prompt and shows the
-result's ``text/plain`` (or the error) in the Echo Area; ``eval-region``,
-``eval-buffer`` and ``eval-line`` run that text of the View's Buffer. All
+Commands: ``repl-expression-eval`` asks for code in a Prompt and shows the
+result's ``text/plain`` (or the error) in the Echo Area; ``repl-region-eval``,
+``repl-buffer-eval`` and ``repl-line-eval`` run that text of the View's Buffer. All
 evaluate with ``console=True`` and ``view`` set, so they appear in the
-Console too, as does everything they print. ``console-complete`` opens a
+Console too, as does everything they print. ``repl-console-complete`` opens a
 Prompt with ``PythonShell.complete``'s matches at the cursor and replaces
 the completed text with the pick.
 
 Agent Tools, each its own Agent Permission (``runtime/agent_permissions.py``):
 
-- ``agent-python-eval`` (``code``; targets): JSON ``{"number", "status",
+- ``agent-repl-eval`` (``code``; targets): JSON ``{"number", "status",
   "output", "result", "error", "cut", "result_cut"}``: ``output`` is the Streams in
   order and the ``text/plain`` of each ``Display``; ``result`` is the
   ``Result``'s ``text/plain`` or null; ``error`` is ``{"ename", "evalue",
@@ -50,7 +50,7 @@ Agent Tools, each its own Agent Permission (``runtime/agent_permissions.py``):
   and ``result_cut`` says how many went. Images that would make the result
   too large for the Agent Tool channel are left out, with a note at the
   end of ``output``.
-- ``agent-python-complete`` (``code``, ``cursor``): ``start``, ``end`` and
+- ``agent-repl-complete`` (``code``, ``cursor``): ``start``, ``end`` and
   ``matches`` as ``[text, kind]`` pairs.
 
 ``repl`` binds no keys outside the Console; it offers leader keys
@@ -69,15 +69,15 @@ CONSOLE = "*python*"
 REPL = BufferType("repl", "IPython", parent=SPECIAL, doc="The Python Console: a transcript and an input region.")
 IPYTHON = KeyState("ipython")
 
-EVAL_EXPRESSION = "eval-expression"
-EVAL_REGION = "eval-region"
-EVAL_BUFFER = "eval-buffer"
-EVAL_LINE = "eval-line"
-OPEN_CONSOLE = "open-python-console"
-CONSOLE_SUBMIT = "console-submit"
-CONSOLE_CANCEL = "console-cancel"  # the running Evaluation, whoever started it
-CONSOLE_HISTORY = "console-history"  # (delta: int) -1 older, +1 newer
-CONSOLE_COMPLETE = "console-complete"
+EVAL_EXPRESSION = "repl-expression-eval"
+EVAL_REGION = "repl-region-eval"
+EVAL_BUFFER = "repl-buffer-eval"
+EVAL_LINE = "repl-line-eval"
+OPEN_CONSOLE = "repl"
+CONSOLE_SUBMIT = "repl-console-submit"
+CONSOLE_CANCEL = "repl-eval-cancel"  # the running Evaluation, whoever started it
+CONSOLE_HISTORY = "repl-console-history-move"  # (delta: int) -1 older, +1 newer
+CONSOLE_COMPLETE = "repl-console-complete"
 
 CONSOLE_KEYS = {  # bound for IPYTHON at REPL; typed text inserts (the Keymap's default)
     "RET": CONSOLE_SUBMIT,
@@ -106,7 +106,7 @@ CONSOLE_KEYS = {  # bound for IPYTHON at REPL; typed text inserts (the Keymap's 
 class ReplConfig:
     """``repl.<field>`` Settings."""
 
-    max_output: int = 20_000  # characters agent-python-eval keeps of output, and of result
+    max_output: int = 20_000  # characters agent-repl-eval keeps of output, and of result
 
 
 __all__ = [

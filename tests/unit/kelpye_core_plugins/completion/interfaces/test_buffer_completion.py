@@ -132,8 +132,8 @@ async def test_not_for_agent_typing() -> None:
         p = provider(api, words("foo"))
         bot = api.child("bot", label="agent:bot")
         with bot.acting():
-            await api.commands.run("insert-text", view=v, text="fo")
-        await api.commands.run("insert-text", view=v, text="o", chosen=True)  # source is the user Plugin's code
+            await api.commands.run("text-insert", view=v, text="fo")
+        await api.commands.run("text-insert", view=v, text="o", chosen=True)  # source is the user Plugin's code
         assert p.asked == []
 
 

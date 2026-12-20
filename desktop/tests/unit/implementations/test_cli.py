@@ -65,7 +65,7 @@ def test_forwards_to_an_open_window_and_waits(tmp_path: Path) -> None:
                 if b is not None and core.visits.waiting(b):  # type: ignore[attr-defined]
                     break
                 await asyncio.sleep(0.02)
-            core.visits.finish(b, False)  # type: ignore[attr-defined]  # as visit-abort does
+            core.visits.finish(b, False)  # type: ignore[attr-defined]  # as visit-cancel does
             assert await asyncio.wait_for(waiting, 5) == 1
 
     asyncio.run(asyncio.wait_for(go(), 15))

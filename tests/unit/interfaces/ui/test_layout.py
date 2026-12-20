@@ -570,10 +570,10 @@ async def test_show_buffer_command_goes_to_the_buffer_by_name():
         layout, v = client(api).layout, view(api)
         b = layout.split(v, focus=False)
         b.show(api.buffers.create("target"))
-        await api.commands.run("show-buffer", name="target")
+        await api.commands.run("buffer-show", name="target")
         assert layout.active.id == b.id
         with pytest.raises(ValueError):
-            await api.commands.run("show-buffer", name="t-missing")
+            await api.commands.run("buffer-show", name="t-missing")
 
 
 @async_test

@@ -1,4 +1,4 @@
-"""The pure helpers behind ``reload-config`` (implementations/core/reload.py)."""
+"""The pure helpers behind ``config-reload`` (implementations/core/reload.py)."""
 
 from __future__ import annotations
 
@@ -140,7 +140,7 @@ def test_report_renders_every_section() -> None:
         "Plugins enabled: p",
         "/c/init.py",
         "ValueError: x",
-        "run reload-config",
+        "run config-reload",
         "may be harmless",
         "module m",
         "/site/lib.py",

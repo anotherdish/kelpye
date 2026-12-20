@@ -72,7 +72,7 @@ TOKEN_ENV = "KELPYE_AGENT_TOKEN"
 MAX_ANCESTORS = 16
 """How many of the peer's ancestor processes ``Peer.ancestors`` holds."""
 MAX_CALLS = 8
-"""Tool calls one session runs at once, long ones such as ``agent-wait-events``
+"""Tool calls one session runs at once, long ones such as ``agent-events-wait``
 included. Later calls wait their turn."""
 MAX_PENDING_CALLS = 64
 """Unfinished calls one session may have, running or waiting. More is a
@@ -183,7 +183,7 @@ def check_schema(schema: JsonObject) -> JsonObject:
       ``const``, with a distinct value per branch.
     - an open object, ``{"type": "object", "additionalProperties": true}``,
       only as a top-level property: named values the tool checks itself,
-      such as ``agent-run-command``'s ``args``.
+      such as ``agent-command-run``'s ``args``.
 
     The subset keeps tool schemas small and easy for an LLM to fill, and
     keeps a JSON Schema library out of the core.
@@ -304,7 +304,7 @@ class AgentChannel(Protocol):
     def updates(self) -> AsyncIterator[AgentUpdate]:
         """``ToolsChanged`` as the tool list changes, then one ``Exit`` when
         the session ends other than by ``close``: the user stopped it
-        (``agent-stop``), its Thread closed, or the core is shutting down. Then the iterator
+        (``session-stop``), its Thread closed, or the core is shutting down. Then the iterator
         ends. A Reload doesn't end a session. Iterate it once.
         """
         ...

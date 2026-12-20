@@ -1,6 +1,6 @@
 """``Host.read`` (hosts/host.py): bounded reads of regular files only.
 
-A FIFO or device must be refused without blocking, so previews, find-file
+A FIFO or device must be refused without blocking, so previews, file-open
 and Buffers.open can't be hung or fed endless data by a special file.
 """
 

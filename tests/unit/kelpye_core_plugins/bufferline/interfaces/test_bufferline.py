@@ -44,8 +44,7 @@ from kelpye_core_plugins.bufferline.interfaces import (
     FILTER,
     GOTO,
     INSERT,
-    MOVE_LEFT,
-    MOVE_RIGHT,
+    MOVE,
     NEXT,
     PICK,
     PICK_LETTERS,
@@ -277,7 +276,7 @@ async def test_the_contract_names_and_the_plugin_name() -> None:
     assert cls.name == PLUGIN
     assert BUFFERLINE.is_a(BUFFERLINE) and BUFFERLINE.owned
     async with core(lambda api: api.enable(cls)) as (api, _):
-        for name in (NEXT, PREVIOUS, GOTO, MOVE_LEFT, MOVE_RIGHT, PICK, CLOSE_OTHERS, CLOSE_LEFT, CLOSE_RIGHT,
+        for name in (NEXT, PREVIOUS, GOTO, MOVE, PICK, CLOSE_OTHERS, CLOSE_LEFT, CLOSE_RIGHT,
                      TOGGLE, CLICK, CLOSE_CLICK):
             assert api.commands.get(name) is not None, name
         tools = {t.name: t for t in api.extension_types(AgentTool)}
@@ -310,7 +309,7 @@ def test_settings_validate() -> None:
 async def test_the_plugin_adds_no_agent_permission_rules() -> None:
     cls = bufferline_plugin()
     async with core(lambda api: api.enable(cls)) as (api, _):  # no starter: no agent.permissions keys
-        for name in (AGENT_LIST, GOTO, MOVE_LEFT, PICK, CLOSE_OTHERS, TOGGLE, CLICK):
+        for name in (AGENT_LIST, GOTO, MOVE, PICK, CLOSE_OTHERS, TOGGLE, CLICK):
             assert api.agent_permissions.decide(name).policy == "prompt", name
 
 
@@ -359,7 +358,7 @@ async def test_close_other_views_leaves_the_bar() -> None:
         assert d is not None
         bar = await drawn(d, api, lambda _: True)
         client(api).layout.split(main(api), Direction.RIGHT)
-        await api.commands.run("close-other-views")
+        await api.commands.run("view-others-close")
         assert [v.id for v in bars(client(api))] == [bar.id]
 
 
@@ -565,14 +564,14 @@ async def test_move_left_and_right_reorder_and_stop_at_the_edges() -> None:
         assert d is not None
         _, b, _ = create(api, "t-a", "t-b", "t-c")
         main(api).show(b)
-        await api.commands.run(MOVE_LEFT)
+        await api.commands.run(MOVE, direction="left")
         await strip(d, api, "t-b", "t-a", "t-c")
-        await api.commands.run(MOVE_LEFT)
+        await api.commands.run(MOVE, direction="left")
         await strip(d, api, "t-b", "t-a", "t-c")
-        await api.commands.run(MOVE_RIGHT)
-        await api.commands.run(MOVE_RIGHT)
+        await api.commands.run(MOVE, direction="right")
+        await api.commands.run(MOVE, direction="right")
         await strip(d, api, "t-a", "t-c", "t-b")
-        await api.commands.run(NEXT)  # the new order is the one next-buffer follows
+        await api.commands.run(NEXT)  # the new order is the one buffer-next follows
         assert main(api).buffer.name == "t-a"
 
 
@@ -842,7 +841,7 @@ async def test_the_starter_binds_its_offered_keys_in_normal_state() -> None:
 async def test_its_offered_rules_let_agents_navigate_but_ask_before_closing() -> None:
     async with core(with_bufferline()) as (api, _):
         decide: Callable[[str], str] = lambda n: api.agent_permissions.decide(n).policy  # noqa: E731
-        for name in (AGENT_LIST, NEXT, PREVIOUS, GOTO, MOVE_LEFT, MOVE_RIGHT, PICK, TOGGLE):
+        for name in (AGENT_LIST, NEXT, PREVIOUS, GOTO, MOVE, PICK, TOGGLE):
             assert decide(name) == "allow", name
         for name in (CLOSE_OTHERS, CLOSE_LEFT, CLOSE_RIGHT, CLOSE_CLICK):
             assert decide(name) == "prompt", name

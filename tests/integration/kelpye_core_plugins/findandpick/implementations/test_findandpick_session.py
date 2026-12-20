@@ -199,7 +199,7 @@ async def test_an_export_is_a_results_run_whose_keys_go_with_its_buffer(tmp_path
     async with picker_core(tmp_path) as (api, d, client, _):
         view = client.view
         assert not isinstance(api.keys.resolve(parse_keys("] q"), view, NORMAL), Bound)
-        why = api.commands.unavailable("findandpick-next-result", view)
+        why = api.commands.unavailable("findandpick-result-next", view)
         assert why is not None and why.rule is UnavailableRule.INACTIVE
         await d.press("SPC f f")
         await settled(client, lambda: len(labels(client)) == 3)
@@ -207,10 +207,10 @@ async def test_an_export_is_a_results_run_whose_keys_go_with_its_buffer(tmp_path
         export = client.view.buffer
         [run] = api.activities.running(RESULTS)
         bound = api.keys.resolve(parse_keys("] q"), view, NORMAL)
-        assert isinstance(bound, Bound) and bound.command == "findandpick-next-result"
+        assert isinstance(bound, Bound) and bound.command == "findandpick-result-next"
         assert bound.scope == RESULTS.scope
         assert api.service(Results, at=view).buffer is export
-        assert api.commands.unavailable("findandpick-next-result", view) is None
+        assert api.commands.unavailable("findandpick-result-next", view) is None
         api.buffers.close(export)
         await until(lambda: not api.activities.running(RESULTS))  # once BufferClosed is delivered
         assert [r.event.run for r in api.events.recent() if isinstance(r.event, ActivityEnded)] == [run.id]
@@ -319,7 +319,7 @@ async def test_picker_keys_are_bound_on_the_prompt_view_only_while_open(tmp_path
         await settled(client, lambda: len(labels(client)) >= 1)
         view = active(client).view
         bound = api.keys.resolve(parse_keys("d d"), view, NORMAL)
-        assert isinstance(bound, Bound) and (bound.command, bound.args) == ("findandpick-action", (("action", "kill"),))
+        assert isinstance(bound, Bound) and (bound.command, bound.args) == ("findandpick--action", (("action", "kill"),))
         assert bound.owner == "findandpick/findandpick-buffers"
         tab = api.keys.resolve(parse_keys("TAB"), view, INSERT)
         assert isinstance(tab, Bound) and tab.args == (("action", "mark"),)
@@ -363,7 +363,7 @@ async def test_configuring_an_open_picker_rebuilds_its_keys(tmp_path: Path) -> N
         assert isinstance(xx, Bound) and xx.args == (("action", "kill"),)
         assert xx.owner == "findandpick/findandpick-buffers"
         dd = api.keys.resolve(parse_keys("d d"), view, NORMAL)
-        assert not (isinstance(dd, Bound) and dd.command == "findandpick-action")
+        assert not (isinstance(dd, Bound) and dd.command == "findandpick--action")
         # The picker keeps working with the rebuilt instance.
         await d.type("doomed")
         await settled(client, lambda: labels(client) == ["doomed"])
@@ -417,7 +417,7 @@ async def test_an_agent_runs_a_picker_with_no_client_attached(tmp_path: Path) ->
             # Without cwd=, the only open Workspace.
             await api.workspaces.open(Location.parse(root.as_uri()))
             grep = await api.commands.run("findandpick", picker="live-grep", query="alpha_", unattended=True)
-            commands = await api.commands.run("findandpick", picker="commands", query="findandpick-act",
+            commands = await api.commands.run("findandpick", picker="commands", query="findandpick-resu",
                                               unattended=True)
             with pytest.raises(ValueError, match="isn't available"):
                 await api.commands.run("findandpick", picker="lines", unattended=True)
@@ -428,7 +428,7 @@ async def test_an_agent_runs_a_picker_with_no_client_attached(tmp_path: Path) ->
         assert not {"lines", "grep-word", "marks"} & names  # these need a View
         assert rows[0]["path"] == str(root / "src/beta.py")
         assert [(r["path"], r["line"]) for r in grep] == [(str(root / "src/beta.py"), 2)]
-        assert commands[0]["label"] == "findandpick-action"
+        assert commands[0]["label"] == "findandpick-resume"
 
 
 @needs_rg

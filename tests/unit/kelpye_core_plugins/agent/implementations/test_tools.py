@@ -10,7 +10,7 @@ import json
 import os
 from typing import Annotated, Any
 
-from kelpye.interfaces.runtime.command import Ask
+from kelpye.interfaces.runtime.command import Ask, command
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import AgentChannel, ImageContent, Peer, TextContent, ToolResult
 from kelpye.interfaces.ui.embed import EmbedKind, Image
@@ -43,6 +43,7 @@ def setup(api: UserApi) -> None:
     register(api, t_add, "t-add")
     register(api, t_login, "t-login")
     register(api, t_quit, "t-quit")
+    register(api, command("t--click", internal=True)(lambda: None))
     api.keymap.bind(KeyBind("C-c a", "t-add"))
 
 
@@ -70,9 +71,9 @@ async def test_every_result_carries_the_newest_feed_cursor() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         api.buffers.create("t-new")
-        newest = payload(await channel.call("agent-read-events", {}))["cursor"]
+        newest = payload(await channel.call("agent-events-read", {}))["cursor"]
         assert newest > 0
-        for tool, args in (("agent-get-state", {}), ("agent-list-commands", {"query": "t-"}), ("agent-read-clipboard", {})):
+        for tool, args in (("agent-state-get", {}), ("agent-commands-list", {"query": "t-"}), ("agent-read-clipboard", {})):
             assert payload(await channel.call(tool, args))["cursor"] >= newest
 
 
@@ -84,7 +85,7 @@ async def test_get_state_describes_clients_views_buffers_targets_and_its_own_pee
         b = api.buffers.create("t-state", text="one\ntwo")
         v = view(api)
         v.show(b)
-        got = payload(await channel.call("agent-get-state", {"view": v.id}))
+        got = payload(await channel.call("agent-state-get", {"view": v.id}))
         assert got["view"] == v.id and got["client"] == got["clients"][0]["id"]
         c = got["clients"][0]
         assert c["active"] is True and c["focus"] == v.id
@@ -105,7 +106,7 @@ async def test_get_screen_renders_the_newest_frame_as_text() -> None:
         v = view(api)
         v.show(api.buffers.create("t-screen", text="hello agent"))
         await until(lambda: d.frame is not None and "hello agent" in "\n".join(d.lines(v.id)))
-        got = payload(await channel.call("agent-get-screen", {}))
+        got = payload(await channel.call("agent-screen-get", {}))
         assert f'[view {v.id}] buffer "t-screen"' in got["screen"] and "hello agent" in got["screen"]
         assert "embeds" not in got
 
@@ -118,7 +119,7 @@ async def test_get_screen_with_embeds_attaches_images_and_text_alternatives() ->
         v = view(api)
         v.set_embed(api.embed(Image(PNG, "image/png", "a dot")))
         await until(lambda: d.frame is not None and any(vf.embeds for vf in d.frame.views))
-        result = await channel.call("agent-get-screen", {"embeds": True})
+        result = await channel.call("agent-screen-get", {"embeds": True})
         [entry] = payload(result)["embeds"]
         assert entry["view"] == v.id and entry["kind"] == "image" and entry["alt"] == "a dot" and entry["image"] == 0
         assert result.content[1] == ImageContent(PNG, "image/png")
@@ -132,11 +133,11 @@ async def test_read_embed_finds_the_view_and_returns_the_image() -> None:
         embed = api.embed(Image(PNG, "image/png", "a dot"))
         view(api).set_embed(embed)
         await until(lambda: d.frame is not None and any(vf.embeds for vf in d.frame.views))
-        result = await channel.call("agent-read-embed", {"embed": embed.id})
+        result = await channel.call("agent-embed-read", {"embed": embed.id})
         got = payload(result)
         assert (got["kind"], got["owner"], got["alt"], got["view"]) == ("image", "user", "a dot", view(api).id)
         assert result.content[1] == ImageContent(PNG, "image/png")
-        assert "isn't placed" in error(await channel.call("agent-read-embed", {"embed": "nope"}))
+        assert "isn't placed" in error(await channel.call("agent-embed-read", {"embed": "nope"}))
 
 
 @async_test
@@ -144,26 +145,26 @@ async def test_read_buffer_reads_a_one_based_inclusive_range() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         b = api.buffers.create("t-read", text="a\nb‮\nc\nd")
-        got = payload(await channel.call("agent-read-buffer", {"buffer": b.id, "start_line": 2, "end_line": 3}))
+        got = payload(await channel.call("agent-buffer-read", {"buffer": b.id, "start_line": 2, "end_line": 3}))
         assert (got["text"], got["start"], got["end"], got["total"], got["truncated"]) == ("b‮\nc", 2, 3, 4, False)
-        assert payload(await channel.call("agent-read-buffer", {"buffer": "t-read", "end_line": 99}))["end"] == 4
-        assert "past the last line" in error(await channel.call("agent-read-buffer", {"buffer": b.id, "start_line": 5}))
-        assert "no Buffer" in error(await channel.call("agent-read-buffer", {"buffer": "t-none"}))
+        assert payload(await channel.call("agent-buffer-read", {"buffer": "t-read", "end_line": 99}))["end"] == 4
+        assert "past the last line" in error(await channel.call("agent-buffer-read", {"buffer": b.id, "start_line": 5}))
+        assert "no Buffer" in error(await channel.call("agent-buffer-read", {"buffer": "t-none"}))
 
 
 @async_test
 async def test_list_and_describe_commands() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        listed = payload(await channel.call("agent-list-commands", {"query": "ADD TWO"}))["commands"]
+        listed = payload(await channel.call("agent-commands-list", {"query": "ADD TWO"}))["commands"]
         assert listed == [{"name": "t-add", "doc": "Add two numbers.", "keys": ["C-c a"], "policy": "allow"}]
-        got = payload(await channel.call("agent-describe-command", {"command": "t-add"}))
+        got = payload(await channel.call("agent-command-describe", {"command": "t-add"}))
         spec = api.commands.get("t-add")
         assert spec is not None
         assert got["input_schema"] == command_schema(spec) and got["doc"].endswith("Second paragraph.")
         assert got["keys"] == ["C-c a"] and got["provenance"]["source"] == "user"
         assert got["permission"] == {"policy": "allow", "key": "t-*", "file": "init.py"}
-        assert "no command" in error(await channel.call("agent-describe-command", {"command": "t-none"}))
+        assert "no command" in error(await channel.call("agent-command-describe", {"command": "t-none"}))
 
 
 @async_test
@@ -171,19 +172,19 @@ async def test_run_command_refuses_arguments_outside_the_command_schema() -> Non
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         for args in ({"a": "1"}, {"a": 1, "c": 2}, {"b": 2}):
-            error(await channel.call("agent-run-command", {"command": "t-add", "args": args}))
+            error(await channel.call("agent-command-run", {"command": "t-add", "args": args}))
         assert "password" in error(await channel.call(
-            "agent-run-command", {"command": "t-login", "args": {"user": "u", "password": "p"}}))
-        assert "no command" in error(await channel.call("agent-run-command", {"command": "t-none"}))
+            "agent-command-run", {"command": "t-login", "args": {"user": "u", "password": "p"}}))
+        assert "no command" in error(await channel.call("agent-command-run", {"command": "t-none"}))
 
 
 @async_test
 async def test_run_command_reports_a_cancelled_run_and_logs_it_in_the_feed() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("agent-run-command", {"command": "t-quit"}))
+        got = payload(await channel.call("agent-command-run", {"command": "t-quit"}))
         assert got["outcome"] == "cancelled"
-        events = payload(await channel.call("agent-read-events", {}))["events"]
+        events = payload(await channel.call("agent-events-read", {}))["events"]
         invoked = [e for e in events if e["type"] == "CommandInvoked" and "t-quit" in e["summary"]]
         assert invoked and invoked[0]["source"].startswith("core:agent-")
 
@@ -192,11 +193,11 @@ async def test_run_command_reports_a_cancelled_run_and_logs_it_in_the_feed() -> 
 async def test_wait_events_returns_at_the_timeout_or_the_first_new_record() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        cursor = payload(await channel.call("agent-read-events", {}))["cursor"]
-        got = payload(await channel.call("agent-wait-events", {"since": cursor, "timeout": 0.05}))
+        cursor = payload(await channel.call("agent-events-read", {}))["cursor"]
+        got = payload(await channel.call("agent-events-wait", {"since": cursor, "timeout": 0.05}))
         assert got["events"] == [] and got["cursor"] == cursor
         asyncio.get_running_loop().call_later(0.05, lambda: api.buffers.create("t-wake"))
-        got = payload(await channel.call("agent-wait-events", {"since": cursor, "timeout": 5}))
+        got = payload(await channel.call("agent-events-wait", {"since": cursor, "timeout": 5}))
         assert any(e["type"] == "BufferCreated" for e in got["events"])
 
 
@@ -204,4 +205,15 @@ async def test_wait_events_returns_at_the_timeout_or_the_first_new_record() -> N
 async def test_send_keys_refuses_bad_notation() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        error(await channel.call("agent-send-keys", {"keys": "<F5>"}))
+        error(await channel.call("agent-keys-send", {"keys": "<F5>"}))
+
+
+@async_test
+async def test_internal_commands_are_listed_only_when_asked_for() -> None:
+    async with core(setup) as (api, d):
+        channel = await attached(api, d)
+        names = [c["name"] for c in payload(await channel.call("agent-commands-list", {"query": "t-"}))["commands"]]
+        assert "t-add" in names and "t--click" not in names
+        listed = payload(await channel.call("agent-commands-list", {"query": "t--", "internal": True}))["commands"]
+        assert [(c["name"], c["internal"]) for c in listed] == [("t--click", True)]
+        assert payload(await channel.call("agent-command-describe", {"command": "t--click"}))["internal"] is True

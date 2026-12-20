@@ -40,16 +40,16 @@ NEW = "assistant-new"  # (agent?) a new Thread in the View's Workspace, shown be
 ASK = "assistant-ask"  # (question) the current Thread, with the LLM Context of the asking View
 EXPLAIN = "assistant-explain-at-point"  # ask the current Thread about the selection or word at point; annotate it
 SUBMIT = "assistant-submit"  # the input region of an assistant Buffer
-RETURN = "assistant-return"  # RET: submit in the input; on an entry, open or fold it
-OPEN = "assistant-open"  # (thread?) show the current Thread's Buffer
-OPEN_ENTRY = "assistant-open-entry"  # the location or fold at point
-TOGGLE_ENTRY = "assistant-toggle-entry"  # fold or unfold the entry at point
+RETURN = "assistant--return"  # RET: submit in the input; on an entry, open or fold it
+OPEN = "assistant"  # (thread?) show the current Thread's Buffer
+OPEN_ENTRY = "assistant-entry-open"  # the location or fold at point
+TOGGLE_ENTRY = "assistant-entry-toggle"  # fold or unfold the entry at point
 CANCEL = "assistant-cancel"  # (thread?) the running turn
-CLOSE = "assistant-close"  # (thread?) end its Agent Session; the Buffer stays
+CLOSE = "assistant-stop"  # (thread?) end its Agent Session; the Buffer stays
 RESUME = "assistant-resume"  # (thread?) open an ended Thread again
 DELETE = "assistant-delete"  # (thread?) after asking: forget it and its record
-SET_OPTION = "assistant-set-option"  # (option?, value?) e.g. the agent's mode
-THREADS = "assistant-threads"  # the Threads picker (and its command)
+SET_OPTION = "assistant-option-set"  # (option?, value?) e.g. the agent's mode
+THREADS = "assistant-threads-pick"  # the Threads picker (and its command)
 
 
 class AssistantThreads(ABC):

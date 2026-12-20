@@ -326,7 +326,7 @@ class KeyBind:
     ``keys`` is ``parse_keys`` notation, a ``KeyChord`` or a
     ``KeySequence``, and is stored as a ``KeySequence``. ``command`` is a command name, resolved when the key is pressed,
     or a function marked with ``@command``, stored as its name. What the
-    binding shows in which-key and describe-key comes from the command (its
+    binding shows in which-key and key-describe comes from the command (its
     label and docstring), never from the binding.
 
     ``args`` are passed to the command as explicit arguments (see
@@ -648,7 +648,7 @@ class KeyResolver(Protocol):
         ...
 
     def where_is(self, command: str, at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
-        """Sequences that resolve to ``command`` here (for describe-command)."""
+        """Sequences that resolve to ``command`` here (for command-describe)."""
         ...
 
     def keymaps(self, scope: ScopeRef | BufferType) -> Sequence[KeymapInfo]:
@@ -667,7 +667,7 @@ class KeyResolver(Protocol):
         out, in the order ``resolve`` checks them: the stack, top first.
         The first Bound runs unless ``resolve`` decides earlier, as a
         prefix, by a default or by a Hidden; the rest are shadowed, and
-        everything after a Hidden is hidden. For describe-key and which-key
+        everything after a Hidden is hidden. For key-describe and which-key
         to show what a binding hides. Empty when nothing binds or hides
         ``seq``.
         """
@@ -713,7 +713,7 @@ class TransientInfo:
 @dataclass(frozen=True, slots=True)
 class KeyDescription:
     """What the keyboard would do now: the data behind which-key displays,
-    describe-key and agents asking what keys do here.
+    key-describe and agents asking what keys do here.
 
     ``choices`` are the chords after the described prefix, with Transient
     Keymaps merged in ahead of the Scope chain when the prefix is empty.

@@ -1,4 +1,4 @@
-"""``show-llm-context`` and ``describe-llm-context-sources``: what was sent
+"""``llmcontext-show`` and ``llmcontext-sources-show``: what was sent
 and why, and which sources answer here."""
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """Contract tests for asking before a Buffer closes (text/buffer.py):
 ``Buffers.guard_close``, ``Buffers.close_reasons`` and
-``CLOSE_CHECK_SECONDS``, and the editing Plugin's ``kill-buffer`` asking
+``CLOSE_CHECK_SECONDS``, and the editing Plugin's ``buffer-kill`` asking
 with those reasons.
 
 A guard belongs to whoever owns the Buffer, so tests create and guard
@@ -245,7 +245,7 @@ async def test_a_guard_slower_than_close_check_seconds_gives_a_reason_instead_of
         assert len(got) == 1 and got[0], got
 
 
-# --- kill-buffer --------------------------------------------------------------------------------
+# --- buffer-kill --------------------------------------------------------------------------------
 
 
 def prompt_text(api: UserApi) -> str:
@@ -265,7 +265,7 @@ def answer(api: UserApi, label: str) -> None:
 
 
 def with_editing(api: UserApi) -> None:
-    starter.activate(api)  # the editing Plugin's kill-buffer
+    starter.activate(api)  # the editing Plugin's buffer-kill
 
 
 @pytest.mark.parametrize(("label", "closed"), [("no", False), ("yes", True)])
@@ -276,7 +276,7 @@ async def test_kill_buffer_asks_with_the_close_reasons(label: str, closed: bool)
         guard(owner, api, b, reason("t-job is running"))
         v = client(api).view
         v.show(b)
-        task = asyncio.create_task(api.commands.run("kill-buffer", view=v))
+        task = asyncio.create_task(api.commands.run("buffer-kill", view=v))
         await prompted(api)
         assert "t-job is running" in prompt_text(api)
         answer(api, label)
@@ -296,7 +296,7 @@ async def test_kill_buffer_with_force_doesnt_ask() -> None:
         guard(owner, api, b, reason("t-job is running"))
         v = client(api).view
         v.show(b)
-        await asyncio.wait_for(api.commands.run("kill-buffer", view=v, force=True), 5)
+        await asyncio.wait_for(api.commands.run("buffer-kill", view=v, force=True), 5)
         assert api.buffers.get(b.id) is None
 
 
@@ -307,5 +307,5 @@ async def test_kill_buffer_doesnt_ask_without_reasons() -> None:
         guard(owner, api, b, reason(None))
         v = client(api).view
         v.show(b)
-        await asyncio.wait_for(api.commands.run("kill-buffer", view=v), 5)
+        await asyncio.wait_for(api.commands.run("buffer-kill", view=v), 5)
         assert api.buffers.get(b.id) is None

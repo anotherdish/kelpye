@@ -50,7 +50,7 @@ class LLMContextBuilder(ABC):
 
 @dataclass(frozen=True, kw_only=True)
 class LLMContextBuilt(Event):
-    """Counts only; ``show-llm-context`` shows the rest. Its cause is the
+    """Counts only; ``llmcontext-show`` shows the rest. Its cause is the
     Command run or tool call that asked."""
 
     context: LLMContextId

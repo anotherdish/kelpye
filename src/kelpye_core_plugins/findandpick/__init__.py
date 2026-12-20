@@ -70,21 +70,21 @@ class FindAndPickPlugin(Plugin):
         RESULTS: (
             KeyPrefix("]", "next"),
             KeyPrefix("[", "previous"),
-            KeyBind("] q", "findandpick-next-result"),
-            KeyBind("[ q", "findandpick-previous-result"),
+            KeyBind("] q", "findandpick-result-next"),
+            KeyBind("[ q", "findandpick-result-previous"),
         ),
     })
     # files, live-grep and grep-word read files under the project root, and registers can show
     # your clipboard, so they are left to prompt; findandpick picker=<name> runs the picker's own
     # command, so the same policy applies.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys((
-        "findandpick", "findandpick-action",
+        "findandpick", "findandpick--action",
         "findandpick-agent-permissions",         # only your typing picks in it
         "findandpick-buffers",
         "findandpick-commands",                  # the Command picked is checked itself
         "findandpick-keymaps",                   # the Command picked is checked itself
-        "findandpick-lines", "findandpick-marks", "findandpick-next-result", "findandpick-previous-result",
-        "findandpick-results", "findandpick-resume", "findandpick-settings",
+        "findandpick-lines", "findandpick-marks", "findandpick-result-next", "findandpick-result-previous",
+        "findandpick-result-goto", "findandpick-resume", "findandpick-settings",
     ), "allow"))
 
     def activate(self, api: PluginApi) -> None:

@@ -1,6 +1,6 @@
 """The ``prettyview`` Plugin (``prettyview/interfaces``): named presets of
 View chrome, chosen with ``prettyview.preset`` or, for the session,
-``prettyview-preset``.
+``prettyview-preset-set``.
 """
 
 from __future__ import annotations

@@ -358,7 +358,7 @@ async def still_waiting(task: asyncio.Task[Any]) -> None:
 
 
 async def show_log(api: PluginApi, d: Driver, label: str) -> str:
-    """Run ``show-agent-log`` as the user and return the Agent Log's text."""
+    """Run ``session-log-show`` as the user and return the Agent Log's text."""
     task = asyncio.create_task(api.commands.run(LOG_COMMAND))
     await until(lambda: task.done() or client(api).prompt.active is not None)
     if not task.done():
@@ -783,7 +783,7 @@ async def test_a_policy_change_sends_tools_changed_without_the_denied_tool(no_pl
         waiting = asyncio.create_task(without_count())
         await asyncio.sleep(0)
         rules["agent-t-count"] = "deny"
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         changed = await asyncio.wait_for(waiting, 5)
         assert ECHO in {t.name for t in changed.tools}
 
@@ -961,7 +961,7 @@ async def test_a_reload_replacing_the_provider_while_asking_is_a_denial(no_plugi
         call = calling(channel, "agent-t-count", {"text": "a"})
         await ask(api)
         SWAP[:] = [CountTwo]
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         if client(api).prompt.active is not None:  # the ask may be withdrawn instead
             await answer(d, "once")
         assert (await finished(call)).is_error

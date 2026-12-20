@@ -109,7 +109,8 @@ class CommandRegistry:
         sig, params = _params(fn)
         consequence = mark.consequence if mark.consequence is not None else consequence_line(mark.doc)
         spec = CommandSpec(mark.name, mark.doc, fn, Provenance(owner.name, GLOBAL), params, mark.label,
-                           consequence=consequence, applies_to=mark.applies_to, jump=mark.jump, during=mark.during)
+                           consequence=consequence, applies_to=mark.applies_to, jump=mark.jump, during=mark.during,
+                           internal=mark.internal)
         entry = _Entry(spec, owner, sig)
         stack = self._stacks.setdefault(mark.name, [])
         stack.append(entry)

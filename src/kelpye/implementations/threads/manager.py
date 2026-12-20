@@ -8,7 +8,7 @@ agent processes and their kept record.
   prompt starts a process again, with a new launch token
   (``AgentManager.set_process``), and reopens the session without replay.
 - A Thread's Agent Session ends with the Thread (``close``), with
-  ``agent-stop`` (seen as ``AgentDetached``), or at exit.
+  ``session-stop`` (seen as ``AgentDetached``), or at exit.
 - Turns run in core tasks, so a Reload never interrupts one.
 - The record (``store.py``) is written when a turn ends, and otherwise at
   most every ``FLUSH_SECONDS``, so streamed chunks coalesce.
@@ -96,7 +96,7 @@ TRACEPARENT_META = "traceparent"
 """W3C Trace Context, sent while profiling so an agent's own traces can join kelpye's."""
 _BUSY = frozenset({ThreadState.STARTING, ThreadState.RUNNING, ThreadState.NEEDS_YOU})
 _ACP = {p.name: p for p in ACP_PERMISSIONS}
-_DETACHED = {DetachReason.STOPPED: "Its Agent Session was stopped (agent-stop)."}
+_DETACHED = {DetachReason.STOPPED: "Its Agent Session was stopped (session-stop)."}
 
 type Launch = Callable[[Host, Sequence[str], Mapping[str, str], PurePosixPath, str], Awaitable[BackendConnection]]
 

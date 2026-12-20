@@ -10,7 +10,7 @@ Its Config Settings are named after it (``findandpick-buffers.keys``) and
 set by class with ``UserApi.configure``. ``keys`` lists the keys the Picker
 adds while it is open, ``{state: {key: action}}``: findandpick attaches the
 Picker to the prompt View for as long as it is open, and ``Picker.attach``
-binds each key to ``findandpick-action action=<action>``, so describe-key
+binds each key to ``findandpick--action action=<action>``, so key-describe
 and which-key show where every key came from. The keys every Picker shares
 (mark, export, split, preview scroll ...) are the Setting
 ``findandpick.keys``; a Picker's own keys are bound after them and win.
@@ -53,11 +53,11 @@ if TYPE_CHECKING:
     from kelpye.interfaces.text.buffer import Buffer
     from kelpye.interfaces.ui.view import View
 
-ACTION_COMMAND = "findandpick-action"
+ACTION_COMMAND = "findandpick--action"
 """The command every Picker key runs, with ``action=<name>``."""
 
 NAVIGATION = frozenset({"next", "previous", "mark", "preview-up", "preview-down"})
-"""Actions ``findandpick-action`` handles itself while the picker stays
+"""Actions ``findandpick--action`` handles itself while the picker stays
 open. Every other action ends the pick and goes to ``Picker.act`` (or to
 findandpick for ``export`` and ``refine``)."""
 
@@ -230,9 +230,11 @@ class FindContext:
 class Picker[T](Extension):
     """A source of Entries and the actions on them (see the module docstring).
 
-    ``name`` is the Extension name, conventionally ``findandpick-<what>``;
-    the part after ``findandpick-`` also names it in ``findandpick
-    picker=<what>``. ``description`` is listed when choosing a picker.
+    ``name`` is the Extension name and its command's: ``findandpick-<what>``
+    for findandpick's own, ``<plugin>-<what>-pick`` for another Plugin's
+    (``lang-references-pick``). ``short`` names it in ``findandpick
+    picker=<short>`` and in prompts: ``[a-z0-9][a-z0-9-]*``, not ``resume``,
+    unique among registered Pickers. ``description`` is listed when choosing a picker.
     ``live`` Pickers search again for each query (``find`` gets the query
     and its Entries keep their order); the others find once and the prompt
     ranks their Entries as the user types. ``answerer`` is who may answer
@@ -244,12 +246,19 @@ class Picker[T](Extension):
     """
 
     name: ClassVar[str]
+    short: ClassVar[str]
     description: ClassVar[str] = ""
     live: ClassVar[bool] = False
     answerer: ClassVar[Answerer] = ANYONE
     Config: ClassVar[type[PickerConfig]] = PickerConfig
     read_at: ClassVar[ReadAt] = "global"
     config: PickerConfig
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        short = cls.__dict__.get("short")
+        if short is not None and (not isinstance(short, str) or not _ACTION.fullmatch(short) or short == "resume"):
+            raise ValueError(f"{cls.__name__}.short is [a-z0-9][a-z0-9-]* and not 'resume', not {short!r:.40}")
 
     def available(self, ctx: FindContext) -> bool:
         """Whether this Picker can run here; unavailable ones aren't listed."""
@@ -309,8 +318,8 @@ class Pickers(ABC):
     """The Service (at GLOBAL) through which a Plugin's own command opens
     its Picker, as ``findandpick picker=<name>`` would: interactive with a
     Client, ranked Entries (``entry_row``) unattended or without one. So a
-    Plugin names its Picker's command after it (``findandpick-<what>``) and
-    ``findandpick picker=<what>`` dispatches to that command.
+    Plugin names its Picker's command after it (``Picker.name``) and
+    ``findandpick picker=<short>`` dispatches to that command.
     """
 
     @abstractmethod
@@ -325,7 +334,7 @@ RESULTS = Activity("results", "results", "Stepping through exported picker resul
 
 
 class ResultMove(StrEnum):
-    """How ``findandpick-results`` moves through an export."""
+    """How ``findandpick-result-goto`` moves through an export."""
 
     GOTO = "goto"
     """To the entry at the cursor of the export's own Buffer."""
@@ -364,11 +373,6 @@ def go_to(view: View, line: int | None, col: int | None) -> None:
     view.reveal(pos)
 
 
-def short_name(picker: type[Picker[Any]]) -> str:
-    """``files`` for ``findandpick-files``: how ``findandpick picker=`` names it."""
-    return picker.name.removeprefix("findandpick-")
-
-
 def entry_row(entry: Entry[Any], positions: Sequence[int] | None = None) -> dict[str, Any]:
     """An Entry as unattended ``findandpick`` returns it: 1-based ``line`` and
     ``col`` as in ``path:line:col``, None when unknown; ``positions`` (default
@@ -404,6 +408,5 @@ __all__ = [
     "entry_row",
     "go_to",
     "keys_field",
-    "short_name",
 ]
 

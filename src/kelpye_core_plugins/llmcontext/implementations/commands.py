@@ -1,4 +1,4 @@
-"""``show-llm-context`` and ``describe-llm-context-sources``: read-only
+"""``llmcontext-show`` and ``llmcontext-sources-show``: read-only
 Buffers saying what was sent and why, and which sources answer here."""
 
 from __future__ import annotations

@@ -23,7 +23,7 @@ drawn. The whole toast is drawn in ``notify-{level}`` over ``notify``;
 the body's own faces apply on top.
 
 Mouse. A click on a toast runs ``CLICK``, which opens it
-(``open-notification``): its full body in a read-only Buffer, and
+(``notification-open``): its full body in a read-only Buffer, and
 acknowledged as ``USER``.
 """
 
@@ -44,7 +44,7 @@ PLUGIN = "notify"
 TOASTS = BufferType("notify-toasts", "Toasts", parent=SPECIAL,
                     doc="A Client's stack of live notifications; drawn by the notify Plugin.")
 
-CLICK = "notify-click"  # applies_to TOASTS: open the toast under the pointer
+CLICK = "notify--click"  # applies_to TOASTS: open the toast under the pointer
 
 LEADER_KEYBINDS: tuple[KeyEntry, ...] = (
     KeyPrefix("n", "notifications"),

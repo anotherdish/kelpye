@@ -67,7 +67,7 @@ def enable(api: UserApi) -> None:
 
 
 def test_names() -> None:
-    assert (DESCRIBE, AGENT_DESCRIBE) == ("syntax-describe-at-point", "agent-syntax-at-point")
+    assert (DESCRIBE, AGENT_DESCRIBE) == ("syntax-at-point-describe", "agent-syntax-at-point-describe")
 
 
 def test_settings() -> None:

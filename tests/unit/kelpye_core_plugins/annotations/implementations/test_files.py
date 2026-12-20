@@ -1,4 +1,4 @@
-"""Saving and replaying Walkthrough files (``walkthrough-save``/``-load``)."""
+"""Saving and replaying Walkthrough files (``annotations-walkthrough-save``/``-load``)."""
 
 from __future__ import annotations
 

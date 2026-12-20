@@ -60,7 +60,7 @@ _ACP_NAMES = frozenset(p.name for p in ACP_PERMISSIONS)
 
 approval: ContextVar[str | None] = ContextVar("kelpye.agent_permission_approval", default=None)
 """How the Permission of the Command run in progress let its agent-marked source
-through (``reload-config``'s ``approved_by``); None for an unchecked run."""
+through (``config-reload``'s ``approved_by``); None for an unchecked run."""
 
 
 def check_rules(value: Any) -> Mapping[str, Policy]:
@@ -125,11 +125,11 @@ class Use:
     provider: object
     current: Callable[[], object | None]
     args: Mapping[str, Any]
-    detail: str = ""  # more lines for the ask, e.g. reload-config's changed files
+    detail: str = ""  # more lines for the ask, e.g. config-reload's changed files
 
 
 class ReloadDenied(PermissionDenied, ConfigurationRefused):
-    """An Agent Session's ``reload-config`` refused: a configuration load
+    """An Agent Session's ``config-reload`` refused: a configuration load
     refused to it, so also ``ConfigurationRefused`` (runtime/agent.py)."""
 
 

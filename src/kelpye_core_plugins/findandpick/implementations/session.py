@@ -44,7 +44,6 @@ from kelpye_core_plugins.findandpick.interfaces import (
     Results,
     bind_keys,
     entry_row,
-    short_name,
 )
 from kelpye.interfaces.runtime.command import CommandContext, PendingArg, command
 from kelpye.interfaces.runtime.events import EventRecord, KeyStateChanged, PromptChanged
@@ -74,7 +73,7 @@ def span_name(what: str, cls: type[AnyPicker]) -> str:
     """E.g. ``findandpick.find.files``. The picker is in the name because span
     attributes are numbers; a find span records the search backend it used
     (``rg``, ``git``, ``walk``, ``regex``) as a boolean attribute."""
-    return f"findandpick.{what}.{short_name(cls)}"[:64].rstrip(".-")
+    return f"findandpick.{what}.{cls.short}"[:64].rstrip(".-")
 
 
 def candidate(entry: AnyEntry) -> Candidate[AnyEntry]:
@@ -143,7 +142,7 @@ class Session:
         return live if live is not None else self.fap.build(self.cls)
 
     def label(self) -> str:
-        return f"{short_name(self.cls)}{' (refine)' if self.state.refine is not None else ''}: "
+        return f"{self.cls.short}{' (refine)' if self.state.refine is not None else ''}: "
 
     def actions(self) -> frozenset[str]:
         tables = (self.api.settings.get(S.KEYS), self.picker.config.keys)
@@ -226,7 +225,7 @@ class Session:
                     if n >= cap:
                         break
             except Exception as e:  # noqa: BLE001 - a finder's failure is reported, its results kept
-                self.fap.report(self.ctx, f"{short_name(self.cls)}: {e}")
+                self.fap.report(self.ctx, f"{self.cls.short}: {e}")
             finally:
                 span.set("results", n)
                 close = getattr(found, "aclose", None)
@@ -347,9 +346,9 @@ class FindAndPick:
 
     def find_picker(self, name: str) -> type[AnyPicker]:
         for cls in self.pickers():
-            if name in (cls.name, short_name(cls)):
+            if name in (cls.name, cls.short):
                 return cls
-        known = ", ".join(short_name(c) for c in self.pickers())
+        known = ", ".join(c.short for c in self.pickers())
         raise ValueError(f"no picker {name!r}; pickers: {known}")
 
     def build(self, cls: type[AnyPicker]) -> AnyPicker:
@@ -417,7 +416,7 @@ class FindAndPick:
             raise ValueError("no Client for this View")
         fctx = await self.context(ctx, state.cwd)
         if not self.build(state.picker).available(fctx):
-            raise ValueError(f"{short_name(state.picker)} isn't available here")
+            raise ValueError(f"{state.picker.short} isn't available here")
         child = self.api.child(f"pick-{next(self._seq)}")
         try:
             session = Session(self, ctx, fctx, state, child, resumed=resumed)
@@ -440,7 +439,7 @@ class FindAndPick:
                     continue
                 if action == "export":
                     entries = list(pick.values) if session.export_marked else session.results(pick.query)
-                    self.exports.create(ctx, short_name(state.picker), pick.query, entries, fctx.root)
+                    self.exports.create(ctx, state.picker.short, pick.query, entries, fctx.root)
                     return
                 if not pick.values:
                     session.again()
@@ -466,7 +465,7 @@ class FindAndPick:
         fctx = await self.context(ctx, cwd)
         picker = self.build(cls)
         if not picker.available(fctx):
-            raise ValueError(f"{short_name(cls)} isn't available here")
+            raise ValueError(f"{cls.short} isn't available here")
         limit = min(max(limit, 1), fctx.options.max_results)
         entries: list[AnyEntry] = []
         with self.api.span(span_name("find", cls), live=cls.live, unattended=True) as span:
@@ -479,7 +478,7 @@ class FindAndPick:
             except Exception as e:
                 if not entries:
                     raise
-                self.report(None, f"{short_name(cls)}: {e}")
+                self.report(None, f"{cls.short}: {e}")
             finally:
                 span.set("results", len(entries))
                 close = getattr(found, "aclose", None)
@@ -512,7 +511,7 @@ class FindAndPick:
 
         if ctx.unattended or not ctx.has_client:
             if not picker:
-                return [{"name": short_name(c), "description": c.description}
+                return [{"name": c.short, "description": c.description}
                         for c in await self.available(ctx, cwd or None)]
             if picker == "resume":
                 raise ValueError("resume reopens a picker for a person; name the picker")
@@ -527,7 +526,7 @@ class FindAndPick:
             await self.interactive(ctx, replace(saved), resumed=True)
             return None
         if not picker:
-            choices = [Candidate(short_name(c), c, c.description) for c in await self.available(ctx, cwd or None)]
+            choices = [Candidate(c.short, c, c.description) for c in await self.available(ctx, cwd or None)]
             cls = await ctx.prompt.choose("Picker: ", choices, answerer=api.agent_permissions.answerer())
             if not isinstance(cls, type):
                 return None
@@ -561,8 +560,8 @@ class FindAndPick:
             return await self.run(ctx, picker, query, cwd, limit, dispatch=True)
 
         def picker_command(cls: type[AnyPicker]) -> Any:
-            @command(cls.name, doc=f"{cls.description}\n\nThe {short_name(cls)} picker: see ``findandpick``.",
-                     label=f"find {short_name(cls)}"[:MAX_LABEL])
+            @command(cls.name, doc=f"{cls.description}\n\nThe {cls.short} picker: see ``findandpick``.",
+                     label=f"find {cls.short}"[:MAX_LABEL])
             async def run(ctx: CommandContext, query: str = "", cwd: str = "", limit: int = DEFAULT_LIMIT) -> Any:
                 return await self.run(ctx, cls.name, query, cwd, limit)
 
@@ -573,16 +572,16 @@ class FindAndPick:
             """Reopen this Client's last picker as it was."""
             await self.run(ctx, "resume", "", "", DEFAULT_LIMIT)
 
-        @command("findandpick-next-result", label="next result", during=RESULTS)
+        @command("findandpick-result-next", label="next result", during=RESULTS)
         async def findandpick_next_result(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
             """Jump to the next exported result."""
             await findandpick_results(ctx, ResultMove.NEXT, count)
 
-        @command("findandpick-previous-result", label="previous result", during=RESULTS)
+        @command("findandpick-result-previous", label="previous result", during=RESULTS)
         async def findandpick_previous_result(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
             """Jump to the previous exported result."""
             await findandpick_results(ctx, ResultMove.PREVIOUS, count)
-        @command("findandpick-action", label="picker action")
+        @command("findandpick--action", label="picker action", internal=True)
         def findandpick_action(ctx: CommandContext, action: str) -> None:
             """Do ``action`` in the open picker: next, previous, mark, preview-up and
             preview-down keep it open; export, refine, default, split, vsplit and the

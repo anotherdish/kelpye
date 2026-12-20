@@ -332,14 +332,14 @@ def log_buffer(api: PluginApi, label: str) -> Buffer | None:
 
 
 async def show_log(api: PluginApi, d: Driver, label: str) -> Buffer:
-    """Run ``show-agent-log`` as the user, choosing the first session if asked."""
+    """Run ``session-log-show`` as the user, choosing the first session if asked."""
     task = asyncio.create_task(api.commands.run(LOG_COMMAND))
     await until(lambda: task.done() or client(api).prompt.active is not None)
     if not task.done():
         await d.press("RET")
     await asyncio.wait_for(task, 5)
     buffer = log_buffer(api, label)
-    assert buffer is not None, "show-agent-log didn't show the Agent Log"
+    assert buffer is not None, "session-log-show didn't show the Agent Log"
     return buffer
 
 
@@ -463,7 +463,7 @@ async def test_the_indicator_goes_away_with_the_session() -> None:
 
 
 AGENT_FACTS: list[Event] = [
-    AgentToolCalled(scope=GLOBAL_PATH, session="core:agent-1", tool="agent-get-state"),
+    AgentToolCalled(scope=GLOBAL_PATH, session="core:agent-1", tool="agent-state-get"),
     AgentAttached(scope=GLOBAL_PATH, session="core:agent-1", label="agent:x#1"),
     AgentDetached(scope=GLOBAL_PATH, session="core:agent-1", reason=DetachReason.STOPPED),
 ]

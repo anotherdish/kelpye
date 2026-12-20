@@ -134,7 +134,7 @@ async def test_undo_takes_back_the_whole_insert() -> None:
 async def test_evil_leaves_a_view_in_another_key_state_alone() -> None:
     other = KeyState("other")
     async with evil("x") as (api, d, v):
-        api.state_keymap(other).set_default("insert-text")
+        api.state_keymap(other).set_default("text-insert")
         v.set_key_state(other)
         await d.type("ij")
         await d.press("<f20>")
@@ -368,7 +368,7 @@ async def test_agent_drives_evil_with_commands() -> None:
     async with evil("one two three") as (api, d, v):
         agent = api.child("agent", label="bot")
         with agent.acting():
-            await api.commands.run("evil-operator", view=v, operator="delete", motion="word", count=2,
+            await api.commands.run("evil-operator-apply", view=v, operator="delete", motion="word", count=2,
                                    unattended=True)
         assert body(v) == "three"
         assert v.buffer.undo()
@@ -434,7 +434,7 @@ async def test_which_key_lists_leader_keys_after_a_pause() -> None:
         floats = client.layout.floats()
         assert floats, "which-key didn't show"
         listing = str(floats[0].buffer.text)
-        assert "+file" in listing and "run command" in listing  # execute-command's label
+        assert "+file" in listing and "run command" in listing  # command-execute's label
         await d.press("ESC")
 
 
@@ -466,7 +466,7 @@ async def test_clicking_the_which_key_float_keeps_focus() -> None:
 async def test_clicking_the_completion_float_keeps_the_prompt() -> None:
     async with evil("") as (api, d, v):
         await d.press("M-x")
-        await d.type("describe-k")
+        await d.type("key-desc")
         client = api.active_client()
         assert client is not None
         [float_] = [f for f in client.layout.floats() if f.buffer.name == "*completions*"]
@@ -480,15 +480,15 @@ async def test_clicking_the_completion_float_keeps_the_prompt() -> None:
 async def test_completion_shows_candidates_in_a_float() -> None:
     async with evil("") as (api, d, v):
         await d.press("M-x")
-        await d.type("describe-k")
+        await d.type("key-desc")
         client = api.active_client()
         assert client is not None
         floats = [f for f in client.layout.floats() if f.buffer.name == "*completions*"]
-        assert floats and str(floats[0].buffer.text).startswith("describe-key")
+        assert floats and str(floats[0].buffer.text).startswith("key-describe")
         await d.press("RET")
         assert not [f for f in client.layout.floats() if f.buffer.name == "*completions*"]
         await d.press("SPC f F")
-        assert "SPC f F runs find-file" in d.echo()
+        assert "SPC f F runs file-open" in d.echo()
         assert "starter.py" in d.echo()
 
 
@@ -601,9 +601,9 @@ async def test_prompt_input_stays_one_line() -> None:
         await d.press("M-x")
         prompt_view = active(api).view
         with pytest.raises(ValueError, match="one line"):
-            await api.commands.run("open-line", view=prompt_view)
+            await api.commands.run("line-open", view=prompt_view)
         with pytest.raises(ValueError, match="one line"):
-            await api.commands.run("insert-newline", view=prompt_view)
+            await api.commands.run("newline-insert", view=prompt_view)
         assert str(prompt_view.buffer.text) == ""
         await d.press("C-g")
 
@@ -660,9 +660,9 @@ async def test_prompt_select_and_toggle_mark_commands() -> None:
         task = await start_prompt(api, lambda ctx: ctx.prompt.pick("Fruit: ", fruit, multi=True))
         await api.commands.run("prompt-select", index=-1)
         assert active(api).selected == 2
-        await api.commands.run("prompt-toggle-mark")
+        await api.commands.run("prompt-mark-toggle")
         await api.commands.run("prompt-select", index=0)
-        await api.commands.run("prompt-toggle-mark")
+        await api.commands.run("prompt-mark-toggle")
         await d.press("RET")
         pick = await asyncio.wait_for(task, 5)
         assert pick.values == (3, 1)
@@ -703,8 +703,8 @@ async def test_a_mark_set_before_an_edits_event_arrives_is_not_shifted_by_it() -
             # marks are set from the text that already has the new line.
             view.buffer.apply([TextEdit(Range(Position(0, 0), Position(0, 0)), "zero\n")])
             view.select(SelectionSet.cursor(Position(2, 1)))
-            await api.commands.run("evil-set-mark", view=view, name="a")
-            await api.commands.run("evil-set-mark", view=view, name="B")
+            await api.commands.run("evil-mark-set", view=view, name="a")
+            await api.commands.run("evil-mark-set", view=view, name="B")
 
         register(api, edit_then_mark, "t-edit-then-mark")
         await api.commands.run("t-edit-then-mark", view=v)

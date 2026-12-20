@@ -1,9 +1,9 @@
-"""``lang-hover``: every Hover Provider's answer, and the diagnostics under
+"""``lang-hover-show``: every Hover Provider's answer, and the diagnostics under
 the cursor, in one read-only Markdown float above the cursor.
 
 Answers stream in as they arrive and are kept in rank order, each headed
 ``[provider]``; the float opens with the first content. A once Transient
-Keymap is pushed meanwhile: the keys bound to ``lang-hover`` focus the
+Keymap is pushed meanwhile: the keys bound to ``lang-hover-show`` focus the
 float (``q`` closes it there), any other key, C-g or a focus change closes
 it, as does moving the cursor of the View it is about.
 """

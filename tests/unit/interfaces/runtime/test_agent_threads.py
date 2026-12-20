@@ -393,7 +393,7 @@ async def test_watch_replays_then_streams_and_a_turn_survives_a_reload(
         assert snapshot.info.id == info.id and AgentMessage("one") in [e.body for e in snapshot.entries]
         await t.threads.submit(info.id, Prompt.plain("two"), cause=None)
         await until(lambda: any(u.info.state is ThreadState.RUNNING for u in seen))
-        await t.api.commands.run("reload-config")
+        await t.api.commands.run("config-reload")
         got = t.threads.get(info.id)
         assert got is not None and got.info.state is ThreadState.RUNNING
         t.threads.cancel(info.id)
@@ -488,7 +488,7 @@ async def test_agent_stop_ends_the_thread(monkeypatch: pytest.MonkeyPatch, tmp_p
         await t.until_state(info.id, ThreadState.ENDED)
         await until(lambda: t.process.killed)
         assert [r.event.reason for r in logged(t.api, AgentDetached)] == [DetachReason.STOPPED]
-        assert any(isinstance(b, Notice) and "agent-stop" in b.text for b in entries_of(t, info.id))
+        assert any(isinstance(b, Notice) and "session-stop" in b.text for b in entries_of(t, info.id))
 
 
 # --- keeping threads ----------------------------------------------------------------------

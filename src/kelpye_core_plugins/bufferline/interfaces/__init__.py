@@ -9,7 +9,7 @@ in an order the Plugin keeps (in memory, one order for every Client):
   (``"after-current"``; at the end when there is none). Buffers open
   before the Plugin is enabled come first, least recently shown first.
 - Showing a Buffer never reorders (unlike ``Buffers.all()``, which is most
-  recently shown first); only ``bufferline-move-left`` / ``-right`` do.
+  recently shown first); only ``bufferline-move`` does.
 - A closed Buffer's tab goes. Unlisted Buffers never have one.
 - ``bufferline.filter`` is applied at each draw and lookup; a filter that
   raises keeps the tab and its error is reported once.
@@ -27,7 +27,7 @@ View decorator each Frame; the Buffer's text stays empty. The Plugin sets
 ``ui.focusable = False`` and ``ui.dedicated = True`` at that View's own
 Scope (``api.at(view)``), and ``ui.show_mode_line = False`` at
 ``BUFFERLINE``, where the user may restyle or rebind it. So focus never
-moves to it, ``close-other-views`` leaves it, and the bar has no gutter
+moves to it, ``view-others-close`` leaves it, and the bar has no gutter
 and no mode line. It is opened for each attached Client on enable and on
 ``ClientAttached`` for later ones, and closed on disable.
 
@@ -53,7 +53,7 @@ Commands. Each acts on the run's target View (``ctx.view``) and its
 Buffer's place in the strip; a Buffer with no tab (unlisted, filtered out)
 counts as before the first tab.
 
-- ``next-buffer`` / ``previous-buffer`` (``NEXT`` / ``PREVIOUS``): the
+- ``buffer-next`` / ``buffer-previous`` (``NEXT`` / ``PREVIOUS``): the
   Plugin registers both, shadowing editing's by-name cycling while it is
   enabled (``CommandSpec.shadows``), so every key and ex command bound to
   them (``:bn``, ``SPC b n``) follows the strip. Same parameters as
@@ -61,20 +61,20 @@ counts as before the first tab.
   ``editing``, so editing can't be reloaded over the shadow.
 - ``bufferline-goto(n)``: show tab ``n`` (asked for when not given);
   ValueError past the last.
-- ``bufferline-move-left`` / ``-right``: swap the View's tab with its
-  neighbour; nothing at the edge.
+- ``bufferline-move(direction)``: swap the View's tab with its ``left`` or
+  ``right`` neighbour; nothing at the edge. Other Directions raise ValueError.
 - ``bufferline-pick``: draw letter hints and read one key
   (``Keyboard.read_key``; C-g cancels, and a key that is no hint changes
   nothing); show that tab. Interactive only (``Unattended`` in an
   unattended run): agents use ``bufferline-goto``.
-- ``bufferline-close-others`` / ``-left`` / ``-right(force=False)``: close
+- ``bufferline-others-close`` / ``-left`` / ``-right(force=False)``: close
   every other tab's Buffer / those left / right of the View's. Each Buffer
-  with ``Buffers.close_reasons`` is asked about first, like ``kill-buffer``,
+  with ``Buffers.close_reasons`` is asked about first, like ``buffer-kill``,
   in strip order; "no" keeps that one and the rest still close. ``force``
   skips asking.
 - ``bufferline-toggle(show=None)``: flip the target View's Client's
   ``shown``, or set it.
-- ``bufferline-click`` / ``bufferline-close-click``: for mouse keys on the
+- ``bufferline--click`` / ``bufferline--close-click``: for mouse keys on the
   bar (``applies_to=BUFFERLINE``, so unavailable anywhere else). Read
   ``ctx.mouse.col``: on a tab, show its Buffer in ``ctx.view`` (the active
   View, which keeps focus) / close it as above; on ``‹ N`` / ``M ›``, show
@@ -111,18 +111,17 @@ PLUGIN = "bufferline"
 BUFFERLINE = BufferType("bufferline", "Buffer line", parent=SPECIAL,
                         doc="The row of tabs at the top of a Client's Layout; drawn, its text is empty.")
 
-NEXT = "next-buffer"  # shadowed: the next tab, wrapping
-PREVIOUS = "previous-buffer"  # shadowed: the previous tab, wrapping
+NEXT = "buffer-next"  # shadowed: the next tab, wrapping
+PREVIOUS = "buffer-previous"  # shadowed: the previous tab, wrapping
 GOTO = "bufferline-goto"  # (n: int, asked) 1-based ordinal
-MOVE_LEFT = "bufferline-move-left"
-MOVE_RIGHT = "bufferline-move-right"
+MOVE = "bufferline-move"  # (direction: left | right)
 PICK = "bufferline-pick"  # interactive: letter hints, then one key
-CLOSE_OTHERS = "bufferline-close-others"  # (force: bool = False)
-CLOSE_LEFT = "bufferline-close-left"  # (force: bool = False)
-CLOSE_RIGHT = "bufferline-close-right"  # (force: bool = False)
+CLOSE_OTHERS = "bufferline-others-close"  # (force: bool = False)
+CLOSE_LEFT = "bufferline-left-close"  # (force: bool = False)
+CLOSE_RIGHT = "bufferline-right-close"  # (force: bool = False)
 TOGGLE = "bufferline-toggle"  # (show: bool | None)
-CLICK = "bufferline-click"  # applies_to BUFFERLINE
-CLOSE_CLICK = "bufferline-close-click"  # applies_to BUFFERLINE; asks like CLOSE_OTHERS
+CLICK = "bufferline--click"  # applies_to BUFFERLINE
+CLOSE_CLICK = "bufferline--close-click"  # applies_to BUFFERLINE; asks like CLOSE_OTHERS
 
 AGENT_LIST = "agent-bufferline-list"
 

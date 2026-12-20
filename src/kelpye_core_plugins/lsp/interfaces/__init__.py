@@ -19,9 +19,9 @@ What a server sends is untrusted: its log is sanitized and bounded
 ``lsp:<server>``, and a program resolving inside an untrusted Workspace is
 refused.
 
-Commands: ``lsp-servers`` lists the Buffer's servers and every client, with
+Commands: ``lsp-servers-show`` lists the Buffer's servers and every client, with
 resolved commands; ``lsp-start``, ``lsp-stop`` and ``lsp-restart`` act on
-the current Buffer's servers. The ``agent-lsp-servers`` Agent Tool reads the
+the current Buffer's servers. The ``agent-lsp-servers-list`` Agent Tool reads the
 same listing.
 """
 
@@ -41,11 +41,11 @@ from kelpye_core_plugins.lsp.interfaces.jsonrpc import Json
 
 PLUGIN = "lsp"
 
-LSP_SERVERS = "lsp-servers"  # () -> the *lsp-servers* Buffer's name, shown in the current View
+LSP_SERVERS = "lsp-servers-show"  # () -> the *lsp-servers* Buffer's name, shown in the current View
 LSP_START = "lsp-start"  # (server: str | None) -> the current Buffer's servers; asks again if untrusted
 LSP_STOP = "lsp-stop"  # (server: str | None)
 LSP_RESTART = "lsp-restart"  # (server: str | None); resets the crash backoff
-AGENT_LSP_SERVERS = "agent-lsp-servers"
+AGENT_LSP_SERVERS = "agent-lsp-servers-list"
 
 MAX_LOG_BYTES = 1024 * 1024
 """A client's log Buffer keeps the last this many bytes (UTF-8)."""

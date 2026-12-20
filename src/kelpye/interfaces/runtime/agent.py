@@ -26,9 +26,9 @@ Sessions:
   counts up for the core's life) with the Owner Label
   ``agent:<name>#<n>``. What it may do is decided by Agent Permissions
   (``runtime/agent_permissions.py``). It can't change the running Configuration
-  (``ConfigurationRefused``), even through ``agent-python-eval``, except
+  (``ConfigurationRefused``), even through ``agent-repl-eval``, except
   for the chrome of its own Views (``ui/chrome.py``, ``AGENT_SETTINGS``): it can
-  edit config files, which take effect only through ``reload-config``,
+  edit config files, which take effect only through ``config-reload``,
   whose ask lists the config files changed since the last load; its
   refusal is a ``PermissionDenied`` that is also a ``ConfigurationRefused``.
 - The core owns the session, so it survives a Reload. Calls start only
@@ -43,12 +43,12 @@ Sessions:
   labelled with the session's Owner Label. Closing it while the session
   is attached reopens it.
 - The indicator also lists the Permissions the session holds for the session.
-- ``agent-stop`` (``STOP_COMMAND``) ends a session, chosen from those
+- ``session-stop`` (``STOP_COMMAND``) ends a session, chosen from those
   attached; an Agent Session may stop only itself.
 - A session kelpye launched (``runtime/agent_threads.py``) attaches without
   the prompt above and is labelled with its ``agent.servers`` name. It
   outlives its connections: it ends only when closed, stopped, or at exit.
-- ``show-agent-log`` (``LOG_COMMAND``) opens a session's Agent Log
+- ``session-log-show`` (``LOG_COMMAND``) opens a session's Agent Log
   ``*<label>*``, e.g. ``*agent:claude-code#3*``, asking which session only
   when there is more than one: an unlisted Buffer, read-only, owned by the core. Once shown it
   is kept after the session ends until the user closes it; a log never shown is closed when
@@ -64,7 +64,7 @@ register. The core advertises every registered one whose
 goes away when its Plugin unloads, except tools whose Permission is ``deny``.
 While no tool is advertised, attaches are refused. Tools are listed in
 registration order. The tool name is the Extension name, verbatim:
-``agent-get-state``, which is also its Permission.
+``agent-state-get``, which is also its Permission.
 
 Each call:
 
@@ -77,7 +77,7 @@ Each call:
    and Command run it leads to has the session as ``source`` and the call
    as its Cause.
 5. While profiling, the call is the Span ``agent.<tool name>`` (e.g.
-   ``agent.agent-get-state``), owned by the session, with no arguments recorded.
+   ``agent.agent-state-get``), owned by the session, with no arguments recorded.
 6. It is written to the Agent Log.
 
 Targets. When ``targets`` is set, the core adds two optional arguments:
@@ -125,8 +125,8 @@ if TYPE_CHECKING:
     from kelpye.interfaces.ui.view import View
 
 TOOL_PREFIX = "agent-"
-STOP_COMMAND = "agent-stop"
-LOG_COMMAND = "show-agent-log"
+STOP_COMMAND = "session-stop"
+LOG_COMMAND = "session-log-show"
 LOG_ENTRY_BYTES = 4096
 MAX_WAIT_SECONDS = 60.0
 
@@ -197,7 +197,7 @@ class AgentAttached(AgentEvent):
 
 
 class DetachReason(StrEnum):
-    STOPPED = "stopped"  # agent-stop
+    STOPPED = "stopped"  # session-stop
     DISCONNECTED = "disconnected"  # an asked-for session's connection closed, or AgentChannel.close
     EXIT = "exit"  # the core shut down
     THREAD_CLOSED = "thread-closed"  # a launched session's Thread was closed

@@ -44,6 +44,7 @@ class FruitConfig(PickerConfig):
 
 class FruitPicker(Picker[str]):
     name: ClassVar[str] = "findandpick-fruit"
+    short: ClassVar[str] = "fruit"
     description: ClassVar[str] = "Fruit"
     Config: ClassVar[type[PickerConfig]] = FruitConfig
 
@@ -124,7 +125,7 @@ async def test_attach_binds_keys_as_findandpick_action() -> None:
         attachment = api.attach(FruitPicker, v)
         assert isinstance(attachment.extension, FruitPicker)
         dd = api.keys.resolve(parse_keys("d d"), v, NORMAL)
-        assert isinstance(dd, Bound) and (dd.command, dd.args) == ("findandpick-action", (("action", "peel"),))
+        assert isinstance(dd, Bound) and (dd.command, dd.args) == ("findandpick--action", (("action", "peel"),))
         assert dd.owner == "fruit/findandpick-fruit"
         for state in (None, INSERT, NORMAL):  # ANY_STATE is every state
             bound = api.keys.resolve(parse_keys("C-o"), v, state)
@@ -171,3 +172,9 @@ async def test_go_to_clamps_into_the_text() -> None:
         edit(v.buffer, Position(0, 0), "ab\ncd")
         go_to(v, 9, 9)
         assert v.selections.main.head == Position(1, 2)
+
+
+@pytest.mark.parametrize("short", ["resume", "Bad", "-x"])
+def test_a_picker_short_name_is_checked(short: str) -> None:
+    with pytest.raises(ValueError, match="short"):
+        type("BadPicker", (FruitPicker,), {"short": short})

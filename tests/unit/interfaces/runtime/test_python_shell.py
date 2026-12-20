@@ -3,7 +3,7 @@ one in-process IPython, reached as ``PluginApi.python``. Evaluations,
 their outputs, numbering and order, actors and Causes, ``check``,
 ``complete``, ``cancel``, ``watch``, ``history``, the namespace across a
 Reload, and ``INTERRUPT_SIGNAL``. An agent's evaluating is checked as the
-``agent-python-*`` Agent Permissions (``test_agent_permissions.py``, ``test_repl.py``).
+``agent-repl-*`` Agent Permissions (``test_agent_permissions.py``, ``test_repl.py``).
 """
 
 from __future__ import annotations
@@ -598,7 +598,7 @@ async def test_the_namespace_survives_a_reload(monkeypatch: pytest.MonkeyPatch) 
     no_installed_plugins(monkeypatch)
     async with core(editing) as (api, _):
         await shell(api).evaluate("t_kept = 41")
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         assert plain(await shell(api).evaluate("t_kept + 1")) == "42"
 
 
@@ -607,7 +607,7 @@ async def test_numbering_continues_across_a_reload(monkeypatch: pytest.MonkeyPat
     no_installed_plugins(monkeypatch)
     async with core(editing) as (api, _):
         before = await shell(api).evaluate("1")
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         assert (await shell(api).evaluate("2")).number == before.number + 1
 
 
@@ -618,7 +618,7 @@ async def test_the_first_evaluation_after_a_reload_starts_with_a_note_naming_the
     no_installed_plugins(monkeypatch)
     async with core(editing) as (api, _):
         await shell(api).evaluate("1")
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         ev = await shell(api).evaluate("2")
         first = ev.outputs[0]
         assert isinstance(first, Stream)
@@ -632,7 +632,7 @@ async def test_api_is_bound_again_after_a_reload(monkeypatch: pytest.MonkeyPatch
     no_installed_plugins(monkeypatch)
     async with core(editing) as (api, _):
         await shell(api).evaluate("1")
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         code = (
             "from kelpye.interfaces.runtime.command import command\n"
             "api.register_command(command('t-after-reload')(lambda: 5))\n"

@@ -8,7 +8,7 @@ Reload, and everything it creates closes with it. A session holds the
 owner, grants, Feed and log; a ``SessionChannel`` is one connection to it.
 A session attached by asking has one channel and ends with it; a launched
 session outlives its channels and ends only through ``AgentManager.close``,
-``agent-stop`` or exit. A tool call runs in its
+``session-stop`` or exit. A tool call runs in its
 own task, in a fresh context, acting as the session: the Plugin that
 registered the tool can unload meanwhile without cancelling it, and the
 call's Events and Command runs carry the session as ``source`` and its
@@ -106,7 +106,7 @@ MAX_FACT_CHARS = 200
 """Each fact the attach prompt shows about the agent, cut to this."""
 MAX_ERROR_CHARS = 500
 MAX_SHOWN_FILES = 20
-"""Changed config files the ``reload-config`` ask names; the rest are counted."""
+"""Changed config files the ``config-reload`` ask names; the rest are counted."""
 SESSION = "for this session"
 
 _allowed: ContextVar[list[str] | None] = ContextVar("kelpye.agent_allowed", default=None)
@@ -224,7 +224,7 @@ def _describe(result: ToolResult) -> str:
 class AgentLog:
     """One session's ``*<label>*`` Buffer: unlisted, read-only, owned by the
     core, and closable only by the user. Made again if the user closed it
-    while the session still calls tools. ``shown`` once ``show-agent-log``
+    while the session still calls tools. ``shown`` once ``session-log-show``
     showed it; a log never shown is closed when its session ends."""
 
     def __init__(self, core: Core, label: str) -> None:
@@ -248,7 +248,7 @@ class AgentLog:
         return b
 
     def show(self) -> BufferImpl:
-        """The Buffer, for ``show-agent-log``: kept after the session ends."""
+        """The Buffer, for ``session-log-show``: kept after the session ends."""
         self.shown = True
         return self.open()
 

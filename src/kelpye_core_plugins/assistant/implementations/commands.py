@@ -214,7 +214,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
                 t.set_input(text)
             raise
 
-    @command(RETURN, applies_to=ASSISTANT, label="send or open", jump=True)
+    @command(RETURN, applies_to=ASSISTANT, label="send or open", jump=True, internal=True)
     async def assistant_return(ctx: CommandContext) -> None:
         """In the input, send it; on an entry, open the file it points at, or fold or unfold it; on an
         ended Thread's last line, resume it."""

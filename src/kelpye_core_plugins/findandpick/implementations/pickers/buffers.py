@@ -44,6 +44,7 @@ class BuffersPicker(Picker[BufferId]):
     ``kill`` closes the picked Buffers, asking first with their close reasons."""
 
     name: ClassVar[str] = "findandpick-buffers"
+    short: ClassVar[str] = "buffers"
     description: ClassVar[str] = "Open Buffers; dd (normal) or M-d (insert) kills"
     Config: ClassVar[type[PickerConfig]] = BuffersConfig
 
@@ -80,6 +81,7 @@ class LinesPicker(Picker[int]):
     """The lines of the current Buffer; picking one moves the cursor there."""
 
     name: ClassVar[str] = "findandpick-lines"
+    short: ClassVar[str] = "lines"
     description: ClassVar[str] = "Lines of the current Buffer"
 
     def available(self, ctx: FindContext) -> bool:

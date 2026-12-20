@@ -4,7 +4,7 @@
 ``kelpye-core mcp [--socket PATH]``
 
 Serves a core on the user-only Unix socket (``client.serve``) until it is
-asked to exit: by ``exit-kelpye``, by closing the last window when started
+asked to exit: by ``kelpye-exit``, by closing the last window when started
 with ``--exit-with-last-client``, or by SIGTERM or SIGINT, which exit at
 once without asking about modified Buffers. Started with
 ``--exit-with-last-client``, the core also exits if no Client attaches

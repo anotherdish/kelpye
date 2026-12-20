@@ -1,4 +1,4 @@
-"""The ``agent-python-*`` Agent Tools (``plugins/repl.py``). Each is its own
+"""The ``agent-repl-*`` Agent Tools (``plugins/repl.py``). Each is its own
 Agent Permission, left to prompt by ``ReplPlugin.agent_permissions``."""
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ IMAGE_SLACK = 64 * 1024
 
 
 def eval_result(ev: Evaluation, max_output: int) -> tuple[dict[str, Json], list[ImageContent]]:
-    """``agent-python-eval``'s JSON and images for ``ev``."""
+    """``agent-repl-eval``'s JSON and images for ``ev``."""
     output: list[str] = []
     result: str | None = None
     error: Json = None
@@ -58,7 +58,7 @@ def eval_result(ev: Evaluation, max_output: int) -> tuple[dict[str, Json], list[
 
 
 class PythonEval(AgentTool):
-    name: ClassVar[str] = "agent-python-eval"
+    name: ClassVar[str] = "agent-repl-eval"
     description: ClassVar[str] = (
         "Run Python in kelpye's own process (the Python Shell, an IPython shared with the user's Console; "
         "top-level await works). The namespace has core, api (kelpye's PluginApi, acting as you), view(), "
@@ -83,7 +83,7 @@ class PythonEval(AgentTool):
 
 
 class PythonComplete(AgentTool):
-    name: ClassVar[str] = "agent-python-complete"
+    name: ClassVar[str] = "agent-repl-complete"
     description: ClassVar[str] = (
         "Complete Python from the Python Shell's live namespace. cursor is a code point offset into code. "
         "Returns start and end, the part of code a match replaces, and matches as [text, kind] pairs.")

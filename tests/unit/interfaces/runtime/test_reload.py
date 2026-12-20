@@ -1,4 +1,4 @@
-"""Interface contract for ``reload-config`` and the ``*init*`` Init Report
+"""Interface contract for ``config-reload`` and the ``*init*`` Init Report
 (runtime/plugin.py ``UserApi``/``Plugin``, implementations/core/builtins.py).
 
 A Plugin here is a package in a temporary directory on ``sys.path`` with a
@@ -163,7 +163,7 @@ def user_api(c: Core) -> UserApi:
 
 
 async def reload(c: Core) -> str:
-    return await user_api(c).commands.run("reload-config")  # type: ignore[no-any-return]
+    return await user_api(c).commands.run("config-reload")  # type: ignore[no-any-return]
 
 
 async def until(predicate: Any) -> None:
@@ -235,7 +235,7 @@ async def test_code_that_fails_to_import_tears_nothing_down(setup: Setup) -> Non
         text = await reload(c)
         report = c.plugins.report  # type: ignore[attr-defined]
         assert report.outcome == "unchanged"
-        assert "SyntaxError" in text and "reload-config" in text
+        assert "SyntaxError" in text and "config-reload" in text
         assert c.plugins.user is user  # type: ignore[attr-defined]
         assert sys.modules["tplug"] is module and sys.modules["tplug.helper"] is helper
         assert await user_api(c).commands.run("tplug-version") == "v1"
@@ -269,7 +269,7 @@ async def test_a_startup_failure_is_fixed_with_reload_config(setup: Setup) -> No
         buffer = c.plugins.report_buffer  # type: ignore[attr-defined]
         assert view(user_api(c)).buffer is buffer  # shown to the first Client
         text = str(buffer.text)
-        assert "broken init" in text and "run reload-config" in text
+        assert "broken init" in text and "run config-reload" in text
         write(setup.config / "init.py", INIT.format(tab=4))
         await reload(c)
         assert c.plugins.report.outcome == "ok"  # type: ignore[attr-defined]
@@ -287,7 +287,7 @@ def _agent_setup(api: UserApi) -> None:
 async def _ask(api: UserApi, agent: Any = None) -> asyncio.Task[Any]:
     agent = agent or api.child("agent", label="Agent", agent_session=True)
     with agent.acting():
-        task = asyncio.create_task(api.commands.run("reload-config"))
+        task = asyncio.create_task(api.commands.run("config-reload"))
     client = api.active_client()
     assert client is not None
     await until(lambda: client.prompt.active is not None or task.done())
@@ -303,7 +303,7 @@ async def test_an_agent_reloads_once_the_user_allows_it(no_plugins: None) -> Non
         task = await _ask(api)
         client = api.active_client()
         assert client is not None and client.prompt.active is not None
-        assert client.prompt.active.label.startswith("Allow Agent reload-config")
+        assert client.prompt.active.label.startswith("Allow Agent config-reload")
         await approve(driver)
         text = await task
         assert "Asked by user:agent, approved by user" in text
@@ -333,7 +333,7 @@ async def test_an_unattended_agent_run_is_refused_without_asking(no_plugins: Non
     async with core(_agent_setup) as (api, _):
         agent = api.child("agent", label="Agent", agent_session=True)
         with agent.acting(), pytest.raises(ConfigurationRefused):
-            await api.commands.run("reload-config", unattended=True)
+            await api.commands.run("config-reload", unattended=True)
         client = api.active_client()
         assert client is not None and client.prompt.active is None
 
@@ -388,10 +388,10 @@ def _slow_setup(gate: asyncio.Event, version: list[int]) -> Any:
 async def test_a_second_reload_while_one_runs_raises(no_plugins: None) -> None:
     gate = asyncio.Event()
     async with core(_slow_setup(gate, [0])) as (api, _):
-        first = asyncio.create_task(api.commands.run("reload-config"))
+        first = asyncio.create_task(api.commands.run("config-reload"))
         await until(lambda: api.core.plugins.reloading)
         with pytest.raises(RuntimeError):
-            await api.commands.run("reload-config")
+            await api.commands.run("config-reload")
         gate.set()
         await first
         assert api.core.plugins.report.outcome == "ok"
@@ -405,7 +405,7 @@ async def test_a_key_typed_during_a_reload_runs_after_it_with_the_new_bindings(n
         assert driver is not None
         await driver.press("C-c k")
         assert setup.seen == [1]
-        task = asyncio.create_task(api.commands.run("reload-config"))
+        task = asyncio.create_task(api.commands.run("config-reload"))
         await until(lambda: api.core.plugins.reloading)
         seq = 0
         for chord in parse_keys("C-c k"):
@@ -476,7 +476,7 @@ async def test_a_reload_shows_the_report_rewritten_in_place_and_c_g_closes_it(no
         report = api.core.plugins.report_buffer
         assert report is not None and client.layout.floats() == []  # startup went well: not shown
         before = str(report.text)
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         assert api.core.plugins.report_buffer is report and str(report.text) != before
         assert "kelpye reload: loaded" in str(report.text)
         assert not report.undo()
@@ -489,7 +489,7 @@ async def test_a_reload_shows_the_report_rewritten_in_place_and_c_g_closes_it(no
 async def test_the_reload_spans(no_plugins: None) -> None:
     async with core() as (api, _):
         api.profile.start()
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         [root] = named(api, "reload")
         children = {r.name for r in api.profile.tree(root.id)}
         assert {"reload.load", "reload.teardown", "reload.activate"} <= children

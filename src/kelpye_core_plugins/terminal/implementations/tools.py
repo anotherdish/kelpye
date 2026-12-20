@@ -1,7 +1,7 @@
 """The terminal Agent Tools (``plugins/terminal.py``), each its own Agent
 Permission. Without ``terminal`` a tool uses its Agent Session's own terminal,
-started on first use. Keys go through ``terminal-input`` and
-``terminal-send-key``, so they are checked as those Commands too.
+started on first use. Keys go through ``terminal--input`` and
+``terminal-keys-send``, so they are checked as those Commands too.
 """
 
 from __future__ import annotations

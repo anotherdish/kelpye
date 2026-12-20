@@ -1,14 +1,14 @@
 """The ``editing`` Plugin's contract: motion units, text
 objects, search and the ``Editing`` Service.
 
-``editing`` binds no keys. Its commands (``insert-text``, ``move``,
-``delete``, ``find-file``, ``execute-command``, ...) take explicit, typed
+``editing`` binds no keys. Its commands (``text-insert``, ``move``,
+``delete``, ``file-open``, ``command-execute``, ...) take explicit, typed
 arguments, so agents and every keymap share them. The Service holds the
 pure functions behind them, for other Plugins such as ``evil``.
 
-A prompt's input is one line: commands that add a line (``insert-newline``,
-``open-line``) refuse in a prompt View, and ``change-case`` refuses on a
-secret prompt's masked input. ``prompt-select``, ``prompt-toggle-mark``
+A prompt's input is one line: commands that add a line (``newline-insert``,
+``line-open``) refuse in a prompt View, and ``case-change`` refuses on a
+secret prompt's masked input. ``prompt-select``, ``prompt-mark-toggle``
 and the other ``prompt-*`` commands act on the active prompt; ``ignore``
 does nothing, for shadowing keys that don't belong somewhere.
 

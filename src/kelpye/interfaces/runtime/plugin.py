@@ -167,7 +167,7 @@ class PluginApi(Registrar, Protocol):
     @property
     def faces(self) -> Faces:
         """Read-only explanations of how faces resolve (``ui/faces.py``),
-        for ``describe-face`` and agents."""
+        for ``face-describe`` and agents."""
         ...
 
     @property
@@ -252,7 +252,7 @@ class PluginApi(Registrar, Protocol):
 
     def visit_waiting(self, buffer: Buffer) -> bool:
         """A Visit is waiting for ``buffer`` (``ui/visit.py``): ``visit-done``
-        and ``visit-abort`` finish it. Lets a Plugin's quit commands finish
+        and ``visit-cancel`` finish it. Lets a Plugin's quit commands finish
         the Visit rather than leave the opener waiting.
         """
         ...
@@ -302,14 +302,14 @@ class UserApi(PluginApi, Protocol):
     """What ``init.py`` receives. ``init.py`` is a module that defines
     ``activate(api: UserApi)``, sync or async; it is the ``user`` Plugin.
 
-    ``reload-config`` runs it again: its module body, then ``activate``
+    ``config-reload`` runs it again: its module body, then ``activate``
     with a fresh ``UserApi``. What the previous run registered, Setting
     values and bindings changed since included, is removed first.
 
     If ``activate`` raises at startup, everything it registered is removed,
     the core runs the starter configuration (``kelpye_core_plugins/starter.py``)
     instead, and the traceback is shown in the Init Report, the ``*init*``
-    Buffer; fixing the file and running ``reload-config`` loads it without
+    Buffer; fixing the file and running ``config-reload`` loads it without
     a restart. If it raises in a Reload, the previous configuration is
     restored.
 
@@ -390,10 +390,10 @@ class UserApi(PluginApi, Protocol):
 class Plugin(ABC):
     """A unit of trusted code. It runs only if the user's ``init.py`` passes
     the class to ``UserApi.enable``. Installed Plugins declare a
-    ``kelpye.plugins`` entry point under their ``name``, which describe-plugins
+    ``kelpye.plugins`` entry point under their ``name``, which plugins-show
     lists without importing them.
 
-    Reload (``reload-config``) imports every module under the top-level
+    Reload (``config-reload``) imports every module under the top-level
     package of each such entry point again, and the config directory's
     modules, so:
 
@@ -411,7 +411,7 @@ class Plugin(ABC):
     ``name`` identifies the Plugin once enabled and prefixes its Settings.
     ``requires`` lists Plugin classes that must be activated first. Version
     constraints between Plugins belong in their packages' dependencies,
-    which pip or uv resolve; describe-plugins shows the installed version.
+    which pip or uv resolve; plugins-show shows the installed version.
     ``capabilities`` is declared metadata and isn't enforced yet.
 
     A Plugin offers defaults that ``init.py`` applies, never the Plugin

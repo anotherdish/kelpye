@@ -106,7 +106,7 @@ async def test_a_session_reaches_only_its_own(tmp_path: Path) -> None:
         assert len(ok(await channel.call(AGENT_LIST, {}))["annotations"]) == 0
         # the Commands, run by the agent, can't reach the other Origin either
         for name in (CLEAR, TOGGLE):
-            ran = ok(await channel.call("agent-run-command", {"command": name, "args": {"origin": OTHER_ORIGIN.owner}}))
+            ran = ok(await channel.call("agent-command-run", {"command": name, "args": {"origin": OTHER_ORIGIN.owner}}))
             assert ran["outcome"] == "failed" and "of yours" in ran["error"]
         assert e.annotations.origins()[-1].visible
         assert [p.id for p in e.annotations.placed()] == [theirs.id]
@@ -166,9 +166,9 @@ def test_the_plugin_permissions() -> None:
     from kelpye_core_plugins.annotations import AnnotationsPlugin
 
     perms = AnnotationsPlugin.agent_permissions
-    assert perms["agent-annotations-*"] == "allow" and perms["walkthrough-*"] == "allow"
-    assert perms[WALKTHROUGH_SAVE] == "prompt" and perms["walkthrough-load"] == "prompt"
-    assert WALKTHROUGH_STOP.startswith("walkthrough-")
+    assert perms["agent-annotations-*"] == "allow" and perms["annotations-*"] == "allow"
+    assert perms[WALKTHROUGH_SAVE] == "prompt" and perms["annotations-walkthrough-load"] == "prompt"
+    assert WALKTHROUGH_STOP.startswith("annotations-")
 
 
 @async_test
@@ -177,4 +177,4 @@ async def test_permissions_decide_as_declared(tmp_path: Path) -> None:
         decide = e.api.agent_permissions.decide
         assert decide(AGENT_ADD).policy == "allow" and decide(AGENT_LIST).policy == "allow"
         assert decide(CLEAR).policy == "allow" and decide(WALKTHROUGH_STOP).policy == "allow"
-        assert decide(WALKTHROUGH_SAVE).policy == "prompt" and decide("walkthrough-load").policy == "prompt"
+        assert decide(WALKTHROUGH_SAVE).policy == "prompt" and decide("annotations-walkthrough-load").policy == "prompt"

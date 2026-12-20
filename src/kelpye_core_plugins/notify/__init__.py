@@ -38,7 +38,7 @@ class NotifyPlugin(Plugin):
         toasts = Toasts(api)
         at.view_decorator(toasts.decorate)
 
-        @command(CLICK, label="open clicked notification", applies_to=TOASTS)
+        @command(CLICK, label="open clicked notification", applies_to=TOASTS, internal=True)
         async def click(ctx: CommandContext) -> None:
             """Open the clicked toast's notification in full, acknowledging it."""
             mouse = ctx.mouse

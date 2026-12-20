@@ -1,6 +1,6 @@
 """The ``editing`` Plugin: named, typed editing commands and the
 ``editing`` Service. Keymap Plugins such as ``evil`` and agents share its
-vocabulary; it binds only ``q`` (close-view) in ``SPECIAL`` Buffers, and
+vocabulary; it binds only ``q`` (view-close) in ``SPECIAL`` Buffers, and
 offers leader keys for its file, buffer, view and help commands.
 """
 
@@ -21,50 +21,50 @@ _DIRECTIONS = {"h": "left", "j": "down", "k": "up", "l": "right"}
 class EditingPlugin(Plugin):
     name: ClassVar[str] = "editing"
     leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
-        KeyBind("SPC", "execute-command"),
-        KeyBind(":", "execute-command"),
+        KeyBind("SPC", "command-execute"),
+        KeyBind(":", "command-execute"),
         KeyPrefix("f", "file"),
-        KeyBind("f F", "find-file"),
-        KeyBind("f s", "save-buffer"),
-        KeyBind("f w", "write-file"),
-        KeyBind("f S", "save-all"),
-        KeyBind("f R", "revert-buffer"),
+        KeyBind("f F", "file-open"),
+        KeyBind("f s", "buffer-save"),
+        KeyBind("f w", "buffer-write"),
+        KeyBind("f S", "buffers-save"),
+        KeyBind("f R", "buffer-revert"),
         KeyPrefix("b", "buffer"),
-        KeyBind("b B", "switch-buffer"),
-        KeyBind("b d", "kill-buffer"),
-        KeyBind("b n", "next-buffer"),
-        KeyBind("b p", "previous-buffer"),
+        KeyBind("b B", "buffer-switch"),
+        KeyBind("b d", "buffer-kill"),
+        KeyBind("b n", "buffer-next"),
+        KeyBind("b p", "buffer-previous"),
         KeyPrefix("w", "view"),
-        KeyBind("w v", "split-view", {"side": "right"}),
-        KeyBind("w s", "split-view", {"side": "down"}),
-        *(KeyBind(f"w {k}", "focus-view", {"direction": d}) for k, d in _DIRECTIONS.items()),
-        *(KeyBind(f"w {k.upper()}", "move-view", {"direction": d}) for k, d in _DIRECTIONS.items()),
-        KeyBind("w c", "close-view"),
-        KeyBind("w o", "close-other-views"),
-        KeyBind("w z", "toggle-zoom-view"),
+        KeyBind("w v", "view-split", {"side": "right"}),
+        KeyBind("w s", "view-split", {"side": "down"}),
+        *(KeyBind(f"w {k}", "view-focus", {"direction": d}) for k, d in _DIRECTIONS.items()),
+        *(KeyBind(f"w {k.upper()}", "view-move", {"direction": d}) for k, d in _DIRECTIONS.items()),
+        KeyBind("w c", "view-close"),
+        KeyBind("w o", "view-others-close"),
+        KeyBind("w z", "view-zoom-toggle"),
         KeyPrefix("h", "help"),
-        KeyBind("h K", "describe-key"),
-        KeyBind("h C", "describe-command"),
-        KeyBind("h S", "describe-setting"),
-        KeyBind("h F", "describe-face"),
-        KeyBind("h a", "describe-activities"),
+        KeyBind("h K", "key-describe"),
+        KeyBind("h C", "command-describe"),
+        KeyBind("h S", "setting-describe"),
+        KeyBind("h F", "face-describe"),
+        KeyBind("h a", "activities-show"),
     )
-    # Text, Selections, Views, Buffers by name, prompts and help. Left to prompt: find-file,
-    # revert-buffer (read files), save-buffer, save-all, write-file (write them), kill-buffer
-    # (can drop unsaved changes), end-activity (ends what another Plugin began).
+    # Text, Selections, Views, Buffers by name, prompts and help. Left to prompt: file-open,
+    # buffer-revert (read files), buffer-save, buffers-save, buffer-write (write them), buffer-kill
+    # (can drop unsaved changes), activity-stop (ends what another Plugin began).
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({
         "prompt-*": "allow",                     # answering prompts the agent may answer
         **dict.fromkeys((
-            "apply-edits", "change-case", "close-other-views", "close-view", "collapse-selections", "delete",
-            "delete-range", "describe-activities", "describe-command", "describe-key", "describe-setting",
-            "describe-face",
-            "digit-argument",
-            "execute-command",                   # M-x: the Command picked is checked itself
-            "focus-view", "goto-line", "ignore", "insert-newline", "insert-tab", "insert-text", "join-lines",
-            "move", "move-view", "negative-argument", "next-buffer", "open-line", "previous-buffer", "recenter",
-            "redo", "replace-range", "scroll", "scroll-page", "select-all", "select-object", "select-ranges",
-            "shift-lines", "split-view", "switch-buffer", "toggle-zoom-view", "transpose-chars", "undo",
-            "undo-travel", "universal-argument",
+            "edits-apply", "case-change", "view-others-close", "view-close", "selections-collapse", "delete",
+            "range-delete", "activities-show", "command-describe", "key-describe", "setting-describe",
+            "face-describe",
+            "argument-digit",
+            "command-execute",                   # M-x: the Command picked is checked itself
+            "view-focus", "line-goto", "ignore", "newline-insert", "indent-insert", "text-insert", "lines-join",
+            "move", "view-move", "argument-negative", "buffer-next", "line-open", "buffer-previous", "recenter",
+            "redo", "range-replace", "scroll", "page-scroll", "buffer-select", "object-select", "ranges-select",
+            "lines-shift", "view-split", "buffer-switch", "view-zoom-toggle", "chars-transpose", "undo",
+            "undo-travel", "argument-universal",
         ), "allow"),
     })
 
@@ -79,4 +79,4 @@ class EditingPlugin(Plugin):
         api.provide(Editing, service)
         commands.register(api, service)
         help.register(api)
-        api.at(SPECIAL).keymap.bind(KeyBind("q", "close-view"))  # Buffers a Plugin owns: image, review, Console
+        api.at(SPECIAL).keymap.bind(KeyBind("q", "view-close"))  # Buffers a Plugin owns: image, review, Console

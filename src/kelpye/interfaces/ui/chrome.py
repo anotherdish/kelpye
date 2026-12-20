@@ -2,7 +2,7 @@
 draws on each one. The core owns the vocabulary (the ``ui.view.*``
 Settings and ``view-border*`` faces in ``core_settings.py``); Plugins only
 set values: ``prettyview`` the shape, a theme (``theme`` Plugin) the
-colours, through the palette. ``describe-setting`` and ``describe-face``
+colours, through the palette. ``setting-describe`` and ``face-describe``
 explain any value, Provenance included.
 
 Units. Layout stays in Cells: gap, margin and padding are whole Cells and
@@ -85,12 +85,12 @@ actor is an Agent Session (or acts for one) and
 
 Such values are owned by the session's Owner, so they go when the session
 ends or the View closes, and Provenance names the session. The set only
-grows by editing ``AGENT_SETTINGS``. ``agent-python-eval`` meets the same
+grows by editing ``AGENT_SETTINGS``. ``agent-repl-eval`` meets the same
 check, so it is no wider.
 
 Command (a Permission named by its command name, ``runtime/agent_permissions.py``):
 
-``set-view-chrome(padding_columns=None, padding_rows=None, border=None,
+``view-chrome-set(padding_columns=None, padding_rows=None, border=None,
 radius=None, clear=False)`` sets ``AGENT_SETTINGS`` at the target View's
 own Scope (``ctx.view``); every argument is a scalar, so agents see them
 all. None leaves a value as it is (one padding half alone keeps the
@@ -110,7 +110,7 @@ from typing import Any
 from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.config.settings import Setting
 
-SET_VIEW_CHROME = "set-view-chrome"
+SET_VIEW_CHROME = "view-chrome-set"
 
 AGENT_SETTINGS: frozenset[Setting[Any]] = frozenset({cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS})
 """The only Settings an Agent Session may set, and only at its own Views' Scopes."""

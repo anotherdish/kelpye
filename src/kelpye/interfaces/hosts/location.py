@@ -67,7 +67,7 @@ class Location:
           decoding, so ``%2E%2E`` and ``%00`` are rejected. ``<host>:/p`` is
           taken literally.
         - A trailing ``/`` is dropped. ``~`` is a literal character, so
-          ``~/x`` isn't absolute; expanding it is the find-file command's job.
+          ``~/x`` isn't absolute; expanding it is the file-open command's job.
 
         Raises ValueError for anything else, including any other ``file``
         authority, an ``ssh`` URI naming ``local``, userinfo, a port, a

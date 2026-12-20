@@ -173,7 +173,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             ev.cursors(view, [m.clamp_normal(text, p)], 0)
         view.reveal(p)
 
-    @command("evil-search-selection", label="search selection")
+    @command("evil-selection-search", label="search selection")
     async def evil_search_selection(ctx: CommandContext, view: View, backward: bool = False) -> None:
         """Search for the selected text (``*``/``#`` in visual state)."""
         text = view.buffer.text

@@ -224,7 +224,7 @@ async def test_a_file_created_in_a_directory_already_read_is_picked_up_by_reload
     async with core(declare, attach=False) as (api, _):
         b = await api.buffers.open(file(tmp_path, "d/a.txt"))
         config_file(tmp_path / "d", '"t.always" = 2\n')
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         assert api.settings.get(ALWAYS, b) == 2
 
 

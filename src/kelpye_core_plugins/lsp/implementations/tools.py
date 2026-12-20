@@ -1,4 +1,4 @@
-"""The ``agent-lsp-servers`` Agent Tool."""
+"""The ``agent-lsp-servers-list`` Agent Tool."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 """Installed Plugins aren't enabled; the starter configuration (the first
 run's ``init.py``, ``--no-init`` and the fallback), the defaults Plugins
-offer, the ``*init*`` Init Report and describe-plugins.
+offer, the ``*init*`` Init Report and plugins-show.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ async def test_the_starter_enables_bundled_plugins_and_binds_the_leader() -> Non
         assert BUNDLED <= set(api.core.plugins.enabled())
         bound = api.keys.resolve(parse_keys("SPC f F"), None, NORMAL)
         assert isinstance(bound, Bound)
-        assert (bound.command, bound.file) == ("find-file", "starter.py")
+        assert (bound.command, bound.file) == ("file-open", "starter.py")
         [f] = [c for c in api.keys.describe(parse_keys("SPC"), None, NORMAL) if c.chord == parse_keys("f")[0]]
         assert f.label == "file"
         assert api.core.plugins.report is not None and api.core.plugins.report.warnings == ()
@@ -109,8 +109,8 @@ async def test_the_starter_merges_every_offered_permission() -> None:
         for offers in (CORE_AGENT_PERMISSIONS, *(p.agent_permissions for p in starter.PLUGINS)):
             for key, policy in offers.items():
                 assert rules[key] == policy, key
-        assert api.agent_permissions.decide("load-theme").policy == "deny"
-        assert api.agent_permissions.decide("save-buffer").policy == "prompt"  # offered by no one
+        assert api.agent_permissions.decide("theme-load").policy == "deny"
+        assert api.agent_permissions.decide("buffer-save").policy == "prompt"  # offered by no one
 
 
 def test_the_cores_permissions_name_only_what_the_core_registers() -> None:
@@ -130,13 +130,13 @@ async def test_init_wins_over_the_starter_and_provenance_names_the_file() -> Non
     def setup(api: UserApi) -> None:
         starter.activate(api)
         api.values.set(TAB_WIDTH, 2)
-        api.state_keymap(NORMAL).bind(KeyBind("SPC f F", "save-buffer"))
+        api.state_keymap(NORMAL).bind(KeyBind("SPC f F", "buffer-save"))
 
     async with core(setup, attach=False) as (api, _):
         r = api.settings.resolve(TAB_WIDTH)
         assert r.value == 2
         bound = api.keys.resolve(parse_keys("SPC f F"), None, NORMAL)
-        assert isinstance(bound, Bound) and bound.command == "save-buffer"
+        assert isinstance(bound, Bound) and bound.command == "buffer-save"
 
 
 @async_test
@@ -226,10 +226,10 @@ def offering(permissions: dict[str, str], keybinds: object = ()) -> type[Plugin]
 
 @pytest.mark.security
 @pytest.mark.parametrize("permissions", [
-    {"save-buffer": "allow"},     # another Plugin's Command
+    {"buffer-save": "allow"},     # another Plugin's Command
     {"*": "allow"},               # every Permission
     {"zzz-*": "allow"},           # matches nothing of its own
-    {"s*": "allow"},              # matches others' (save-buffer)
+    {"s*": "allow"},              # matches others' (buffer-save)
     {"ghost": "allow"},           # not registered at all
 ], ids=str)
 @async_test
@@ -295,7 +295,7 @@ async def test_a_later_permission_under_an_earlier_pattern_is_warned_about() -> 
         assert any(p == "offering" and "own-other" in m for p, m in report.warnings)
 
 
-# --- describe-plugins ----------------------------------------------------------------------------
+# --- plugins-show ----------------------------------------------------------------------------
 
 
 @async_test
@@ -304,7 +304,7 @@ async def test_describe_plugins_lists_installed_and_enabled() -> None:
         api.enable(EditingPlugin)
 
     async with core(setup) as (api, _):
-        body = await api.commands.run("describe-plugins")
+        body = await api.commands.run("plugins-show")
         rows = body.split("\n\n")[1]
         lines = {line.split()[1]: line.split()[0] for line in rows.splitlines() if line.strip()}
         assert lines["editing"] == "enabled"
@@ -315,15 +315,15 @@ async def test_describe_plugins_lists_installed_and_enabled() -> None:
 async def test_describe_plugins_shows_offers_and_what_holds_now() -> None:
     def setup(api: UserApi) -> None:
         api.enable(EditingPlugin)
-        api.keymap.bind(*key_prefix("SPC", [KeyPrefix("f", "file"), KeyBind("f s", "save-buffer")]))
+        api.keymap.bind(*key_prefix("SPC", [KeyPrefix("f", "file"), KeyBind("f s", "buffer-save")]))
         api.values.update(AGENT_PERMISSIONS, {"undo": "deny"})
 
     async with core(setup) as (api, _):
-        body = await api.commands.run("describe-plugins")
+        body = await api.commands.run("plugins-show")
         editing = body[body.index("\nediting:"):]
-        [save] = [line for line in editing.splitlines() if " save-buffer " in line]
+        [save] = [line for line in editing.splitlines() if " buffer-save " in line]
         assert "SPC f s in every state (user" in save
-        [find] = [line for line in editing.splitlines() if " find-file " in line]
+        [find] = [line for line in editing.splitlines() if " file-open " in line]
         assert find.rstrip().endswith("not bound")
         [undo] = [line for line in editing.splitlines() if line.strip().startswith("undo ")]
         assert "offers allow" in undo and "now deny" in undo
@@ -340,7 +340,7 @@ async def test_describe_plugins_lists_an_enabled_plugin_without_an_entry_point()
             pass
 
     async with core(lambda api: api.enable(Local)) as (api, _):
-        body = await api.commands.run("describe-plugins")
+        body = await api.commands.run("plugins-show")
         [row] = [line for line in body.splitlines() if " local " in line]
         assert row.split()[0] == "enabled" and "Local" in row
 
@@ -348,12 +348,12 @@ async def test_describe_plugins_lists_an_enabled_plugin_without_an_entry_point()
 @pytest.mark.security
 @async_test
 async def test_the_starter_denies_agents_the_commands_that_pick_a_preset() -> None:
-    """load-theme and prettyview-preset write Configuration, which agents are
+    """theme-load and prettyview-preset-set write Configuration, which agents are
     refused anyway; deny says so up front rather than asking the user."""
     async with core(starter.activate, attach=False) as (api, _):
-        for name in ("load-theme", "prettyview-preset"):
+        for name in ("theme-load", "prettyview-preset-set"):
             assert api.agent_permissions.decide(name).policy == "deny", name
-        assert api.agent_permissions.decide("list-themes").policy == "allow"
+        assert api.agent_permissions.decide("theme-list").policy == "allow"
 
 
 @pytest.mark.security
@@ -411,10 +411,10 @@ async def test_the_starters_language_server_lines_work_uncommented(tmp_path: Pat
 @async_test
 async def test_describe_plugins_lists_each_plugins_settings_and_buffer_types() -> None:
     async with core(starter.activate) as (api, _):
-        body = await api.commands.run("describe-plugins")
+        body = await api.commands.run("plugins-show")
         lang = body[body.index("\nlang:"):].split("\n\n", 1)[0]
         assert "lang.format_on_save" in lang
         [types] = [line for line in lang.splitlines() if "buffer types" in line]
         assert "python" in types and "tsx" in types
         lsp = body[body.index("\nlsp:"):].split("\n\n", 1)[0]
-        assert "l I" in lsp and "lsp.language_servers" in lsp and "lsp-servers" in lsp
+        assert "l I" in lsp and "lsp.language_servers" in lsp and "lsp-servers-show" in lsp

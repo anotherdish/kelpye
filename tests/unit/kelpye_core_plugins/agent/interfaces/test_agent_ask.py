@@ -1,4 +1,4 @@
-"""``agent-describe-requests`` and ``agent-ask`` (agent/interfaces): Requests
+"""``agent-requests-describe`` and ``agent-ask`` (agent/interfaces): Requests
 as JSON, 1-based, sanitized, never applied."""
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ async def session(text: str = "hello world") -> AsyncIterator[tuple[UserApi, Age
 async def test_describe_schema() -> None:
     async with session() as (api, channel, _b):
         FakeProvider(api, "fake", {Hover: None})
-        got = payload(await channel.call("agent-describe-requests", {"name": "hover"}))
+        got = payload(await channel.call("agent-requests-describe", {"name": "hover"}))
         [hover] = got["requests"]
         assert hover["name"] == "hover" and hover["edits"] is False and hover["doc"]
         args = hover["args"]
@@ -78,7 +78,7 @@ async def test_excludes_acts_and_opaque() -> None:
     async with session() as (api, channel, _b):
         FakeProvider(api, "fake", {Hover: None, RunCodeAction: EditReport(outcome=EditOutcome.APPLIED),
                                    ResolveCompletion: None})
-        names = [r["name"] for r in payload(await channel.call("agent-describe-requests", {}))["requests"]]
+        names = [r["name"] for r in payload(await channel.call("agent-requests-describe", {}))["requests"]]
         assert "hover" in names
         assert "run-code-action" not in names  # acts
         assert "resolve-completion" not in names  # CompletionItem.data is opaque

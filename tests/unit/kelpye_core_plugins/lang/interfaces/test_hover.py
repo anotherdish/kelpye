@@ -1,4 +1,4 @@
-"""``lang-hover``: every Provider's hover, labelled and in rank order, plus
+"""``lang-hover-show``: every Provider's hover, labelled and in rank order, plus
 the diagnostics under the cursor, in a Markdown float above it that closes
 on the next key unless that key is the hover key again."""
 

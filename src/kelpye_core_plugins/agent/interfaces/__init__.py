@@ -2,15 +2,15 @@
 Agent Tool). Sessions themselves are the core's (``runtime/agent.py``).
 
 Lines and columns are 1-based. Every result carries ``cursor``, the newest
-Event Feed id. Display text (``agent-get-state``, ``agent-get-screen``) has the Wire's
+Event Feed id. Display text (``agent-state-get``, ``agent-screen-get``) has the Wire's
 text-safety rules applied (``ui/client.py``), so hidden bidi and zero-width
-characters show; ``agent-read-buffer`` returns text as it is, so edits made from
+characters show; ``agent-buffer-read`` returns text as it is, so edits made from
 it are exact.
 
 ======================  ======================================  ========================================
 tool                    arguments                               result
 ======================  ======================================  ========================================
-agent-get-state         (targets)                               clients (id, name, size, focus, layout
+agent-state-get         (targets)                               clients (id, name, size, focus, layout
                                                                 tree, floats, Views with Buffer, Key
                                                                 State, Selections, scroll, Embed),
                                                                 active prompt (label, owner label,
@@ -20,7 +20,7 @@ agent-get-state         (targets)                               clients (id, nam
                                                                 location, modified, read-only, lines),
                                                                 agent sessions (without another
                                                                 session's Peer)
-agent-get-screen        format="text", embeds=false (targets)   the Client's newest Frame as text: each
+agent-screen-get        format="text", embeds=false (targets)   the Client's newest Frame as text: each
                                                                 View as a box with its id, Buffer and
                                                                 geometry, cursor and Selection marks,
                                                                 mode line; floats in draw order; Echo
@@ -31,39 +31,39 @@ agent-get-screen        format="text", embeds=false (targets)   the Client's new
                                                                 MAX_RESULT_BYTES. "text" is the only
                                                                 format for now; json and image are
                                                                 planned.
-agent-read-buffer       buffer (id or name), start_line?,       text, start, end, total lines, truncated
+agent-buffer-read       buffer (id or name), start_line?,       text, start, end, total lines, truncated
                         end_line?                               (at most 2000 lines)
-agent-read-embed        embed, view?                            ``PluginApi.read_embed``: an Image; a
+agent-embed-read        embed, view?                            ``PluginApi.read_embed``: an Image; a
                                                                 Page's entry HTML and file list; a
                                                                 Screencast's newest frame; a Browser's
                                                                 url, title, page text and screenshot
-agent-list-commands     query?, unavailable=false, (targets)    the Commands available at the target
+agent-commands-list     query?, unavailable=false, (targets)    the Commands available at the target
                                                                 View (``Commands.unavailable``): name,
                                                                 label, first doc line, keys, policy (its
                                                                 Agent Permission's, for the calling
                                                                 session). With unavailable, the hidden
                                                                 ones too, each entry with unavailable
                                                                 (null, or the rule and its provenance)
-agent-describe-command  command, (targets)                      doc, input_schema (``command_schema``),
+agent-command-describe  command, (targets)                      doc, input_schema (``command_schema``),
                                                                 keys, provenance, permission (policy, the
                                                                 deciding agent.permissions key and its
                                                                 file), unavailable (null, or the rule and
                                                                 its provenance at the target View)
-agent-run-command       command, args?, (targets)               outcome (completed, failed, cancelled
+agent-command-run       command, args?, (targets)               outcome (completed, failed, cancelled
                                                                 or waiting), result as text, error,
-                                                                prompt (as in agent-get-state); returns
+                                                                prompt (as in agent-state-get); returns
                                                                 once the run finishes or waits for the
                                                                 user (``ClientContext.submit``). An
                                                                 unavailable Command fails, its error
                                                                 naming the rule (``CommandUnavailable``)
-agent-send-keys         keys (``parse_keys`` notation),         prompt; returns once handled
+agent-keys-send         keys (``parse_keys`` notation),         prompt; returns once handled
                         (targets)                               (``Keyboard.feed``)
-agent-read-events       since?                                  events (id, type, source, cause,
+agent-events-read       since?                                  events (id, type, source, cause,
                                                                 summary), dropped, cursor
-agent-wait-events       since?, timeout (s, MAX_WAIT_SECONDS)   as agent-read-events; returns at the
+agent-events-wait       since?, timeout (s, MAX_WAIT_SECONDS)   as agent-events-read; returns at the
                                                                 first new record or at the timeout
 agent-read-clipboard    (targets)                               text or null
-agent-describe-requests name? (targets)                         requests: name, doc, edits, args (JSON
+agent-requests-describe name? (targets)                         requests: name, doc, edits, args (JSON
                                                                 Schema), providers ranked at the View
 agent-ask               request, args, timeout? (targets)       answers (provider, label, rank, value),
                                                                 misses (provider, reason)
@@ -72,7 +72,7 @@ agent-ask               request, args, timeout? (targets)       answers (provide
 Every tool is also its own Agent Permission (``runtime/agent_permissions.py``): a
 call the session's Permissions don't allow is refused, or waits for the user.
 
-Command schema, what ``agent-describe-command`` advertises and ``agent-run-command``
+Command schema, what ``agent-command-describe`` advertises and ``agent-command-run``
 accepts:
 
 - Injected parameters (``CommandContext``, ``View``, ``Buffer``) are left
@@ -86,7 +86,7 @@ accepts:
 - ``Ask(secret=True)`` parameters, and parameters of any other type, are
   left out and refused if passed.
 
-Requests (``runtime/provider.py``), what ``agent-describe-requests`` lists
+Requests (``runtime/provider.py``), what ``agent-requests-describe`` lists
 and ``agent-ask`` asks: the Request types some Provider answers, except
 those that act (``Request.acts``), aren't ``Request.asked_by_agents``, or have a field that can't be written as
 JSON (``object``, ``Any``, a callable). Asking never applies an answer, so
@@ -115,18 +115,18 @@ if TYPE_CHECKING:
     from kelpye.interfaces.runtime.command import CommandSpec
 
 PLUGIN = "agent"
-GET_STATE = "agent-get-state"
-GET_SCREEN = "agent-get-screen"
-READ_BUFFER = "agent-read-buffer"
-READ_EMBED = "agent-read-embed"
-LIST_COMMANDS = "agent-list-commands"
-DESCRIBE_COMMAND = "agent-describe-command"
-RUN_COMMAND = "agent-run-command"
-SEND_KEYS = "agent-send-keys"
-READ_EVENTS = "agent-read-events"
-WAIT_EVENTS = "agent-wait-events"
+GET_STATE = "agent-state-get"
+GET_SCREEN = "agent-screen-get"
+READ_BUFFER = "agent-buffer-read"
+READ_EMBED = "agent-embed-read"
+LIST_COMMANDS = "agent-commands-list"
+DESCRIBE_COMMAND = "agent-command-describe"
+RUN_COMMAND = "agent-command-run"
+SEND_KEYS = "agent-keys-send"
+READ_EVENTS = "agent-events-read"
+WAIT_EVENTS = "agent-events-wait"
 READ_CLIPBOARD = "agent-read-clipboard"
-DESCRIBE_REQUESTS = "agent-describe-requests"
+DESCRIBE_REQUESTS = "agent-requests-describe"
 ASK = "agent-ask"
 BUILTIN_TOOLS = frozenset({
     GET_STATE, GET_SCREEN, READ_BUFFER, READ_EMBED, LIST_COMMANDS, DESCRIBE_COMMAND, RUN_COMMAND, SEND_KEYS,

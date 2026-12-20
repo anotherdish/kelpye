@@ -101,7 +101,7 @@ async def test_a_reload_rebuilds_the_buffer_while_a_turn_runs(
         id = await e.new()
         await e.run(ASK, e.code, question="long one")
         await e.shows(id, "partial")
-        await e.api.commands.run("reload-config")
+        await e.api.commands.run("config-reload")
         assert e.info(id).state is ThreadState.RUNNING  # the Buffer closing in the Reload kept the Thread
         await e.run(OPEN, e.code, thread=id)
         await e.shows(id, "partial")

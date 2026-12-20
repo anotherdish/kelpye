@@ -1,5 +1,5 @@
 """The Python Shell (CONTEXT.md): the core's one in-process IPython, which
-the Console and the ``agent-python-*`` Agent Tools are two frontends on. Reached as
+the Console and the ``agent-repl-*`` Agent Tools are two frontends on. Reached as
 ``PluginApi.python``.
 
 Shell:
@@ -41,9 +41,9 @@ Who may evaluate (``evaluate``, ``complete``, ``cancel``, ``history``):
 
 - Any Plugin, and the user through the Console.
 - An Agent Session, through whatever its Agent Permissions let it use, e.g.
-  the ``agent-python-eval`` Agent Tool (``runtime/agent_permissions.py``). It
+  the ``agent-repl-eval`` Agent Tool (``runtime/agent_permissions.py``). It
   can't pass ``console=True``: the check is on the actor (a Command run's
-  actor is whoever asked for it), so ``agent-run-command``/``agent-send-keys`` into the
+  actor is whoever asked for it), so ``agent-command-run``/``agent-keys-send`` into the
   Console and the eval Commands raise PermissionError for an agent. Its
   code still can't change the running Configuration
   (``ConfigurationRefused``). ``watch`` isn't checked: it shows what the

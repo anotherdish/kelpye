@@ -1,7 +1,7 @@
 """The bundled ``prettyview`` Plugin (kelpye_core_plugins/prettyview/interfaces):
 named presets of View chrome values, written at GLOBAL by a child Owner
 named after the preset; ``prettyview.preset`` and the session-only choice
-of ``prettyview-preset``.
+of ``prettyview-preset-set``.
 """
 
 from __future__ import annotations
@@ -115,7 +115,7 @@ def test_the_preset_setting_rejects_anything_else(bad: Any) -> None:
 def test_the_preset_setting() -> None:
     assert (PRESET.name, PRESET.default, PRESET.read_at) == ("prettyview.preset", "default", "global")
     assert SETTINGS == (PRESET,)
-    assert (PLUGIN, CHOOSE) == ("prettyview", "prettyview-preset")
+    assert (PLUGIN, CHOOSE) == ("prettyview", "prettyview-preset-set")
 
 
 # --- enabling -----------------------------------------------------------------------------------------
@@ -219,7 +219,7 @@ async def test_a_reload_returns_to_the_configured_preset(monkeypatch: pytest.Mon
     no_installed_plugins(monkeypatch)
     async with core(enabled("rounded"), attach=False) as (api, _):
         await api.commands.run(CHOOSE, name="minimal")
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         assert_preset(api, "rounded")
 
 

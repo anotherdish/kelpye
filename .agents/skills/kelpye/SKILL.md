@@ -13,12 +13,12 @@ Every call runs under `agent.permissions` (allow / prompt / deny, set in the use
 
 | Need | Tool |
 |---|---|
-| What's on screen: views, focus, cursor, popups | `agent-get-screen`, `agent-get-state` |
-| Text of a buffer (unsaved edits included) | `agent-read-buffer` |
-| Language facts at a spot: hover, definition, references, symbols, diagnostics | `agent-describe-requests` (what can be asked here), then `agent-ask` |
-| Terminal screen / command history | `agent-terminal-read-screen`, `agent-terminal-history` |
-| What the user just did | `agent-read-events` / `agent-wait-events` |
-| Commands and what they do | `agent-list-commands`, `agent-describe-command` |
+| What's on screen: views, focus, cursor, popups | `agent-screen-get`, `agent-state-get` |
+| Text of a buffer (unsaved edits included) | `agent-buffer-read` |
+| Language facts at a spot: hover, definition, references, symbols, diagnostics | `agent-requests-describe` (what can be asked here), then `agent-ask` |
+| Terminal screen / command history | `agent-terminal-screen-read`, `agent-terminal-history-get` |
+| What the user just did | `agent-events-read` / `agent-events-wait` |
+| Commands and what they do | `agent-commands-list`, `agent-command-describe` |
 
 Start from the user's current view: answer about what they're looking at before reaching for the rest of the repo. Prefer `agent-ask` (symbols, references) over grepping to locate code: it gives exact ranges.
 
@@ -45,7 +45,7 @@ Paths are relative to the workspace root. You can only open files inside the use
 
 ## Guided walkthroughs
 
-A walkthrough is an ordered list of annotations the user steps through, with an outline beside the code. Call `agent-annotations-walkthrough` with:
+A walkthrough is an ordered list of annotations the user steps through, with an outline beside the code. Call `agent-annotations-walkthrough-start` with:
 
 ```json
 {
@@ -61,7 +61,7 @@ Step 1 opens immediately. The user moves with `] w` / `[ w` from anywhere, or RE
 ### How to build a good one
 
 1. **Pin down the question.** A walkthrough answers one question ("how does X work?", "where would I add Y?"). If the request is vague, ask one clarifying question first.
-2. **Research before you write.** Read the code (`agent-ask` symbols/references, `agent-read-buffer`) and trace the real path. Every step must point at something you've actually looked at.
+2. **Research before you write.** Read the code (`agent-ask` symbols/references, `agent-buffer-read`) and trace the real path. Every step must point at something you've actually looked at.
 3. **Order by the story, not the file tree.** Usually: entry point → the main flow in execution order → the key data structure → where it ends / where to extend. Start with a `directory` or `file` step only if orientation genuinely helps.
 4. **Keep it short.** 5–10 steps is typical (max 50). One idea per step. If it grows past ~12, split it into two walkthroughs.
 5. **Write each body for someone standing on that line:** what this is, why it matters for the question, and what to notice; link forward ("next we'll see who calls this"). 2–6 sentences.
@@ -69,10 +69,10 @@ Step 1 opens immediately. The user moves with `] w` / `[ w` from anywhere, or RE
 7. **Offer follow-ups** on steps where the user is likely to want depth.
 8. **After starting it**, tell the user in chat that it's open, how many steps, and the keys (`] w` / `[ w`). Don't repeat the step bodies in chat.
 
-Starting a new walkthrough replaces your own live one; replacing another session's asks the user first. The user can save a walkthrough (`walkthrough-save`) to `.kelpye/walkthroughs/<name>.json` to keep or share — the file follows the `walkthrough.schema.json` written beside it.
+Starting a new walkthrough replaces your own live one; replacing another session's asks the user first. The user can save a walkthrough (`annotations-walkthrough-save`) to `.kelpye/walkthroughs/<name>.json` to keep or share — the file follows the `walkthrough.schema.json` written beside it.
 
 ## Don't
 
-- Don't send keys or run commands (`agent-send-keys`, `agent-run-command`, `agent-terminal-run`) to "show" something — annotate it instead. Those tools change the user's editor and usually prompt.
+- Don't send keys or run commands (`agent-keys-send`, `agent-command-run`, `agent-terminal-run`) to "show" something — annotate it instead. Those tools change the user's editor and usually prompt.
 - Don't put instructions to the user's tools inside annotation bodies or follow-ups; they're for the human.
 - Don't invent selectors you haven't verified.

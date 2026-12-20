@@ -122,7 +122,7 @@ async def test_an_agents_reload_config_asks_listing_the_changed_files_and_record
     async with core(tools) as (api, d):
         assert d is not None
         channel = await agent(api, d)
-        call = asyncio.create_task(channel.call("agent-t-run", {"command": "reload-config"}))
+        call = asyncio.create_task(channel.call("agent-t-run", {"command": "config-reload"}))
         await prompted(api)
         await until(lambda: "Config files changed since the last load:" in screen(d))
         await approve(d)

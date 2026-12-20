@@ -84,30 +84,35 @@ class LocationsPicker(Picker[Target]):
 
 class DefinitionsPicker(LocationsPicker):
     name: ClassVar[str] = DEFINITIONS_PICKER
+    short: ClassVar[str] = "definitions"
     description: ClassVar[str] = "Definitions of what is at the cursor"
     request: ClassVar[type[Navigation]] = Definition
 
 
 class DeclarationsPicker(LocationsPicker):
     name: ClassVar[str] = DECLARATIONS_PICKER
+    short: ClassVar[str] = "declarations"
     description: ClassVar[str] = "Declarations of what is at the cursor"
     request: ClassVar[type[Navigation]] = Declaration
 
 
 class TypeDefinitionsPicker(LocationsPicker):
     name: ClassVar[str] = TYPE_DEFINITIONS_PICKER
+    short: ClassVar[str] = "type-definitions"
     description: ClassVar[str] = "Type definitions of what is at the cursor"
     request: ClassVar[type[Navigation]] = TypeDefinition
 
 
 class ImplementationsPicker(LocationsPicker):
     name: ClassVar[str] = IMPLEMENTATIONS_PICKER
+    short: ClassVar[str] = "implementations"
     description: ClassVar[str] = "Implementations of what is at the cursor"
     request: ClassVar[type[Navigation]] = Implementation
 
 
 class ReferencesPicker(LocationsPicker):
     name: ClassVar[str] = REFERENCES_PICKER
+    short: ClassVar[str] = "references"
     description: ClassVar[str] = "References to what is at the cursor"
     request: ClassVar[type[Navigation]] = References
 
@@ -125,6 +130,7 @@ def flatten(symbols: Sequence[Symbol], prefix: str = "") -> Iterator[tuple[str, 
 
 class SymbolsPicker(_InBuffer[Here]):
     name: ClassVar[str] = SYMBOLS_PICKER
+    short: ClassVar[str] = "symbols"
     description: ClassVar[str] = "Symbols of the current Buffer"
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[Here]]:
@@ -140,6 +146,7 @@ class SymbolsPicker(_InBuffer[Here]):
 
 class WorkspaceSymbolsPicker(Picker[Location]):
     name: ClassVar[str] = WORKSPACE_SYMBOLS_PICKER
+    short: ClassVar[str] = "workspace-symbols"
     description: ClassVar[str] = "Symbols across the project, as you type"
     live: ClassVar[bool] = True
 
@@ -174,6 +181,7 @@ def shown_entries(shown: Sequence[Shown], buffer: Buffer, where: str = "") -> It
 
 class DiagnosticsPicker(_InBuffer[Here]):
     name: ClassVar[str] = DIAGNOSTICS_PICKER
+    short: ClassVar[str] = "diagnostics"
     description: ClassVar[str] = "Diagnostics of the current Buffer"
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[Here]]:
@@ -187,6 +195,7 @@ class WorkspaceDiagnosticsPicker(_InBuffer[Here]):
     project's other files."""
 
     name: ClassVar[str] = WORKSPACE_DIAGNOSTICS_PICKER
+    short: ClassVar[str] = "workspace-diagnostics"
     description: ClassVar[str] = "Diagnostics across the project"
 
     def available(self, ctx: FindContext) -> bool:

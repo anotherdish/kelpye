@@ -72,13 +72,14 @@ class CommandsPicker(Picker[str]):
     and keys; picking one runs it."""
 
     name: ClassVar[str] = "findandpick-commands"
+    short: ClassVar[str] = "commands"
     description: ClassVar[str] = "Commands, with their documentation and keys; picking one runs it"
     answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_permissions.py)
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
         for spec in sorted(ctx.api.commands.all(), key=lambda s: s.name):
-            if ctx.api.commands.unavailable(spec.name, ctx.view) is not None:
-                continue  # hidden where it would run (runtime/command.py)
+            if spec.internal or ctx.api.commands.unavailable(spec.name, ctx.view) is not None:
+                continue  # plumbing, or hidden where it would run (runtime/command.py)
             keys = ctx.api.keys.where_is(spec.name, ctx.view, _key_state(ctx))
             shown = ", ".join(format_keys(k) for k in keys[:3])
             detail = _summary(spec.doc) + (f"  [{shown}]" if shown else "")
@@ -109,6 +110,7 @@ class KeymapsPicker(Picker[Binding]):
     picking one runs it."""
 
     name: ClassVar[str] = "findandpick-keymaps"
+    short: ClassVar[str] = "keymaps"
     description: ClassVar[str] = "Key bindings here, with where each came from; picking one runs it"
     answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_permissions.py)
 
@@ -148,6 +150,7 @@ class SettingsPicker(Picker[str]):
     who set it; picking one describes it."""
 
     name: ClassVar[str] = "findandpick-settings"
+    short: ClassVar[str] = "settings"
     description: ClassVar[str] = "Settings, with their values here and who set them"
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
@@ -174,5 +177,5 @@ class SettingsPicker(Picker[str]):
         if action != "default":
             raise _cannot(self, action)
         for e in entries:
-            await ctx.api.commands.run("describe-setting", view=ctx.need_view(), name=e.value)
+            await ctx.api.commands.run("setting-describe", view=ctx.need_view(), name=e.value)
         return False

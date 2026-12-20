@@ -256,7 +256,7 @@ class WalkthroughsService(Walkthroughs):
             w.finished(reason)
 
     def _ended(self, record: EventRecord[ActivityEnded]) -> None:
-        """Ended other than through ``end``: ``end-activity``, or the Plugin going."""
+        """Ended other than through ``end``: ``activity-stop``, or the Plugin going."""
         w = self.runs.pop(record.event.run, None)
         if w is not None:
             w.finished(WalkthroughEndReason.GONE if record.event.reason is EndReason.OWNER_GONE

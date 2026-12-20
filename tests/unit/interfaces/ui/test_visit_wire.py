@@ -42,7 +42,7 @@ async def test_a_visit_through_connect_records_the_peer_and_waits(tmp_path: Path
         assert d is not None
         visiting = await remote.visit(Visit(PROTOCOL_VERSION, str(tmp_path), ("a.txt",), wait=True))
         assert visiting.client == d.session.id
-        args = dict([r for r in logged(api, CommandInvoked) if r.event.command == "visit-files"][-1].event.args)
+        args = dict([r for r in logged(api, CommandInvoked) if r.event.command == "files-visit"][-1].event.args)
         assert f"pid {os.getpid()}" in args["origin"]
         await d.press("C-c C-c")
         assert await asyncio.wait_for(visiting.wait(), 5) is True

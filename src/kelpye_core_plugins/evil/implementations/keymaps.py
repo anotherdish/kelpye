@@ -53,9 +53,9 @@ OPERATOR_KEYS: dict[str, str] = {
 
 def _digits(table: Table) -> None:
     for n in range(1, 10):
-        table[str(n)] = ("evil-digit-argument", {"digit": n})
-    table["0"] = ("evil-digit-argument", {"digit": 0})
-    table['"'] = ("evil-use-register", {})
+        table[str(n)] = ("evil-argument-digit", {"digit": n})
+    table["0"] = ("evil-argument-digit", {"digit": 0})
+    table['"'] = ("evil-register-use", {})
 
 
 def normal() -> Table:
@@ -66,46 +66,46 @@ def normal() -> Table:
     for keys, op in OPERATOR_KEYS.items():
         t[keys] = ("evil-operator-start", {"operator": op})
     t.update({
-        "x": ("evil-operator", {"operator": "delete", "motion": "right"}),
-        "<delete>": ("evil-operator", {"operator": "delete", "motion": "right"}),
-        "X": ("evil-operator", {"operator": "delete", "motion": "left"}),
-        "D": ("evil-operator", {"operator": "delete", "motion": "line-end"}),
-        "C": ("evil-operator", {"operator": "change", "motion": "line-end"}),
-        "Y": ("evil-operator", {"operator": "yank", "motion": "line"}),
-        "s": ("evil-operator", {"operator": "change", "motion": "right"}),
-        "S": ("evil-operator", {"operator": "change", "motion": "line"}),
-        "~": ("evil-toggle-case-char", {}),
-        "r": ("evil-replace-char", {}),
+        "x": ("evil-operator-apply", {"operator": "delete", "motion": "right"}),
+        "<delete>": ("evil-operator-apply", {"operator": "delete", "motion": "right"}),
+        "X": ("evil-operator-apply", {"operator": "delete", "motion": "left"}),
+        "D": ("evil-operator-apply", {"operator": "delete", "motion": "line-end"}),
+        "C": ("evil-operator-apply", {"operator": "change", "motion": "line-end"}),
+        "Y": ("evil-operator-apply", {"operator": "yank", "motion": "line"}),
+        "s": ("evil-operator-apply", {"operator": "change", "motion": "right"}),
+        "S": ("evil-operator-apply", {"operator": "change", "motion": "line"}),
+        "~": ("evil-char-case-toggle", {}),
+        "r": ("evil-char-replace", {}),
         "i": ("evil-insert", {"at": "here"}), "a": ("evil-insert", {"at": "after"}),
         "I": ("evil-insert", {"at": "indent"}), "A": ("evil-insert", {"at": "line-end"}),
         "g I": ("evil-insert", {"at": "line-start"}), "g i": ("evil-insert", {"at": "last-insert"}),
         "<insert>": ("evil-insert", {"at": "here"}),
-        "o": ("evil-open-line", {"above": False}), "O": ("evil-open-line", {"above": True}),
+        "o": ("evil-line-open", {"above": False}), "O": ("evil-line-open", {"above": True}),
         "v": ("evil-visual", {"kind": "char"}), "V": ("evil-visual", {"kind": "line"}),
         "g v": ("evil-visual-restore", {}),
         "p": ("evil-paste", {"after": True}), "P": ("evil-paste", {"after": False}),
-        "J": ("evil-join", {"spaces": True}), "g J": ("evil-join", {"spaces": False}),
+        "J": ("evil-lines-join", {"spaces": True}), "g J": ("evil-lines-join", {"spaces": False}),
         "u": ("undo", {}), "C-r": ("redo", {}),
         "g -": ("undo-travel", {"steps": -1}), "g +": ("undo-travel", {"steps": 1}),
         ".": ("evil-repeat", {}),
-        "q": ("evil-macro-toggle", {}), "@": ("evil-execute-macro", {}),
-        "m": ("evil-set-mark", {}),
+        "q": ("evil-macro-toggle", {}), "@": ("evil-macro-execute", {}),
+        "m": ("evil-mark-set", {}),
         "/": ("evil-search", {"backward": False}), "?": ("evil-search", {"backward": True}),
         ":": ("evil-ex", {}),
         "C-o": ("evil-jump", {"steps": -1}), "TAB": ("evil-jump", {"steps": 1}),
         "C-e": ("scroll", {"lines": 1}), "C-y": ("scroll", {"lines": -1}),
-        "C-d": ("scroll-page", {"halves": 1}), "C-u": ("scroll-page", {"halves": -1}),
-        "C-f": ("scroll-page", {"halves": 2}), "C-b": ("scroll-page", {"halves": -2}),
-        "<page-down>": ("scroll-page", {"halves": 2}), "<page-up>": ("scroll-page", {"halves": -2}),
+        "C-d": ("page-scroll", {"halves": 1}), "C-u": ("page-scroll", {"halves": -1}),
+        "C-f": ("page-scroll", {"halves": 2}), "C-b": ("page-scroll", {"halves": -2}),
+        "<page-down>": ("page-scroll", {"halves": 2}), "<page-up>": ("page-scroll", {"halves": -2}),
         "z z": ("recenter", {"where": "center"}), "z t": ("recenter", {"where": "top"}),
         "z b": ("recenter", {"where": "bottom"}),
         "Z Z": ("evil-ex", {"line": "x"}), "Z Q": ("evil-ex", {"line": "q!"}),
-        "ESC": ("evil-normal-escape", {}),
-        "C-z": ("evil-set-state", {"state": EMACS.name}),
-        "C-w v": ("split-view", {"side": "right"}), "C-w s": ("split-view", {"side": "down"}),
-        "C-w c": ("close-view", {}), "C-w q": ("close-view", {}), "C-w o": ("close-other-views", {}),
-        "C-w h": ("focus-view", {"direction": "left"}), "C-w j": ("focus-view", {"direction": "down"}),
-        "C-w k": ("focus-view", {"direction": "up"}), "C-w l": ("focus-view", {"direction": "right"}),
+        "ESC": ("evil--normal-escape", {}),
+        "C-z": ("evil-state-set", {"state": EMACS.name}),
+        "C-w v": ("view-split", {"side": "right"}), "C-w s": ("view-split", {"side": "down"}),
+        "C-w c": ("view-close", {}), "C-w q": ("view-close", {}), "C-w o": ("view-others-close", {}),
+        "C-w h": ("view-focus", {"direction": "left"}), "C-w j": ("view-focus", {"direction": "down"}),
+        "C-w k": ("view-focus", {"direction": "up"}), "C-w l": ("view-focus", {"direction": "right"}),
     })
     t.update(MOUSE_NORMAL)
     return t
@@ -121,26 +121,26 @@ def visual() -> Table:
             args: dict[str, Any] = {"object": obj, "inner": inner}
             if char is not None:
                 args["char"] = char
-            t[f"{prefix} {keys}"] = ("evil-visual-object", args)
+            t[f"{prefix} {keys}"] = ("evil-visual-object-select", args)
     sel = {"motion": "selection"}
     for keys, op in (("d", "delete"), ("x", "delete"), ("<delete>", "delete"), ("y", "yank"), ("c", "change"),
                      ("s", "change"), (">", "shift-right"), ("<", "shift-left"), ("~", "toggle-case"),
                      ("u", "lower"), ("U", "upper"), ("g ~", "toggle-case"), ("g u", "lower"), ("g U", "upper")):
-        t[keys] = ("evil-operator", {"operator": op, **sel})
+        t[keys] = ("evil-operator-apply", {"operator": op, **sel})
     for keys, op in (("D", "delete"), ("X", "delete"), ("Y", "yank"), ("C", "change"), ("S", "change"),
                      ("R", "change")):
-        t[keys] = ("evil-operator", {"operator": op, "motion": "selection-lines"})
+        t[keys] = ("evil-operator-apply", {"operator": op, "motion": "selection-lines"})
     t.update({
-        "J": ("evil-join", {"spaces": True}), "g J": ("evil-join", {"spaces": False}),
+        "J": ("evil-lines-join", {"spaces": True}), "g J": ("evil-lines-join", {"spaces": False}),
         "p": ("evil-paste", {"after": True}), "P": ("evil-paste", {"after": False}),
         "o": ("evil-visual-exchange", {}), "O": ("evil-visual-exchange", {}),
         "v": ("evil-visual", {"kind": "char"}), "V": ("evil-visual", {"kind": "line"}),
-        "ESC": ("evil-set-state", {"state": NORMAL.name}),
+        "ESC": ("evil-state-set", {"state": NORMAL.name}),
         ":": ("evil-ex", {"range": "'<,'>"}),
         "I": ("evil-visual-insert", {"at": "start"}), "A": ("evil-visual-insert", {"at": "end"}),
-        "*": ("evil-search-selection", {"backward": False}), "#": ("evil-search-selection", {"backward": True}),
-        "r": ("evil-replace-char", {}),
-        "C-z": ("evil-set-state", {"state": EMACS.name}),
+        "*": ("evil-selection-search", {"backward": False}), "#": ("evil-selection-search", {"backward": True}),
+        "r": ("evil-char-replace", {}),
+        "C-z": ("evil-state-set", {"state": EMACS.name}),
     })
     t.update(MOUSE_NORMAL)
     return t
@@ -151,38 +151,38 @@ def operator_pending() -> Table:
     _digits(t)
     del t['"']
     for keys, motion in MOTION_KEYS.items():
-        t[keys] = ("evil-operator", {"motion": motion})
+        t[keys] = ("evil-operator-apply", {"motion": motion})
     for prefix, inner in (("i", True), ("a", False)):
         for keys, (obj, char) in OBJECT_KEYS.items():
             args: dict[str, Any] = {"object": obj, "inner": inner}
             if char is not None:
                 args["char"] = char
-            t[f"{prefix} {keys}"] = ("evil-operator", args)
+            t[f"{prefix} {keys}"] = ("evil-operator-apply", args)
     for keys in ("d", "y", "c", ">", "<", "~", "u", "U", "g ~", "g u", "g U"):
-        t[keys] = ("evil-operator", {"motion": "line"})
-    t["ESC"] = ("evil-set-state", {"state": NORMAL.name})
+        t[keys] = ("evil-operator-apply", {"motion": "line"})
+    t["ESC"] = ("evil-state-set", {"state": NORMAL.name})
     return t
 
 
 def insert(escape_keys: str) -> Table:
     t: Table = {
-        "ESC": ("evil-normal-state", {}), "C-[": ("evil-normal-state", {}),
-        "RET": ("insert-newline", {}), "TAB": ("insert-tab", {}),
+        "ESC": ("evil-normal", {}), "C-[": ("evil-normal", {}),
+        "RET": ("newline-insert", {}), "TAB": ("indent-insert", {}),
         "DEL": ("delete", {"unit": "char", "count": -1}), "C-h": ("delete", {"unit": "char", "count": -1}),
         "<delete>": ("delete", {"unit": "char"}),
         "C-w": ("delete", {"unit": "word-start", "count": -1}),
-        "C-u": ("evil-delete-to-indent", {}),
-        "C-r": ("evil-insert-register", {}),
-        "C-o": ("evil-insert-one-command", {}),
-        "C-t": ("shift-lines", {"by": 1}), "C-d": ("shift-lines", {"by": -1}),
+        "C-u": ("evil-to-indent-delete", {}),
+        "C-r": ("evil-register-insert", {}),
+        "C-o": ("evil-normal-once", {}),
+        "C-t": ("lines-shift", {"by": 1}), "C-d": ("lines-shift", {"by": -1}),
         "<left>": ("move", {"unit": "column", "count": -1}), "<right>": ("move", {"unit": "column", "count": 1}),
         "<up>": ("move", {"unit": "line", "count": -1}), "<down>": ("move", {"unit": "line", "count": 1}),
         "<home>": ("move", {"unit": "line-start"}), "<end>": ("move", {"unit": "line-end"}),
         "C-n": ("move", {"unit": "line", "count": 1}), "C-p": ("move", {"unit": "line", "count": -1}),
-        "C-z": ("evil-set-state", {"state": EMACS.name}),
+        "C-z": ("evil-state-set", {"state": EMACS.name}),
     }
     if len(escape_keys) == 2:
-        t[escape_keys[1]] = ("evil-escape-key", {"key": escape_keys[1]})
+        t[escape_keys[1]] = ("evil--escape-key", {"key": escape_keys[1]})
     t.update(MOUSE_INSERT)
     return t
 
@@ -196,27 +196,27 @@ def emacs() -> Table:
         "C-a": ("move", {"unit": "line-start"}), "C-e": ("move", {"unit": "line-end"}),
         "M-f": ("move", {"unit": "word-end"}), "M-b": ("move", {"unit": "word-start", "count": -1}),
         "M-<": ("move", {"unit": "buffer", "count": -1}), "M->": ("move", {"unit": "buffer"}),
-        "C-v": ("scroll-page", {"halves": 2}), "M-v": ("scroll-page", {"halves": -2}),
+        "C-v": ("page-scroll", {"halves": 2}), "M-v": ("page-scroll", {"halves": -2}),
         "C-d": ("delete", {"unit": "char"}), "<delete>": ("delete", {"unit": "char"}),
         "DEL": ("delete", {"unit": "char", "count": -1}),
         "M-d": ("delete", {"unit": "word-end"}), "M-DEL": ("delete", {"unit": "word-start", "count": -1}),
-        "C-k": ("evil-kill-line", {}),
-        "C-SPC": ("evil-set-anchor", {}),
-        "C-w": ("evil-kill-region", {"keep": False}), "M-w": ("evil-kill-region", {"keep": True}),
+        "C-k": ("evil-line-cut", {}),
+        "C-SPC": ("evil-anchor-set", {}),
+        "C-w": ("evil-region-cut", {"keep": False}), "M-w": ("evil-region-cut", {"keep": True}),
         "C-y": ("evil-paste", {"after": False, "register": '"'}),
         "C-/": ("undo", {}), "C-_": ("undo", {}),
-        "RET": ("insert-newline", {}), "TAB": ("insert-tab", {}),
-        "C-x C-s": ("save-buffer", {}), "C-x C-w": ("write-file", {}), "C-x C-f": ("find-file", {}),
-        "C-x b": ("switch-buffer", {}), "C-x k": ("kill-buffer", {}),
-        "C-x 2": ("split-view", {"side": "down"}), "C-x 3": ("split-view", {"side": "right"}),
-        "C-x 0": ("close-view", {}), "C-x 1": ("close-other-views", {}),
-        "C-x o": ("focus-view", {"direction": "right"}),
-        "C-u": ("universal-argument", {}),
-        "C-z": ("evil-set-state", {"state": NORMAL.name}),
+        "RET": ("newline-insert", {}), "TAB": ("indent-insert", {}),
+        "C-x C-s": ("buffer-save", {}), "C-x C-w": ("buffer-write", {}), "C-x C-f": ("file-open", {}),
+        "C-x b": ("buffer-switch", {}), "C-x k": ("buffer-kill", {}),
+        "C-x 2": ("view-split", {"side": "down"}), "C-x 3": ("view-split", {"side": "right"}),
+        "C-x 0": ("view-close", {}), "C-x 1": ("view-others-close", {}),
+        "C-x o": ("view-focus", {"direction": "right"}),
+        "C-u": ("argument-universal", {}),
+        "C-z": ("evil-state-set", {"state": NORMAL.name}),
     }
     for n in range(10):
-        t[f"M-{n}"] = ("digit-argument", {"digit": n})
-    t["M--"] = ("negative-argument", {})
+        t[f"M-{n}"] = ("argument-digit", {"digit": n})
+    t["M--"] = ("argument-negative", {})
     t.update(MOUSE_INSERT)
     return t
 
@@ -242,12 +242,12 @@ def prompt() -> Table:
     inserts (the Keymap's default), so ``evil.escape_keys`` don't apply."""
     t = _prompt_common()
     t.update({
-        "ESC": ("evil-normal-state", {}), "C-[": ("evil-normal-state", {}),
+        "ESC": ("evil-normal", {}), "C-[": ("evil-normal", {}),
         "DEL": ("delete", {"unit": "char", "count": -1}), "C-h": ("delete", {"unit": "char", "count": -1}),
         "<delete>": ("delete", {"unit": "char"}),
         "C-w": ("delete", {"unit": "word-start", "count": -1}),
-        "C-u": ("evil-delete-to-indent", {}),
-        "C-r": ("evil-insert-register", {}),
+        "C-u": ("evil-to-indent-delete", {}),
+        "C-r": ("evil-register-insert", {}),
         "<left>": ("move", {"unit": "column", "count": -1}), "<right>": ("move", {"unit": "column", "count": 1}),
         "<home>": ("move", {"unit": "line-start"}), "<end>": ("move", {"unit": "line-end"}),
         "C-a": ("move", {"unit": "line-start"}), "C-e": ("move", {"unit": "line-end"}),
@@ -272,11 +272,11 @@ def prompt_normal() -> Table:
 
 
 MOUSE_NORMAL: Table = {
-    "<mouse-1>": ("evil-mouse", {"action": "click"}),
-    "<mouse-1-drag>": ("evil-mouse", {"action": "drag"}),
-    "<double-mouse-1>": ("evil-mouse", {"action": "word"}),
-    "<triple-mouse-1>": ("evil-mouse", {"action": "line"}),
-    "<wheel-up>": ("evil-mouse", {"action": "wheel-up"}),
-    "<wheel-down>": ("evil-mouse", {"action": "wheel-down"}),
+    "<mouse-1>": ("evil--mouse", {"action": "click"}),
+    "<mouse-1-drag>": ("evil--mouse", {"action": "drag"}),
+    "<double-mouse-1>": ("evil--mouse", {"action": "word"}),
+    "<triple-mouse-1>": ("evil--mouse", {"action": "line"}),
+    "<wheel-up>": ("evil--mouse", {"action": "wheel-up"}),
+    "<wheel-down>": ("evil--mouse", {"action": "wheel-down"}),
 }
 MOUSE_INSERT: Table = MOUSE_NORMAL

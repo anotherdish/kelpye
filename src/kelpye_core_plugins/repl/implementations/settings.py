@@ -19,7 +19,7 @@ def _positive(value: Any) -> int:
 
 MAX_OUTPUT: Setting[int] = Setting(
     f"{PLUGIN}.max_output", int, ReplConfig.max_output,
-    "Characters of printed text an agent-python-eval result keeps; the rest is cut from the front.",
+    "Characters of printed text an agent-repl-eval result keeps; the rest is cut from the front.",
     read_at="global", validate=_positive)
 
 PROMPT = "repl-prompt"

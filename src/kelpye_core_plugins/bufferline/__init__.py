@@ -1,7 +1,7 @@
 """The ``bufferline`` Plugin (``plugins/bufferline.py``): a row of tabs, one
 per listed Buffer, at the top of every Client's Layout, in an order the
-Plugin keeps; its Commands follow that order, ``next-buffer`` and
-``previous-buffer`` included.
+Plugin keeps; its Commands follow that order, ``buffer-next`` and
+``buffer-previous`` included.
 """
 
 from __future__ import annotations
@@ -17,8 +17,7 @@ from kelpye_core_plugins.bufferline.interfaces import (
     AGENT_LIST,
     CLOSE_OTHERS,
     GOTO,
-    MOVE_LEFT,
-    MOVE_RIGHT,
+    MOVE,
     NEXT,
     PICK,
     PLUGIN,
@@ -32,13 +31,13 @@ from kelpye.interfaces.ui.notification import Level
 
 class BufferlinePlugin(Plugin):
     name: ClassVar[str] = PLUGIN
-    # It shadows editing's next-buffer and previous-buffer, so editing must load first.
+    # It shadows editing's buffer-next and buffer-previous, so editing must load first.
     requires: ClassVar[tuple[type[Plugin], ...]] = (EditingPlugin,)
     leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
         KeyPrefix("b", "buffer"),
-        KeyBind("b j", PICK),  # b p stays previous-buffer
-        KeyBind("b <", MOVE_LEFT),
-        KeyBind("b >", MOVE_RIGHT),
+        KeyBind("b j", PICK),  # b p stays buffer-previous
+        KeyBind("b <", MOVE, {"direction": "left"}),
+        KeyBind("b >", MOVE, {"direction": "right"}),
         KeyBind("b o", CLOSE_OTHERS),
     )
     keybinds: ClassVar[tuple[KeyEntry, ...]] = (
@@ -51,7 +50,7 @@ class BufferlinePlugin(Plugin):
     # Reading and moving between tabs and hiding the bar only change Views and the Plugin's
     # order. Left to prompt: the close commands (they can drop unsaved changes).
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
-        dict.fromkeys((AGENT_LIST, GOTO, MOVE_LEFT, MOVE_RIGHT, PICK, TOGGLE), "allow"))
+        dict.fromkeys((AGENT_LIST, GOTO, MOVE, PICK, TOGGLE), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces.core_settings import SHOW_MODE_LINE

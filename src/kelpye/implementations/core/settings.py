@@ -120,7 +120,7 @@ class SettingsStore:
         return [d.setting for d in self._declared.values()]
 
     def declared_by(self, plugin: str) -> list[Setting[Any]]:
-        """The Settings ``plugin``'s owners declared, for describe-plugins."""
+        """The Settings ``plugin``'s owners declared, for plugins-show."""
         return [d.setting for d in self._declared.values() if d.owner is not None and d.owner.plugin == plugin]
 
     def find(self, name: str) -> Setting[Any] | None:

@@ -3,7 +3,7 @@ Buffers on a real local Host, their Key States, copy mode, lifetime, the
 policy over what programs send, and the terminal Agent Tools.
 
 Every test runs the starter (for evil, the SPC leader, editing's
-``kill-buffer`` and the agent Plugin) and then enables ``TerminalPlugin``
+``buffer-kill`` and the agent Plugin) and then enables ``TerminalPlugin``
 with the test's Settings. Programs are real: ``/bin/sh``, ``bash`` where
 shell integration matters, and ``PROBE``, a Python program that puts its
 terminal in raw mode, writes what it is given and logs every byte it reads,
@@ -290,7 +290,7 @@ def text_of(result: ToolResult) -> str:
 
 
 def records(got: Any) -> list[dict[str, Any]]:
-    """``agent-terminal-history``'s ``{"records": [...]}``."""
+    """``agent-terminal-history-get``'s ``{"records": [...]}``."""
     assert isinstance(got, dict) and set(got) == {"records", "untrusted"} and got["untrusted"] is True, got
     found = got["records"]
     assert isinstance(found, list), got
@@ -834,7 +834,7 @@ async def test_killing_the_buffer_during_a_job_asks_naming_it_and_no_keeps_it() 
         pid = await shell_pid(d, v)
         await command(d, "sleep 30")
         await asyncio.sleep(0.3)
-        task = asyncio.create_task(api.commands.run("kill-buffer", view=v))
+        task = asyncio.create_task(api.commands.run("buffer-kill", view=v))
         await prompted(api)
         assert "sleep is running" in prompt_text(api)
         answer(api, "no")
@@ -850,7 +850,7 @@ async def test_killing_the_buffer_during_a_job_and_answering_yes_kills_the_shell
         pid = await shell_pid(d, v)
         await command(d, "sleep 30")
         await asyncio.sleep(0.3)
-        task = asyncio.create_task(api.commands.run("kill-buffer", view=v))
+        task = asyncio.create_task(api.commands.run("buffer-kill", view=v))
         await prompted(api)
         assert "sleep is running" in prompt_text(api)
         answer(api, "yes")
@@ -865,7 +865,7 @@ async def test_killing_the_buffer_of_an_idle_shell_doesnt_ask() -> None:
         assert d is not None
         name, v = await new_terminal(api)
         pid = await shell_pid(d, v)
-        await asyncio.wait_for(api.commands.run("kill-buffer", view=v), WAIT)
+        await asyncio.wait_for(api.commands.run("buffer-kill", view=v), WAIT)
         assert buffer_named(api, name) is None
         await until(lambda: not alive(pid))
 
@@ -1364,7 +1364,7 @@ async def test_read_screen_names_the_users_terminal() -> None:
 @async_test
 async def test_agent_keys_into_the_users_terminal_are_checked_as_terminal_input(tmp_path: Path) -> None:
     def then(api: UserApi) -> None:
-        allow_agents(api)  # the tools; terminal-input is checked like any Command
+        allow_agents(api)  # the tools; terminal--input is checked like any Command
         api.values.update(AGENT_PERMISSIONS, {TERMINAL_INPUT: "prompt"})
 
     setup, log = probe(tmp_path, then=then)
@@ -1390,7 +1390,7 @@ async def test_agent_get_screen_renders_the_terminals_screen() -> None:
         await command(d, "echo t-$((1+1))-ok")
         await shows(d, v, "t-2-ok")
         channel = await attached(api, d)
-        result = await channel.call("agent-get-screen", {})
+        result = await channel.call("agent-screen-get", {})
         assert not result.is_error and "t-2-ok" in text_of(result)
 
 
@@ -1593,7 +1593,7 @@ async def test_shell_integration_makes_its_directories_private_whatever_existed(
         assert f.stat().st_mode & 0o777 == 0o600, f
 
 
-# --- links: Ctrl/Cmd-click and terminal-open-link ------------------------------------------------
+# --- links: Ctrl/Cmd-click and terminal-link-open ------------------------------------------------
 #
 # Files to open live in ``tmp_path / "w"`` (``files``), apart from the probe's own. Most tests set
 # ``open_file_in = "right"`` so the terminal's View stays drawn after a file opens.
@@ -1626,7 +1626,7 @@ def osc8(target: str, text: str) -> bytes:
 def cell_of(d: Driver, v: View, text: str) -> tuple[int, int]:
     """Where the View draws ``text``, from the top-left of its text area. In
     the TERMINAL Key State that is the screen's cell, as
-    ``agent-terminal-read-screen`` counts it."""
+    ``agent-terminal-screen-read`` counts it."""
     for row, line in enumerate(lines(d, v)):
         if text in line:
             return row, line.index(text)
@@ -1644,7 +1644,7 @@ async def click_on(d: Driver, v: View, text: str, mods: Mod = Mod.CTRL) -> None:
 
 
 async def open_link_at(api: PluginApi, d: Driver, v: View, text: str, **args: Any) -> Any:
-    """Run ``terminal-open-link`` with the screen cell of ``text``'s second character."""
+    """Run ``terminal-link-open`` with the screen cell of ``text``'s second character."""
     row, col = cell_of(d, v, text)
     return await asyncio.wait_for(api.commands.run(TERMINAL_OPEN_LINK, row=row, col=col, **args), WAIT)
 

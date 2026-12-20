@@ -431,7 +431,7 @@ class Buffers(Protocol):
         """Give ``buffer`` the registered file type ``type`` until set
         again, so rules no longer choose it; None goes back to choosing by
         rules. Runtime, not configuration, so agents may call it
-        (``set-buffer-type``).
+        (``buffer-type-set``).
 
         Raises ValueError if ``type`` isn't registered. Raises
         PermissionError if ``type`` or ``buffer``'s current type is owned

@@ -30,7 +30,7 @@ from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.repl.implementations import render
 from kelpye_core_plugins.repl.implementations.settings import PROMPT
 
-PYTHON_PERMISSIONS = "agent-python-"
+PYTHON_PERMISSIONS = "agent-repl-"
 
 IMAGE_ROWS = 12
 PAGE_ROWS = 16
@@ -124,7 +124,7 @@ class Console:
         self._append(Entry(None, render.note(text).text))
 
     def on_permission(self, record: EventRecord[AgentPermissionChanged]) -> None:
-        """A note for each answer, grant or revoke of an ``agent-python-*`` Permission."""
+        """A note for each answer, grant or revoke of an ``agent-repl-*`` Permission."""
         ev = record.event
         for s in self.api.agent_sessions():
             self.labels[s.owner] = s.label
@@ -207,7 +207,7 @@ class Console:
         A plain task rather than ``spawn_task``: the Evaluation is the
         Shell's and outlives a Reload of ``repl``, which would cancel a task
         ``repl`` owns, and with it the Evaluation (a cell that runs
-        ``reload-config``, say)."""
+        ``config-reload``, say)."""
         task = asyncio.ensure_future(coro)
         self.tasks.add(task)
         task.add_done_callback(self._launched)

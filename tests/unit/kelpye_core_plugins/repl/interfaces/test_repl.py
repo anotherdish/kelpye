@@ -95,7 +95,7 @@ def with_repl(cls: type[Plugin], *, grant: bool = False, **config: Any) -> Calla
         editing(api)
         api.enable(cls, **config)
         if grant:
-            api.values.update(AGENT_PERMISSIONS, {"agent-python-*": "allow"})
+            api.values.update(AGENT_PERMISSIONS, {"agent-repl-*": "allow"})
 
     return init
 
@@ -171,7 +171,7 @@ async def test_the_console_is_a_plain_ipython_repl_with_evil_enabled(repl: type[
         await d.press("DEL")
         assert str(v.buffer.text).endswith("jk = ")
         execute = api.keys.resolve(parse_keys("M-x"), v, v.key_state)  # stateless GLOBAL keys still reach it
-        assert isinstance(execute, Bound) and execute.command == "execute-command"
+        assert isinstance(execute, Bound) and execute.command == "command-execute"
 
 
 @async_test
@@ -285,7 +285,7 @@ async def test_an_agents_evaluation_shows_its_owner_label(repl: type[Plugin]) ->
     async with core(with_repl(repl, grant=True)) as (api, d):
         channel = await attached(api, d)
         await open_console(api)
-        payload(await channel.call("agent-python-eval", {"code": "'t-from-agent'"}))
+        payload(await channel.call("agent-repl-eval", {"code": "'t-from-agent'"}))
         await shows(api, rf"In \[\d+\][^\n]*{re.escape(channel.label)}[^\n]*\n?.*t-from-agent")
 
 
@@ -294,9 +294,9 @@ async def test_a_python_permission_change_appears_as_a_note(repl: type[Plugin]) 
     async with core(with_repl(repl)) as (api, d):
         channel = await attached(api, d)
         await open_console(api)
-        api.grant(await session_owner(api, channel), "agent-python-eval")
+        api.grant(await session_owner(api, channel), "agent-repl-eval")
         label = re.escape(channel.label)
-        await shows(api, rf"{label}[^\n]*agent-python-eval")
+        await shows(api, rf"{label}[^\n]*agent-repl-eval")
 
 
 @async_test
@@ -355,7 +355,7 @@ async def test_the_console_is_rebuilt_after_a_reload_with_its_transcript(
         await open_console(api)
         await submit(api, d, "'t-before-reload'")
         await shows(api, r"Out\[1\]:\s*'t-before-reload'")
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         await open_console(api)
         await shows(api, r"In \[1\]:.*'t-before-reload'.*Out\[1\]:\s*'t-before-reload'")
 
@@ -496,9 +496,9 @@ async def test_eval_commands_evaluate_as_the_console_with_the_view(repl: type[Pl
 async def test_the_python_tools_are_their_own_permissions_and_prompt_by_default(repl: type[Plugin]) -> None:
     async with core(with_repl(repl)) as (api, _):
         names = {cls.name for cls in api.extension_types(AgentTool)}
-        assert {"agent-python-eval", "agent-python-complete"} <= names
-        assert api.agent_permissions.decide("agent-python-eval").policy == "prompt"
-        assert api.agent_permissions.decide("agent-python-complete").policy == "prompt"
+        assert {"agent-repl-eval", "agent-repl-complete"} <= names
+        assert api.agent_permissions.decide("agent-repl-eval").policy == "prompt"
+        assert api.agent_permissions.decide("agent-repl-complete").policy == "prompt"
 
 
 @pytest.mark.security
@@ -507,7 +507,7 @@ async def test_python_eval_denied_by_the_user_doesnt_run(repl: type[Plugin]) -> 
     async with core(with_repl(repl)) as (api, d):
         assert d is not None
         channel = await attached(api, d)
-        call = asyncio.create_task(channel.call("agent-python-eval", {"code": "t_ran = 1"}))
+        call = asyncio.create_task(channel.call("agent-repl-eval", {"code": "t_ran = 1"}))
         await prompted(api)
         await deny(d)
         result = await call
@@ -520,7 +520,7 @@ async def test_python_eval_returns_status_output_and_the_result_text(repl: type[
     async with core(with_repl(repl, grant=True)) as (api, d):
         channel = await attached(api, d)
         code = "import sys\nprint('t-out')\nprint('t-err', file=sys.stderr)\n't-' + 'value'"
-        got = payload(await channel.call("agent-python-eval", {"code": code}))
+        got = payload(await channel.call("agent-repl-eval", {"code": code}))
         assert set(got) == {"number", "status", "output", "result", "error", "cut", "result_cut"}
         assert (got["status"], got["result"], got["error"], got["cut"], got["result_cut"]) == (
             "ok", "'t-value'", None, 0, 0)
@@ -531,7 +531,7 @@ async def test_python_eval_returns_status_output_and_the_result_text(repl: type[
 async def test_python_eval_returns_a_failure_as_ename_evalue_and_traceback(repl: type[Plugin]) -> None:
     async with core(with_repl(repl, grant=True)) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("agent-python-eval", {"code": "def t_boom():\n    1 / 0\nt_boom()"}))
+        got = payload(await channel.call("agent-repl-eval", {"code": "def t_boom():\n    1 / 0\nt_boom()"}))
         assert (got["status"], got["result"]) == ("error", None)
         error = got["error"]
         assert (error["ename"], error["evalue"]) == ("ZeroDivisionError", "division by zero")
@@ -544,7 +544,7 @@ async def test_python_eval_returns_displayed_and_result_images_as_image_content(
     code = RICH + "from IPython.display import display\ndisplay(TRich('png'))\nTRich('png')"
     async with core(with_repl(repl, grant=True)) as (api, d):
         channel = await attached(api, d)
-        result = await channel.call("agent-python-eval", {"code": code})
+        result = await channel.call("agent-repl-eval", {"code": code})
         images = [c for c in result.content if isinstance(c, ImageContent)]
         assert [(i.media_type, i.data) for i in images] == [("image/png", PNG), ("image/png", PNG)]
 
@@ -553,7 +553,7 @@ async def test_python_eval_returns_displayed_and_result_images_as_image_content(
 async def test_python_eval_cuts_text_past_max_output_keeping_the_end(repl: type[Plugin]) -> None:
     async with core(with_repl(repl, grant=True, max_output=100)) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("agent-python-eval", {"code": "print('T-HEAD' + 'x' * 300 + 'T-TAIL')"}))
+        got = payload(await channel.call("agent-repl-eval", {"code": "print('T-HEAD' + 'x' * 300 + 'T-TAIL')"}))
         assert len(got["output"]) == 100 and got["output"].rstrip().endswith("T-TAIL")
         assert got["cut"] == len("T-HEAD" + "x" * 300 + "T-TAIL\n") - 100
 
@@ -562,7 +562,7 @@ async def test_python_eval_cuts_text_past_max_output_keeping_the_end(repl: type[
 async def test_python_eval_cuts_a_result_past_max_output_keeping_the_start(repl: type[Plugin]) -> None:
     async with core(with_repl(repl, grant=True, max_output=100)) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("agent-python-eval", {"code": "'T-HEAD' + 'x' * 300 + 'T-TAIL'"}))
+        got = payload(await channel.call("agent-repl-eval", {"code": "'T-HEAD' + 'x' * 300 + 'T-TAIL'"}))
         assert got["status"] == "ok" and got["result"].startswith("'T-HEAD") and len(got["result"]) == 100
         assert got["result_cut"] == len(repr("T-HEAD" + "x" * 300 + "T-TAIL")) - 100
 
@@ -572,7 +572,7 @@ async def test_python_eval_runs_as_the_session(repl: type[Plugin]) -> None:
     async with core(with_repl(repl, grant=True)) as (api, d):
         channel = await attached(api, d)
         owner = await session_owner(api, channel)
-        await channel.call("agent-python-eval", {"code": "1"})
+        await channel.call("agent-repl-eval", {"code": "1"})
         [started] = logged(api, EvaluationStarted)
         assert started.source == owner
 
@@ -581,7 +581,7 @@ async def test_python_eval_runs_as_the_session(repl: type[Plugin]) -> None:
 async def test_python_complete_returns_start_end_and_text_kind_pairs(repl: type[Plugin]) -> None:
     async with core(with_repl(repl, grant=True)) as (api, d):
         channel = await attached(api, d)
-        payload(await channel.call("agent-python-eval", {"code": "def t_zebra_fn(): pass"}))
-        got = payload(await channel.call("agent-python-complete", {"code": "x = t_zeb", "cursor": 9}))
+        payload(await channel.call("agent-repl-eval", {"code": "def t_zebra_fn(): pass"}))
+        got = payload(await channel.call("agent-repl-complete", {"code": "x = t_zeb", "cursor": 9}))
         assert (got["start"], got["end"]) == (4, 9)
         assert ["t_zebra_fn", "function"] in got["matches"]

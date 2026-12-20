@@ -113,7 +113,7 @@ class WorkspacesImpl:
         await self._walk(dir, again=None)
 
     async def reread(self) -> None:
-        """``reload-config``: read every loaded file again, and the chains
+        """``config-reload``: read every loaded file again, and the chains
         of open file Buffers and Workspaces as ``scope.config_files`` now
         allows; files it no longer allows lose their values."""
         dirs = {b.location.parent for b in self.core.buffers.all(unlisted=True) if b.location is not None}

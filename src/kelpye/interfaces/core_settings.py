@@ -561,13 +561,13 @@ VISIT_PLACEMENT: Setting[Placement] = Setting(
     read_at="view", validate=lambda v: _one_of(v, PLACEMENTS),
 )
 VISIT_KEYS: Setting[dict[str, str]] = Setting(
-    "visit.keys", dict, {"C-c C-c": "visit-done", "C-c C-k": "visit-abort"},
+    "visit.keys", dict, {"C-c C-c": "visit-done", "C-c C-k": "visit-cancel"},
     "Keys bound at a Buffer while a Visit waits for it (kelpye --wait, e.g. for git commit): visit-done saves, "
-    "closes and finishes it; visit-abort closes it unsaved and aborts.",
+    "closes and finishes it; visit-cancel closes it unsaved and aborts.",
     read_at="global", validate=_visit_keys,
 )
 CLOSE_COMMAND: Setting[str] = Setting(
-    "input.close_command", str, "close-window", "Command run when the user closes a Client's window.", read_at="global"
+    "input.close_command", str, "window-close", "Command run when the user closes a Client's window.", read_at="global"
 )
 PASS_THROUGH_ESCAPE: Setting[tuple[str, ...]] = Setting(
     "input.pass_through_escape",

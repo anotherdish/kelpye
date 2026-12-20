@@ -332,7 +332,7 @@ async def test_a_reload_ends_runs_as_owner_gone(monkeypatch: pytest.MonkeyPatch)
     w = Walker()
     async with core(w.setup(), attach=False) as (api, _):
         w.papi.begin(WALK)
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         assert [e.event.reason for e in logged(api, ActivityEnded)] == [EndReason.OWNER_GONE]
         assert not api.activities.running()
 

@@ -44,7 +44,7 @@ MAX_ACTIVITY_NAME = 32
 @dataclass(frozen=True, slots=True)
 class Activity:
     """An Activity. ``label`` is drawn in the mode line while it runs;
-    ``doc`` is shown by ``describe-activities``.
+    ``doc`` is shown by ``activities-show``.
 
     An Activity is its name: values with the same name are equal and hash
     alike, whatever their label or doc, so the value a Reload imports
@@ -126,7 +126,7 @@ class Activities(Protocol):
     def end(self, run: str) -> None:
         """Close the live run with this ``RunInfo.id``, as its owner's
         ``close`` would (``EndReason.CLOSED``). Raises KeyError if no live run
-        has it. For ``end-activity``; the owner ends its own runs with
+        has it. For ``activity-stop``; the owner ends its own runs with
         ``ActivityRun.close``.
         """
         ...

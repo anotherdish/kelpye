@@ -340,7 +340,7 @@
     },
     "TerminalCommandSelector": {
       "additionalProperties": false,
-      "description": "A command's output in a terminal, by its agent-terminal-history id.",
+      "description": "A command's output in a terminal, by its agent-terminal-history-get id.",
       "properties": {
         "kind": {
           "const": "terminal-command",

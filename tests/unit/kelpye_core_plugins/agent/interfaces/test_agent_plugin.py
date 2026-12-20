@@ -185,7 +185,7 @@ async def test_read_buffer_returns_at_most_max_read_lines() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         api.buffers.create("t-long", text="\n".join(f"line {i}" for i in range(MAX_READ_LINES + 500)))
-        got = payload(await channel.call("agent-read-buffer", {"buffer": "t-long"}))
+        got = payload(await channel.call("agent-buffer-read", {"buffer": "t-long"}))
         assert got["truncated"] is True
         assert len(got["text"].splitlines()) == MAX_READ_LINES
 
@@ -194,7 +194,7 @@ async def test_read_buffer_returns_at_most_max_read_lines() -> None:
 async def test_run_command_reports_a_completed_run_and_its_result() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("agent-run-command", {"command": "t-add", "args": {"a": 1, "b": 2}}))
+        got = payload(await channel.call("agent-command-run", {"command": "t-add", "args": {"a": 1, "b": 2}}))
         assert got["outcome"] == "completed" and "3" in str(got["result"])
 
 
@@ -202,7 +202,7 @@ async def test_run_command_reports_a_completed_run_and_its_result() -> None:
 async def test_run_command_reports_a_failed_run_and_its_error() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("agent-run-command", {"command": "t-fail"}))
+        got = payload(await channel.call("agent-command-run", {"command": "t-fail"}))
         assert got["outcome"] == "failed" and "no luck" in str(got["error"])
 
 
@@ -210,7 +210,7 @@ async def test_run_command_reports_a_failed_run_and_its_error() -> None:
 async def test_run_command_reports_a_run_waiting_for_the_user_with_its_prompt() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("agent-run-command", {"command": "t-greet"}))
+        got = payload(await channel.call("agent-command-run", {"command": "t-greet"}))
         assert got["outcome"] == "waiting"
         assert "Name: " in json.dumps(got["prompt"]) and channel.label in json.dumps(got["prompt"])
         client(api).prompt.cancel()
@@ -221,8 +221,8 @@ async def test_send_keys_answers_a_prompt() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         NAMES.clear()
-        await channel.call("agent-run-command", {"command": "t-greet"})
-        payload(await channel.call("agent-send-keys", {"keys": "b o b RET"}))
+        await channel.call("agent-command-run", {"command": "t-greet"})
+        payload(await channel.call("agent-keys-send", {"keys": "b o b RET"}))
         await until(lambda: NAMES == ["bob"])
 
 
@@ -234,7 +234,7 @@ async def test_get_state_hides_a_secret_prompts_input() -> None:
         channel = await attached(api, d)
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Password: ", secret=True))
         await d.type("hunter2")
-        result = await channel.call("agent-get-state", {})
+        result = await channel.call("agent-state-get", {})
         assert "hunter2" not in json.dumps(payload(result), ensure_ascii=False)
         client(api).prompt.cancel()
         await task
@@ -247,7 +247,7 @@ async def test_get_state_hides_another_sessions_peer() -> None:
         cwd = os.getcwd() if WIRE else "/tmp/peer-of-b"
         a = await attached(api, d)
         b = await attached(api, d, hello=AGENT_HELLO, peer=Peer(os.getpid(), cwd=cwd))
-        state = payload(await a.call("agent-get-state", {}))
+        state = payload(await a.call("agent-state-get", {}))
         entry = entry_with(state, b.label)
         assert entry is not None, "get_state doesn't list the other session"
         assert cwd not in json.dumps(entry)
@@ -269,9 +269,9 @@ async def test_read_clipboard_returns_the_text_and_is_logged_as_a_tool_call() ->
 async def test_describe_command_keeps_arguments_whose_types_resolved_only_at_registration() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("agent-describe-command", {"command": "t-local"}))
+        got = payload(await channel.call("agent-command-describe", {"command": "t-local"}))
         assert got["input_schema"]["properties"] == {"path": {"type": "string"}}
-        ran = payload(await channel.call("agent-run-command", {"command": "t-local", "args": {"path": "p"}}))
+        ran = payload(await channel.call("agent-command-run", {"command": "t-local", "args": {"path": "p"}}))
         assert ran["outcome"] == "completed", ran
 
 
@@ -297,9 +297,9 @@ async def test_list_commands_hides_commands_unavailable_at_the_target_view() -> 
     async with core(with_markdown_commands) as (api, d):
         channel = await attached(api, d)
         v = client(api).view
-        assert "t-md" not in listed(payload(await channel.call("agent-list-commands", {"query": "t-"})))
+        assert "t-md" not in listed(payload(await channel.call("agent-commands-list", {"query": "t-"})))
         md = client(api).layout.open(api.buffers.create("md", type=MARKDOWN), beside=v, focus=False)
-        got = payload(await channel.call("agent-list-commands", {"query": "t-", "view": md.id}))
+        got = payload(await channel.call("agent-commands-list", {"query": "t-", "view": md.id}))
         assert "t-md" in listed(got)
 
 
@@ -316,11 +316,11 @@ def with_walk_command(api: UserApi) -> None:
 async def test_list_commands_hides_commands_for_activities_not_running() -> None:
     async with core(with_walk_command) as (api, d):
         channel = await attached(api, d)
-        assert "t-step" not in listed(payload(await channel.call("agent-list-commands", {"query": "t-"})))
+        assert "t-step" not in listed(payload(await channel.call("agent-commands-list", {"query": "t-"})))
         run = api.begin(WALK)
-        assert "t-step" in listed(payload(await channel.call("agent-list-commands", {"query": "t-"})))
+        assert "t-step" in listed(payload(await channel.call("agent-commands-list", {"query": "t-"})))
         run.close()
-        got = payload(await channel.call("agent-list-commands", {"query": "t-", "unavailable": True}))
+        got = payload(await channel.call("agent-commands-list", {"query": "t-", "unavailable": True}))
         assert {c["name"]: c for c in got["commands"]}["t-step"]["unavailable"]["rule"] == "inactive"
 
 
@@ -328,7 +328,7 @@ async def test_list_commands_hides_commands_for_activities_not_running() -> None
 async def test_list_commands_with_unavailable_also_lists_hidden_commands_with_their_rule() -> None:
     async with core(with_markdown_commands) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("agent-list-commands", {"query": "t-", "unavailable": True}))
+        got = payload(await channel.call("agent-commands-list", {"query": "t-", "unavailable": True}))
         by_name = {c["name"]: c for c in got["commands"]}
         assert by_name["t-md"]["unavailable"]["rule"] == "applies-to"
         assert by_name["t-add"]["unavailable"] is None
@@ -338,16 +338,16 @@ async def test_list_commands_with_unavailable_also_lists_hidden_commands_with_th
 async def test_describe_command_reports_why_a_command_is_unavailable() -> None:
     async with core(with_markdown_commands) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("agent-describe-command", {"command": "t-md"}))
+        got = payload(await channel.call("agent-command-describe", {"command": "t-md"}))
         assert got["unavailable"]["rule"] == "applies-to"
         assert got["unavailable"]["provenance"]["source"] == "user"
-        assert payload(await channel.call("agent-describe-command", {"command": "t-add"}))["unavailable"] is None
+        assert payload(await channel.call("agent-command-describe", {"command": "t-add"}))["unavailable"] is None
 
 
 @async_test
 async def test_run_command_of_an_unavailable_command_fails_naming_the_rule_without_asking() -> None:
     async with core(with_markdown_commands) as (api, d):
         channel = await attached(api, d)
-        got = payload(await channel.call("agent-run-command", {"command": "u-md"}))
+        got = payload(await channel.call("agent-command-run", {"command": "u-md"}))
         assert got["outcome"] == "failed" and "applies-to" in str(got["error"])
         assert client(api).prompt.active is None

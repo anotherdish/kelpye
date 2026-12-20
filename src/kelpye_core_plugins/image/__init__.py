@@ -1,4 +1,4 @@
-"""The ``image`` Plugin (``plugins/image.py``): ``show-image`` opens an
+"""The ``image`` Plugin (``plugins/image.py``): ``image-show`` opens an
 image in an ``IMAGE`` Buffer's View, and closing that View closes the
 Buffer and its Embed.
 """
@@ -26,7 +26,7 @@ FLOAT_SIZE = 0.8
 
 class ImagePlugin(Plugin):
     name: ClassVar[str] = PLUGIN
-    requires: ClassVar[tuple[type[Plugin], ...]] = (EditingPlugin,)  # close-view closes an image
+    requires: ClassVar[tuple[type[Plugin], ...]] = (EditingPlugin,)  # view-close closes an image
 
     def activate(self, api: PluginApi) -> None:
         api.declare_setting(WHERE)
@@ -57,7 +57,7 @@ class ImagePlugin(Plugin):
             """Show the PNG, JPEG or WebP image at ``path`` in a new View: a
             centred float or a split beside this View (``where``, default the
             ``image.where`` Setting), on ``side`` for a split (default
-            ``image.side``). close-view closes it."""
+            ``image.side``). view-close closes it."""
             scope = ctx.view
             where = one_of(WHERES)(where if where is not None else api.settings.get(WHERE, scope))
             if where == "float" and side is not None:

@@ -1,8 +1,8 @@
 """The public contract of the bundled ``evil`` Plugin: vim's
 modal editing as Key States, commands and registers.
 
-Everything evil does is a command with typed arguments (``evil-operator``,
-``evil-ex``, ``evil-execute-macro`` ...), so an agent drives it without
+Everything evil does is a command with typed arguments (``evil-operator-apply``,
+``evil-ex``, ``evil-macro-execute`` ...), so an agent drives it without
 keys. This module holds what other Plugins see: register values, the
 ``evil`` Service for registers and marks, and evil's Events.
 

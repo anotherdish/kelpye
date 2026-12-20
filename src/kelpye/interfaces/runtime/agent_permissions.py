@@ -1,7 +1,7 @@
 """Agent Permissions: what an attached Agent Session may do (CONTEXT.md).
 
 Every Command and every Agent Tool is a Permission named by its own name
-(``delete-file``, ``agent-python-eval``); attaching is ``ATTACH``
+(``delete-file``, ``agent-repl-eval``); attaching is ``ATTACH``
 (``agent-attach``). A name is never both a Command and an Agent Tool:
 registering one that the other registry holds raises ValueError.
 
@@ -40,7 +40,7 @@ checked:
 
 - Each Agent Tool call, before it runs.
 - Each Command run that isn't nested in another Command run
-  (``agent-run-command``, keys an agent feeds, a tool calling ``commands.run``), and each nested run
+  (``agent-command-run``, keys an agent feeds, a tool calling ``commands.run``), and each nested run
   started with ``Commands.run(..., chosen=True)``: dispatchers (M-x, ex
   commands, command pickers, repeat) pass it for a Command they didn't
   hard-code. A prompt that picks a Command is asked with ``answerer`` set to
@@ -71,12 +71,12 @@ Policies:
   re-registration counts) isn't held.
 - A session grant is held until the session ends or ``PluginApi.revoke``;
   it belongs to the Permission's provider at grant time, so a Command shadowing
-  it isn't held. Revoking stops later uses only; ``agent-stop`` ends a
+  it isn't held. Revoking stops later uses only; ``session-stop`` ends a
   session. Nothing makes a grant outlive its session: that is a config edit.
-- ``agent-python-eval`` is an ordinary Permission that reaches everything:
+- ``agent-repl-eval`` is an ordinary Permission that reaches everything:
   Python can run any Command without a check. It still can't change the
   running Configuration; it can edit config files, which load through
-  ``reload-config``.
+  ``config-reload``.
 
 Provenance: every check is a Span ``agent.permission`` with the text attributes
 ``kelpye.agent.permission``, ``kelpye.agent.policy``, ``kelpye.agent.key``,

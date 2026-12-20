@@ -8,7 +8,7 @@ Arguments are explicit and typed, so agents need no keys; ``count`` comes
 from Pending Arguments when a key runs the command.
 
 A prompt's input is one line, so commands that add a line refuse in a
-prompt View; change-case refuses on a secret prompt's masked input.
+prompt View; case-change refuses on a secret prompt's masked input.
 """
 
 from __future__ import annotations
@@ -127,7 +127,7 @@ def register(api: PluginApi, service: EditingService) -> None:
 
     # --- text ---------------------------------------------------------------------------
 
-    @command("insert-text", label="insert text")
+    @command("text-insert", label="insert text")
     def insert_text(view: View, ctx: CommandContext, text: str | None = None) -> None:
         """Insert ``text`` (from a key: what it typed) at every cursor, replacing non-empty Selections."""
         if text is None:
@@ -136,7 +136,7 @@ def register(api: PluginApi, service: EditingService) -> None:
             return
         apply_and_place(view, [TextEdit(s.range, text) for s in view.selections.selections])
 
-    @command("insert-newline", label="newline")
+    @command("newline-insert", label="newline")
     def insert_newline(view: View, indent: bool = True) -> None:
         """Break the line at every cursor, copying the line's indentation."""
         if view.prompt:
@@ -148,13 +148,13 @@ def register(api: PluginApi, service: EditingService) -> None:
             edits.append(TextEdit(s.range, "\n" + pre))
         apply_and_place(view, edits)
 
-    @command("insert-tab", label="insert tab")
+    @command("indent-insert", label="insert tab")
     def insert_tab(view: View) -> None:
         """Insert one indentation unit (``editing.indent_unit``) at every cursor."""
         unit = api.settings.get(INDENT_UNIT, view)
         apply_and_place(view, [TextEdit(s.range, unit) for s in view.selections.selections])
 
-    @command("open-line", label="open line")
+    @command("line-open", label="open line")
     def open_line(view: View, above: bool = False, count: Count = None) -> None:
         """Open ``count`` new lines below (or above) each cursor's line, indented like it."""
         if view.prompt:
@@ -201,23 +201,23 @@ def register(api: PluginApi, service: EditingService) -> None:
             raise CannotMove("nothing to delete")
         apply_and_place(view, edits, cursor="start")
 
-    @command("delete-range", label="delete range")
+    @command("range-delete", label="delete range")
     def delete_range(view: View, ranges: list[Range] | None = None) -> None:
         """Delete ``ranges`` (default: the Selections), in one batch."""
         rs = ranges if ranges is not None else [s.range for s in view.selections.selections]
         apply_and_place(view, [TextEdit(r, "") for r in rs], cursor="start")
 
-    @command("replace-range", label="replace range")
+    @command("range-replace", label="replace range")
     def replace_range(view: View, range: Range, text: str) -> None:
         """Replace ``range`` with ``text``."""
         apply_and_place(view, [TextEdit(range, text)])
 
-    @command("apply-edits", label="apply edits")
+    @command("edits-apply", label="apply edits")
     def apply_edits(view: View, edits: list[TextEdit]) -> None:
         """Apply ``edits`` as one batch (ranges refer to the text before it)."""
         view.buffer.apply(list(edits))
 
-    @command("change-case", label="change case")
+    @command("case-change", label="change case")
     def change_case(view: View, mode: Literal["upper", "lower", "toggle"], ranges: list[Range] | None = None) -> None:
         """Upper-case, lower-case or toggle the case of ``ranges`` (default: the Selections)."""
         if secret(view):
@@ -231,7 +231,7 @@ def register(api: PluginApi, service: EditingService) -> None:
             view.buffer.apply(disjoint(edits))
             view.select(sels)
 
-    @command("shift-lines", label="shift lines")
+    @command("lines-shift", label="shift lines")
     def shift_lines(view: View, by: int, ranges: list[Range] | None = None) -> None:
         """Indent (``by`` > 0) or dedent the lines each range touches by ``by`` indentation units."""
         text = view.buffer.text
@@ -260,7 +260,7 @@ def register(api: PluginApi, service: EditingService) -> None:
         if edits:
             view.buffer.apply(edits)
 
-    @command("join-lines", label="join lines")
+    @command("lines-join", label="join lines")
     def join_lines(view: View, count: Count = None, spaces: bool = True) -> None:
         """Join each cursor's line with the ``count`` - 1 lines below it (at least one), vim J/gJ."""
         text = view.buffer.text
@@ -288,7 +288,7 @@ def register(api: PluginApi, service: EditingService) -> None:
         cursors.append(map_position(last.range.start, batch))
         set_cursors(view, cursors)
 
-    @command("transpose-chars", label="transpose chars")
+    @command("chars-transpose", label="transpose chars")
     def transpose_chars(view: View) -> None:
         """Swap the characters around each cursor (Emacs C-t)."""
         text = view.buffer.text
@@ -332,7 +332,7 @@ def register(api: PluginApi, service: EditingService) -> None:
             service.keep_goals(view, kept)
         view.reveal(view.selections.main.head)
 
-    @command("select-object", label="select object")
+    @command("object-select", label="select object")
     def select_object(view: View, object: TextObject, inner: bool = False, count: Count = None,
                       char: str | None = None) -> None:
         """Select the text object around each cursor."""
@@ -343,22 +343,22 @@ def register(api: PluginApi, service: EditingService) -> None:
             new.append(Selection(r.start, r.end) if r is not None else s)
         view.select(SelectionSet.of(new, view.selections.primary))
 
-    @command("select-ranges", label="select ranges")
+    @command("ranges-select", label="select ranges")
     def select_ranges(view: View, ranges: list[Range], primary: int = 0) -> None:
         """Make ``ranges`` the Selections, each with its head at its end."""
         view.select(SelectionSet.of([Selection(r.start, r.end) for r in ranges], primary))
 
-    @command("select-all", label="select all")
+    @command("buffer-select", label="select all")
     def select_all(view: View) -> None:
         """Select the whole Buffer."""
         view.select(SelectionSet((Selection(Position(0, 0), _text.end_of(view.buffer.text)),)))
 
-    @command("collapse-selections", label="collapse selections")
+    @command("selections-collapse", label="collapse selections")
     def collapse_selections(view: View) -> None:
         """Keep one cursor, at the primary Selection's head."""
         view.select(SelectionSet.cursor(view.selections.main.head))
 
-    @command("goto-line", label="go to line")
+    @command("line-goto", label="go to line")
     def goto_line(view: View, line: Annotated[int, Ask("Go to line: ")]) -> None:
         """Move to the first non-blank of ``line`` (1-based, clamped)."""
         text = view.buffer.text
@@ -375,7 +375,7 @@ def register(api: PluginApi, service: EditingService) -> None:
         view.scroll_to(top)
         _keep_visible(view)
 
-    @command("scroll-page", label="scroll page")
+    @command("page-scroll", label="scroll page")
     def scroll_page(view: View, halves: int = 2) -> None:
         """Scroll by ``halves`` half screens (vim C-f/C-b are ±2, C-d/C-u ±1), moving the cursors with the page."""
         text = view.buffer.text
@@ -432,21 +432,21 @@ def register(api: PluginApi, service: EditingService) -> None:
         initial = base.rstrip("/") + "/"
         return await ctx.prompt.read_text(label, initial=initial)
 
-    @command("find-file", label="find file")
+    @command("file-open", label="find file")
     async def find_file(view: View, path: Annotated[str, Ask("Find file: ", using=read_path)]) -> None:
         """Open ``path`` (relative to the Buffer's directory, on the same Host) in this View."""
         buffer = await api.buffers.open(resolve_path(view.buffer, path))
         view.show(buffer)
 
-    @command("save-buffer", label="save buffer")
+    @command("buffer-save", label="save buffer")
     async def save_buffer(ctx: CommandContext, buffer: Buffer, force: bool = False) -> None:
         """Save the Buffer to its file; ``force`` overwrites a file changed on disk."""
         if buffer.location is None:
-            raise ValueError(f"{buffer.name} has no file; use write-file")
+            raise ValueError(f"{buffer.name} has no file; use buffer-write")
         await api.buffers.save(buffer, force=force)
         ctx.notify(f"Wrote {buffer.location.path}", Level.SUCCESS)
 
-    @command("write-file", label="write file as")
+    @command("buffer-write", label="write file as")
     async def write_file(ctx: CommandContext, buffer: Buffer, path: Annotated[str, Ask("Write file: ", using=read_path)],
                          force: bool = False) -> None:
         """Save the Buffer under ``path``, which it then shows."""
@@ -454,7 +454,7 @@ def register(api: PluginApi, service: EditingService) -> None:
         await api.buffers.save(buffer, to=to, force=force)
         ctx.notify(f"Wrote {to.path}", Level.SUCCESS)
 
-    @command("save-all", label="save all buffers")
+    @command("buffers-save", label="save all buffers")
     async def save_all(ctx: CommandContext) -> None:
         """Save every modified Buffer that has a file."""
         n = 0
@@ -464,12 +464,12 @@ def register(api: PluginApi, service: EditingService) -> None:
                 n += 1
         ctx.notify(f"Saved {n} buffer{'' if n == 1 else 's'}", Level.SUCCESS)
 
-    @command("revert-buffer", label="revert buffer")
+    @command("buffer-revert", label="revert buffer")
     async def revert_buffer(buffer: Buffer) -> None:
         """Reload the Buffer from its file, as one undoable step."""
         await api.buffers.revert(buffer)
 
-    @command("switch-buffer", label="switch buffer")
+    @command("buffer-switch", label="switch buffer")
     def switch_buffer(view: View, name: Annotated[str, Ask("Switch to buffer: ", using=choose_buffer)]) -> None:
         """Show the Buffer named ``name`` in this View."""
         found = api.buffers.named(name)
@@ -477,7 +477,7 @@ def register(api: PluginApi, service: EditingService) -> None:
             raise ValueError(f"no buffer named {name!r}")
         view.show(found)
 
-    @command("kill-buffer", label="kill buffer")
+    @command("buffer-kill", label="kill buffer")
     async def kill_buffer(ctx: CommandContext, name: str | None = None, force: bool = False) -> None:
         """Close the Buffer ``name`` (default: this View's), first asking with
         its close reasons (unsaved changes, a running job) unless ``force``."""
@@ -497,43 +497,43 @@ def register(api: PluginApi, service: EditingService) -> None:
         i = next((k for k, b in enumerate(ordered) if b is view.buffer), 0)
         view.show(ordered[(i + step) % len(ordered)])
 
-    @command("next-buffer", label="next buffer")
+    @command("buffer-next", label="next buffer")
     def next_buffer(view: View) -> None:
         """Show the next Buffer, by name."""
         _cycle(view, 1)
 
-    @command("previous-buffer", label="previous buffer")
+    @command("buffer-previous", label="previous buffer")
     def previous_buffer(view: View) -> None:
         """Show the previous Buffer, by name."""
         _cycle(view, -1)
 
     # --- Views --------------------------------------------------------------------------------
 
-    @command("split-view", label="split view")
+    @command("view-split", label="split view")
     def split_view(ctx: CommandContext, side: Direction = Direction.RIGHT) -> None:
         """Split this View, showing the same Buffer on ``side``."""
         ctx.layout.split(ctx.view, Direction(side))
 
-    @command("close-view", label="close view")
+    @command("view-close", label="close view")
     def close_view(ctx: CommandContext) -> None:
         """Close this View."""
         ctx.layout.close(ctx.view)
 
-    @command("close-other-views", label="close other views")
+    @command("view-others-close", label="close other views")
     def close_other_views(ctx: CommandContext) -> None:
         """Close every other View in the tree, except dedicated ones (``ui.dedicated``), such as a tab bar."""
         for v in list(ctx.layout.views()):
             if v is not ctx.view and not api.settings.get(core_settings.DEDICATED, v):
                 ctx.layout.close(v)
 
-    @command("toggle-zoom-view", label="toggle zoom view")
+    @command("view-zoom-toggle", label="toggle zoom view")
     def toggle_zoom_view(ctx: CommandContext, count: Count = None) -> None:
         """Unzoom this View's Containers, or if none is zoomed, show only this View (and dedicated ones,
         such as a tab bar) in its ``count`` nearest Containers, or all of them."""
         if not ctx.layout.unzoom(ctx.view):
             ctx.layout.zoom(ctx.view, count)
 
-    @command("focus-view", label="focus view")
+    @command("view-focus", label="focus view")
     def focus_view(ctx: CommandContext, direction: Direction) -> None:
         """Focus the View in ``direction``."""
         other = ctx.layout.neighbor(ctx.view, Direction(direction))
@@ -541,14 +541,14 @@ def register(api: PluginApi, service: EditingService) -> None:
             raise CannotMove(f"no View {direction}")
         ctx.layout.focus(other)
 
-    @command("move-view", label="move view")
+    @command("view-move", label="move view")
     def move_view(ctx: CommandContext, direction: Direction) -> None:
         """Move this View one step in ``direction``."""
         ctx.layout.move(ctx.view, Direction(direction))
 
     # --- arguments -----------------------------------------------------------------------------
 
-    @command("digit-argument", label="digit argument")
+    @command("argument-digit", label="digit argument")
     def digit_argument(ctx: CommandContext, digit: int) -> None:
         """Add ``digit`` to the count for the next command (Emacs M-0..M-9)."""
         prev = ctx.pending.get("count")
@@ -559,7 +559,7 @@ def register(api: PluginApi, service: EditingService) -> None:
         args["count"] = sign * value
         ctx.keyboard.pend(**args)
 
-    @command("negative-argument", label="negative argument")
+    @command("argument-negative", label="negative argument")
     def negative_argument(ctx: CommandContext) -> None:
         """Make the next command's count negative (Emacs M--)."""
         args = dict(ctx.pending)
@@ -569,7 +569,7 @@ def register(api: PluginApi, service: EditingService) -> None:
         args.pop("universal", None)
         ctx.keyboard.pend(**args)
 
-    @command("universal-argument", label="universal argument")
+    @command("argument-universal", label="universal argument")
     def universal_argument(ctx: CommandContext) -> None:
         """C-u: multiply the next command's count by four."""
         args = dict(ctx.pending)
@@ -669,7 +669,7 @@ def register(api: PluginApi, service: EditingService) -> None:
         _prompt(ctx)
         ctx.prompt.select(index)
 
-    @command("prompt-toggle-mark", label="toggle mark")
+    @command("prompt-mark-toggle", label="toggle mark")
     def prompt_toggle_mark(ctx: CommandContext) -> None:
         """Mark the selected candidate of a prompt that accepts several, or unmark it."""
         _prompt(ctx)

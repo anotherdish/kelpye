@@ -1,5 +1,5 @@
 """Interface contract for face provenance (ui/faces.py, ``PluginApi.faces``)
-and ``describe-face``: the faces a style is built from, which face and
+and ``face-describe``: the faces a style is built from, which face and
 owner set each field, which palette key a colour came from and who set
 that key, and that the explained style is what a Frame draws.
 """
@@ -146,13 +146,13 @@ async def test_the_explained_style_is_what_a_frame_draws_at_that_view() -> None:
         assert api.faces.explain("t-kw").style.fg == "#123456"  # GLOBAL reads the theme's
 
 
-# --- describe-face ------------------------------------------------------------------------------
+# --- face-describe ------------------------------------------------------------------------------
 
 
 @async_test
 async def test_describe_face_is_a_command_of_the_editing_plugin() -> None:
     async with core(lambda api: api.enable(EditingPlugin), attach=False) as (api, _):
-        spec = api.commands.get("describe-face")
+        spec = api.commands.get("face-describe")
         assert spec is not None and spec.provenance.source == "editing"
 
 
@@ -164,7 +164,7 @@ async def test_describe_face_shows_each_fields_face_key_and_source() -> None:
         api.enable(Dark)
 
     async with core(setup) as (api, _):
-        body = await api.commands.run("describe-face", name="t-kw")
+        body = await api.commands.run("face-describe", name="t-kw")
         assert isinstance(body, str)
         for expected in ("t-kw", "t-base", "#123456", "t-ink", "t-theme:dark", "configured"):
             assert expected in body, expected
@@ -175,7 +175,7 @@ async def test_describe_face_shows_each_fields_face_key_and_source() -> None:
 @async_test
 async def test_describe_face_says_a_core_only_face_is_the_cores_own(face: str) -> None:
     async with core(lambda api: api.enable(EditingPlugin)) as (api, _):
-        body = await api.commands.run("describe-face", name=face)
+        body = await api.commands.run("face-describe", name=face)
         assert isinstance(body, str)
         for expected in (face, "core", "#rrggbb", "GLOBAL", "built-in palette", "ui/chrome.py"):
             assert expected in body, expected

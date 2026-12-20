@@ -1,4 +1,4 @@
-"""The pieces of ``reload-config`` that don't touch the core: which modules a
+"""The pieces of ``config-reload`` that don't touch the core: which modules a
 Reload imports again, taking them out of ``sys.modules`` and putting them
 back, file fingerprints, objects left over from the previous load, and the
 Init Report. ``PluginManager`` (plugins.py) runs the Reload itself.
@@ -241,7 +241,7 @@ _OUTCOMES: dict[str, str] = {
 
 @dataclass(frozen=True, slots=True)
 class InitReport:
-    """What one load of the configuration did, at startup or by ``reload-config``."""
+    """What one load of the configuration did, at startup or by ``config-reload``."""
 
     kind: Literal["startup", "reload"]
     outcome: Outcome
@@ -283,7 +283,7 @@ class InitReport:
         section("Changed files:", self.changed)
         if self.error is not None:
             lines.extend(("", "Error:", self.error.rstrip(), "",
-                          "Fix the file and run reload-config to load it again; there is no need to restart kelpye."))
+                          "Fix the file and run config-reload to load it again; there is no need to restart kelpye."))
         section("Still referenced from the previous load (may be harmless):", self.leaks)
         section("Changed, but only a restart loads them (kelpye or a library):", self.restart)
         section("Not reloaded (compiled extension modules):", self.not_reloaded)

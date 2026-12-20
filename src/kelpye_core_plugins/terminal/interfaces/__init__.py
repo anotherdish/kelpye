@@ -43,7 +43,7 @@ opens.
 
 Key States (``keys.initial_state`` at ``TERMINAL_TYPE`` is ``TERMINAL``):
 
-- ``TERMINAL``: every key goes to the program (``terminal-input``, the
+- ``TERMINAL``: every key goes to the program (``terminal--input``, the
   Keymap's default taking every key) except C-g, which stays kelpye's quit,
   and ``TERMINAL_KEYS``. Those keep ``M-x`` for kelpye's command picker,
   as in every other Buffer; ``C-\\ M-x`` sends it to the program.
@@ -55,7 +55,7 @@ Key States (``keys.initial_state`` at ``TERMINAL_TYPE`` is ``TERMINAL``):
 Lifetime: closing a View leaves the shell running. Closing the Buffer kills
 the shell's session. Its ``Buffers.guard_close`` reason is "<job> is
 running" when ``PtyProcess.foreground`` says a job is running, or "a job may
-be running" when it can't tell, so ``kill-buffer`` and every other closer
+be running" when it can't tell, so ``buffer-kill`` and every other closer
 ask first; an idle shell closes without a question. When the shell exits, or its Host's
 connection is lost, the screen stays with a final line saying so, the View
 goes to copy mode, and ``r`` (``terminal-restart``) starts a new shell in the
@@ -76,8 +76,8 @@ the agent ran could hand the clipboard back to it.
 
 Links: ``C-<mouse-1>`` or ``s-<mouse-1>`` (Qt on macOS swaps Cmd and Ctrl,
 so binding both covers both platforms), in either Key State, or ``RET`` in
-copy mode, runs ``terminal-open-link`` on what is under it. These keys are
-bound, so they are resolved before ``terminal-mouse`` and never reach a
+copy mode, runs ``terminal-link-open`` on what is under it. These keys are
+bound, so they are resolved before ``terminal--mouse`` and never reach a
 program that asked for the mouse. A link is an OSC 8 hyperlink, else the
 token of plain text under the cell, read as ``resolve_link`` reads it
 (``terminal/interfaces/links.py``):
@@ -122,15 +122,15 @@ use and labelled with the session; it ends with the session, its Buffer kept.
   without shell integration, and while ``PtyProcess.foreground`` says a job
   holds the terminal (prompt marks are output a program can forge, so the
   command is only typed when the shell itself is reading).
-- ``agent-terminal-history`` (``terminal``?, ``limit``? default 50, at most
+- ``agent-terminal-history-get`` (``terminal``?, ``limit``? default 50, at most
   ``MAX_HISTORY``, ``since``? record id): ``{"records": [...], "untrusted": true}``, the
   newest ``limit`` ``CommandRecord``s with ids after ``since``, oldest
   first; ``output_lines`` as ``[first, last]`` or null. Refused without
   shell integration.
-- ``agent-terminal-send-keys`` (``terminal``?, exactly one of ``keys`` in
+- ``agent-terminal-keys-send`` (``terminal``?, exactly one of ``keys`` in
   Emacs notation or ``text``): sends them as the user's keys would.
   ``{"running": bool | null}``, ``Foreground.busy`` after sending.
-- ``agent-terminal-read-screen`` (``terminal``?, ``scrollback``? lines, at
+- ``agent-terminal-screen-read`` (``terminal``?, ``scrollback``? lines, at
   most 2000): ``{"lines", "cursor", "cols", "rows", "alt_screen",
   "running", "exit_code", "untrusted": true}``.
 
@@ -162,14 +162,14 @@ TERMINAL_TYPE = BufferType(
 TERMINAL = KeyState("terminal")
 
 TERMINAL_NEW = "terminal-new"  # (host: str | None, cwd: str | None, name: str | None) -> Buffer name
-TERMINAL_INPUT = "terminal-input"  # the TERMINAL Keymap's default: the key or text, to the program
-TERMINAL_SEND_KEY = "terminal-send-key"  # (keys: str) Emacs notation, to the program
+TERMINAL_INPUT = "terminal--input"  # the TERMINAL Keymap's default: the key or text, to the program
+TERMINAL_SEND_KEY = "terminal-keys-send"  # (keys: str) Emacs notation, to the program
 TERMINAL_PASTE = "terminal-paste"  # the clipboard, bracketed if the program asked; multi-line confirms otherwise
-TERMINAL_MOUSE = "terminal-mouse"  # to the program if it asked for the mouse, else select / scroll in copy mode
+TERMINAL_MOUSE = "terminal--mouse"  # to the program if it asked for the mouse, else select / scroll in copy mode
 TERMINAL_COPY_MODE = "terminal-copy-mode"
-TERMINAL_MODE = "terminal-mode"  # back from copy mode, scrolled to the bottom
+TERMINAL_MODE = "terminal-copy-mode-stop"  # back from copy mode, scrolled to the bottom
 TERMINAL_RESTART = "terminal-restart"  # refused while the shell runs
-TERMINAL_OPEN_LINK = "terminal-open-link"
+TERMINAL_OPEN_LINK = "terminal-link-open"
 """``(row: int | None = None, col: int | None = None, terminal: str | None = None) -> str``:
 open the link at a cell (see "Links" above) and return its target: the URL,
 or the file's ``Location.uri()``; "" if the user declined.
@@ -177,7 +177,7 @@ or the file's ``Location.uri()``; "" if the user declined.
 - Which terminal: ``terminal`` (a terminal Buffer's name), else the clicked
   View's for a mouse key (``ctx.mouse.view``), else the run's View.
 - Which cell: ``row`` and ``col`` (both or neither) are a cell of the live
-  screen, 0-based, as ``agent-terminal-read-screen`` counts ``cursor``
+  screen, 0-based, as ``agent-terminal-screen-read`` counts ``cursor``
   (row 0 is the screen's top, not scrollback). Without them it is the cell
   clicked (on the live screen in the ``TERMINAL`` Key State, on the text in
   copy mode), else point in copy mode; in the ``TERMINAL`` Key State
@@ -188,12 +188,12 @@ or the file's ``Location.uri()``; "" if the user declined.
 - A soft-wrapped token (``TerminalEngine.wrapped``) is read whole.
 - Refusals raise ValueError; nothing opens and no Buffer is made.
 """
-TERMINAL_READ_ONLY = "terminal-read-only"  # says copy mode is read-only
+TERMINAL_READ_ONLY = "terminal--read-only"  # says copy mode is read-only
 
 AGENT_RUN = "agent-terminal-run"
-AGENT_HISTORY = "agent-terminal-history"
-AGENT_SEND_KEYS = "agent-terminal-send-keys"
-AGENT_READ_SCREEN = "agent-terminal-read-screen"
+AGENT_HISTORY = "agent-terminal-history-get"
+AGENT_SEND_KEYS = "agent-terminal-keys-send"
+AGENT_READ_SCREEN = "agent-terminal-screen-read"
 
 MAX_HISTORY = 1000  # CommandRecords kept per terminal
 MAX_SCROLLBACK_BYTES = 16 * 1024 * 1024  # per terminal, whatever terminal.scrollback_lines says
@@ -208,7 +208,7 @@ TERMINAL_KEYS: Mapping[str, str | tuple[str, Mapping[str, str]]] = {  # for TERM
     "C-\\ C-n": TERMINAL_COPY_MODE,
     "C-\\ C-\\": (TERMINAL_SEND_KEY, {"keys": "C-\\"}),
     "C-\\ g": (TERMINAL_SEND_KEY, {"keys": "C-g"}),  # C-g itself can't be bound, even after a prefix
-    "M-x": "execute-command",  # the command picker, as in every other Buffer
+    "M-x": "command-execute",  # the command picker, as in every other Buffer
     "C-\\ M-x": (TERMINAL_SEND_KEY, {"keys": "M-x"}),
     "s-v": TERMINAL_PASTE,
     **{k: TERMINAL_MOUSE for k in _MOUSE},
@@ -229,7 +229,7 @@ COPY_MODE_KEYS: Mapping[str, str] = {  # for evil's NORMAL at TERMINAL_TYPE
 
 @dataclass(frozen=True, slots=True)
 class CommandRecord:
-    """One command a shell reported running (``agent-terminal-history``).
+    """One command a shell reported running (``agent-terminal-history-get``).
 
     ``exit_code`` is None while it runs. ``output_lines`` is the
     [first, last) range of its output in the terminal's scrollback, or None
@@ -345,7 +345,7 @@ EDITOR: Setting[str] = Setting(
     read_at="directory", user_only=True)
 OPEN_FILE_IN: Setting[Placement] = Setting(
     f"{PLUGIN}.open_file_in", str, "tab",
-    "Where terminal-open-link opens a file, relative to the terminal's View (Layout.place): tab (a new tab of "
+    "Where terminal-link-open opens a file, relative to the terminal's View (Layout.place): tab (a new tab of "
     "a TABBED Container around that View, not a bufferline tab), replace (in that View), other (another "
     "View), or a new View right, below, left or above. A file already shown in this Layout is focused there "
     "instead.",

@@ -77,7 +77,7 @@ def test_agent_hello_never_shows_its_token() -> None:
 # --- ToolSpec ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["a", "agent-get-state", "x9", "a" * 64])
+@pytest.mark.parametrize("name", ["a", "agent-state-get", "x9", "a" * 64])
 def test_tool_spec_accepts_an_agent_tool_name(name: str) -> None:
     assert ToolSpec(name, "d", SCHEMA).name == name
 

@@ -1,4 +1,4 @@
-"""How the Console draws an Evaluation and what agent-python-eval returns for
+"""How the Console draws an Evaluation and what agent-repl-eval returns for
 one: pure functions of the Evaluation."""
 
 from __future__ import annotations

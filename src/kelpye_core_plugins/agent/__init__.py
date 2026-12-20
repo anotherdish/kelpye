@@ -1,7 +1,7 @@
 """The ``agent`` Plugin: the built-in Agent Tools (``plugins/agent.py``),
 through which an Agent Session reads and drives kelpye. Each tool is an
 ``AgentTool`` Extension named ``agent-<tool>``; turn one off with its
-``enabled`` Setting, e.g. ``agent-send-keys.enabled``.
+``enabled`` Setting, e.g. ``agent-keys-send.enabled``.
 """
 
 from __future__ import annotations

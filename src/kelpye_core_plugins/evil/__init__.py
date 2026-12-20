@@ -30,19 +30,19 @@ class EvilPlugin(Plugin):
         KeyBind("s c", "evil-search-clear"),
     )
     # Motions, operators, states, search, marks, macros. With clipboard="unnamedplus" yanks and
-    # deletes also write your clipboard. Left to prompt: evil-paste, evil-insert-register (can
+    # deletes also write your clipboard. Left to prompt: evil-paste, evil-register-insert (can
     # read your clipboard).
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys((
-        "evil-delete-to-indent", "evil-digit-argument", "evil-escape-key",
+        "evil-to-indent-delete", "evil-argument-digit", "evil--escape-key",
         "evil-ex",                               # each Command a line runs is checked itself
-        "evil-execute-macro",                    # replayed keys are checked as the agent's own
-        "evil-insert", "evil-insert-one-command", "evil-join", "evil-jump", "evil-kill-line",
-        "evil-kill-region", "evil-macro-toggle", "evil-marks", "evil-mouse", "evil-move",
-        "evil-normal-escape", "evil-normal-state", "evil-open-line", "evil-operator", "evil-operator-start",
+        "evil-macro-execute",                    # replayed keys are checked as the agent's own
+        "evil-insert", "evil-normal-once", "evil-lines-join", "evil-jump", "evil-line-cut",
+        "evil-region-cut", "evil-macro-toggle", "evil-marks-list", "evil--mouse", "evil-move",
+        "evil--normal-escape", "evil-normal", "evil-line-open", "evil-operator-apply", "evil-operator-start",
         "evil-repeat",                           # the repeated Command is checked itself
-        "evil-replace-char", "evil-search", "evil-search-clear", "evil-search-selection", "evil-set-anchor",
-        "evil-set-mark", "evil-set-state", "evil-toggle-case-char", "evil-undo-boundary", "evil-use-register",
-        "evil-visual", "evil-visual-exchange", "evil-visual-insert", "evil-visual-object", "evil-visual-restore",
+        "evil-char-replace", "evil-search", "evil-search-clear", "evil-selection-search", "evil-anchor-set",
+        "evil-mark-set", "evil-state-set", "evil-char-case-toggle", "evil-undo-boundary-set", "evil-register-use",
+        "evil-visual", "evil-visual-exchange", "evil-visual-insert", "evil-visual-object-select", "evil-visual-restore",
     ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
@@ -77,9 +77,9 @@ class EvilPlugin(Plugin):
                   OPERATOR_PENDING: keymaps.operator_pending(), EMACS: keymaps.emacs()}
         for state, table in tables.items():
             api.state_keymap(state).bind(*keymaps.binds(table))
-        api.state_keymap(EMACS).set_default("insert-text")
+        api.state_keymap(EMACS).set_default("text-insert")
         insert = api.state_keymap(INSERT)
-        insert.set_default("insert-text")
+        insert.set_default("text-insert")
         bound_escape: list[str] = []
 
         def bind_insert() -> None:
@@ -89,15 +89,15 @@ class EvilPlugin(Plugin):
             bound_escape.clear()
             table = keymaps.insert(escape)
             insert.bind(*keymaps.binds(table))
-            bound_escape.extend(keys for keys, (cmd, _) in table.items() if cmd == "evil-escape-key")
+            bound_escape.extend(keys for keys, (cmd, _) in table.items() if cmd == "evil--escape-key")
 
         bind_insert()
-        api.keymap.bind(KeyBind("M-x", "execute-command"))
+        api.keymap.bind(KeyBind("M-x", "command-execute"))
         api.values.set(core_settings.INITIAL_KEY_STATE, NORMAL)
         prompt = api.at(PROMPT)
         prompt.values.set(core_settings.INITIAL_KEY_STATE, INSERT)
         prompt.state_keymap(INSERT).bind(*keymaps.binds(keymaps.prompt()))
-        prompt.state_keymap(INSERT).set_default("insert-text")
+        prompt.state_keymap(INSERT).set_default("text-insert")
         prompt.state_keymap(NORMAL).bind(*keymaps.binds(keymaps.prompt_normal()))
         api.values.update(core_settings.CURSOR_SHAPE_BY_STATE, CURSOR_SHAPES)
 

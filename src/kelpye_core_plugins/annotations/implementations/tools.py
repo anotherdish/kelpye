@@ -45,12 +45,12 @@ from kelpye_core_plugins.annotations.interfaces.service import (
 _SCHEMA = ("Selectors: symbol {symbol: 'Class.method', path|buffer} and quote {exact, prefix?, suffix?, path|buffer} "
            "stay anchored as the code changes, so prefer them; range {start_line, end_line?, start_col?, end_col?, "
            "path|buffer} (1-based) for anything else; file {path}; directory {path}; terminal-command {command: an "
-           "agent-terminal-history id, terminal?}. path is relative to the root of the Workspace of the target "
+           "agent-terminal-history-get id, terminal?}. path is relative to the root of the Workspace of the target "
            "View's Buffer (a terminal's follows its shell's directory). label is a short single-line title, "
            "shown as the popup's heading and, in a Walkthrough, after the step's number: don't number it or "
            "repeat it in body. body is Markdown. follow_ups are questions the user may want to "
            "ask next (never commands). The full JSON Schema of a saved Walkthrough is "
-           ".kelpye/walkthroughs/walkthrough.schema.json once one is saved (walkthrough-save).")
+           ".kelpye/walkthroughs/walkthrough.schema.json once one is saved (annotations-walkthrough-save).")
 
 
 class _Args(BaseModel):

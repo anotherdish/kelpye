@@ -49,7 +49,7 @@ def test_export_lines() -> None:
     assert export_line(Entry("src/a.py", 0, location=loc), ROOT) == "src/a.py"
     outside = Location(LOCAL, PurePosixPath("/etc/hosts"))
     assert export_line(Entry("hosts", 0, location=outside, line=0), ROOT) == "/etc/hosts:1:1: hosts"
-    assert export_line(Entry("find-file", "find-file"), ROOT) == "find-file"
+    assert export_line(Entry("file-open", "file-open"), ROOT) == "file-open"
 
 
 def test_span_names_carry_the_picker() -> None:

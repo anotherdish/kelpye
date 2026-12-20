@@ -18,12 +18,12 @@ values at that directory's Scope, read as untrusted data:
   a directory holding one is a Workspace root itself, so a nested
   ``.kelpye`` is its own Workspace and needs its own trust.
 - When: only ``Buffers.open``, ``Buffers.save(to=)``, ``Workspaces.open``
-  and ``reload-config`` look for files, never ``Buffers.create`` or
+  and ``config-reload`` look for files, never ``Buffers.create`` or
   ``Buffers.set_directory``, so a Buffer moved by its owner (a terminal
   following its shell) never makes the core read a file.
 - A file found is read once, then watched through its Host and read
   again when it changes; a directory where none was found is checked
-  again by each later open or save beneath it. ``reload-config`` reads
+  again by each later open or save beneath it. ``config-reload`` reads
   every directory's file again as ``scope.config_files`` now allows.
 - Each read publishes ``ConfigFileLoaded``, and ``SettingChanged`` for
   each effective value it changes. A file that goes away takes its values

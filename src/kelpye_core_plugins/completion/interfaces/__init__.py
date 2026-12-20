@@ -9,7 +9,7 @@ In a Buffer: the Plugin asks ``Completions`` (``lang/interfaces/requests.py``)
 of every Provider at the Buffer and shows the merged answers in a popup.
 
 - Automatically (``completion.auto``) only after the user's own typing
-  (``insert-text`` whose source is ``"user"``) in a writable, non-prompt
+  (``text-insert`` whose source is ``"user"``) in a writable, non-prompt
   View: once the word before the cursor is ``completion.min_prefix``
   characters long, or right after a non-word, non-blank character (asked
   ``TriggerKind.TYPED`` with it). The ask waits ``completion.delay``
@@ -51,10 +51,10 @@ from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeyEntry, parse_keys
 
 PLUGIN = "completion"
 
-AT_POINT = "completion-at-point"
+AT_POINT = "completion"
 SELECT = "completion-select"
 ACCEPT = "completion-accept"
-DISMISS = "completion-dismiss"
+DISMISS = "completion-close"
 COMMANDS = (AT_POINT, SELECT, ACCEPT, DISMISS)
 
 MENU = "completion-menu"

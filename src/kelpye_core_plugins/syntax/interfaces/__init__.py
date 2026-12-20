@@ -5,8 +5,8 @@ is ``highlight.py``.
 
 A Grammar loaded in this process is never unloaded. After an install
 replaces the library of one already loaded, the Plugin raises a
-WARNING notification, ``syntax-install-grammars`` says so in its result and
-``syntax-grammars`` lists it as needing a restart: the new library is used
+WARNING notification, ``syntax-grammars-install`` says so in its result and
+``syntax-grammars-show`` lists it as needing a restart: the new library is used
 only after kelpye restarts.
 
 The store. The Plugin holds one native grammar store
@@ -22,7 +22,7 @@ after. Loading a Grammar never downloads, and only a library matching the
 digest recorded when it was installed is ever loaded: while a directory
 tree-sitter-language-pack would load libraries from unverified
 (``TREE_SITTER_LANGUAGE_PACK_LIBS_DIR``, or the one built into kelpye)
-holds any file, loads and the inventory (so ``syntax-grammars``) fail as
+holds any file, loads and the inventory (so ``syntax-grammars-show``) fail as
 ``"integrity"``, naming it.
 
 The ``Grammars`` Service, provided at GLOBAL, is load-only: other Plugins
@@ -30,7 +30,7 @@ and engines get the store's ``GrammarLoader`` and the inventory, never
 installing or cleaning. Those stay with this Plugin: its Commands, and
 installing when a load ends.
 
-Installing when a load ends. When a load (startup or ``reload-config``)
+Installing when a load ends. When a load (startup or ``config-reload``)
 ends (``LoadEnded``) with ``syntax.enabled`` true at GLOBAL, the Plugin
 installs the missing ones of ``syntax.languages`` as ``syntax.install``
 says:
@@ -44,7 +44,7 @@ says:
   the trust: yes or no. "no" isn't asked again for those Grammars until the
   next load. With no Client to ask, nothing is installed and nothing is
   reported.
-- ``"never"``: installs nothing on its own. ``syntax-install-grammars``
+- ``"never"``: installs nothing on its own. ``syntax-grammars-install``
   still installs: running it is the consent ``syntax.install`` stands in
   for, and an Agent Session's run is still checked as its Agent
   Permissions.
@@ -53,7 +53,7 @@ says:
 air-gapped machines and CI) keeps installs from the release or a mirror off
 the network: when a load ends, the missing Grammars are declined (listed as
 ``KELPYE_OFFLINE is set``) under ``auto`` and ``ask`` alike, and
-``syntax-install-grammars`` fails with ``GrammarError`` ``"network"`` saying
+``syntax-grammars-install`` fails with ``GrammarError`` ``"network"`` saying
 so, before asking or any Event, unless every Grammar it names is installed.
 A local directory source installs as usual.
 
@@ -75,14 +75,14 @@ them.
 
 Commands:
 
-- ``syntax-install-grammars(names=())``: install ``names``, or the missing
+- ``syntax-grammars-install(names=())``: install ``names``, or the missing
   ones of ``syntax.languages`` when empty. Asking for it is the user's
   consent, so ``syntax.install`` doesn't apply, even ``"never"``; while trust isn't
   ``"embedded"`` it asks to confirm first (``Unattended`` in an unattended
   run). Waits for the install and returns the text shown. Names are
   checked before anything else (``GrammarError`` ``"invalid-name"`` or
   ``"unknown"``, with no Event).
-- ``syntax-grammars(all=False)``: show, in the read-only ``*grammars*``
+- ``syntax-grammars-show(all=False)``: show, in the read-only ``*grammars*``
   Buffer, the pack version, the trust, the cache directory, the install
   policy and the Grammars it declined (``never``, disabled, or a "no" to
   ``ask``) since the last load, and each Grammar
@@ -90,11 +90,11 @@ Commands:
   installed or not, its library's SHA-256, its origin (source, trust,
   bundle SHA-256, or "installed outside kelpye") and its licence,
   repository and revision. Returns the text shown.
-- ``syntax-clean-grammars()``: remove every installed Grammar from the
+- ``syntax-grammars-clean()``: remove every installed Grammar from the
   cache; Grammars already loaded stay in use until kelpye restarts.
   Returns the names removed.
 
-Agent Tool ``agent-syntax-grammars`` (read-only, ``{"all": bool}``): the
+Agent Tool ``agent-syntax-grammars-list`` (read-only, ``{"all": bool}``): the
 same inventory as JSON, ``Inventory`` with ``cache_dir`` as a string. The
 Commands and Tool are configured only through ``agent.permissions``;
 ``SyntaxPlugin.agent_permissions`` allows listing and makes installing and
@@ -125,10 +125,10 @@ if TYPE_CHECKING:
     from kelpye._native import FailureKind, GrammarLoader
 
 PLUGIN = "syntax"
-INSTALL_COMMAND = "syntax-install-grammars"  # (names: tuple[str, ...] = ())
-LIST = "syntax-grammars"  # (all: bool = False)
-CLEAN = "syntax-clean-grammars"
-AGENT_LIST = "agent-syntax-grammars"
+INSTALL_COMMAND = "syntax-grammars-install"  # (names: tuple[str, ...] = ())
+LIST = "syntax-grammars-show"  # (all: bool = False)
+CLEAN = "syntax-grammars-clean"
+AGENT_LIST = "agent-syntax-grammars-list"
 BUFFER_NAME = "*grammars*"
 
 type GrammarName = str
@@ -255,7 +255,7 @@ class GrammarInstallEnded(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class GrammarsCleaned(Event):
-    """``syntax-clean-grammars`` removed ``removed`` from ``cache_dir``."""
+    """``syntax-grammars-clean`` removed ``removed`` from ``cache_dir``."""
 
     removed: tuple[GrammarName, ...]
     cache_dir: Path
@@ -354,7 +354,7 @@ LANGUAGES: Setting[tuple[LanguageEntry, ...]] = Setting(
 INSTALL: Setting[InstallPolicy] = Setting(
     f"{PLUGIN}.install", str, "ask",
     "Installing missing syntax.languages when config loads: auto (without asking, only when verified against a "
-    "digest built into kelpye; else asks), ask, or never. syntax-install-grammars installs even with never. "
+    "digest built into kelpye; else asks), ask, or never. syntax-grammars-install installs even with never. "
     "With KELPYE_OFFLINE set in the environment, nothing is downloaded: install_from a local directory instead.",
     read_at="global", user_only=True, validate=_policy,
 )

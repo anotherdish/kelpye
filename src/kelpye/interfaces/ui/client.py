@@ -30,7 +30,7 @@ Input loop:
   ``core_settings.CLOSE_COMMAND``.
 - A ``WindowFocus`` publishes ``WindowFocusChanged``. A ``Resize`` whose
   ``dark`` differs from the Client's last one publishes ``AppearanceChanged``.
-- Files named in ``Hello.visit`` are opened by the ``visit-files`` Command,
+- Files named in ``Hello.visit`` are opened by the ``files-visit`` Command,
   run as the Client's first input, before anything it sends. With
   ``Hello.wait`` the core then waits for them as for a ``Visit`` with
   ``wait`` (``ui/visit.py``) and sends ``VisitDone``.
@@ -966,7 +966,7 @@ class Exit:
 @dataclass(frozen=True, slots=True)
 class VisitDone:
     """The files of ``Hello.visit`` with ``wait`` are finished: ``ok`` is
-    False if any was aborted (``visit-abort``). Sent once, on the main queue.
+    False if any was aborted (``visit-cancel``). Sent once, on the main queue.
     """
 
     ok: bool

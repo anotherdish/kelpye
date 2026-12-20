@@ -8,9 +8,9 @@ from kelpye.interfaces.runtime.command import CommandMark, command, mark_of
 
 def test_name_defaults_to_dashed_fn_name() -> None:
     @command()
-    def find_file() -> None: ...
+    def file_open() -> None: ...
 
-    assert mark_of(find_file) == CommandMark("find-file", "")
+    assert mark_of(file_open) == CommandMark("file-open", "")
 
 
 def test_explicit_name_and_doc() -> None:
@@ -143,3 +143,21 @@ def test_jump_is_recorded_on_the_mark() -> None:
 
     assert mark_of(stay).jump is False  # type: ignore[union-attr]
     assert mark_of(go).jump is True  # type: ignore[union-attr]
+
+
+def test_internal_is_marked_and_its_name_has_a_double_dash() -> None:
+    @command("x--click", internal=True)
+    def click() -> None: ...
+
+    @command(internal=True)
+    def x__drag() -> None: ...
+
+    assert mark_of(click).internal is True  # type: ignore[union-attr]
+    assert mark_of(x__drag).name == "x--drag"  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(("name", "internal"), [("x--click", False), ("x-click", True)])
+def test_internal_and_a_double_dash_must_agree(name: str, internal: bool) -> None:
+    with pytest.raises(ValueError, match="internal"):
+        @command(name, internal=internal)
+        def f() -> None: ...

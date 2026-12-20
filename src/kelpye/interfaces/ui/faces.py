@@ -1,5 +1,5 @@
 """Why a face looks the way it does: the provenance of each field of a
-resolved style, for ``describe-face`` and for agents (``PluginApi.faces``).
+resolved style, for ``face-describe`` and for agents (``PluginApi.faces``).
 
 The rules being explained are in ui/style.py (how a face stack resolves,
 how palette keys are looked up) and config/settings.py (whose value of a
@@ -79,7 +79,7 @@ class Faces(Protocol):
         Plugin's stack would draw it: left out, so ``chain`` is
         ``("default",)``.
 
-        ``describe-face`` shows this. For a core-only face it says instead
+        ``face-describe`` shows this. For a core-only face it says instead
         that the face is the core's own: it takes only ``"#rrggbb"``, only
         its GLOBAL value counts, and the core draws it over the built-in
         palette, kept visible by a minimum contrast (ui/chrome.py).

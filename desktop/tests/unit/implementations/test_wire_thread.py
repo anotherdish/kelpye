@@ -109,7 +109,7 @@ def test_attaches_reads_frames_and_sends_inputs_in_order() -> None:
         assert seqs == [1, 2, 3]
         gui.until(lambda got: any(isinstance(m, Frame) and m.last_input_seq == 3 for m in got))
         assert keys == ["a", "b", "c"]
-        gui.wire.send(CloseRequested())  # the default close-window detaches this Client
+        gui.wire.send(CloseRequested())  # the default window-close detaches this Client
         gui.until(lambda got: isinstance(got[-1], Detached))
         assert gui.got[-2:] == [Exit("window closed"), Detached("window closed", False)]
         assert gui.wire.send(Key(KeyChord("x"), "x")) == 0  # nothing attached: dropped

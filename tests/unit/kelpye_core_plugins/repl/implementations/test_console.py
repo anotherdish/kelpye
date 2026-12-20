@@ -37,7 +37,7 @@ def state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 def setup(api: UserApi) -> None:
     editing(api)
-    allow_agents(api, "open-python-console", "console-submit")
+    allow_agents(api, "repl", "repl-console-submit")
 
     def t_backspace(ctx: CommandContext) -> None:
         head = ctx.view.selections.main.head
@@ -113,7 +113,7 @@ async def test_an_agent_can_open_the_console_but_not_submit_as_it() -> None:
     async with core(with_agent_tools) as (api, d):
         assert d is not None
         channel = await agent(api, d)
-        opened_ = await channel.call("agent-run-command", {"command": OPEN_CONSOLE})
+        opened_ = await channel.call("agent-command-run", {"command": OPEN_CONSOLE})
         assert "\"outcome\":\"completed\"" in str(opened_.content[0])
         layout = client(api).layout
         [v] = [v for v in layout.views() if v.buffer.name == CONSOLE]
@@ -121,7 +121,7 @@ async def test_an_agent_can_open_the_console_but_not_submit_as_it() -> None:
         assert isinstance(got_key, Bound) and got_key.command == CONSOLE_SUBMIT
         layout.focus(v)
         await d.type("1")
-        got = await channel.call("agent-run-command", {"command": CONSOLE_SUBMIT, "view": v.id})
+        got = await channel.call("agent-command-run", {"command": CONSOLE_SUBMIT, "view": v.id})
         assert '"outcome":"failed"' in str(got.content[0])
         assert logged(api, EvaluationStarted) == []
         assert text(v).endswith("1")

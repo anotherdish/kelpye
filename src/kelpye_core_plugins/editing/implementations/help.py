@@ -162,10 +162,11 @@ def register(api: PluginApi) -> None:
             return
         ctx.layout.open(b, beside=ctx.view, side=Direction.DOWN, focus=False)
 
-    def command_candidates(at: View | None = None) -> list[Candidate[str]]:
-        """Every Command, or with ``at`` those available there (``Commands.unavailable``)."""
+    def command_candidates(at: View | None = None, *, internal: bool = True) -> list[Candidate[str]]:
+        """Every Command, or with ``at`` those available there (``Commands.unavailable``);
+        internal ones only with ``internal``."""
         return [Candidate(s.name, s.name, _summary(s.doc)) for s in sorted(api.commands.all(), key=lambda s: s.name)
-                if at is None or api.commands.unavailable(s.name, at) is None]
+                if (internal or not s.internal) and (at is None or api.commands.unavailable(s.name, at) is None)]
 
     async def choose_command(ctx: CommandContext, label: str) -> str:
         return await ctx.prompt.choose(label, command_candidates())
@@ -173,7 +174,7 @@ def register(api: PluginApi) -> None:
     async def pick_command(ctx: CommandContext, label: str) -> str:
         """The Commands available at the run's target View, for a dispatcher: answered
         only by the run's source (runtime/agent_permissions.py)."""
-        return await ctx.prompt.choose(label, command_candidates(target_view(ctx)),
+        return await ctx.prompt.choose(label, command_candidates(target_view(ctx), internal=False),
                                        answerer=api.agent_permissions.answerer())
 
     async def read_key_sequence(ctx: CommandContext, label: str) -> str:
@@ -193,12 +194,12 @@ def register(api: PluginApi) -> None:
     async def choose_setting(ctx: CommandContext, label: str) -> str:
         return await ctx.prompt.choose(label, choose_setting_names())
 
-    @command("execute-command", label="run command")
+    @command("command-execute", label="run command")
     async def execute_command(ctx: CommandContext, name: Annotated[str, Ask("M-x ", using=pick_command)]) -> None:
         """Run the command ``name``; its own arguments are asked for as it runs."""
         await api.commands.run(name, view=target_view(ctx), chosen=True)
 
-    @command("describe-key", label="describe key")
+    @command("key-describe", label="describe key")
     def describe_key(ctx: CommandContext, keys: Annotated[str, Ask("Describe key: ", using=read_key_sequence)]) -> str:
         """Say what ``keys`` run in the current View and where that binding came from; with other bindings
         or tombstones of the keys, list them all top first: shadowed, hidden and hiding."""
@@ -222,7 +223,7 @@ def register(api: PluginApi) -> None:
         show_help(ctx, body)
         return body
 
-    @command("describe-command", label="describe command")
+    @command("command-describe", label="describe command")
     def describe_command(ctx: CommandContext, name: Annotated[str, Ask("Describe command: ", using=choose_command)]) -> str:
         """Show a command's documentation, keys, the Plugin that provides it and where it is defined."""
         spec = api.commands.get(name)
@@ -236,12 +237,13 @@ def register(api: PluginApi) -> None:
         why = api.commands.unavailable(name, target_view(ctx))
         applies = (f"\nApplies to: {', '.join(t.name for t in spec.applies_to)}" if spec.applies_to else "")
         unavailable = f"\nUnavailable here: {why.rule}, from {origin(why.provenance)}" if why is not None else ""
-        body = (f"{name}{label}\n\nProvided by {spec.provenance.source}.{shadows}{defined}{applies}{unavailable}\n"
+        internal = "\nInternal: plumbing a binding runs, left out of M-x and the commands picker." if spec.internal else ""
+        body = (f"{name}{label}\n\nProvided by {spec.provenance.source}.{shadows}{defined}{applies}{unavailable}{internal}\n"
                 f"Keys here: {keys}\n\n{spec.doc or 'Not documented.'}\n")
         show_help(ctx, body)
         return body
 
-    @command("describe-setting", label="describe setting")
+    @command("setting-describe", label="describe setting")
     def describe_setting(ctx: CommandContext, name: Annotated[str, Ask("Describe setting: ", using=choose_setting)]) -> str:
         """Show a Setting's value here and its stack, top first: who set each value, in which Scope, Layer and
         file:line, and what is shadowed; for a merged Setting, where each key came from and what was removed."""
@@ -259,7 +261,7 @@ def register(api: PluginApi) -> None:
         names = sorted(s.name.removeprefix("face.") for s in api.settings.declared() if s.name.startswith("face."))
         return await ctx.prompt.choose(label, [Candidate(n, n) for n in names])
 
-    @command("describe-face", label="describe face")
+    @command("face-describe", label="describe face")
     def describe_face(ctx: CommandContext, name: Annotated[str, Ask("Describe face: ", using=choose_face)]) -> str:
         """Show how a face looks in the current View and why: the faces it builds on, which face, owner and
         Layer set each field, the palette key behind each colour and who set it, and keys the palette lacks.
@@ -298,7 +300,7 @@ def register(api: PluginApi) -> None:
         types = sorted(api.buffer_types.all(), key=lambda t: (t != here, t.name))
         return await ctx.prompt.choose(label, [Candidate(t.name, t.name, t.label) for t in types])
 
-    @command("describe-buffer-type", label="describe buffer type")
+    @command("buffer-type-describe", label="describe buffer type")
     def describe_buffer_type(
         ctx: CommandContext, name: Annotated[str, Ask("Describe buffer type: ", using=choose_buffer_type)]
     ) -> str:
@@ -346,7 +348,7 @@ def register(api: PluginApi) -> None:
         show_help(ctx, body)
         return body
 
-    @command("describe-activities", label="describe activities")
+    @command("activities-show", label="describe activities")
     def describe_activities(ctx: CommandContext) -> str:
         """List the live Activity runs, newest first: who owns each, who began it and what caused that,
         then every registered Activity with the keys bound at its Scope, which apply while it runs."""
@@ -384,9 +386,9 @@ def register(api: PluginApi) -> None:
             raise ValueError("no Activity is running")
         return await ctx.prompt.choose(label, [Candidate(r.id, r.id, r.activity.label) for r in runs])
 
-    @command("end-activity", label="end activity")
+    @command("activity-stop", label="end activity")
     def end_activity(ctx: CommandContext, run: Annotated[str, Ask("End activity: ", using=choose_run)]) -> None:
-        """End one live Activity run (``describe-activities`` lists them), removing what it contributed."""
+        """End one live Activity run (``activities-show`` lists them), removing what it contributed."""
         api.activities.end(run)
         ctx.notify(f"ended {run}")
 

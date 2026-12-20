@@ -12,7 +12,7 @@ active preset's values at GLOBAL through a preset owner
 - they are in the ``configured`` Layer: they beat every Plugin's own
   values, and the user's values (``init.py``, Directory Config, any
   narrower Scope) always win over them;
-- ``describe-setting`` shows ``prettyview:<preset>`` as their source;
+- ``setting-describe`` shows ``prettyview:<preset>`` as their source;
 - switching closes the old preset owner, which removes every value it
   wrote, and opens the new one; disabling the Plugin leaves the core's
   defaults.
@@ -20,15 +20,15 @@ active preset's values at GLOBAL through a preset owner
 Choosing. The active preset is ``prettyview.preset`` (Configuration, set
 in ``init.py``: ``api.enable(PrettyviewPlugin, preset="rounded")``, the
 class ``kelpye_core_plugins.prettyview.PrettyviewPlugin``)
-unless ``prettyview-preset`` chose another since the last load. That
+unless ``prettyview-preset-set`` chose another since the last load. That
 choice is session state, not Configuration: it lasts until the next load
-(startup or ``reload-config``).
+(startup or ``config-reload``).
 
-Command ``prettyview-preset(name)``: choose a preset for this session
+Command ``prettyview-preset-set(name)``: choose a preset for this session
 (asked for, from ``PRESETS``, when not given); ValueError for an unknown
 name. It writes Setting values, so an Agent Session's run is refused
 (``ConfigurationRefused``) whatever ``agent.permissions`` says; agents
-restyle only their own Views, with ``set-view-chrome``.
+restyle only their own Views, with ``view-chrome-set``.
 
 No keys are bound; bind the command in ``init.py``.
 """
@@ -42,7 +42,7 @@ from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.config.settings import Setting
 
 PLUGIN = "prettyview"
-CHOOSE = "prettyview-preset"  # (name: str, asked)
+CHOOSE = "prettyview-preset-set"  # (name: str, asked)
 
 type PresetName = Literal["default", "minimal", "rounded", "spacious"]
 type Preset = Mapping[Setting[Any], Any]
@@ -74,7 +74,7 @@ def _preset(value: Any) -> PresetName:
 
 PRESET: Setting[PresetName] = Setting(
     f"{PLUGIN}.preset", str, "default",
-    f"The look of View chrome: {', '.join(PRESETS)}. prettyview-preset overrides it until the next load.",
+    f"The look of View chrome: {', '.join(PRESETS)}. prettyview-preset-set overrides it until the next load.",
     read_at="global", validate=_preset,
 )
 

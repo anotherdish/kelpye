@@ -1,4 +1,4 @@
-"""The agent exception to ``ConfigurationRefused`` and ``set-view-chrome``
+"""The agent exception to ``ConfigurationRefused`` and ``view-chrome-set``
 (ui/chrome.py): an Agent Session sets ``AGENT_SETTINGS`` only at the
 Scope of a View it is a sub-owner of; its values are its own, go when it
 ends, and rank below the user's.
@@ -44,7 +44,7 @@ def at_view(v: View) -> ScopeRef:
 
 def test_agent_settings_are_padding_border_and_radius() -> None:
     assert AGENT_SETTINGS == frozenset({cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS})
-    assert SET_VIEW_CHROME == "set-view-chrome"
+    assert SET_VIEW_CHROME == "view-chrome-set"
 
 
 # --- the exception, at the Configuration layer ---------------------------------------------------
@@ -160,7 +160,7 @@ async def test_a_sessions_values_go_when_it_ends() -> None:
         assert r.value == 0 and r.provenance.source != s.owner
 
 
-# --- set-view-chrome --------------------------------------------------------------------------------
+# --- view-chrome-set --------------------------------------------------------------------------------
 
 
 @pytest.mark.security

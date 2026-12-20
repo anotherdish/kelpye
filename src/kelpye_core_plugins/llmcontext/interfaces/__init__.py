@@ -20,15 +20,15 @@ from kelpye_core_plugins.agent.interfaces import GET_STATE
 
 PLUGIN = "llmcontext"
 
-SHOW = "show-llm-context"  # (context?) what was sent and why, newest first by default
-DESCRIBE_SOURCES = "describe-llm-context-sources"  # the sources at the View, excluded ones with why
-AGENT_GET = "agent-get-llm-context"  # the Agent Tool: an LLM Context built for the calling session
+SHOW = "llmcontext-show"  # (context?) what was sent and why, newest first by default
+DESCRIBE_SOURCES = "llmcontext-sources-show"  # the sources at the View, excluded ones with why
+AGENT_GET = "agent-llmcontext-get"  # the Agent Tool: an LLM Context built for the calling session
 
 TITLE_PERMISSION = GET_STATE
 """Every Item shows at least its title; a session denied this gets nothing."""
 MAX_TITLE = 120
 MAX_KEPT = 20
-"""Built LLM Contexts kept for ``show-llm-context``, newest first."""
+"""Built LLM Contexts kept for ``llmcontext-show``, newest first."""
 ASK_SECONDS = 1.0
 """How long sources have to answer."""
 
@@ -76,7 +76,7 @@ PREAMBLE: Setting[str] = Setting(
     read_at="directory", validate=_text)
 REDACT_OFF: Setting[frozenset[str]] = Setting(
     f"{PLUGIN}.redact_off", frozenset, frozenset(),
-    "Redaction rule ids (describe-llm-context-sources lists them) whose matches are sent as they are.",
+    "Redaction rule ids (llmcontext-sources-show lists them) whose matches are sent as they are.",
     read_at="global", user_only=True, validate=_ids)
 SETTINGS = (MAX_TOKENS, MAX_ITEM_LINES, TRAIL_LENGTH, PREAMBLE, REDACT_OFF)
 

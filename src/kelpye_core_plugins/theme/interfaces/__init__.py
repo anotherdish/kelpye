@@ -6,7 +6,7 @@ nothing.
 Files. A theme is ``<name>.toml`` in the user's ``<config>/themes`` or
 among the themes bundled with this Plugin (``BUNDLED``), looked for in
 that order. A user file shadows a bundled one of the same name, and
-``list-themes`` says so. The file stem is the theme's name
+``theme-list`` says so. The file stem is the theme's name
 (``ThemeName``); a file whose stem doesn't match ``THEME_NAME`` is
 ignored, and so is anything in a theme directory that isn't a regular
 file (directories, FIFOs, devices; a symlink counts as what it points
@@ -35,11 +35,11 @@ a newline or other control character, and naming ``owner-label`` or
 restyles (ui/chrome.py).
 
 Applying. The active theme is applied when a load (startup or
-``reload-config``) ends (``LoadEnded``), once ``init.py`` has run and
+``config-reload``) ends (``LoadEnded``), once ``init.py`` has run and
 every Plugin it enables has declared its faces, so where ``init.py``
 sets ``theme.name`` and in what order it enables Plugins don't matter.
 It is applied again when ``theme.name`` changes after a load
-(``SettingChanged``), and by ``load-theme``. Its values are written at
+(``SettingChanged``), and by ``theme-load``. Its values are written at
 GLOBAL through a preset owner named after it (``PluginApi.preset(name)``,
 so its source reads ``theme:<name>``): its palette as one ``ui.palette``
 value and each of its faces as that face's value, all in the
@@ -59,28 +59,28 @@ value and each of its faces as that face's value, all in the
 
 Choosing. The active theme is ``theme.name`` (``THEME``; Configuration,
 set in ``init.py``: ``api.enable(ThemePlugin, name="default")``, the
-class ``kelpye_core_plugins.theme.ThemePlugin``) unless ``load-theme``
-chose another since the last load: like ``prettyview-preset``, that choice
+class ``kelpye_core_plugins.theme.ThemePlugin``) unless ``theme-load``
+chose another since the last load: like ``prettyview-preset-set``, that choice
 is session state, lasting until the next load (startup or
-``reload-config``). A ``theme.name`` naming no theme file, or a file that
+``config-reload``). A ``theme.name`` naming no theme file, or a file that
 fails ``parse_theme``, doesn't fail the load: the Plugin raises a
 WARNING notification and writes nothing, so at a load's end the core's
 defaults stay, and after a later change the theme applied before stays.
 
 Commands:
 
-- ``load-theme(name)``: read the theme's file again and apply it for this
+- ``theme-load(name)``: read the theme's file again and apply it for this
   session (asked for, from the themes found, when not given). An unknown
   name or an invalid file raises ThemeError, shown in the Echo Area, and
   the previous theme stays. It writes Setting values, so an Agent
   Session's run is refused (``ConfigurationRefused``) whatever
   ``agent.permissions`` says, even for ``default``.
-- ``list-themes()``: show every theme found, ``default`` first, with its
+- ``theme-list()``: show every theme found, ``default`` first, with its
   mode, description and file; a user file that shadows a bundled one says
   ``shadows`` and the bundled file. Returns the text shown.
 
 ``mode`` says whether the theme is dark or light, shown by
-``list-themes``; following the OS's light or dark setting, and themes
+``theme-list``; following the OS's light or dark setting, and themes
 registered from Python, are deferred.
 
 No keys are bound; bind the commands in ``init.py``.
@@ -99,8 +99,8 @@ from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.ui.style import Face, PaletteKey, Style
 
 PLUGIN = "theme"
-LOAD = "load-theme"  # (name: str, asked)
-LIST = "list-themes"
+LOAD = "theme-load"  # (name: str, asked)
+LIST = "theme-list"
 
 type ThemeName = str
 """A theme's name: its file's stem, matching ``THEME_NAME``."""
@@ -163,7 +163,7 @@ def _name(value: Any) -> ThemeName:
 THEME: Setting[ThemeName] = Setting(
     f"{PLUGIN}.name", str, "gruvbox-dark",
     f"The colour theme: a file name in <config>/themes or a bundled theme, without .toml; {DEFAULT} is the "
-    "core's own look. load-theme overrides it until the next load.",
+    "core's own look. theme-load overrides it until the next load.",
     read_at="global", validate=_name,
 )
 

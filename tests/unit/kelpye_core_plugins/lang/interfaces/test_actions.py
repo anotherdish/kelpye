@@ -1,4 +1,4 @@
-"""``lang-action``: every Provider's code actions, labelled, preferred
+"""``lang-action-pick``: every Provider's code actions, labelled, preferred
 first; disabled ones can't be chosen; the chosen one is run by the Provider
 that offered it."""
 

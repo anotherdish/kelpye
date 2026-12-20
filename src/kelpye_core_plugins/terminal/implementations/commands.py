@@ -104,7 +104,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
             terms.sync(ctx.layout.show_buffer(s.buffer, view=view))
         return s.buffer.name
 
-    @command(TERMINAL_INPUT, label="to the program")
+    @command(TERMINAL_INPUT, label="to the program", internal=True)
     def terminal_input(ctx: CommandContext, text: str | None = None, terminal: str | None = None) -> None:
         """Send the key pressed, the text typed, or ``text``, to the terminal's program."""
         s = session(ctx, terminal)
@@ -175,7 +175,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
             if v.key_state == NORMAL:
                 s.leave_copy(v)
 
-    @command(TERMINAL_READ_ONLY, label="read-only")
+    @command(TERMINAL_READ_ONLY, label="read-only", internal=True)
     def terminal_read_only(ctx: CommandContext) -> None:
         """Say that copy mode is read-only."""
         ctx.notify("Copy mode is read-only: i goes back to the terminal", Level.WARNING, ack=Ack.TRANSIENT)
@@ -185,7 +185,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
                                  terminal: str | None = None) -> str:
         """Open the link at a terminal cell and return its target ("" if
         declined): ``row``/``col`` on the live screen as
-        ``agent-terminal-read-screen`` counts them, else the cell clicked,
+        ``agent-terminal-screen-read`` counts them, else the cell clicked,
         else point in copy mode. http(s) opens in a Browser after a
         confirmation; a file opens as a Buffer on the terminal's Host, placed
         by ``terminal.open_file_in``."""
@@ -260,7 +260,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
         ctx.notify(f"Opened {shown}")
         return loc.uri()
 
-    @command(TERMINAL_MOUSE, label="mouse")
+    @command(TERMINAL_MOUSE, label="mouse", internal=True)
     def terminal_mouse(ctx: CommandContext) -> None:
         """A mouse key: to the program if it asked for the mouse, else select or scroll in copy mode."""
         m, key = ctx.mouse, ctx.key

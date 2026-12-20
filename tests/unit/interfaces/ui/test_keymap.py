@@ -770,7 +770,7 @@ async def test_keymaps_lists_every_state_at_one_scope_stateless_first():
     async with core() as (api, _):
         insert = KeyState("insert")
         api.state_keymap(NORMAL).bind(KeyBind("j", "down"))
-        api.state_keymap(insert).set_default("insert-text")
+        api.state_keymap(insert).set_default("text-insert")
         api.keymap.bind(KeyBind("M-x", "execute"), KeyPrefix("C-c f", "+file"), KeyBind("C-c f f", "find"))
         helper = api.child("helper")
         helper.keymap.bind(KeyBind("C-c h", "help"))
@@ -782,7 +782,7 @@ async def test_keymaps_lists_every_state_at_one_scope_stateless_first():
                                                        ("user", NORMAL)]
         mine = infos[0]
         assert {kb.keys for kb, _ in mine.bindings} == {parse_keys("M-x"), parse_keys("C-c f f")}
-        assert [p.label for p in mine.prefixes] == ["+file"] and infos[2].default == "insert-text"
+        assert [p.label for p in mine.prefixes] == ["+file"] and infos[2].default == "text-insert"
         assert not any(kb.command == "view-x" for i in infos for kb, _ in i.bindings)
 
 

@@ -3,7 +3,7 @@
 ``UserApi.configure`` takes: findandpick's Pickers and the ``Picker``
 contract for writing new ones. Importing one only defines the class;
 nothing runs until it is enabled. Like any installed Plugin's package,
-``reload-config`` imports it again.
+``config-reload`` imports it again.
 """
 
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker, PickerConfig, Preview, keys_field

@@ -138,14 +138,14 @@ def _read(path: Path) -> bytes:
 
 class Themes:
     """The theme Plugin's state: the active theme's preset owner, and
-    whether ``load-theme`` chose since this load."""
+    whether ``theme-load`` chose since this load."""
 
     def __init__(self, api: PluginApi) -> None:
         self._api = api
         self._active: ChildRegistrar | None = None
         self._name: ThemeName | None = None
         self._loaded = False  # this load has ended (LoadEnded)
-        self._chosen = False  # load-theme chose since this load
+        self._chosen = False  # theme-load chose since this load
 
     def found(self) -> dict[ThemeName, Found]:
         """Every theme file, the user's shadowing the bundled ones, by name."""

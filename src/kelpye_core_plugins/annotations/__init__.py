@@ -71,7 +71,6 @@ class AnnotationsPlugin(Plugin):
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({
         "agent-annotations-*": "allow",
         "annotations-*": "allow",
-        "walkthrough-*": "allow",
         WALKTHROUGH_SAVE: "prompt",
         WALKTHROUGH_LOAD: "prompt",
     })

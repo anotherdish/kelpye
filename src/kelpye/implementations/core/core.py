@@ -73,7 +73,7 @@ class Core:
     def __init__(self, *, config_dir: Path | None, exit_with_last_client: bool = False) -> None:
         self.config_dir = config_dir
         self.exit_with_last_client = exit_with_last_client
-        """Closing the last Client's window exits kelpye (``builtins.close-window``).
+        """Closing the last Client's window exits kelpye (``builtins.window-close``).
         Set by whoever serves the core (``kelpye-core serve --exit-with-last-client``)."""
         self.exit_requested = asyncio.Event()
         """Set by ``request_exit``; whoever serves the core closes it then."""

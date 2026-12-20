@@ -1,7 +1,7 @@
 """Completion in a Buffer (``completion/interfaces``): one ``Menu`` per
 View, idle until typing or ``AT_POINT`` arms it.
 
-Hot path: every ``insert-text`` the user types runs ``Menus.typed``. While
+Hot path: every ``text-insert`` the user types runs ``Menus.typed``. While
 nothing is open that is a few string checks and at most a timer restart
 (``completion.delay``); the ask itself runs once the keys stop, and a newer
 key cancels the older ask (``Asking.aclose``). While the popup is open,
@@ -489,13 +489,13 @@ def register(api: PluginApi) -> Menus:
 
     def on_completed(r: EventRecord[CommandCompleted]) -> None:
         name = r.event.command
-        if name in own or (name != "insert-text" and not menus.menus):
+        if name in own or (name != "text-insert" and not menus.menus):
             return
         vid = view_id(r.event.scope)
         view = api.view(vid) if vid is not None else None
         if view is None:
             return
-        if name != "insert-text":
+        if name != "text-insert":
             menu = menus.menus.get(view.id)
             if menu is not None and menu.open:  # e.g. a deletion or a move: follow it
                 menus.rank(menu)

@@ -86,7 +86,7 @@ async def modified(api: UserApi, tmp_path: Path) -> Path:
 @pytest.mark.parametrize(
     ("moves", "saved", "exited"),
     [("", "new old", True), ("C-n", "old", True), ("C-n C-n", "old", False)],
-    ids=["save-all", "discard", "cancel"],
+    ids=["buffers-save", "discard", "cancel"],
 )
 @async_test
 async def test_exiting_with_modified_buffers_asks_first(tmp_path: Path, moves: str, saved: str, exited: bool) -> None:
@@ -115,7 +115,7 @@ async def test_an_unattended_exit_with_modified_buffers_never_exits(tmp_path: Pa
         await modified(api, tmp_path)
         d = Driver(await core.attach(HELLO))
         with pytest.raises(Unattended):
-            await api.commands.run("exit-kelpye", unattended=True)
+            await api.commands.run("kelpye-exit", unattended=True)
         assert not core.exit_requested.is_set()
         await d.close()
 
@@ -125,7 +125,7 @@ async def test_exit_kelpye_with_nothing_modified_exits_every_client() -> None:
     async with served(exit_with_last_client=False) as (core, api):
         first = Driver(await core.attach(HELLO))
         second = Driver(await core.attach(HELLO))
-        await api.commands.run("exit-kelpye")
+        await api.commands.run("kelpye-exit")
         assert await exits(first) == [Exit("kelpye exited")]
         assert await exits(second) == [Exit("kelpye exited")]
         assert core.exit_requested.is_set()
@@ -188,7 +188,7 @@ async def test_an_unattended_exit_with_a_guarded_buffer_never_exits() -> None:
         job_running(api)
         d = Driver(await core.attach(HELLO))
         with pytest.raises(Unattended):
-            await api.commands.run("exit-kelpye", unattended=True)
+            await api.commands.run("kelpye-exit", unattended=True)
         assert not core.exit_requested.is_set()
         await d.close()
 
@@ -207,7 +207,7 @@ async def test_evil_quit_refuses_with_a_guarded_buffer_unless_forced() -> None:
         view = client.view
         with pytest.raises(ValueError, match=r"\*t-job\* is running sleep \(add ! to override\)"):
             await api.commands.run("evil-ex", view=view, line="q")
-        # With ! it goes on to exit-kelpye, which asks, like with unsaved changes.
+        # With ! it goes on to kelpye-exit, which asks, like with unsaved changes.
         with pytest.raises(Unattended):
             await api.commands.run("evil-ex", view=view, line="q!", unattended=True)
         assert not core.exit_requested.is_set()

@@ -19,8 +19,7 @@ from kelpye_core_plugins.bufferline.interfaces import (
     CLOSE_OTHERS,
     CLOSE_RIGHT,
     GOTO,
-    MOVE_LEFT,
-    MOVE_RIGHT,
+    MOVE,
     NEXT,
     PICK,
     PREVIOUS,
@@ -33,7 +32,7 @@ from kelpye.interfaces.runtime.command import Ask, CommandContext, Unattended, c
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.agent import JsonObject, ToolResult
-from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.view import Direction, View
 from kelpye_core_plugins.bufferline.implementations.bars import Bars
 
 
@@ -98,15 +97,13 @@ def register(api: PluginApi, bars: Bars) -> None:
             raise ValueError(f"no tab {n}: there are {len(tabs)}")
         view.show(tabs[n - 1])
 
-    @command(MOVE_LEFT, label="move tab left")
-    def move_left(view: View) -> None:
-        """Swap this View's tab with the one on its left."""
-        move(view, -1)
-
-    @command(MOVE_RIGHT, label="move tab right")
-    def move_right(view: View) -> None:
-        """Swap this View's tab with the one on its right."""
-        move(view, 1)
+    @command(MOVE, label="move tab")
+    def move_tab(view: View, direction: Direction) -> None:
+        """Swap this View's tab with its neighbour in ``direction`` (left or right)."""
+        steps = {Direction.LEFT: -1, Direction.RIGHT: 1}
+        if (by := steps.get(Direction(direction))) is None:
+            raise ValueError(f"a tab moves left or right, not {direction}")
+        move(view, by)
 
     @command(PICK, label="pick tab")
     async def pick(ctx: CommandContext) -> None:
@@ -159,19 +156,19 @@ def register(api: PluginApi, bars: Bars) -> None:
         target = drawn.at(mouse.col) if drawn is not None else None
         return api.buffers.get(target) if target is not None else None
 
-    @command(CLICK, label="show clicked tab", applies_to=BUFFERLINE)
+    @command(CLICK, label="show clicked tab", applies_to=BUFFERLINE, internal=True)
     def click(ctx: CommandContext) -> None:
         """Show the clicked tab's Buffer in the active View; on an overflow count, the nearest tab left out."""
         if (b := clicked(ctx)) is not None:
             ctx.view.show(b)
 
-    @command(CLOSE_CLICK, label="close clicked tab", applies_to=BUFFERLINE)
+    @command(CLOSE_CLICK, label="close clicked tab", applies_to=BUFFERLINE, internal=True)
     async def close_click(ctx: CommandContext) -> None:
         """Close the clicked tab's Buffer, asking like close-others."""
         if (b := clicked(ctx)) is not None:
             await close(ctx, [b], False)
 
-    for fn in (next_buffer, previous_buffer, goto, move_left, move_right, pick, close_others, close_left,
+    for fn in (next_buffer, previous_buffer, goto, move_tab, pick, close_others, close_left,
                close_right, toggle, click, close_click):
         api.register_command(fn)
 

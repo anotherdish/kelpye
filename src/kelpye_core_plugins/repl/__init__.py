@@ -1,5 +1,5 @@
 """The ``repl`` Plugin (``plugins/repl.py``): the Python Console, the eval
-Commands and the ``agent-python-*`` Agent Tools, all frontends on the core's Python
+Commands and the ``agent-repl-*`` Agent Tools, all frontends on the core's Python
 Shell. It holds no Python state: the Console is drawn from
 ``PythonShell.watch``, so a Reload rebuilds it. The Console is a ``REPL``
 Buffer whose Views start in the ``IPYTHON`` Key State; ``CONSOLE_KEYS`` are
@@ -41,7 +41,7 @@ class ReplPlugin(Plugin):
         KeyPrefix("o", "open"),
         KeyBind("o p", OPEN_CONSOLE),
     )
-    # agent-python-eval and agent-python-complete run Python in kelpye's process, which reaches
+    # agent-repl-eval and agent-repl-complete run Python in kelpye's process, which reaches
     # everything: left to prompt. The Console's eval Commands refuse agents anyway.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
         dict.fromkeys((OPEN_CONSOLE, CONSOLE_HISTORY, CONSOLE_CANCEL), "allow"))
@@ -65,7 +65,7 @@ class ReplPlugin(Plugin):
         keymap = at.state_keymap(IPYTHON)
         keymap.bind(*(KeyBind(keys, target) if isinstance(target, str) else KeyBind(keys, *target)
                       for keys, target in CONSOLE_KEYS.items()))
-        keymap.set_default("insert-text")
+        keymap.set_default("text-insert")
         console = Console(api)
         at.view_decorator(console.decorate)
         commands.register(api, console)

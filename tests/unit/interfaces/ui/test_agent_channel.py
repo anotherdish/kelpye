@@ -247,7 +247,7 @@ async def test_a_reload_that_adds_a_tool_sends_tools_changed(no_plugins: None) -
     async with core(reloading) as (api, d):
         channel = await attached(api, d)
         updates = channel.updates()
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         await until_tools_changed(updates, "agent-t-other")
 
 
@@ -377,7 +377,7 @@ async def test_a_call_after_close_raises_runtime_error() -> None:
 
 
 async def stop_as_user(api: PluginApi, d: Driver) -> None:
-    """Run ``agent-stop`` as the user, choosing the first session if asked."""
+    """Run ``session-stop`` as the user, choosing the first session if asked."""
     task = asyncio.create_task(api.commands.run(STOP_COMMAND))
     await until(lambda: task.done() or client(api).prompt.active is not None)
     if not task.done():
@@ -416,7 +416,7 @@ async def test_the_session_survives_reload_config(no_plugins: None) -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         label = channel.label
-        await api.commands.run("reload-config")
+        await api.commands.run("config-reload")
         assert channel.label == label
         assert await channel.call("agent-t-echo", {"text": "after"}) == ToolResult.json({"text": "after"})
 

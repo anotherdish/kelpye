@@ -32,6 +32,7 @@ class AgentPermissionsPicker(Picker[str]):
     which refuses an Agent Session."""
 
     name: ClassVar[str] = "findandpick-agent-permissions"
+    short: ClassVar[str] = "agent-permissions"
     description: ClassVar[str] = "Agent Permissions: policy, deciding key and file, holders; picking one revokes it"
     answerer: ClassVar[Answerer] = USER
 

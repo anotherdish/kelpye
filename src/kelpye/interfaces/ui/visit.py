@@ -2,7 +2,7 @@
 
 A Visit goes to the Client whose Layout shows the Buffer named by
 ``terminal`` (the most recently active of them), else the most recently
-active Client. There the ``visit-files`` Command opens the files beside
+active Client. There the ``files-visit`` Command opens the files beside
 that View, as the user, placed by ``visit.placement`` (``core_settings``,
 read at that View). With no Client attached nothing is opened and
 ``Visiting.client`` is None; the opener then opens a window itself
@@ -11,7 +11,7 @@ read at that View). With no Client attached nothing is opened and
 With ``wait`` the opener waits until every Buffer is finished:
 
 - ``visit-done`` (saves) or closing the Buffer finishes it;
-  ``visit-abort`` (doesn't save) aborts it. Their keys are
+  ``visit-cancel`` (doesn't save) aborts it. Their keys are
   ``visit.keys``, bound at each waited Buffer's Scope while it waits.
 - Closing the View the Visit opened finishes all of them.
 - The Client detaching or the core closing ends the wait as not ok.
@@ -21,7 +21,7 @@ grants nothing a window's ``Hello.visit`` doesn't. ``terminal`` is a hint
 the opener read from ``$KELPYE_TERMINAL``, never verified; the peer
 process is recorded for provenance only.
 
-Provenance: ``visit-files`` records ``cwd``, the paths and where the Visit
+Provenance: ``files-visit`` records ``cwd``, the paths and where the Visit
 came from in its ``CommandInvoked`` args, so each Buffer's
 ``BufferCreated.cause`` leads to it. The ``visit`` span carries no paths.
 """
@@ -33,9 +33,9 @@ from typing import Protocol
 
 from kelpye.interfaces.ui.client import ClientId, check_paths
 
-VISIT_FILES = "visit-files"
+VISIT_FILES = "files-visit"
 VISIT_DONE = "visit-done"
-VISIT_ABORT = "visit-abort"
+VISIT_ABORT = "visit-cancel"
 SOCKET_ENV = "KELPYE_SOCKET"
 """Set by a served core in its own environment, so every local process it starts can reach it."""
 TERMINAL_ENV = "KELPYE_TERMINAL"
