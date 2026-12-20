@@ -79,7 +79,7 @@ class AnnotationsPlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces.core_settings import INITIAL_KEY_STATE
-        from kelpye_core_plugins.annotations.implementations import commands
+        from kelpye_core_plugins.annotations.implementations import commands, llm_context
         from kelpye_core_plugins.annotations.implementations.resolve import Resolver
         from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
         from kelpye_core_plugins.annotations.implementations.tools import TOOLS
@@ -107,6 +107,7 @@ class AnnotationsPlugin(Plugin):
         api.provide(Annotations, store)
         api.provide(Walkthroughs, walks)
         commands.register(api, store, walks)
+        llm_context.register(api, store)
         for tool in TOOLS:
             api.register_extension(tool)
 

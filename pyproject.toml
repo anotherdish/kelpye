@@ -45,6 +45,7 @@ syntax = "kelpye_core_plugins.syntax:SyntaxPlugin"
 lang = "kelpye_core_plugins.lang:LangPlugin"
 lsp = "kelpye_core_plugins.lsp:LspPlugin"
 annotations = "kelpye_core_plugins.annotations:AnnotationsPlugin"
+llmcontext = "kelpye_core_plugins.llmcontext:LLMContextPlugin"
 
 [build-system]
 requires = ["maturin==1.14.1"]

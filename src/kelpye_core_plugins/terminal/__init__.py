@@ -62,7 +62,7 @@ class TerminalPlugin(Plugin):
         from kelpye.interfaces.ui.keymap import KeyBind
         from kelpye.interfaces.ui.style import StyledRun
         from kelpye.interfaces.ui.view import View
-        from kelpye_core_plugins.terminal.implementations import commands
+        from kelpye_core_plugins.terminal.implementations import commands, llm_context
         from kelpye_core_plugins.terminal.implementations.par_term import FACTORY
         from kelpye_core_plugins.terminal.implementations.terminals import Terminals
         from kelpye_core_plugins.terminal.implementations.tools import make_tools
@@ -86,6 +86,7 @@ class TerminalPlugin(Plugin):
         at.state_keymap(NORMAL).bind(*(KeyBind(k, t) for k, t in COPY_MODE_KEYS.items()))
         at.view_decorator(terms.decorate)
         at.add_provider(PLUGIN, CommandOutput.answered_by(terms.command_output))
+        at.add_provider("view", llm_context.source(terms))  # shadows the generic LLM Context view source
 
         commands.register(api, terms)
         for tool in make_tools(terms):

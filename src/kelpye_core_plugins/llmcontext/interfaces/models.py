@@ -1,0 +1,277 @@
+"""What sources contribute (``LLMContextItem``, answering ``LLMContextRequest``)
+and what the builder keeps of each build (``LLMContext``).
+
+An Item's ``title`` is always sent, even when its text isn't, so sources
+build it only from what the editor knows (a Buffer's name, a Location, a
+Host), never from text a program or an agent wrote (``title_of``).
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from dataclasses import dataclass, field
+from enum import IntEnum, StrEnum
+from typing import TYPE_CHECKING, ClassVar, NewType
+
+from kelpye.interfaces.config.scope import Provenance
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.agent import AgentSessionInfo
+from kelpye.interfaces.runtime.agent_permissions import Decision
+from kelpye.interfaces.runtime.events import EventId
+from kelpye.interfaces.runtime.provider import Miss, Request
+from kelpye.interfaces.text.buffer import Buffer, BufferId
+from kelpye.interfaces.ui.view import View, ViewId
+from kelpye_core_plugins.llmcontext.interfaces import MAX_TITLE
+from kelpye_core_plugins.llmcontext.interfaces.parts import Part
+
+if TYPE_CHECKING:
+    from kelpye.interfaces.runtime.command import ClientContext
+
+
+class Reason(StrEnum):
+    """Why an Item is sent. Items are rendered in this order, the most stable
+    first so a prompt cache keeps the longest prefix; the question is last."""
+
+    PREAMBLE = "preamble"
+    WORKSPACE = "workspace"
+    TRAIL = "trail"
+    VISIBLE_VIEW = "visible-view"
+    ANNOTATIONS = "annotations"
+    WALKTHROUGH = "walkthrough"
+    DIAGNOSTICS = "diagnostics"
+    ACTIVE_VIEW = "active-view"
+    SELECTION = "selection"
+    ANCHOR = "anchor"
+    THREAD = "thread"
+    OTHER = "other"
+
+
+class Priority(IntEnum):
+    """Which Items lose first when over budget: LOW first. REQUIRED are always sent."""
+
+    LOW = 0
+    NORMAL = 1
+    HIGH = 2
+    REQUIRED = 3
+
+
+class TextOrigin(StrEnum):
+    """Who wrote an Item's text. PROGRAM, WEB and AGENT text is always sent
+    fenced as untrusted data; FILE text too when its Workspace is untrusted or
+    it has none."""
+
+    EDITOR = "editor"
+    FILE = "file"
+    PROGRAM = "program"
+    WEB = "web"
+    AGENT = "agent"
+
+
+class Inclusion(StrEnum):
+    INCLUDED = "included"  # title and text
+    LINKED = "linked"  # title and URI only
+    EXCLUDED = "excluded"  # nothing
+
+
+class Why(StrEnum):
+    ALLOWED = "allowed"  # its Permission is allow, or it needs none
+    GRANTED = "granted"  # prompt, and the session holds it
+    NEEDS_ASK = "needs-ask"  # prompt, not held: linked, never asked at question time
+    DENIED = "denied"
+    TITLE_DENIED = "title-denied"  # TITLE_PERMISSION is denied
+    OTHER_AUTHOR = "other-author"  # another session wrote it
+    OUTSIDE_WORKSPACE = "outside-workspace"  # not the asked-about Buffer, and in no Workspace
+    PROMPT_BUFFER = "prompt-buffer"
+    SECRET_PROMPT = "secret-prompt"  # a secret prompt is active on the Client
+    OVER_BUDGET = "over-budget"
+    CUT = "cut"  # sent, its text cut to llmcontext.max_item_lines
+
+
+def title_of(text: str) -> str:
+    """``text`` as a valid title: whitespace runs as one space, control and
+    format characters dropped, cut to ``MAX_TITLE``; "?" when nothing is left."""
+    kept = "".join(c for c in text if unicodedata.category(c)[0] != "C" or c in "\t\n")
+    out = " ".join(kept.split())
+    if len(out) > MAX_TITLE:
+        out = out[: MAX_TITLE - 1] + "…"
+    return out or "?"
+
+
+def place(buffer: Buffer) -> str:
+    """Where ``buffer`` is, for a title: its path inside its Workspace, else
+    its file's path, else its name."""
+    location = buffer.location
+    if location is None:
+        return buffer.name
+    workspace = buffer.workspace
+    root = workspace.root if workspace is not None else None
+    if root is not None and root.host == location.host and location.path.is_relative_to(root.path):
+        return str(location.path.relative_to(root.path))
+    return str(location.path)
+
+
+@dataclass(frozen=True, slots=True)
+class Lines:
+    """Lines ``first`` to ``last``, 1-based and inclusive."""
+
+    first: int
+    last: int
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.first <= self.last:
+            raise ValueError(f"bad lines {self.first}-{self.last}")
+
+    @classmethod
+    def visible(cls, view: View) -> Lines:
+        """The lines ``view`` shows now."""
+        count = view.buffer.text.line_count
+        first = min(view.top_line, count - 1)
+        return cls(first + 1, max(first + 1, min(count, view.top_line + max(view.height, 1))))
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    """What an Item is about: a Location, else a Buffer, optionally some lines."""
+
+    location: Location | None = None
+    buffer: BufferId | None = None
+    lines: Lines | None = None
+
+    def __post_init__(self) -> None:
+        if self.location is None and self.buffer is None:
+            raise ValueError("a Target needs a location or a buffer")
+
+    @classmethod
+    def of(cls, buffer: Buffer, lines: Lines | None = None) -> Target:
+        return cls(buffer.location, buffer.id, lines)
+
+    def uri(self) -> str:
+        base = self.location.uri() if self.location is not None else f"kelpye:buffer/{self.buffer}"
+        if self.lines is None:
+            return base
+        return f"{base}#L{self.lines.first}-L{self.lines.last}"
+
+    def name(self) -> str:
+        """A short name: the file's, else the Buffer's id."""
+        if self.location is not None:
+            return self.location.path.name or str(self.location.path)
+        return f"buffer-{self.buffer}"
+
+
+@dataclass(frozen=True)
+class About:
+    """What a question is about, beyond its View. Subclasses live with the
+    Plugin that owns the thing (the annotations Plugin's ``AnnotationAbout``)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LLMContextItem:
+    """One thing a source offers. ``permission`` is the Agent Permission that
+    guards reading it (None: the user's own configuration, such as the
+    preamble). ``body`` None offers a link only. ``author`` is the owner of an
+    Agent Session that wrote the text, if one did. ``facts`` are short
+    ``(name, value)`` pairs sent with the text.
+
+    Raises ValueError for a title that is empty, longer than ``MAX_TITLE``,
+    or has a line break or control character (``title_of`` makes one)."""
+
+    reason: Reason
+    priority: Priority
+    title: str
+    target: Target
+    permission: str | None
+    text_origin: TextOrigin = TextOrigin.EDITOR
+    body: str | None = None
+    mime: str = "text/plain"
+    facts: tuple[tuple[str, str], ...] = ()
+    author: str | None = None
+
+    def __post_init__(self) -> None:
+        t = self.title
+        if not isinstance(t, str) or not t or len(t) > MAX_TITLE or t != t.strip() \
+                or any(unicodedata.category(c)[0] == "C" for c in t):
+            raise ValueError(f"bad Item title {t!r:.40}: 1-{MAX_TITLE} characters on one line, no control characters")
+
+
+@dataclass(frozen=True, kw_only=True)
+class LLMContextRequest(Request[tuple[LLMContextItem, ...]]):
+    """What a source offers for a question about ``view`` (and ``about``).
+    Never asked for or of an Agent Session: only the builder asks it."""
+
+    name: ClassVar[str] = "llm-context"
+    asked_by_agents: ClassVar[bool] = False
+    labelled_providers: ClassVar[bool] = False
+
+    view: View
+    about: About | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Question:
+    """One question: ``text`` ("" when an agent asks for the context alone)
+    about ``view``, from ``client``. ``cause`` is the Command run or tool call
+    that asked (``CommandContext.invocation``, ``ToolContext.cause``)."""
+
+    text: str
+    view: View
+    client: ClientContext | None = None
+    about: About | None = None
+    cause: EventId | None = None
+
+
+LLMContextId = NewType("LLMContextId", str)
+"""``c<n>``, never reused while the core runs."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Entry:
+    """What happened to one Item, without its text. ``decided_by`` is the
+    configured policy that decided (its ``agent.permissions`` key and file);
+    ``redactions`` counts matches per redaction rule; ``bytes`` and ``tokens``
+    are what was sent; ``fingerprint`` is a digest of the sent text."""
+
+    provider: str
+    provenance: Provenance
+    reason: Reason
+    priority: Priority
+    title: str
+    target: Target
+    text_origin: TextOrigin
+    permission: str | None
+    untrusted: bool
+    inclusion: Inclusion
+    why: Why
+    decided_by: Decision | None
+    redactions: tuple[tuple[str, int], ...] = ()
+    bytes: int = 0
+    tokens: int = 0
+    fingerprint: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class SourceMiss:
+    """A source that gave nothing, and why."""
+
+    provider: str
+    provenance: Provenance
+    miss: Miss
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LLMContext:
+    """One build. ``parts`` are exactly what was sent, redacted; nothing
+    unredacted is kept. ``question`` is the question's text. ``built`` is
+    how many seconds building took; ``at`` when it finished (``time.time``)."""
+
+    id: LLMContextId
+    session: AgentSessionInfo
+    question: str
+    view: ViewId
+    entries: tuple[Entry, ...]
+    misses: tuple[SourceMiss, ...]
+    parts: tuple[Part, ...]
+    tokens: int
+    budget: int
+    cause: EventId | None
+    built: float
+    at: float = field(compare=False)

@@ -27,6 +27,7 @@ from kelpye_core_plugins import (
     FindAndPickPlugin,
     ImagePlugin,
     LangPlugin,
+    LLMContextPlugin,
     LspPlugin,
     NotifyPlugin,
     PrettyviewPlugin,
@@ -53,6 +54,7 @@ PLUGINS = (
     LangPlugin,         # language features from Providers: diagnostics, hover, go to definition (SPC l)
     LspPlugin,          # language servers as those Providers (SPC l I lists them)
     AnnotationsPlugin,  # agents' notes on code and guided walkthroughs (SPC a)
+    LLMContextPlugin,   # what an assistant is sent with a question (show-llm-context)
     ReplPlugin,         # the Python Console and eval commands
     ImagePlugin,        # show-image
     FileSyncPlugin,     # files changed outside kelpye

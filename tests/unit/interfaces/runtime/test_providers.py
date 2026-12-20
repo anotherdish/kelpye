@@ -320,6 +320,39 @@ async def test_labelled_provider_hidden_for_edit_requests_unless_setting() -> No
         assert sorted(await asked(api, Fix())) == ["agent", "user"]
 
 
+@dataclass(frozen=True, kw_only=True)
+class EditorOnly(Request[str]):
+    name: ClassVar[str] = "t-editor-only"
+    labelled_providers: ClassVar[bool] = False
+
+
+def test_request_flags_default_to_open() -> None:
+    assert (Ping.asked_by_agents, Ping.labelled_providers) == (True, True)
+    assert EditorOnly.labelled_providers is False
+
+
+@pytest.mark.security
+@async_test
+async def test_labelled_providers_never_asked_when_the_request_says_so() -> None:
+    async with core(lambda api: api.values.set(PROVIDERS_LABELLED_EDITS, True), attach=False) as (api, _):
+        called: list[str] = []
+
+        def note(who: str) -> Fn:
+            async def fn(_: Any) -> str:
+                called.append(who)
+                return who
+
+            return fn
+
+        api.add_provider("mine", EditorOnly.answered_by(note("mine")))
+        ref = api.child("agent", label="Agent").add_provider("theirs", EditorOnly.answered_by(note("theirs")))
+        assert [a.value for a in await api.ask(EditorOnly()).collect()] == ["mine"]
+        assert await api.ask_one(ref, EditorOnly()) is None
+        [info] = [i for i in api.describe_providers(EditorOnly) if i.provider == ref]
+        assert (info.rank, info.excluded, info.by) == (None, Excluded.LABELLED, None)
+        assert called == ["mine"]
+
+
 async def three(api: Registrar, b: Buffer, f0: Fn, f1: Fn, f2: Fn) -> None:
     """Providers r0, r1, r2 ranked in that order at ``b``."""
     api.at(b).add_provider("r0", ping(f0))

@@ -1,7 +1,8 @@
 """Implements ``Walkthroughs`` and ``WalkthroughControl``: each live
-Walkthrough is a run of ``WALKTHROUGH`` that provides its control, owns its
-outline (through a child labelled with the Origin) and has its steps placed
-as that Origin's annotations. When the run ends, however it ends, its steps
+Walkthrough is a run of ``WALKTHROUGH`` that provides its control and its
+current step as an LLM Context source, owns its outline (through a child
+labelled with the Origin) and has its steps placed as that Origin's
+annotations. When the run ends, however it ends, its steps
 go and ``WalkthroughEnded`` says why.
 """
 
@@ -22,6 +23,7 @@ from kelpye.interfaces.ui.cells import wrap
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.prompt import USER
 from kelpye.interfaces.ui.view import Cells, Direction, View
+from kelpye_core_plugins.annotations.implementations.llm_context import Items, walkthrough_step
 from kelpye_core_plugins.annotations.implementations.render import follow_ups_for
 from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
 from kelpye_core_plugins.annotations.interfaces import OUTLINE, OUTLINE_PLACEMENT, POPUP_ON_CURSOR, WALKTHROUGH
@@ -38,6 +40,7 @@ from kelpye_core_plugins.annotations.interfaces.service import (
     WalkthroughState,
     WalkthroughStepped,
 )
+from kelpye_core_plugins.llmcontext.interfaces.models import LLMContextRequest
 
 SIDE_CELLS = 40
 STACK_CELLS = 10
@@ -223,6 +226,11 @@ class WalkthroughsService(Walkthroughs):
             self.runs[w.id] = w
             run.provide(WalkthroughControl, w)
             run.at(w.outline).provide(WalkthroughControl, w)
+
+            async def step(_: LLMContextRequest) -> Items:
+                return walkthrough_step(self.api, w.state)
+
+            run.add_provider("walkthrough", LLMContextRequest.answered_by(step))
             w.draw_outline()
             if client is not None:
                 w.show_outline(client, focus=False)

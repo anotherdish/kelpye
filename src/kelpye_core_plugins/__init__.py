@@ -31,6 +31,7 @@ from kelpye_core_plugins.findandpick import (
 )
 from kelpye_core_plugins.image import ImagePlugin
 from kelpye_core_plugins.lang import LangPlugin
+from kelpye_core_plugins.llmcontext import LLMContextPlugin
 from kelpye_core_plugins.lsp import LspPlugin
 from kelpye_core_plugins.notify import NotifyPlugin
 from kelpye_core_plugins.prettyview import PrettyviewPlugin
@@ -59,6 +60,7 @@ __all__ = [
     "GrepWordPicker",
     "ImagePlugin",
     "KeymapsPicker",
+    "LLMContextPlugin",
     "LangPlugin",
     "LinesPicker",
     "LspPlugin",

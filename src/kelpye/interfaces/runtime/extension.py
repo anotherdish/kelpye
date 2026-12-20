@@ -226,8 +226,9 @@ class Registrar(Protocol):
         later-enabled Plugin), not registration time, then ``providers.order``
         moves the Providers it names first, in its order. Not asked: those
         ``providers.disabled`` matches, those shadowed by a closer Provider
-        with the same name, and labelled owners' Providers for an
-        ``edits`` Request unless ``providers.labelled_edits``.
+        with the same name, and labelled owners' Providers for a Request
+        with ``labelled_providers`` False, or an ``edits`` one unless
+        ``providers.labelled_edits``.
 
         A handler runs as its Provider's owner with the asker as actor (as a
         command function does), in a ``provider.answer`` span with
@@ -241,7 +242,7 @@ class Registrar(Protocol):
     async def ask_one[R](
         self, provider: ProviderRef, request: Request[R], *, timeout: float | None = None
     ) -> R | None:
-        """Ask only ``provider``, under ``ask``'s disabled, labelled-edits,
+        """Ask only ``provider``, under ``ask``'s disabled, labelled,
         timeout and staleness rules (an excluded Provider answers None).
         Raises ProviderGone if it was withdrawn and TypeError if it doesn't
         answer ``type(request)``.

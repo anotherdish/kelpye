@@ -88,7 +88,7 @@ accepts:
 
 Requests (``runtime/provider.py``), what ``agent-describe-requests`` lists
 and ``agent-ask`` asks: the Request types some Provider answers, except
-those that act (``Request.acts``) or have a field that can't be written as
+those that act (``Request.acts``), aren't ``Request.asked_by_agents``, or have a field that can't be written as
 JSON (``object``, ``Any``, a callable). Asking never applies an answer, so
 an edit comes back as data and nothing changes. ``args`` are the Request's
 fields, from their type hints:
@@ -115,10 +115,22 @@ if TYPE_CHECKING:
     from kelpye.interfaces.runtime.command import CommandSpec
 
 PLUGIN = "agent"
+GET_STATE = "agent-get-state"
+GET_SCREEN = "agent-get-screen"
+READ_BUFFER = "agent-read-buffer"
+READ_EMBED = "agent-read-embed"
+LIST_COMMANDS = "agent-list-commands"
+DESCRIBE_COMMAND = "agent-describe-command"
+RUN_COMMAND = "agent-run-command"
+SEND_KEYS = "agent-send-keys"
+READ_EVENTS = "agent-read-events"
+WAIT_EVENTS = "agent-wait-events"
+READ_CLIPBOARD = "agent-read-clipboard"
+DESCRIBE_REQUESTS = "agent-describe-requests"
+ASK = "agent-ask"
 BUILTIN_TOOLS = frozenset({
-    "agent-get-state", "agent-get-screen", "agent-read-buffer", "agent-read-embed", "agent-list-commands",
-    "agent-describe-command", "agent-run-command", "agent-send-keys", "agent-read-events", "agent-wait-events",
-    "agent-read-clipboard", "agent-describe-requests", "agent-ask",
+    GET_STATE, GET_SCREEN, READ_BUFFER, READ_EMBED, LIST_COMMANDS, DESCRIBE_COMMAND, RUN_COMMAND, SEND_KEYS,
+    READ_EVENTS, WAIT_EVENTS, READ_CLIPBOARD, DESCRIBE_REQUESTS, ASK,
 })
 """The bundled tools' names, which are also their Agent Permissions (runtime/agent_permissions.py)."""
 MAX_READ_LINES = 2000
@@ -135,4 +147,8 @@ def command_schema(spec: CommandSpec) -> JsonObject:
     return _command_schema(spec)
 
 
-__all__ = ["BUILTIN_TOOLS", "MAX_ASK_SECONDS", "MAX_READ_LINES", "MAX_VALUE_CHARS", "PLUGIN", "command_schema"]
+__all__ = [
+    "ASK", "BUILTIN_TOOLS", "DESCRIBE_COMMAND", "DESCRIBE_REQUESTS", "GET_SCREEN", "GET_STATE", "LIST_COMMANDS",
+    "MAX_ASK_SECONDS", "MAX_READ_LINES", "MAX_VALUE_CHARS", "PLUGIN", "READ_BUFFER", "READ_CLIPBOARD", "READ_EMBED",
+    "READ_EVENTS", "RUN_COMMAND", "SEND_KEYS", "WAIT_EVENTS", "command_schema",
+]

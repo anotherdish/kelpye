@@ -359,6 +359,10 @@ _Avoid_: inbox, notifications, event stream
 The read-only `*<label>*` Buffer (e.g. `*agent:claude-code#3*`) of one Agent Session's tool calls, arguments and results, and the Agent Permission asks and denials.
 _Avoid_: transcript, audit log
 
+**LLM Context**:
+The editor state sent to an LLM with one question: Items that Providers of the LLM Context Request contribute along the target View's Scope path. Each is included, linked (title only) or excluded by the asking Agent Session's Permissions, then redacted and fit to a token budget. `show-llm-context` shows what was sent and why.
+_Avoid_: context (alone; that is Scope), prompt context, RAG
+
 **Agent Browser**:
 The automated browser an Agent Session drives, with a profile separate from the user's Browser. The user watches it through a Screencast.
 _Avoid_: headless browser, bot browser

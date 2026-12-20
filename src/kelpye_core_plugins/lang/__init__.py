@@ -3,8 +3,9 @@
 go to definition and its kin, references and symbols pickers, rename, code
 actions and formatting (on save too, with ``lang.format_on_save``), the
 ``WorkspaceEdits`` Service that applies Providers' edits
-(``lang/interfaces/edits.py``), and the language Buffer Types
-(``lang/interfaces/buffer_types.py``). Results always name their Provider.
+(``lang/interfaces/edits.py``), the language Buffer Types
+(``lang/interfaces/buffer_types.py``) and the visible diagnostics as an LLM
+Context source. Results always name their Provider.
 """
 
 from __future__ import annotations
@@ -84,6 +85,7 @@ class LangPlugin(Plugin):
         from kelpye_core_plugins.lang.implementations.edit_commands import format_on_save
         from kelpye_core_plugins.lang.implementations.edits import Edits
         from kelpye_core_plugins.lang.implementations.hover import HoverUI
+        from kelpye_core_plugins.lang.implementations.llm_context import register as llm_context
         from kelpye_core_plugins.lang.implementations.pickers import PICKERS
         from kelpye_core_plugins.lang.interfaces import FACES, SETTINGS
         from kelpye_core_plugins.lang.interfaces.diagnostics import ShownDiagnostics
@@ -97,6 +99,7 @@ class LangPlugin(Plugin):
         for picker in PICKERS:
             api.register_extension(picker)
         commands.register(api, shown, HoverUI(api, shown))
+        llm_context(api, shown)
         api.add_save_transform(format_on_save(api))
         _register_types(api)
 

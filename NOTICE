@@ -82,6 +82,13 @@ nvim-treesitter (https://github.com/nvim-treesitter/nvim-treesitter)
   Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0);
   its LICENSE file names no copyright holder and it ships no NOTICE file.
 
+gitleaks (https://github.com/gitleaks/gitleaks)
+  src/kelpye_core_plugins/llmcontext/implementations/gitleaks/rules.toml is a
+  subset of its default rules (config/gitleaks.toml at v8.30.1), regexes
+  unchanged, used to redact secrets from what is sent to an LLM.
+  Copyright (c) 2019 Zachary Rice. Distributed under an MIT license (the
+  LICENSE file beside it).
+
 This product depends on third-party software distributed unmodified:
 
 pathspec (https://github.com/cpburnz/python-pathspec)

@@ -24,7 +24,7 @@ from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
 from kelpye.interfaces.ui.client import safe_text
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.agent.implementations.tools import find_buffer, result, schema
-from kelpye_core_plugins.agent.interfaces import MAX_ASK_SECONDS, MAX_VALUE_CHARS
+from kelpye_core_plugins.agent.interfaces import ASK, DESCRIBE_REQUESTS, MAX_ASK_SECONDS, MAX_VALUE_CHARS
 
 MAX_STRING = MAX_VALUE_CHARS // 4
 MAX_ITEMS = 200
@@ -115,9 +115,10 @@ def _object_schema(cls: type, seen: frozenset[type]) -> dict[str, Json]:
 
 
 def request_schema(cls: type[Request[Any]]) -> dict[str, Json] | None:
-    """``cls``'s ``args`` schema, or None if it isn't offered: it acts, or
-    has a field that can't be JSON (``object``, ``Any``, callables)."""
-    if cls.acts:
+    """``cls``'s ``args`` schema, or None if it isn't offered: it acts, isn't
+    ``asked_by_agents``, or has a field that can't be JSON (``object``, ``Any``,
+    callables)."""
+    if cls.acts or not cls.asked_by_agents:
         return None
     try:
         return _object_schema(cls, frozenset({cls}))
@@ -263,7 +264,7 @@ def doc_of(cls: type) -> str:
 
 
 class DescribeRequests(AgentTool):
-    name: ClassVar[str] = "agent-describe-requests"
+    name: ClassVar[str] = DESCRIBE_REQUESTS
     description: ClassVar[str] = (
         "List the Requests you can ask with agent-ask: those some Provider (a language server, a linter, a "
         "plugin) answers. Returns requests: name, doc, edits (answers describe edits; asking never applies "
@@ -285,7 +286,7 @@ class DescribeRequests(AgentTool):
 
 
 class Ask(AgentTool):
-    name: ClassVar[str] = "agent-ask"
+    name: ClassVar[str] = ASK
     description: ClassVar[str] = (
         "Ask a Request (see agent-describe-requests) of every Provider that answers it, e.g. hover, definition, "
         "references, diagnostics, rename. Nothing is applied: an edit comes back as data. Returns answers "

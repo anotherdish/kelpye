@@ -36,11 +36,16 @@ class Request[R]:
     be unique, since a reloaded module makes a new class with the old name.
     ``edits``: answers change text or files. ``acts``: asking it changes
     things (runs something), so it is never asked on an agent's behalf.
+    ``asked_by_agents``: Agent Sessions may list and ask it (``agent-ask``).
+    ``labelled_providers``: labelled owners' Providers (an Agent Session's)
+    are asked it; when False they are excluded (``Excluded.LABELLED``).
     """
 
     name: ClassVar[str]
     edits: ClassVar[bool] = False
     acts: ClassVar[bool] = False
+    asked_by_agents: ClassVar[bool] = True
+    labelled_providers: ClassVar[bool] = True
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -150,6 +155,7 @@ class Excluded(StrEnum):
 
     DISABLED = "disabled"  # providers.disabled
     SHADOWED = "shadowed"  # a closer Provider has its name
+    LABELLED = "labelled"  # labelled owner, Request.labelled_providers False
     LABELLED_EDITS = "labelled-edits"  # labelled owner, edits=True Request, providers.labelled_edits off
 
 

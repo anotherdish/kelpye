@@ -22,7 +22,21 @@ from kelpye.interfaces.ui.keymap import ArgValue, format_keys
 from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.agent.implementations import state
 from kelpye_core_plugins.agent.implementations.screen import ViewInfo, render_screen
-from kelpye_core_plugins.agent.interfaces import MAX_READ_LINES, command_schema
+from kelpye_core_plugins.agent.interfaces import (
+    DESCRIBE_COMMAND,
+    GET_SCREEN,
+    GET_STATE,
+    LIST_COMMANDS,
+    MAX_READ_LINES,
+    READ_BUFFER,
+    READ_CLIPBOARD,
+    READ_EMBED,
+    READ_EVENTS,
+    RUN_COMMAND,
+    SEND_KEYS,
+    WAIT_EVENTS,
+    command_schema,
+)
 
 MAX_RESULT_TEXT = 64 * 1024
 """A run's result or a Page's HTML, in characters, before it is cut."""
@@ -89,7 +103,7 @@ def doc_line(spec: CommandSpec) -> str:
 
 
 class GetState(AgentTool):
-    name: ClassVar[str] = "agent-get-state"
+    name: ClassVar[str] = GET_STATE
     description: ClassVar[str] = (
         "Describe kelpye now. Returns clients (id, name, size, focus: the active View id, layout: the tree of "
         "Containers and Views, floats, views with their buffer, key_state, selections as 1-based [line, col] "
@@ -107,7 +121,7 @@ class GetState(AgentTool):
 
 
 class GetScreen(AgentTool):
-    name: ClassVar[str] = "agent-get-screen"
+    name: ClassVar[str] = GET_SCREEN
     description: ClassVar[str] = (
         "Show what a Client displays, as text. Returns screen: one block per View in draw order (tiled Views, "
         "bars, floats, then the Echo Area), each headed by its View id, buffer, geometry, focus and key state, "
@@ -181,7 +195,7 @@ def find_buffer(api: PluginApi, key: str) -> Buffer:
 
 
 class ReadBuffer(AgentTool):
-    name: ClassVar[str] = "agent-read-buffer"
+    name: ClassVar[str] = READ_BUFFER
     description: ClassVar[str] = (
         f"Read a Buffer's text exactly as it is. Lines are 1-based and inclusive; at most {MAX_READ_LINES} lines "
         "per call. Returns buffer (id), name, text (lines joined by \\n), start, end, total (the Buffer's line "
@@ -212,7 +226,7 @@ class ReadBuffer(AgentTool):
 
 
 class ReadEmbed(AgentTool):
-    name: ClassVar[str] = "agent-read-embed"
+    name: ClassVar[str] = READ_EMBED
     description: ClassVar[str] = (
         "Read what an Embed shows. Returns kind, owner and alt (its text alternative), and by kind: an Image or "
         "a Screencast's newest frame as an attached image; a Page's entry HTML and file list; a Browser's url, "
@@ -267,7 +281,7 @@ def placed_in(api: PluginApi, embed: EmbedId) -> ViewId:
 
 
 class ListCommands(AgentTool):
-    name: ClassVar[str] = "agent-list-commands"
+    name: ClassVar[str] = LIST_COMMANDS
     description: ClassVar[str] = (
         "List Commands, sorted by name. Returns commands: name, label (when it has one), doc (the first line of "
         "its documentation), keys (key sequences that run it on the active View, Emacs notation) and policy "
@@ -303,7 +317,7 @@ class ListCommands(AgentTool):
 
 
 class DescribeCommand(AgentTool):
-    name: ClassVar[str] = "agent-describe-command"
+    name: ClassVar[str] = DESCRIBE_COMMAND
     description: ClassVar[str] = (
         "Describe one Command. Returns name, label, doc (its whole documentation), input_schema (the JSON Schema "
         "of the args agent-run-command accepts for it), keys (on the active View), provenance (source: the Plugin "
@@ -331,7 +345,7 @@ class DescribeCommand(AgentTool):
 
 
 class RunCommand(AgentTool):
-    name: ClassVar[str] = "agent-run-command"
+    name: ClassVar[str] = RUN_COMMAND
     description: ClassVar[str] = (
         "Run a Command as input on a Client, like a key bound to it, on the target View. Returns once it "
         "finishes or waits for the user: outcome is completed (result: its return value as text, or null), "
@@ -377,7 +391,7 @@ def _consume(future: asyncio.Future[Any]) -> None:
 
 
 class SendKeys(AgentTool):
-    name: ClassVar[str] = "agent-send-keys"
+    name: ClassVar[str] = SEND_KEYS
     description: ClassVar[str] = (
         "Type keys on a Client, as the user would, to its active View (or its prompt). Emacs notation, chords "
         "separated by spaces: 'a b c', 'C-x C-s', 'M-x', 'RET', 'SPC', 'TAB', 'ESC', 'DEL', '<f5>', '<up>'. "
@@ -400,7 +414,7 @@ SINCE: Json = {"type": "integer", "minimum": 0,
 
 
 class ReadEvents(AgentTool):
-    name: ClassVar[str] = "agent-read-events"
+    name: ClassVar[str] = READ_EVENTS
     description: ClassVar[str] = (
         "Read this session's Event Feed: what happened in kelpye since it attached (edits, Command runs, focus, "
         "prompts...), never raw keys. Returns events, oldest first (id, type, source: who did it, cause: the id "
@@ -416,7 +430,7 @@ class ReadEvents(AgentTool):
 
 
 class WaitEvents(AgentTool):
-    name: ClassVar[str] = "agent-wait-events"
+    name: ClassVar[str] = WAIT_EVENTS
     description: ClassVar[str] = (
         "As agent-read-events, but first wait until there is a record after since, or timeout seconds pass "
         f"(default {DEFAULT_WAIT_SECONDS:g}, at most {MAX_WAIT_SECONDS:g}). Returns at the first new record, "
@@ -437,7 +451,7 @@ class WaitEvents(AgentTool):
 
 
 class ReadClipboard(AgentTool):
-    name: ClassVar[str] = "agent-read-clipboard"
+    name: ClassVar[str] = READ_CLIPBOARD
     description: ClassVar[str] = (
         "Read the system clipboard of a Client's machine. Returns text, or null when it holds no text or too much.")
     read_only: ClassVar[bool] = True

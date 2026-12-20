@@ -2,8 +2,8 @@
 
 Rank: closer Scope first, then the Settings stack rank of the owner. A name
 is answered once along a path: the closest registration, the newest at one
-Scope. Disabled and labelled-edit Providers are dropped before that, so
-neither can hide another Provider of the same name.
+Scope. Disabled and excluded labelled Providers are dropped before that, so
+none can hide another Provider of the same name.
 """
 
 from __future__ import annotations
@@ -130,6 +130,8 @@ class Providers:
                 if match is not None:
                     by = (disabled.keys or {}).get(match, disabled.provenance)
                     excluded.append(ProviderInfo(p.ref, None, Excluded.DISABLED, by))
+                elif not request.labelled_providers and p.owner.label is not None:
+                    excluded.append(ProviderInfo(p.ref, None, Excluded.LABELLED, None))
                 elif request.edits and p.owner.label is not None and not labelled.value:
                     excluded.append(ProviderInfo(p.ref, None, Excluded.LABELLED_EDITS, labelled.provenance))
                 elif (closer := named.get(p.ref.name)) is not None:
@@ -162,6 +164,8 @@ class Providers:
             raise TypeError(f"provider {provider.name!r} doesn't answer {kind.__qualname__}")
         disabled = self.core.settings.get_path(PROVIDERS_DISABLED, path)
         if any(d.name in (None, provider.name) and d.request in (None, kind.name) for d in disabled):
+            return None
+        if not kind.labelled_providers and entry.owner.label is not None:
             return None
         if kind.edits and entry.owner.label is not None and not self.core.settings.get(PROVIDERS_LABELLED_EDITS):
             return None
