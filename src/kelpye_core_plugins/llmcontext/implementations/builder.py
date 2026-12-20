@@ -37,7 +37,7 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     SourceMiss,
     Why,
 )
-from kelpye_core_plugins.llmcontext.interfaces.parts import Capabilities, LinkPart, Part, TextPart
+from kelpye.interfaces.runtime.content import Capabilities, LinkPart, Part, TextPart
 from kelpye_core_plugins.llmcontext.interfaces.redact import Redactor
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder, LLMContextBuilt
 

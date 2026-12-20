@@ -20,25 +20,54 @@ binds to the launched Agent Session without the attach prompt:
   ``agent-stop``, or the core exits). Its bridges' connections closing, or
   its process exiting or being shut down when idle (``agent.idle_seconds``),
   only unbind them; its grants, Owner Label and what it shows stay.
+
+Threads (``AgentThreads``, ``PluginApi.agent_threads``): one ACP session
+with a launched agent and its conversation, hosted by the core so it
+survives a Reload. A frontend draws from ``watch``.
+
+- A Thread is open while it has an Agent Session: from ``start``,
+  ``resume`` or ``adopt`` until ``close``, ``agent-stop`` or exit. Its
+  agent process is started on demand, shared per Agent Server and Host,
+  and may exit or be shut down when idle without closing the Thread; the
+  next prompt starts it again with a new launch token and reopens the ACP
+  session without replay. kelpye's own record (``agent.keep_threads``,
+  ``$XDG_STATE_HOME/kelpye/threads``) is the history; it never holds what
+  an LLM Context sent, only its id and titles.
+- Everything an agent sends is untrusted; titles are cleaned
+  (``clean_title``) when a model is built.
+- The agent's own tools are asked about as the advisory ``acp-<kind>``
+  Permissions (``runtime/agent_permissions.py``), each recorded as a
+  ``PermissionAsk``. A call to kelpye's own tools through the MCP Bridge is
+  let through there (``KELPYE_TOOL``), since kelpye checks it as an Agent
+  Tool when it runs. Recognising one is heuristic, so it only saves the
+  user a redundant question.
+- A turn's MCP tool calls carry it (``AgentToolCalled.turn``).
 """
 
 from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Mapping
+import unicodedata
+from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import NewType
+from typing import Any, ClassVar, NewType, Self
 
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.content import Capabilities, Part, TextPart
+from kelpye.interfaces.runtime.events import EventId
 from kelpye.interfaces.ui.agent import TOKEN_BYTES, TOKEN_ENV
 
 ThreadId = NewType("ThreadId", str)
 """One Thread: an ACP session and its conversation with a launched agent."""
 TurnId = NewType("TurnId", str)
 """One prompt turn of a Thread."""
+EntryId = NewType("EntryId", str)
+"""One entry of a Thread's conversation."""
 
 SERVER_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,31}")
 """An ``agent.servers`` key; it becomes the Owner Label ``agent:<name>#<n>``."""
@@ -121,7 +150,424 @@ def bridge_server(socket: Path, token: bytes, name: str = "kelpye") -> BridgeSer
                         MappingProxyType({TOKEN_ENV: token.hex()}))
 
 
+# --- Threads ------------------------------------------------------------------------------
+
+MAX_TITLE = 200
+"""Characters of an agent-given title kept by ``clean_title``."""
+
+
+def clean_title(text: str, limit: int = MAX_TITLE) -> str:
+    """Untrusted display text on one line: control, format (bidirectional
+    overrides, zero-width), separator and surrogate characters dropped, runs
+    of whitespace made one space, cut to ``limit`` characters."""
+    kept = "".join(" " if c.isspace() else c for c in text
+                   if c.isspace() or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Zl", "Zp"))
+    line = " ".join(kept.split())
+    return line if len(line) <= limit else line[: limit - 3] + "..."
+
+
+class _Open(StrEnum):
+    """A protocol value set that may grow: an unknown value is ``OTHER``."""
+
+    @classmethod
+    def _missing_(cls, value: object) -> Any:
+        return cls.__members__.get("OTHER")
+
+
+class ThreadState(StrEnum):
+    STARTING = "starting"  # its agent is being launched or its session reopened
+    IDLE = "idle"
+    RUNNING = "running"  # a turn is in progress
+    NEEDS_YOU = "needs-you"  # a turn waits for the user to answer a Permission ask
+    ENDED = "ended"  # not open: no Agent Session (closed, stopped, or from an earlier run)
+    FAILED = "failed"  # its launch was refused; a Notice says why
+
+
+class EntryKind(StrEnum):
+    USER_MESSAGE = "user-message"
+    AGENT_MESSAGE = "agent-message"
+    THOUGHT = "thought"
+    TOOL_CALL = "tool-call"
+    PLAN = "plan"
+    PERMISSION = "permission"
+    NOTICE = "notice"
+
+
+class ToolKind(_Open):
+    """ACP ``ToolKind``; its Permission is ``permission_of``."""
+
+    READ = "read"
+    EDIT = "edit"
+    DELETE = "delete"
+    MOVE = "move"
+    SEARCH = "search"
+    EXECUTE = "execute"
+    THINK = "think"
+    FETCH = "fetch"
+    SWITCH_MODE = "switch_mode"
+    OTHER = "other"
+
+
+def permission_of(kind: ToolKind) -> str:
+    """The ``ACP_PERMISSIONS`` name asked for ``kind``: ``acp-switch-mode`` for ``SWITCH_MODE``."""
+    return "acp-" + kind.value.replace("_", "-")
+
+
+class ToolStatus(_Open):
+    PENDING = "pending"
+    IN_PROGRESS = "in_progress"
+    PAUSED = "paused"  # waiting for a Permission answer
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"  # its turn was cancelled before it finished
+    OTHER = "other"
+
+
+class StopReason(_Open):
+    END_TURN = "end_turn"
+    MAX_TOKENS = "max_tokens"
+    MAX_TURN_REQUESTS = "max_turn_requests"
+    REFUSAL = "refusal"
+    CANCELLED = "cancelled"
+    ERROR = "error"  # the agent answered the prompt with an error
+    DISCONNECTED = "disconnected"  # its process exited or its session ended during the turn
+    OTHER = "other"
+
+
+class PermissionOutcome(StrEnum):
+    POLICY_ALLOWED = "policy-allowed"  # agent.permissions allows it
+    ALLOWED_ONCE = "allowed-once"
+    ALLOWED_SESSION = "allowed-session"  # and held for the rest of the Agent Session
+    HELD = "held"  # a session grant held
+    POLICY_DENIED = "policy-denied"
+    REFUSED = "refused"  # the user answered no
+    NOT_ASKED = "not-asked"  # refused without asking: no Client, or none free in time
+    CANCELLED = "cancelled"  # its turn was cancelled, or the agent offered nothing kelpye may choose
+    KELPYE_TOOL = "kelpye-tool"  # a call to kelpye's own tools, checked when it runs
+
+
+class NoticeLevel(_Open):
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+    OTHER = "other"
+
+
+class PlanPriority(_Open):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+    OTHER = "other"
+
+
+@dataclass(frozen=True, slots=True)
+class ToolLocation:
+    """A file a tool call touches, as the agent reported it (untrusted)."""
+
+    path: str
+    line: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Diff:
+    path: str
+    old: str | None
+    new: str
+
+
+type ToolContent = TextPart | Diff
+
+
+@dataclass(frozen=True, slots=True)
+class PlanItem:
+    text: str
+    done: bool
+    priority: PlanPriority = PlanPriority.MEDIUM
+
+
+# Entry bodies: everything but UserMessage.text and the context titles comes from the agent.
+
+
+@dataclass(frozen=True, slots=True)
+class UserMessage:
+    """What the user wrote; ``context`` is the id of the LLM Context sent
+    with it, never its contents, and ``context_titles`` its Items' titles."""
+
+    kind: ClassVar[EntryKind] = EntryKind.USER_MESSAGE
+    text: str
+    context: str | None = None
+    context_titles: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class AgentMessage:
+    kind: ClassVar[EntryKind] = EntryKind.AGENT_MESSAGE
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Thought:
+    kind: ClassVar[EntryKind] = EntryKind.THOUGHT
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    """One of the agent's own tool calls, as it reports it."""
+
+    kind: ClassVar[EntryKind] = EntryKind.TOOL_CALL
+    call_id: str
+    tool: ToolKind
+    title: str
+    status: ToolStatus
+    locations: tuple[ToolLocation, ...] = ()
+    content: tuple[ToolContent, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "title", clean_title(self.title))
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    kind: ClassVar[EntryKind] = EntryKind.PLAN
+    items: tuple[PlanItem, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PermissionAsk:
+    """The agent asked to use ``permission`` (an ``acp-<kind>``) for its tool
+    call ``call_id``; ``outcome`` is None while undecided."""
+
+    kind: ClassVar[EntryKind] = EntryKind.PERMISSION
+    call_id: str | None
+    permission: str
+    title: str
+    outcome: PermissionOutcome | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "title", clean_title(self.title))
+
+
+@dataclass(frozen=True, slots=True)
+class Notice:
+    """kelpye's own note about the Thread, or one the agent sent."""
+
+    kind: ClassVar[EntryKind] = EntryKind.NOTICE
+    level: NoticeLevel
+    text: str
+
+
+type EntryBody = UserMessage | AgentMessage | Thought | ToolCall | Plan | PermissionAsk | Notice
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """One entry of the conversation; ``turn`` is None outside a turn (a
+    replayed history, a launch Notice). ``at`` is ``time.time()`` when it
+    was first seen."""
+
+    id: EntryId
+    turn: TurnId | None
+    at: float
+    body: EntryBody
+
+    @property
+    def kind(self) -> EntryKind:
+        return self.body.kind
+
+
+@dataclass(frozen=True, slots=True)
+class Turn:
+    """One prompt and the agent's work on it. ``cause`` is the Event that
+    submitted it; ``context`` the LLM Context id sent with it."""
+
+    id: TurnId
+    started: float
+    ended: float | None = None
+    stop: StopReason | None = None
+    context: str | None = None
+    cause: EventId | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OptionChoice:
+    value: str
+    name: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "name", clean_title(self.name))
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadOption:
+    """A setting the agent offers for its session, such as its mode or
+    model. ``choices`` is empty for an on/off option."""
+
+    id: str
+    name: str
+    value: str | bool
+    choices: tuple[OptionChoice, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "name", clean_title(self.name))
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadInfo:
+    """A Thread as it stands. ``session`` is its Agent Session's owner and
+    ``label`` its Owner Label while open; ``acp_session`` is the agent's own
+    session id. ``title`` is the agent's (cleaned). ``turns`` counts its
+    turns; ``capabilities`` say what a prompt may carry."""
+
+    id: ThreadId
+    server: str
+    cwd: Location
+    state: ThreadState
+    created: float
+    updated: float
+    title: str | None = None
+    session: str | None = None
+    label: str | None = None
+    acp_session: str | None = None
+    turns: int = 0
+    options: tuple[ThreadOption, ...] = ()
+    capabilities: Capabilities = field(default_factory=Capabilities)
+
+    def __post_init__(self) -> None:
+        if self.title is not None:
+            object.__setattr__(self, "title", clean_title(self.title))
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadUpdate:
+    """A change to one Thread, numbered ``seq`` across every Thread.
+    ``entries`` and ``turns`` are those added or changed (all of them in a
+    snapshot), by id; ``removed`` means it is gone."""
+
+    seq: int
+    info: ThreadInfo
+    entries: tuple[Entry, ...] = ()
+    turns: tuple[Turn, ...] = ()
+    removed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Prompt:
+    """What ``submit`` sends: ``parts`` go to the agent; ``text`` (the user's
+    own words) and the context's id and titles go in the transcript."""
+
+    parts: tuple[Part, ...]
+    text: str
+    context: str | None = None
+    context_titles: tuple[str, ...] = ()
+
+    @classmethod
+    def plain(cls, text: str) -> Self:
+        return cls((TextPart(text),), text)
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteSession:
+    """A session the agent keeps (ACP ``session/list``); untrusted."""
+
+    acp_session: str
+    cwd: str
+    title: str | None = None
+    updated: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.title is not None:
+            object.__setattr__(self, "title", clean_title(self.title))
+
+
+@dataclass(frozen=True, slots=True)
+class RemotePage:
+    sessions: tuple[RemoteSession, ...]
+    cursor: str | None = None
+
+
+class ThreadBusy(RuntimeError):
+    """The Thread already runs a turn, or waits for the user."""
+
+
+class AgentThreads(ABC):
+    """The core's Threads. Mutating methods raise PermissionError when the
+    actor is, or acts for, an Agent Session, and KeyError for an unknown
+    Thread."""
+
+    @abstractmethod
+    def servers(self) -> Sequence[str]:
+        """The ``agent.servers`` names, in configured order."""
+
+    @abstractmethod
+    def threads(self) -> Sequence[ThreadInfo]:
+        """Open and kept Threads, most recently updated first."""
+
+    @abstractmethod
+    def get(self, id: ThreadId) -> ThreadUpdate | None:
+        """One Thread with all its entries and turns (``seq`` is the latest)."""
+
+    @abstractmethod
+    async def start(self, server: str, *, cwd: Location) -> ThreadInfo:
+        """A new Thread with ``server`` launched in ``cwd`` and a new ACP
+        session. Raises LaunchRefused; past ``UNKNOWN_SERVER`` the Thread
+        stays, ``FAILED``, with a Notice saying why."""
+
+    @abstractmethod
+    async def resume(self, id: ThreadId) -> ThreadInfo:
+        """Open an ``ENDED`` or ``FAILED`` Thread again: a new Agent Session,
+        and the agent reopens its session without replaying it (kelpye's
+        record is the history). Raises LaunchRefused."""
+
+    @abstractmethod
+    async def submit(self, id: ThreadId, prompt: Prompt, *, cause: EventId | None) -> TurnId:
+        """Start a turn and return once the agent has it; ``TurnStarted``
+        is published with ``cause``. Resumes a Thread that isn't open first.
+        Raises ThreadBusy while a turn runs, LaunchRefused."""
+
+    @abstractmethod
+    def cancel(self, id: ThreadId) -> bool:
+        """Ask the agent to stop the running turn and answer its open asks
+        ``CANCELLED``; False when no turn runs."""
+
+    @abstractmethod
+    async def close(self, id: ThreadId) -> None:
+        """End its Agent Session (``DetachReason.THREAD_CLOSED``) and stop its
+        process if no open Thread uses it. It stays listed, ``ENDED``."""
+
+    @abstractmethod
+    async def delete(self, id: ThreadId) -> None:
+        """Close it, forget it and its record, and delete the agent's session
+        where the agent offers that."""
+
+    @abstractmethod
+    async def set_option(self, id: ThreadId, option: str, value: str | bool) -> None:
+        """Set one of ``ThreadInfo.options``. Raises KeyError for an unknown
+        option, RuntimeError when the Thread isn't open."""
+
+    @abstractmethod
+    async def remote(self, server: str, *, cwd: Location, cursor: str | None = None) -> RemotePage:
+        """One page of the sessions ``server`` keeps for ``cwd``; empty when
+        it can't list them. Raises LaunchRefused."""
+
+    @abstractmethod
+    async def adopt(self, server: str, session: str, *, cwd: Location) -> ThreadInfo:
+        """A new Thread for the agent's session ``session``, its history
+        replayed into the entries. Raises LaunchRefused, and RuntimeError
+        when the agent can't load sessions."""
+
+    @abstractmethod
+    def watch(self, since: int = 0) -> AsyncIterator[ThreadUpdate]:
+        """A snapshot of each Thread changed after ``since``, then each
+        change, until the caller stops. Updates a slow reader hasn't taken
+        are merged per Thread, never dropped."""
+
+
 __all__ = [
-    "SERVER_NAME", "AgentServer", "BridgeServer", "LaunchRefusal", "LaunchRefused", "ThreadId", "TurnId",
-    "bridge_server",
+    "MAX_TITLE", "SERVER_NAME", "AgentMessage", "AgentServer", "AgentThreads", "BridgeServer", "Diff", "Entry",
+    "EntryBody", "EntryId", "EntryKind", "LaunchRefusal", "LaunchRefused", "Notice", "NoticeLevel", "OptionChoice",
+    "PermissionAsk", "PermissionOutcome", "Plan", "PlanItem", "PlanPriority", "Prompt", "RemotePage",
+    "RemoteSession", "StopReason", "Thought", "ThreadBusy", "ThreadId", "ThreadInfo", "ThreadOption",
+    "ThreadState", "ThreadUpdate", "ToolCall", "ToolContent", "ToolKind", "ToolLocation", "ToolStatus", "Turn",
+    "TurnId", "UserMessage", "bridge_server", "clean_title", "permission_of",
 ]

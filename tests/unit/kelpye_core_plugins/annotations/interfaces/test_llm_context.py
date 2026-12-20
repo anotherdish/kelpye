@@ -21,7 +21,7 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     TextOrigin,
     Why,
 )
-from kelpye_core_plugins.llmcontext.interfaces.parts import TextPart
+from kelpye.interfaces.runtime.content import TextPart
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 from tests.unit.interfaces.harness import async_test
 from tests.unit.kelpye_core_plugins.annotations.helpers import ORIGIN, OTHER_ORIGIN, Env, draft, env, note, quote

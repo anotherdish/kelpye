@@ -37,6 +37,7 @@ from kelpye.interfaces.ui.view import View, ViewId
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.agent import AgentSessionInfo
     from kelpye.interfaces.runtime.agent_permissions import AgentPermissions, Policy
+    from kelpye.interfaces.runtime.agent_threads import AgentThreads
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
 
@@ -226,6 +227,11 @@ class PluginApi(Registrar, Protocol):
         """The core's Python Shell (``runtime/python.py``), created on first
         use.
         """
+        ...
+
+    @property
+    def agent_threads(self) -> AgentThreads:
+        """The core's Threads with launched agents (``runtime/agent_threads.py``)."""
         ...
 
     async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:

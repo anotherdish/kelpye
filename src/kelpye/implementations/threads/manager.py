@@ -1,0 +1,746 @@
+"""``AgentThreads`` (runtime/agent_threads.py): the core's Threads, their
+agent processes and their kept record.
+
+- An agent process is an ``_Conn``, one per Agent Server and Host, shared
+  by the open Threads using it and stopped when none does, or when every
+  one of them has been idle for ``agent.idle_seconds``. Its exit only
+  detaches its Threads: their Agent Sessions and grants stay, and the next
+  prompt starts a process again, with a new launch token
+  (``AgentManager.set_process``), and reopens the session without replay.
+- A Thread's Agent Session ends with the Thread (``close``), with
+  ``agent-stop`` (seen as ``AgentDetached``), or at exit.
+- Turns run in core tasks, so a Reload never interrupts one.
+- The record (``store.py``) is written when a turn ends, and otherwise at
+  most every ``FLUSH_SECONDS``, so streamed chunks coalesce.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import secrets
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Any
+
+from kelpye.implementations.core.agent_permissions import Use
+from kelpye.implementations.core.owners import actor
+from kelpye.implementations.core.python_shell import state_dir
+from kelpye.implementations.core.registrar import RegistrarImpl
+from kelpye.implementations.threads.backend import (
+    BackendConnection,
+    BackendSession,
+    ToolPatch,
+)
+from kelpye.implementations.threads.model import ThreadModel
+from kelpye.implementations.threads.store import (
+    ThreadStore,
+    entry_record,
+    header,
+    turn_record,
+)
+from kelpye.interfaces import core_settings
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH
+from kelpye.interfaces.hosts.host import Host
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
+from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye.interfaces.runtime.agent import AgentDetached, DetachReason, TurnEnded, TurnStarted
+from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, PermissionDenied
+from kelpye.interfaces.runtime.agent_threads import (
+    AgentThreads,
+    BridgeServer,
+    Entry,
+    EntryId,
+    EntryKind,
+    LaunchRefusal,
+    LaunchRefused,
+    NoticeLevel,
+    PermissionAsk,
+    PermissionOutcome,
+    PlanItem,
+    Prompt,
+    RemotePage,
+    StopReason,
+    ThreadBusy,
+    ThreadId,
+    ThreadInfo,
+    ThreadOption,
+    ThreadState,
+    ThreadUpdate,
+    ToolCall,
+    ToolKind,
+    ToolStatus,
+    Turn,
+    TurnId,
+    UserMessage,
+    bridge_server,
+    clean_title,
+    permission_of,
+)
+from kelpye.interfaces.runtime.events import EventId, EventRecord
+from kelpye.interfaces.runtime.trace import Label
+
+if TYPE_CHECKING:
+    from kelpye.implementations.core.agents import AgentSession
+    from kelpye.implementations.core.core import Core
+
+log = logging.getLogger("kelpye.threads")
+
+FLUSH_SECONDS = 2.0
+CONTEXT_META = "io.github.anotherdish.kelpye/llm-context"
+"""The prompt's ``_meta`` key for the LLM Context id (reverse-DNS, per ACP's extensibility rules)."""
+TRACEPARENT_META = "traceparent"
+"""W3C Trace Context, sent while profiling so an agent's own traces can join kelpye's."""
+_BUSY = frozenset({ThreadState.STARTING, ThreadState.RUNNING, ThreadState.NEEDS_YOU})
+_ACP = {p.name: p for p in ACP_PERMISSIONS}
+_DETACHED = {DetachReason.STOPPED: "Its Agent Session was stopped (agent-stop)."}
+
+type Launch = Callable[[Host, Sequence[str], Mapping[str, str], PurePosixPath, str], Awaitable[BackendConnection]]
+
+
+async def _acp_launch(host: Host, argv: Sequence[str], env: Mapping[str, str], cwd: PurePosixPath,
+                      server: str) -> BackendConnection:
+    from kelpye.implementations.acp.launch import launch
+
+    return await launch(host, argv, env, cwd, server=server)
+
+
+class _Conn:
+    """One agent process and the Threads using it."""
+
+    def __init__(self, key: tuple[str, HostId], backend: BackendConnection) -> None:
+        self.key = key
+        self.backend = backend
+        self.users: set[ThreadId] = set()
+        self.idle: asyncio.TimerHandle | None = None
+        self.stopping = False
+
+
+@dataclass
+class _Record:
+    """What of a Thread is in its file."""
+
+    written: bool = False
+    full: bool = False
+    size: int = 0
+    title: str | None = None
+    acp_session: str | None = None
+    entries: dict[EntryId, Entry] = field(default_factory=dict)
+    turns: dict[TurnId, Turn] = field(default_factory=dict)
+
+
+class _Thread:
+    """One Thread's model and what runs it; the backend's sink for its session."""
+
+    def __init__(self, manager: AgentThreadsImpl, model: ThreadModel) -> None:
+        self.manager = manager
+        self.model = model
+        self.seq = 0
+        self.session: AgentSession | None = None
+        self.conn: _Conn | None = None
+        self.backend: BackendSession | None = None
+        self.task: asyncio.Task[None] | None = None
+        self.asks: set[asyncio.Task[PermissionOutcome]] = set()
+        self.lock = asyncio.Lock()
+        self.record = _Record()
+        self.no_bridge_told = False
+
+    # --- BackendSink -------------------------------------------------------------------------
+
+    def message(self, kind: EntryKind, text: str, message_id: str | None = None) -> None:
+        if kind is EntryKind.USER_MESSAGE and self.model.turn is not None:
+            return  # kelpye recorded the prompt itself, without its context
+        self.model.message(kind, text, message_id)
+
+    def tool(self, patch: ToolPatch) -> None:
+        self.model.tool(patch)
+
+    def plan(self, items: Sequence[PlanItem]) -> None:
+        self.model.plan(items)
+
+    def notice(self, level: NoticeLevel, text: str) -> None:
+        self.model.notice(level, text)
+
+    def info(self, *, title: str | None = None, options: Sequence[ThreadOption] | None = None) -> None:
+        changes: dict[str, object] = {}
+        if title is not None and (cleaned := clean_title(title)):
+            changes["title"] = cleaned
+        if options is not None:
+            changes["options"] = tuple(options)
+        if changes:
+            self.model.set_info(**changes)
+
+    async def ask(self, call_id: str, args: Mapping[str, object], *, kelpye_tool: bool) -> PermissionOutcome:
+        return await self.manager._ask(self, call_id, args, kelpye_tool)
+
+
+class _Watcher:
+    """A ``watch`` reader's pending updates, merged per Thread."""
+
+    def __init__(self) -> None:
+        self.pending: dict[ThreadId, ThreadUpdate] = {}
+        self.wake = asyncio.Event()
+
+    def put(self, update: ThreadUpdate) -> None:
+        id = update.info.id
+        old = self.pending.pop(id, None)
+        if old is not None and not update.removed:
+            entries = {e.id: e for e in old.entries} | {e.id: e for e in update.entries}
+            turns = {t.id: t for t in old.turns} | {t.id: t for t in update.turns}
+            update = replace(update, entries=tuple(entries.values()), turns=tuple(turns.values()))
+        self.pending[id] = update
+        self.wake.set()
+
+
+class AgentThreadsImpl(AgentThreads):
+    def __init__(self, core: Core) -> None:
+        self.core = core
+        self.launch: Launch = _acp_launch
+        self._threads: dict[ThreadId, _Thread] = {}
+        self._removed: dict[ThreadId, ThreadUpdate] = {}
+        self._conns: dict[tuple[str, HostId], _Conn] = {}
+        self._conn_locks: dict[tuple[str, HostId], asyncio.Lock] = {}
+        self._watchers: set[_Watcher] = set()
+        self._seq = 0
+        self._store: ThreadStore | None = None
+        self._loaded = False
+        self._flush_at: asyncio.TimerHandle | None = None
+        RegistrarImpl(core, core.owner, GLOBAL).subscribe(AgentDetached, self._detached)
+
+    # --- reading ---------------------------------------------------------------------------
+
+    def servers(self) -> Sequence[str]:
+        return list(self.core.settings.get(core_settings.AGENT_SERVERS))
+
+    def threads(self) -> Sequence[ThreadInfo]:
+        self._load()
+        return sorted((t.model.info() for t in self._threads.values()), key=lambda i: i.updated, reverse=True)
+
+    def get(self, id: ThreadId) -> ThreadUpdate | None:
+        self._load()
+        t = self._threads.get(id)
+        return t.model.snapshot(t.seq) if t is not None else None
+
+    async def watch(self, since: int = 0) -> AsyncIterator[ThreadUpdate]:
+        self._load()
+        watcher = _Watcher()
+        self._watchers.add(watcher)
+        try:
+            for t in sorted(self._threads.values(), key=lambda t: t.seq):
+                if t.seq > since:
+                    yield t.model.snapshot(t.seq)
+            for gone in list(self._removed.values()):
+                if gone.seq > since:
+                    yield gone
+            while True:
+                while watcher.pending:
+                    yield watcher.pending.pop(next(iter(watcher.pending)))
+                watcher.wake.clear()
+                await watcher.wake.wait()
+        finally:
+            self._watchers.discard(watcher)
+
+    # --- changing --------------------------------------------------------------------------
+
+    async def start(self, server: str, *, cwd: Location) -> ThreadInfo:
+        self._refuse_agent("start")
+        if server not in self.core.settings.get(core_settings.AGENT_SERVERS):
+            raise LaunchRefused(LaunchRefusal.UNKNOWN_SERVER, f"{server!r:.40} isn't in agent.servers")
+        thread = self._add(ThreadModel(ThreadId("t" + secrets.token_hex(6)), server, cwd, time.time(), self._changed))
+        with self.core.tracer.span("agent.thread.start", owner="core", event=None):
+            await self._open(thread)
+        return thread.model.info()
+
+    async def resume(self, id: ThreadId) -> ThreadInfo:
+        self._refuse_agent("resume")
+        thread = self._thread(id)
+        await self._open(thread)
+        return thread.model.info()
+
+    async def adopt(self, server: str, session: str, *, cwd: Location) -> ThreadInfo:
+        self._refuse_agent("adopt")
+        if server not in self.core.settings.get(core_settings.AGENT_SERVERS):
+            raise LaunchRefused(LaunchRefusal.UNKNOWN_SERVER, f"{server!r:.40} isn't in agent.servers")
+        model = ThreadModel(ThreadId("t" + secrets.token_hex(6)), server, cwd, time.time(), self._changed,
+                            acp_session=session)
+        thread = self._add(model)
+        await self._open(thread, replay=True)
+        return model.info()
+
+    async def submit(self, id: ThreadId, prompt: Prompt, *, cause: EventId | None) -> TurnId:
+        self._refuse_agent("submit to")
+        thread = self._thread(id)
+        model = thread.model
+        if model.state in _BUSY or thread.task is not None:
+            raise ThreadBusy(f"thread {id} is {model.state.value}")
+        with self.core.tracer.span("agent.thread.submit", owner="core", event=cause):
+            if thread.backend is None:
+                await self._open(thread)
+            session, backend = thread.session, thread.backend
+            if thread.task is not None or session is None or backend is None:
+                raise ThreadBusy(f"thread {id} is {model.state.value}")
+            turn = Turn(TurnId(f"u{len(model.turns) + 1}"), time.time(), context=prompt.context, cause=cause)
+            model.begin(turn)
+            model.add(UserMessage(prompt.text, prompt.context, prompt.context_titles))
+            session.turn = turn.id
+            self._state(thread, ThreadState.RUNNING)
+            started = self.core.publish(
+                TurnStarted(scope=GLOBAL_PATH, session=session.owner.name, thread=id, turn=turn.id,
+                            context=prompt.context), source=session.owner.name, cause=cause)
+            thread.task = self.core.spawn_detached(self._run(thread, backend, turn.id, prompt, started),
+                                                   name=f"thread {id} turn {turn.id}")
+        return turn.id
+
+    def cancel(self, id: ThreadId) -> bool:
+        self._refuse_agent("cancel")
+        thread = self._thread(id)
+        if thread.task is None:
+            return False
+        for ask in list(thread.asks):
+            ask.cancel()
+        if thread.backend is not None:
+            self.core.spawn_detached(thread.backend.cancel(), name=f"thread {id} cancel")
+        return True
+
+    async def close(self, id: ThreadId) -> None:
+        self._refuse_agent("close")
+        thread = self._thread(id)
+        session = thread.session
+        await self._end(thread, None)
+        if session is not None and not session.closed:
+            self.core.agents.close(session, DetachReason.THREAD_CLOSED)
+
+    async def delete(self, id: ThreadId) -> None:
+        self._refuse_agent("delete")
+        thread = self._thread(id)
+        await self.close(id)
+        model = thread.model
+        if model.acp_session is not None:
+            try:
+                host = await self.core.hosts.get(model.cwd.host)
+                conn = await self._acquire(model.server, host, model.cwd)
+                try:
+                    await conn.backend.delete(model.acp_session)
+                finally:
+                    await self._release(conn)
+            except (LaunchRefused, OSError, RuntimeError) as e:
+                log.warning("deleting the agent's session of thread %s failed: %s", id, e)
+        del self._threads[id]
+        self._store_of().remove(id)
+        self._seq += 1
+        gone = ThreadUpdate(self._seq, replace(model.info(), state=ThreadState.ENDED), removed=True)
+        self._removed[id] = gone
+        self._tell(gone)
+
+    async def set_option(self, id: ThreadId, option: str, value: str | bool) -> None:
+        self._refuse_agent("set options of")
+        thread = self._thread(id)
+        if option not in {o.id for o in thread.model.options}:
+            raise KeyError(f"thread {id} has no option {option!r:.40}")
+        if thread.backend is None:
+            raise RuntimeError(f"thread {id} isn't open")
+        await thread.backend.set_option(option, value)
+
+    async def remote(self, server: str, *, cwd: Location, cursor: str | None = None) -> RemotePage:
+        self._refuse_agent("list sessions of")
+        host = await self.core.hosts.get(cwd.host)
+        conn = await self._acquire(server, host, cwd)
+        try:
+            return await conn.backend.list(cwd.path, cursor)
+        finally:
+            await self._release(conn)
+
+    # --- the core's side -------------------------------------------------------------------
+
+    async def shutdown(self) -> None:
+        """The core is closing: end every turn, write every record, stop every agent."""
+        for thread in list(self._threads.values()):
+            if thread.task is not None:
+                thread.task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await thread.task
+        for conn in list(self._conns.values()):
+            await self._stop(conn, None)
+        if self._flush_at is not None:
+            self._flush_at.cancel()
+        self._flush()
+
+    def _refuse_agent(self, what: str) -> None:
+        who = actor()
+        if who is not None and who.agent_session:
+            raise PermissionError(f"{who.label or who.name} is an Agent Session and can't {what} Threads")
+
+    def _thread(self, id: ThreadId) -> _Thread:
+        self._load()
+        thread = self._threads.get(id)
+        if thread is None:
+            raise KeyError(f"no thread {id!r:.40}")
+        return thread
+
+    def _add(self, model: ThreadModel) -> _Thread:
+        self._load()
+        thread = self._threads[model.id] = _Thread(self, model)
+        self._changed(model, (), ())
+        return thread
+
+    def _state(self, thread: _Thread, state: ThreadState) -> None:
+        thread.model.set_info(state=state)
+        conn = thread.conn
+        if state in _BUSY and conn is not None and conn.idle is not None:
+            conn.idle.cancel()
+            conn.idle = None
+        if thread.session is not None and not thread.session.closed:
+            self.core.agents.set_state(thread.session, state)
+
+    # --- opening and processes ---------------------------------------------------------------
+
+    async def _open(self, thread: _Thread, *, replay: bool = False) -> None:
+        """Give ``thread`` an Agent Session, an agent process and its ACP session."""
+        async with thread.lock:
+            if thread.backend is not None:
+                return
+            model = thread.model
+            agents = self.core.agents
+            conn: _Conn | None = None
+            self._state(thread, ThreadState.STARTING)
+            try:
+                host = await self.core.hosts.get(model.cwd.host)
+                if thread.session is None or thread.session.closed:
+                    session = agents.launch_session(model.server, model.id, actor=actor()).session
+                    thread.session = session
+                    model.set_info(session=session.owner.name, label=session.label)
+                    agents.set_state(session, ThreadState.STARTING)
+                session = thread.session
+                conn = await self._acquire(model.server, host, model.cwd)
+                token = agents.set_process(session, conn.backend.pid if host.id == LOCAL else None)
+                mcp = self._bridge(thread, host, token)
+                backend: BackendSession
+                if model.acp_session is None:
+                    backend = await conn.backend.new(model.cwd.path, mcp, thread)
+                elif replay or conn.backend.can_resume or conn.backend.can_load:
+                    if replay and not conn.backend.can_load:
+                        raise RuntimeError(f"{model.server} can't load its sessions")
+                    backend = await conn.backend.reopen(model.acp_session, model.cwd.path, mcp, thread, replay=replay)
+                else:
+                    model.notice(NoticeLevel.WARNING, f"{model.server} can't reopen its earlier session, so this "
+                                                      "Thread continues in a new one without that context.")
+                    backend = await conn.backend.new(model.cwd.path, mcp, thread)
+            except (LaunchRefused, RuntimeError, OSError) as e:
+                if conn is not None:
+                    await self._release(conn)
+                refusal = e if isinstance(e, LaunchRefused) else LaunchRefused(LaunchRefusal.PROTOCOL, str(e))
+                model.notice(NoticeLevel.ERROR, f"{model.server} couldn't be started: {refusal}")
+                session, thread.session = thread.session, None
+                model.set_info(session=None, label=None)
+                if session is not None and not session.closed:
+                    agents.close(session, DetachReason.THREAD_CLOSED)
+                self._state(thread, ThreadState.FAILED)
+                raise refusal from None
+            thread.backend, thread.conn = backend, conn
+            conn.users.add(model.id)
+            model.set_info(acp_session=backend.acp_session, capabilities=conn.backend.capabilities)
+            self._state(thread, ThreadState.IDLE)
+            self._idle(conn)
+
+    def _bridge(self, thread: _Thread, host: Host, token: bytes) -> list[BridgeServer]:
+        socket = self.core.socket
+        if host.id == LOCAL and socket is not None:
+            return [bridge_server(socket, token)]
+        if not thread.no_bridge_told:
+            thread.no_bridge_told = True
+            why = (f"it runs on the Host {host.id}" if host.id != LOCAL else "this kelpye isn't serving its socket")
+            thread.model.notice(NoticeLevel.WARNING, f"kelpye's tools aren't available to this agent: {why}.")
+        return []
+
+    async def _acquire(self, server: str, host: Host, cwd: Location) -> _Conn:
+        key = (server, host.id)
+        async with self._conn_locks.setdefault(key, asyncio.Lock()):
+            conn = self._conns.get(key)
+            if conn is not None and not conn.stopping:
+                if conn.idle is not None:
+                    conn.idle.cancel()
+                    conn.idle = None
+                return conn
+            workspaces = self.core.workspaces
+            workspace = workspaces.containing(cwd) or workspaces.workspace_of(cwd) or Workspace(cwd)
+            argv, entry = await self.core.agents.resolve_server(server, host, workspace)
+            backend = await self.launch(host, argv, entry.env, cwd.path, "kelpye")
+            conn = self._conns[key] = _Conn(key, backend)
+            self.core.spawn_detached(self._follow(conn), name=f"agent {server} on {host.id}")
+            return conn
+
+    async def _follow(self, conn: _Conn) -> None:
+        reason = await conn.backend.closed()
+        if not conn.stopping:
+            await self._stop(conn, f"{conn.key[0]}'s process ended ({reason}); the next prompt starts it again.")
+
+    async def _release(self, conn: _Conn) -> None:
+        """A use of ``conn`` ended: stop it unless an open Thread uses it."""
+        if not conn.users:
+            await self._stop(conn, None)
+
+    async def _stop(self, conn: _Conn, notice: str | None) -> None:
+        """Stop ``conn``'s process. Its Threads stay open; their turns end ``DISCONNECTED``."""
+        if self._conns.get(conn.key) is conn:
+            del self._conns[conn.key]
+        conn.stopping = True
+        if conn.idle is not None:
+            conn.idle.cancel()
+        for id in list(conn.users):
+            thread = self._threads.get(id)
+            if thread is None or thread.conn is not conn:
+                continue
+            self._detach(thread)
+            if notice is not None:
+                thread.model.notice(NoticeLevel.WARNING, notice)
+        conn.users.clear()
+        await conn.backend.close()
+
+    def _detach(self, thread: _Thread) -> None:
+        """``thread`` loses its process; its Agent Session's token stops working."""
+        if thread.backend is not None:
+            thread.backend.detach()
+        thread.backend = None
+        if thread.conn is not None:
+            thread.conn.users.discard(thread.model.id)
+        thread.conn = None
+        for ask in list(thread.asks):
+            ask.cancel()
+        session = thread.session
+        if session is not None and not session.closed:
+            self.core.agents.set_process(session, None)  # the new token is never handed out
+        if thread.task is not None:
+            thread.task.cancel()
+
+    def _idle(self, conn: _Conn) -> None:
+        """Start ``conn``'s idle timer if none of its Threads is busy."""
+        if conn.idle is not None:
+            conn.idle.cancel()
+            conn.idle = None
+        seconds = self.core.settings.get(core_settings.AGENT_IDLE_SECONDS)
+        busy = any(t.model.state in _BUSY for id in conn.users if (t := self._threads.get(id)) is not None)
+        if seconds and not busy and not conn.stopping:
+            conn.idle = asyncio.get_running_loop().call_later(
+                seconds, lambda: self.core.spawn_detached(self._stop(conn, None), name="idle agent"))
+
+    async def _end(self, thread: _Thread, notice: str | None) -> None:
+        """``thread`` is no longer open: its turn ends, its process may stop."""
+        if notice is not None:
+            thread.model.notice(NoticeLevel.INFO, notice)
+        conn = thread.conn
+        task = thread.task
+        self._detach(thread)
+        if task is not None:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        if thread.session is not None:
+            self.core.agents.set_state(thread.session, None)
+            thread.session.turn = None
+        thread.session = None
+        thread.model.set_info(session=None, label=None, state=ThreadState.ENDED)
+        if conn is not None:
+            await self._release(conn)
+        self._flush()
+
+    def _detached(self, record: EventRecord[AgentDetached]) -> None:
+        event = record.event
+        thread = next((t for t in self._threads.values()
+                       if t.session is not None and t.session.owner.name == event.session), None)
+        if thread is not None:
+            self.core.spawn_detached(self._end(thread, _DETACHED.get(event.reason)), name=f"thread {thread.model.id} ended")
+
+    # --- turns --------------------------------------------------------------------------
+
+    async def _run(self, thread: _Thread, backend: BackendSession, turn: TurnId, prompt: Prompt,
+                   started: EventId | None) -> None:
+        session = thread.session
+        owner = session.owner.name if session is not None else "core"
+        stop = StopReason.DISCONNECTED
+        try:
+            with self.core.tracer.span("agent.thread.turn", owner=owner, event=started) as span:
+                meta = {CONTEXT_META: prompt.context} if prompt.context is not None else {}
+                if (traceparent := getattr(self.core.tracer, "traceparent", lambda: None)()) is not None:
+                    meta[TRACEPARENT_META] = traceparent
+                try:
+                    stop = await backend.prompt(prompt.parts, meta)
+                except asyncio.CancelledError:
+                    stop = StopReason.CANCELLED if thread.backend is backend else StopReason.DISCONNECTED
+                    raise
+                except (OSError, EOFError):  # ConnectionError included
+                    stop = StopReason.DISCONNECTED
+                except Exception:  # a broken agent ends its turn, never the core
+                    log.warning("thread %s turn %s failed", thread.model.id, turn, exc_info=True)
+                    stop = StopReason.ERROR
+                if span.recording:
+                    span.set("stop", Label(stop.value))
+                    span.set("entries", sum(1 for e in thread.model.entries.values() if e.turn == turn))
+        finally:
+            self._turn_ended(thread, turn, stop)
+
+    def _turn_ended(self, thread: _Thread, turn: TurnId, stop: StopReason) -> None:
+        thread.task = None
+        for ask in list(thread.asks):
+            ask.cancel()
+        thread.model.end(stop)
+        session = thread.session
+        if session is not None:
+            session.turn = None
+            if not session.closed:
+                self.core.publish(TurnEnded(scope=GLOBAL_PATH, session=session.owner.name, thread=thread.model.id,
+                                            turn=turn, stop=stop), source=session.owner.name)
+        if thread.model.state in _BUSY:
+            self._state(thread, ThreadState.IDLE if thread.session is not None else ThreadState.ENDED)
+        if thread.conn is not None:
+            self._idle(thread.conn)
+        self._flush()
+
+    # --- the agent's own tools -------------------------------------------------------------
+
+    async def _ask(self, thread: _Thread, call_id: str, args: Mapping[str, object], kelpye_tool: bool) -> PermissionOutcome:
+        model = thread.model
+        found = next((e for e in reversed(model.entries.values())
+                      if isinstance(e.body, ToolCall) and e.body.call_id == call_id), None)
+        call = found.body if found is not None and isinstance(found.body, ToolCall) else None
+        permission = permission_of(call.tool if call is not None else ToolKind.OTHER)
+        asked = model.add(PermissionAsk(call_id, permission, call.title if call is not None else ""))
+        session = thread.session
+        if kelpye_tool:
+            outcome = PermissionOutcome.KELPYE_TOOL
+        elif session is None or session.closed or thread.task is None:
+            outcome = PermissionOutcome.NOT_ASKED
+        else:
+            if found is not None and call is not None:
+                model.replace(found.id, replace(call, status=ToolStatus.PAUSED))
+            self._state(thread, ThreadState.NEEDS_YOU)
+            task = asyncio.get_running_loop().create_task(self._decide(session, permission, args))
+            thread.asks.add(task)
+            try:
+                with self.core.tracer.span("agent.thread.permission", owner=session.owner.name, event=None,
+                                           **{"kelpye.agent.permission": permission}):
+                    outcome = await task
+            except asyncio.CancelledError:
+                if not task.cancelled():
+                    raise
+                outcome = PermissionOutcome.CANCELLED
+            finally:
+                thread.asks.discard(task)
+                if thread.task is not None and not thread.asks:
+                    self._state(thread, ThreadState.RUNNING)
+            if found is not None and call is not None:
+                now = model.entries[found.id].body
+                if isinstance(now, ToolCall) and now.status is ToolStatus.PAUSED:
+                    model.replace(found.id, replace(now, status=call.status))
+        body = asked.body
+        assert isinstance(body, PermissionAsk)
+        model.replace(asked.id, replace(body, outcome=outcome))
+        return outcome
+
+    async def _decide(self, session: AgentSession, permission: str, args: Mapping[str, Any]) -> PermissionOutcome:
+        perms = self.core.agent_permissions
+        provider = perms.provider(permission)
+        root = session.owner
+        policy = perms.decide(permission).policy
+        held = perms.holds(root, permission, provider)
+        use = Use(_ACP[permission], provider, lambda: perms.provider(permission), args)
+        try:
+            await perms.check(root, use, client=self.core.clients.active(), unattended=False, wait=True)
+        except PermissionDenied as e:
+            if policy == "deny":
+                return PermissionOutcome.POLICY_DENIED
+            return PermissionOutcome.REFUSED if e.asked else PermissionOutcome.NOT_ASKED
+        if policy == "allow":
+            return PermissionOutcome.POLICY_ALLOWED
+        if held:
+            return PermissionOutcome.HELD
+        return PermissionOutcome.ALLOWED_SESSION if perms.holds(root, permission, provider) else PermissionOutcome.ALLOWED_ONCE
+
+    # --- watching and the record -----------------------------------------------------------
+
+    def _changed(self, model: ThreadModel, entries: Sequence[Entry], turns: Sequence[Turn]) -> None:
+        thread = self._threads.get(model.id)
+        if thread is None:
+            return
+        self._seq += 1
+        thread.seq = self._seq
+        self._tell(ThreadUpdate(self._seq, model.info(), tuple(entries), tuple(turns)))
+        record = thread.record
+        record.entries.update((e.id, e) for e in entries)
+        record.turns.update((t.id, t) for t in turns)
+        if self._flush_at is None:
+            with contextlib.suppress(RuntimeError):  # no running loop: written at the next flush
+                self._flush_at = asyncio.get_running_loop().call_later(FLUSH_SECONDS, self._flush)
+
+    def _tell(self, update: ThreadUpdate) -> None:
+        for watcher in self._watchers:
+            watcher.put(update)
+
+    def _store_of(self) -> ThreadStore:
+        if self._store is None:
+            self._store = ThreadStore(state_dir() / "threads")
+        return self._store
+
+    def _load(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        store = self._store_of()
+        for stored in store.load():
+            if stored.id in self._threads:
+                continue
+            model = ThreadModel(stored.id, stored.server, stored.cwd, stored.created, self._changed,
+                                acp_session=stored.acp_session, title=stored.title)
+            turns = [t if t.ended is not None else replace(t, ended=t.started, stop=StopReason.DISCONNECTED)
+                     for t in stored.turns.values()]
+            model.restore(stored.entries.values(), turns)
+            model.updated = max([stored.created, *(e.at for e in stored.entries.values()),
+                                 *(t.ended or t.started for t in turns)])
+            thread = self._threads[model.id] = _Thread(self, model)
+            self._seq += 1
+            thread.seq = self._seq
+            thread.record = _Record(written=True, size=stored.size, title=stored.title,
+                                    acp_session=stored.acp_session,
+                                    turns={t.id: t for t in turns if t != stored.turns[t.id]})
+
+    def _flush(self) -> None:
+        if self._flush_at is not None:
+            self._flush_at.cancel()
+            self._flush_at = None
+        keep = self.core.settings.get(core_settings.AGENT_KEEP_THREADS)
+        for thread in list(self._threads.values()):
+            record = thread.record
+            if not keep:
+                record.entries.clear()
+                record.turns.clear()
+                continue
+            model = thread.model
+            if record.full or (record.written and not record.entries and not record.turns
+                               and record.title == model.title and record.acp_session == model.acp_session):
+                continue
+            lines: list[dict[str, Any]] = []
+            if not record.written:
+                lines.append(header(model.id, model.server, model.cwd, model.acp_session, model.created))
+                record.acp_session = model.acp_session
+                record.entries = dict(model.entries)
+                record.turns = dict(model.turns)
+            if record.acp_session != model.acp_session:
+                lines.append({"type": "session", "acp_session": model.acp_session})
+            if record.title != model.title:
+                lines.append({"type": "title", "title": model.title})
+            lines += [turn_record(t) for t in record.turns.values()]
+            lines += [entry_record(e) for e in record.entries.values()]
+            try:
+                size = self._store_of().append(model.id, lines, record.size)
+            except OSError:
+                log.warning("writing thread %s failed", model.id, exc_info=True)
+                continue
+            if size is None:
+                record.full = True
+                model.notice(NoticeLevel.WARNING, "kelpye stopped keeping this Thread: its record is full.")
+                continue
+            record.size, record.written = size, True
+            record.title, record.acp_session = model.title, model.acp_session
+            record.entries.clear()
+            record.turns.clear()

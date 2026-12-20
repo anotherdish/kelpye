@@ -22,7 +22,7 @@ from kelpye.interfaces.runtime.provider import Miss, Request
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.llmcontext.interfaces import MAX_TITLE
-from kelpye_core_plugins.llmcontext.interfaces.parts import Part
+from kelpye.interfaces.runtime.content import Part
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.command import ClientContext

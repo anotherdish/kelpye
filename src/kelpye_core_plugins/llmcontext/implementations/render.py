@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import regex
 
 from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Priority, Reason, TextOrigin
-from kelpye_core_plugins.llmcontext.interfaces.parts import Capabilities, LinkPart, Part, ResourcePart, TextPart
+from kelpye.interfaces.runtime.content import Capabilities, LinkPart, Part, ResourcePart, TextPart
 
 _ORDER = {r: i for i, r in enumerate(Reason)}
 _WEIGHT = {Priority.LOW: 0.25, Priority.NORMAL: 0.5, Priority.HIGH: 0.75, Priority.REQUIRED: 1.0}
@@ -53,10 +53,8 @@ def _untrusted(s: Sendable) -> str:
 
 def render_item(s: Sendable, capabilities: Capabilities) -> tuple[Part, ...]:
     head = f"{s.title} ({s.uri})"
-    if s.inclusion is Inclusion.LINKED:
-        if capabilities.embedded_context:
-            return (LinkPart(uri=s.uri, name=s.name, title=s.title),)
-        return (TextPart(f"{head}: linked, not sent"),)
+    if s.inclusion is Inclusion.LINKED:  # every agent takes a resource_link
+        return (LinkPart(uri=s.uri, name=s.name, title=s.title),)
     body = s.body or ""
     if s.reason is Reason.PREAMBLE and not s.untrusted:
         return (TextPart(body),)

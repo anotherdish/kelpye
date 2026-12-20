@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from kelpye.interfaces.hosts.location import HostId
     from kelpye.interfaces.hosts.workspace import Workspaces
     from kelpye.interfaces.runtime.agent import AgentSessionInfo
+    from kelpye.interfaces.runtime.agent_threads import AgentThreads
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
 
@@ -376,6 +377,10 @@ class PluginApiImpl(RegistrarImpl):
     @property
     def python(self) -> PythonShell:
         return self._core.python
+
+    @property
+    def agent_threads(self) -> AgentThreads:
+        return self._core.agent_threads
 
     async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:
         return await self._core.embeds.snapshot(instance)

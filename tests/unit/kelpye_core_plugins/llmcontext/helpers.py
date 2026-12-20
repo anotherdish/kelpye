@@ -26,7 +26,7 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     Reason,
     Target,
 )
-from kelpye_core_plugins.llmcontext.interfaces.parts import Capabilities
+from kelpye.interfaces.runtime.content import Capabilities
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 from tests.unit.interfaces.harness import Driver, core, file, view, workspace
 

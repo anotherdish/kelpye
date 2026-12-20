@@ -112,7 +112,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal, Protocol
 
 from kelpye.interfaces.config.settings import ReadAt
 from kelpye.interfaces.runtime.command import NoClient
-from kelpye.interfaces.runtime.agent_threads import ThreadId, TurnId
+from kelpye.interfaces.runtime.agent_threads import StopReason, ThreadId, TurnId
 from kelpye.interfaces.runtime.events import Event, EventId, EventRecord
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
 from kelpye.interfaces.ui.agent import JsonObject, Peer, ToolResult, ToolSpec
@@ -234,6 +234,23 @@ class AgentToolCalled(AgentEvent):
     turn: TurnId | None = None
 
 
+@dataclass(frozen=True, kw_only=True)
+class TurnStarted(AgentEvent):
+    """A Thread's turn began (``runtime/agent_threads.py``); its Cause is the
+    Event that submitted it. ``context`` is the LLM Context id sent with it."""
+
+    thread: ThreadId
+    turn: TurnId
+    context: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class TurnEnded(AgentEvent):
+    thread: ThreadId
+    turn: TurnId
+    stop: StopReason
+
+
 @dataclass(frozen=True, slots=True)
 class ToolContext:
     """Where a call runs. ``api`` is the registering Plugin's, and the call
@@ -324,5 +341,6 @@ def tool_spec(cls: type[AgentTool]) -> ToolSpec:
 __all__ = [
     "LOG_COMMAND", "LOG_ENTRY_BYTES", "MAX_WAIT_SECONDS", "NO_ARGS", "STOP_COMMAND", "TOOL_PREFIX",
     "AgentAttached", "AgentDetached", "AgentEvent", "AgentPermissionChanged", "AgentSessionInfo", "AgentTool",
-    "AgentToolCalled", "AgentToolConfig", "DetachReason", "EventFeed", "FeedPage", "ToolContext", "tool_spec",
+    "AgentToolCalled", "AgentToolConfig", "DetachReason", "EventFeed", "FeedPage", "ToolContext", "TurnEnded",
+    "TurnStarted", "tool_spec",
 ]

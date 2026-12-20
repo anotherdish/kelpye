@@ -13,7 +13,7 @@ A build asks every source (``ASK_SECONDS``), then for each Item:
 - fits it to the budget: text past ``llmcontext.max_item_lines`` is cut, then
   lowest priority first, Items are linked and then left out. REQUIRED Items
   always stay;
-- renders it (``parts.Capabilities``), untrusted text fenced, question last.
+- renders it (``runtime/content.py`` ``Capabilities``), untrusted text fenced, question last.
 
 Spans: ``llmcontext.assemble``, ``.redact``, ``.pack`` and ``.render``, with
 counts only.
@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from kelpye.interfaces.runtime.agent import AgentSessionInfo
 from kelpye.interfaces.runtime.events import Event
 from kelpye_core_plugins.llmcontext.interfaces.models import LLMContext, LLMContextId, Question
-from kelpye_core_plugins.llmcontext.interfaces.parts import Capabilities
+from kelpye.interfaces.runtime.content import Capabilities
 
 
 class LLMContextBuilder(ABC):

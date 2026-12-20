@@ -7,7 +7,7 @@ import re
 
 from kelpye_core_plugins.llmcontext.implementations.render import Sendable, fence, render
 from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Priority, Reason, TextOrigin
-from kelpye_core_plugins.llmcontext.interfaces.parts import Capabilities, LinkPart, ResourcePart, TextPart
+from kelpye.interfaces.runtime.content import Capabilities, LinkPart, ResourcePart, TextPart
 
 EMBEDDED = Capabilities(embedded_context=True)
 
@@ -31,14 +31,14 @@ def test_embedded_context_sends_resources_and_links() -> None:
     )
 
 
-def test_without_embedded_context_everything_is_text_and_fenced() -> None:
+def test_without_embedded_context_included_items_are_fenced_text_and_links_stay_links() -> None:
     parts = render([sendable(facts=(("cursor", "1:1"),)),
                     sendable(Reason.TRAIL, inclusion=Inclusion.LINKED, body=None, title="old.py")], "why?",
                    Capabilities())
-    assert all(isinstance(p, TextPart) for p in parts)
+    assert parts[0] == LinkPart(uri="file:///p/m.py#L1-L1", name="m.py", title="old.py")
+    assert all(isinstance(p, TextPart) for p in parts[1:])
     texts = [p.text for p in parts if isinstance(p, TextPart)]
-    assert "old.py" in texts[0] and "x = 1" not in texts[0]
-    assert "m.py" in texts[1] and "cursor: 1:1" in texts[1] and "```\nx = 1\n```" in texts[1]
+    assert "m.py" in texts[0] and "cursor: 1:1" in texts[0] and "```\nx = 1\n```" in texts[0]
     assert texts[-1] == "why?"
 
 

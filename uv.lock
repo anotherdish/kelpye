@@ -15,6 +15,19 @@ members = [
 ]
 
 [[package]]
+name = "agent-client-protocol"
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pydantic-core" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/1b/36/d3b373c96fbfe5dd76ad70b25826b2017cf5ffe61df2a19d85e5947c0d0c/agent_client_protocol-1.1.0.tar.gz", hash = "sha256:1ef6932a0d95aed6bed4fc9680ce78f3d552780b7fe4704722a177a1ea445040", size = 204148, upload-time = "2026-11-26T00:49:55.969Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a9/d1/2566083a7bd351a19a68c767974167271c4cdb754443c3137fe14653deb2/agent_client_protocol-1.1.0-py3-none-any.whl", hash = "sha256:41c0860f28eee5dcc32c1e22d451008eb8280872dad5f938360a252021e52fd1", size = 134977, upload-time = "2026-11-26T00:49:54.504Z" },
+]
+
+[[package]]
 name = "annotated-types"
 version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -487,12 +500,16 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+acp = [
+    { name = "agent-client-protocol" },
+]
 mcp = [
     { name = "mcp" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "agent-client-protocol" },
     { name = "hypothesis" },
     { name = "ipdb" },
     { name = "pyrefly" },
@@ -505,6 +522,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agent-client-protocol", marker = "extra == 'acp'", specifier = ">=1.1,<2" },
     { name = "ipython", specifier = ">=9.19,<10" },
     { name = "lsprotocol", specifier = ">=2025.0,<2025.1" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3,<3" },
@@ -516,10 +534,11 @@ requires-dist = [
     { name = "regex", specifier = ">=2025.1" },
     { name = "wcwidth", specifier = ">=0.9.6,<0.10" },
 ]
-provides-extras = ["mcp"]
+provides-extras = ["mcp", "acp"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "agent-client-protocol", specifier = ">=1.1,<2" },
     { name = "hypothesis", specifier = ">=6.173.0" },
     { name = "ipdb", specifier = ">=0.13.13" },
     { name = "pyrefly", specifier = ">=1.5.3" },

@@ -331,6 +331,18 @@ _Avoid_: agent, bot, conversation
 An agent program the user names in `init.py` (`agent.servers`) for kelpye to launch over ACP. Its sessions are labelled with that name, never with what the agent says about itself, and launching it is the approval to attach; `deny` of `agent-attach` still refuses it.
 _Avoid_: agent backend, provider
 
+**Thread**:
+One conversation with a launched agent in a working directory: its entries (messages, thoughts, tool calls, plans, Permission asks, notices) and Turns, kept by kelpye under `$XDG_STATE_HOME/kelpye/threads/` unless `agent.keep_threads` is off. While open it has one Agent Session; after kelpye restarts it reopens in a new one, continuing the agent's session where the agent can. Only the user starts, prompts, cancels or closes one.
+_Avoid_: chat, conversation, session
+
+**Turn**:
+One prompt in a Thread and the agent's work answering it, until the agent stops, is cancelled or its process ends. A Thread runs one at a time; an Agent Tool called during it knows its Turn.
+_Avoid_: exchange, request
+
+**Agent Connection**:
+One running process of an Agent Server on one Host, shared by that server's Threads there and stopped when none uses it or it has been idle for `agent.idle_seconds`.
+_Avoid_: agent process, backend
+
 **Launch Token**:
 The secret a launched agent's MCP Bridge presents, through its environment, to bind to its Agent Session without the attach prompt. It is replaced for each process started, grants no Agent Permission, and on Linux only binds from a descendant of that process.
 _Avoid_: API key, session key

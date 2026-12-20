@@ -20,6 +20,8 @@ dependencies = [
 [project.optional-dependencies]
 # The MCP Bridge (kelpye-core mcp); the core runs without it.
 mcp = ["mcp>=2.3,<3"]
+# Launching agents over the Agent Client Protocol (runtime/agent_threads.py); Apache-2.0.
+acp = ["agent-client-protocol>=1.1,<2"]
 
 [project.scripts]
 kelpye-core = "kelpye.__main__:main"
@@ -71,6 +73,7 @@ members = ["desktop"]
 
 [dependency-groups]
 dev = [
+    "agent-client-protocol>=1.1,<2",
     "hypothesis>=6.173.0",
     "ipdb>=0.13.13",
     "pyrefly>=1.5.3",

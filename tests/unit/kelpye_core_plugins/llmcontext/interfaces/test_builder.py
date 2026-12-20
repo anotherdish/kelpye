@@ -29,7 +29,7 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     TextOrigin,
     Why,
 )
-from kelpye_core_plugins.llmcontext.interfaces.parts import Capabilities, LinkPart, ResourcePart, TextPart
+from kelpye.interfaces.runtime.content import Capabilities, LinkPart, ResourcePart, TextPart
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder, LLMContextBuilt
 from tests.unit.fakes.providers import FakeProvider
 from tests.unit.interfaces.harness import async_test, logged, register

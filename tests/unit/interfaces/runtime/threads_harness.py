@@ -1,0 +1,121 @@
+"""A core whose local Host launches ``ScriptedAgent``s (tests/unit/fakes/acp_agent.py)
+for ``AgentThreads`` contract tests. The agent's ``CallKelpye`` binds to its
+Agent Session with the launch token from its MCP Bridge entry, as the real
+bridge would, from a peer descending from the agent's process."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from kelpye.interfaces.core_settings import AGENT_IDLE_SECONDS, AGENT_PERMISSIONS, AGENT_SERVERS
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
+from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_threads import AgentServer, AgentThreads, ThreadId, ThreadState
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.ui.agent import TOKEN_ENV, AgentHello, Peer, ToolResult
+from kelpye.interfaces.ui.client import PROTOCOL_VERSION
+from tests.unit.fakes.acp_agent import AgentProcess, Script, ScriptedAgent
+from tests.unit.fakes.hosts import FakeHost
+from tests.unit.interfaces.harness import Driver, allow_agents, core, tooled
+from tests.unit.interfaces.ui.ui_helpers import until
+
+PROGRAM = "/usr/bin/fake-acp"
+SERVER = "fake"
+CWD = Location.parse("/ws")
+SOCKET = Path("/run/kelpye-test/core.sock")
+
+
+class NamedHost(FakeHost):
+    def __init__(self, id: HostId, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._id = id
+
+    @property
+    def id(self) -> HostId:
+        return self._id
+
+
+@dataclass
+class Threads:
+    api: UserApi
+    driver: Driver | None
+    host: FakeHost
+    agents: list[ScriptedAgent] = field(default_factory=list)
+
+    @property
+    def threads(self) -> AgentThreads:
+        return self.api.agent_threads
+
+    @property
+    def agent(self) -> ScriptedAgent:
+        return self.agents[-1]
+
+    @property
+    def process(self) -> AgentProcess:
+        process = self.agent.process
+        assert process is not None
+        return process
+
+    async def until_state(self, id: ThreadId, *states: ThreadState) -> None:
+        def reached() -> bool:
+            got = self.threads.get(id)
+            return got is not None and got.info.state in states
+
+        await until(reached)
+
+
+def _bridge(api: UserApi, agent: ScriptedAgent) -> Callable[..., Any]:
+    async def call(entry: Any, tool: str, args: Mapping[str, Any]) -> ToolResult:
+        token = bytes.fromhex({e.name: e.value for e in entry.env}[TOKEN_ENV])
+        assert agent.process is not None and agent.process.pid is not None
+        channel = await api.core.attach_agent(AgentHello(PROTOCOL_VERSION, "fake-bridge", token=token),
+                                              peer=Peer(99999, ancestors=(agent.process.pid, 1)))
+        try:
+            return await channel.call(tool, dict(args))
+        finally:
+            await channel.close()
+
+    return call
+
+
+@asynccontextmanager
+async def threads_core(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *scripts: Script, attach: bool = True,
+    permissions: Mapping[str, Policy] | None = None, idle: int = 300, host: HostId = LOCAL,
+    setup: Callable[[UserApi], None] | None = None,
+) -> AsyncIterator[Threads]:
+    """Each launch plays the next of ``scripts`` (the last one repeats)."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    queue = list(scripts) or [Script()]
+
+    def init(api: UserApi) -> None:
+        tooled(api)
+        allow_agents(api)
+        api.values.set(AGENT_SERVERS, {SERVER: AgentServer(("fake-acp",))})
+        api.values.set(AGENT_IDLE_SECONDS, idle)
+        api.values.update(AGENT_PERMISSIONS, {"agent-attach": "allow", **(permissions or {})})
+        if setup is not None:
+            setup(api)
+
+    async with core(init, attach=attach) as (api, driver):
+        tree = {"/": None, "/usr": None, "/usr/bin": None, PROGRAM: b"elf", "/ws": None}
+        fake = NamedHost(host, tree)
+        t = Threads(api, driver, fake)
+
+        def launch() -> AgentProcess:
+            script = queue.pop(0) if len(queue) > 1 else queue[0]
+            agent = ScriptedAgent(script)
+            agent.bridge = _bridge(api, agent)
+            t.agents.append(agent)
+            return AgentProcess(agent)
+
+        fake.programs[PROGRAM] = launch  # type: ignore[assignment]
+        api.core.hosts._hosts[host] = fake
+        api.core.socket = SOCKET
+        yield t

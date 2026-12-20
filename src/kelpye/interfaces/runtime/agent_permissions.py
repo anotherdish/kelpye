@@ -103,11 +103,13 @@ type Policy = Literal["allow", "prompt", "deny"]
 
 class PermissionDenied(PermissionError):
     """A run or call refused by its Permission's policy or by the user.
-    ``str()`` names the Permission, the deciding key and file, and why."""
+    ``str()`` names the Permission, the deciding key and file, and why;
+    ``asked`` is True when the user answered no."""
 
-    def __init__(self, permission: str, message: str) -> None:
+    def __init__(self, permission: str, message: str, *, asked: bool = False) -> None:
         super().__init__(message)
         self.permission = permission
+        self.asked = asked
 
 
 class HasPermission(Protocol):

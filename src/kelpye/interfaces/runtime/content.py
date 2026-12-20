@@ -1,5 +1,5 @@
-"""What is sent: content blocks one-to-one with the Agent Client Protocol's
-``text``, ``resource`` (embedded) and ``resource_link``."""
+"""What is sent to an agent: content blocks one-to-one with the Agent Client
+Protocol's ``text``, ``resource`` (embedded) and ``resource_link``."""
 
 from __future__ import annotations
 
@@ -37,7 +37,11 @@ type Part = TextPart | ResourcePart | LinkPart
 
 @dataclass(frozen=True, slots=True)
 class Capabilities:
-    """What the receiving agent takes: with ``embedded_context``, Items are
-    sent as ``ResourcePart`` and ``LinkPart``; without, everything is text."""
+    """What the receiving agent takes. Every agent takes ``TextPart`` and
+    ``LinkPart``; ``ResourcePart`` only with ``embedded_context``, else its
+    text is sent fenced instead."""
 
     embedded_context: bool = False
+
+
+__all__ = ["Capabilities", "LinkPart", "Part", "ResourcePart", "TextPart"]

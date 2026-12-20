@@ -142,6 +142,10 @@ async def serve(core: Core, socket: Path) -> ServerImpl:
     except BaseException:
         server._listener.close()
         raise
+    from kelpye.implementations.core.core import Core as CoreImpl
+
+    if isinstance(core, CoreImpl) and core.socket is None:
+        core.socket = server.socket
     return server
 
 

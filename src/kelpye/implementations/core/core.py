@@ -52,6 +52,7 @@ from kelpye.implementations.core.settings import SettingsStore
 from kelpye.implementations.core.tunnels import TunnelManager
 from kelpye.implementations.core.visits import VisitingImpl, Visits
 from kelpye.implementations.core.workspaces import WorkspacesImpl
+from kelpye.implementations.threads.manager import AgentThreadsImpl
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.runtime.events import Event, EventId, PromptChanged
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -76,6 +77,8 @@ class Core:
         Set by whoever serves the core (``kelpye-core serve --exit-with-last-client``)."""
         self.exit_requested = asyncio.Event()
         """Set by ``request_exit``; whoever serves the core closes it then."""
+        self.socket: Path | None = None
+        """Where the core is served (``ui.client.serve``), for the MCP Bridge a launched agent is given."""
         self.owner = Owner("core", layer="default")
         """Owns the core's own Commands (``builtins``)."""
         self.disk = self.owner.child("disk")
@@ -130,6 +133,7 @@ class Core:
         self.frames = FrameBuilder(self)
         self.python = PythonShellImpl(self)
         """The Python Shell; IPython itself is created on first use."""
+        self.agent_threads = AgentThreadsImpl(self)
 
         for setting in (*_core_settings(), *NOTIFICATION_SETTINGS):
             self.settings.declare(setting, None)
@@ -270,6 +274,7 @@ class Core:
         self.closed = True
         self.visits.close()
         await self.clients.close_all()
+        await self.agent_threads.shutdown()
         self.agents.close_all()
         self.plugins.close()
         while self._tasks:

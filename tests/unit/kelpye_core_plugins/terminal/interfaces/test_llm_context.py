@@ -21,7 +21,7 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     Reason,
     TextOrigin,
 )
-from kelpye_core_plugins.llmcontext.interfaces.parts import TextPart
+from kelpye.interfaces.runtime.content import TextPart
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 from kelpye_core_plugins.terminal.interfaces import AGENT_HISTORY, AGENT_READ_SCREEN, PLUGIN, TERMINAL_NEW
 from tests.unit.interfaces.harness import allow_agents, async_test, core, isolate_home, isolate_state

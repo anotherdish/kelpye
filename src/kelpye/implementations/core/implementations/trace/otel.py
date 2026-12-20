@@ -184,6 +184,15 @@ class OtelTracer:
 
         return context.get_current()
 
+    def traceparent(self) -> str | None:
+        """The W3C ``traceparent`` of the span open now, while recording."""
+        if not self._recording:
+            return None
+        from opentelemetry import trace
+
+        ctx = trace.get_current_span().get_span_context()
+        return f"00-{ctx.trace_id:032x}-{ctx.span_id:016x}-{ctx.trace_flags:02x}" if ctx.is_valid else None
+
     def resume(self, ctx: object | None) -> AbstractContextManager[None]:
         return _NULL if ctx is None else self._attached(ctx)
 

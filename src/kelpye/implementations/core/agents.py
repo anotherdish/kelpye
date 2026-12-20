@@ -56,7 +56,14 @@ from kelpye.interfaces.runtime.agent import (
     ToolContext,
 )
 from kelpye.interfaces.runtime.agent_permissions import ATTACH, PermissionDenied, PermissionInfo, PermissionKind
-from kelpye.interfaces.runtime.agent_threads import AgentServer, LaunchRefusal, LaunchRefused, ThreadId
+from kelpye.interfaces.runtime.agent_threads import (
+    AgentServer,
+    LaunchRefusal,
+    LaunchRefused,
+    ThreadId,
+    ThreadState,
+    TurnId,
+)
 from kelpye.interfaces.runtime.events import (
     BufferClosed,
     CommandInvoked,
@@ -344,7 +351,9 @@ class SessionChannel:
 class AgentSession:
     """One Agent Session: its owner, info, Feed, log and channels.
     ``launched`` sessions outlive their channels; ``token`` and ``pid`` are
-    the current launch token and the local process it was issued for."""
+    the current launch token and the local process it was issued for.
+    ``turn`` is its Thread's running turn, which its tool calls carry, and
+    ``state`` its Thread's state, which the indicator shows."""
 
     def __init__(self, manager: AgentManager, owner: Owner, info: AgentSessionInfo, *, launched: bool) -> None:
         self.manager = manager
@@ -354,6 +363,8 @@ class AgentSession:
         self.launched = launched
         self.token: bytes | None = None
         self.pid: int | None = None
+        self.turn: TurnId | None = None
+        self.state: ThreadState | None = None
         self.channels: list[SessionChannel] = []
         self.feed = EventFeedImpl(self._core, owner.name)
         self.log = AgentLog(self._core, info.label)
@@ -485,11 +496,13 @@ class AgentSession:
         except PermissionDenied as e:
             return error(str(e))
         with acting(self.owner):
+            turn = self.turn
             cause = core.publish(AgentToolCalled(
                 scope=GLOBAL_PATH, session=self.owner.name, tool=tool,
-                client=client.id if client is not None else None, view=view.id if view is not None else None))
+                client=client.id if client is not None else None, view=view.id if view is not None else None,
+                turn=turn))
             ctx = ToolContext(PluginApiImpl(core, plugin, GLOBAL), self.info, cause or EventId(0), self.feed,
-                              client.context if client is not None else None, view)
+                              client.context if client is not None else None, view, turn)
             try:
                 with core.bus.handling(cause) if cause is not None else nullcontext(), \
                         core.tracer.span(f"agent.{tool}", owner=self.owner.name):
@@ -706,6 +719,12 @@ class AgentManager:
         """End ``session``, e.g. when its Thread closes (``THREAD_CLOSED``)."""
         session.end(reason)
 
+    def set_state(self, session: AgentSession, state: ThreadState | None) -> None:
+        """Its Thread's state, shown in the indicator while running or waiting for the user."""
+        if session.state is not state:
+            session.state = state
+            self._show_indicators()
+
     async def resolve_server(self, server: str, host: Host, workspace: Workspace | None) -> tuple[tuple[str, ...], AgentServer]:
         """The absolute argv to start ``agent.servers[server]`` on ``host`` for
         ``workspace``, and its entry. Raises LaunchRefused: UNKNOWN_SERVER,
@@ -896,7 +915,8 @@ class AgentManager:
         listing the attached sessions' labels, each followed by the Permissions
         it holds for the session; with none, it goes away."""
         core = self.core
-        labels = [line for s in self.sessions for line in (s.label, *(f"  +{g}" for g in sorted(s.info.grants)))]
+        labels = [line for s in self.sessions
+                  for line in (s.label + _SHOWN_STATES.get(s.state, ""), *(f"  +{g}" for g in sorted(s.info.grants)))]
         clients = [c for c in core.clients.all() if not c.closed]
         if not labels:
             buffer, self._indicator = self._indicator, None
@@ -917,6 +937,9 @@ class AgentManager:
             anchor = AtCorner(Corner.TOP_RIGHT)
             for client in clients:
                 client.layout.float(buffer, anchor, width=width, height=height, face="owner-label")
+
+
+_SHOWN_STATES: dict[ThreadState | None, str] = {ThreadState.RUNNING: " (running)", ThreadState.NEEDS_YOU: " (needs you)"}
 
 
 def _pid(peer: Peer | None) -> str:

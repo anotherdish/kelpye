@@ -38,6 +38,7 @@ from kelpye.interfaces.runtime.agent_permissions import (
     PermissionKind,
     Policy,
 )
+from kelpye.interfaces.ui import agent as ui_agent
 from kelpye.interfaces.ui.prompt import ANYONE, USER as USER_ANSWERS, Answerer
 
 if TYPE_CHECKING:
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
 POLICIES: tuple[Policy, ...] = ("allow", "prompt", "deny")
 _KEY = re.compile(r"[a-z0-9][a-z0-9.-]*\*?|\*")
 MAX_ARGS_SHOWN = 1024
+WAIT_POLL_SECONDS = 0.05
 """Characters of a call's arguments an ask shows."""
 
 type Answer = Literal["no", "once", "session"]
@@ -131,11 +133,11 @@ class ReloadDenied(PermissionDenied, ConfigurationRefused):
     refused to it, so also ``ConfigurationRefused`` (runtime/agent.py)."""
 
 
-def _denied(use: Use, message: str) -> PermissionDenied:
+def _denied(use: Use, message: str, *, asked: bool = False) -> PermissionDenied:
     info = use.info
     if info.name == RELOAD_CONFIG and info.kind is PermissionKind.COMMAND and info.provenance.source == "core":
-        return ReloadDenied(info.name, message)
-    return PermissionDenied(info.name, message)
+        return ReloadDenied(info.name, message, asked=asked)
+    return PermissionDenied(info.name, message, asked=asked)
 
 
 class AgentPermissionsImpl:
@@ -238,10 +240,13 @@ class AgentPermissionsImpl:
 
     # --- the check --------------------------------------------------------------------
 
-    async def check(self, who: Owner, use: Use, *, client: ClientState | None, unattended: bool) -> str:
+    async def check(self, who: Owner, use: Use, *, client: ClientState | None, unattended: bool,
+                    wait: bool = False) -> str:
         """Let ``who``, an agent-marked actor, use ``use.info``'s Permission, or
         raise PermissionDenied. Asks the user under ``prompt`` unless a grant
-        holds. Returns how it was let through (``approval``)."""
+        holds; with ``wait``, an ask the Client is too busy for waits up to
+        ``ui_agent.ATTACH_SECONDS`` for it rather than being denied. Returns
+        how it was let through (``approval``)."""
         permission = use.info.name
         root = agent_root(who)
         d = self.decide(permission)
@@ -265,6 +270,12 @@ class AgentPermissionsImpl:
                 agents.note_allowed(root, permission, "held")
                 return "user"
             reason = self._cant_ask(root, permission, client, unattended)
+            if reason is not None and wait and client is not None and not client.closed and not unattended:
+                reason = await self._wait_to_ask(root, permission, client)
+                if self.holds(root, permission, use.provider):  # granted for the session meanwhile
+                    span.set_core("kelpye.agent.answer", "held")
+                    agents.note_allowed(root, permission, "held")
+                    return "user"
             if reason is not None:
                 span.set_core("kelpye.agent.answer", "none")
                 agents.log_permission(root, permission, "prompt", f"denied without asking: {reason}")
@@ -291,8 +302,18 @@ class AgentPermissionsImpl:
         else:
             self._changed(root, permission, answer)
         if answer == "no":
-            raise _denied(use, f"the user didn't allow {permission}")
+            raise _denied(use, f"the user didn't allow {permission}", asked=True)
         return "user"
+
+    async def _wait_to_ask(self, root: Owner, permission: str, client: ClientState) -> str | None:
+        """Wait while ``client`` is busy asking something else; why it still can't ask, or None."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + ui_agent.ATTACH_SECONDS
+        while (reason := self._cant_ask(root, permission, client, False)) is not None and loop.time() < deadline:
+            if client.closed:
+                return reason
+            await asyncio.sleep(WAIT_POLL_SECONDS)
+        return reason
 
     def _cant_ask(self, root: Owner, permission: str, client: ClientState | None, unattended: bool) -> str | None:
         if unattended:
