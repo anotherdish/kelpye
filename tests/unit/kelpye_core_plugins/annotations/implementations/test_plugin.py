@@ -67,12 +67,20 @@ async def test_follow_ups_go_to_the_assistant(tmp_path: Path) -> None:
         await asyncio.sleep(0.05)
         [asked] = assistant.asked
         assert asked.question == long.strip() and asked.annotation is not None and asked.annotation.id == p.id
+        assert asked.view is e.view and asked.client is not None  # the code the popup is about, not the popup
+        assert asked.cause is not None and e.api.events.get(asked.cause) is not None
+
+        client(e.api).layout.focus(e.view)
+        await e.api.commands.run(ASK, view=e.view, question="typed")
+        typed = assistant.asked[-1]
+        assert typed.question == "typed" and typed.view is e.view and typed.client is not None
+        assert typed.cause is not None and typed.cause != asked.cause
 
         await e.walkthroughs.start(ORIGIN, draft(), client=client(e.api), view=e.view)
         await e.api.commands.run(WALKTHROUGH_ASK, question="and   this\nstep?")
         last = assistant.asked[-1]
         assert last.question == "and this step?" and last.walkthrough is not None and last.annotation is not None
-        assert last.annotation.step == 1
+        assert last.annotation.step == 1 and last.view is e.view and last.cause is not None
 
 
 @async_test

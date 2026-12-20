@@ -30,18 +30,18 @@ from kelpye.interfaces.text.text import Range
 from kelpye_core_plugins.annotations.interfaces.models import Annotation, Walkthrough, WalkthroughDraft
 
 if TYPE_CHECKING:
-    from kelpye.interfaces.runtime.agent import ToolContext
-    from kelpye.interfaces.runtime.command import ClientContext
+    from kelpye.interfaces.runtime.agent import AgentSessionInfo, ToolContext
+    from kelpye.interfaces.runtime.command import ClientContext, CommandContext
     from kelpye.interfaces.ui.view import View
 
 
 @dataclass(frozen=True, slots=True)
 class Origin:
-    """Who placed annotations. ``owner`` identifies it (an Agent Session's
-    owner, or ``walkthrough:<name>`` for a replayed file); ``label`` is
-    drawn as its Owner Label. ``cause`` is the Event that placed them (a
-    tool call's ``AgentToolCalled``); ``thread`` and ``turn`` name an
-    assistant's conversation, when one placed them."""
+    """Who placed annotations: ``owner`` (an Agent Session's owner, or
+    ``walkthrough:<name>`` for a replayed file), drawn under ``label``, its
+    Owner Label. ``cause`` is the Event that placed them (a tool call's
+    ``AgentToolCalled``); ``thread`` and ``turn`` the Thread and Turn whose
+    session placed them."""
 
     owner: str
     label: str
@@ -49,9 +49,20 @@ class Origin:
     thread: str | None = None
     turn: str | None = None
 
+    @property
+    def key(self) -> str:
+        """What its annotations are grouped, listed, cleared and ended by:
+        its Thread, which outlives each of its Agent Sessions, else ``owner``."""
+        return self.thread or self.owner
+
+    @classmethod
+    def of_session(cls, session: AgentSessionInfo, *, cause: EventId | None = None,
+                   turn: str | None = None) -> Origin:
+        return cls(session.owner, session.label, cause, session.thread, turn)
+
     @classmethod
     def of_tool_call(cls, ctx: ToolContext) -> Origin:
-        return cls(ctx.session.owner, ctx.session.label, ctx.cause)
+        return cls.of_session(ctx.session, cause=ctx.cause, turn=ctx.turn)
 
     @classmethod
     def of_file(cls, name: str) -> Origin:
@@ -109,8 +120,9 @@ class Placed:
 
 @dataclass(frozen=True, slots=True)
 class OriginState:
-    """One Origin's annotations: ``visible`` while drawn, ``ended`` once its
-    Agent Session is gone."""
+    """The annotations of one ``Origin.key``, under the Origin that placed
+    the newest: ``visible`` while drawn, ``ended`` once its Agent Session
+    (for a Thread's, the Thread) is gone."""
 
     origin: Origin
     count: int
@@ -140,32 +152,32 @@ class Annotations(ABC):
         ``MAX_PER_SESSION``."""
 
     @abstractmethod
-    def remove(self, owner: str, ids: Collection[str] | None = None) -> tuple[str, ...]:
-        """Remove ``owner``'s annotations (only those in ``ids``, if given);
+    def remove(self, key: str, ids: Collection[str] | None = None) -> tuple[str, ...]:
+        """Remove ``key``'s annotations (only those in ``ids``, if given);
         returns the ids removed. Walkthrough steps go with their Walkthrough."""
 
     @abstractmethod
     def get(self, id: str) -> Placed | None: ...
 
     @abstractmethod
-    def placed(self, *, owner: str | None = None, buffer: Buffer | None = None,
+    def placed(self, *, key: str | None = None, buffer: Buffer | None = None,
                within: Range | None = None) -> Sequence[Placed]:
         """Annotations as they are now, ranges mapped through the edits
-        since, ordered by Buffer position; only ``owner``'s, those in
+        since, ordered by Buffer position; only ``key``'s, those in
         ``buffer`` and those intersecting ``within``, if given."""
 
     @abstractmethod
     def origins(self) -> Sequence[OriginState]: ...
 
     @abstractmethod
-    def set_visible(self, owner: str, visible: bool) -> None:
-        """Draw or hide ``owner``'s annotations, an ended Origin's included.
+    def set_visible(self, key: str, visible: bool) -> None:
+        """Draw or hide ``key``'s annotations, an ended Origin's included.
         Raises KeyError for an unknown Origin."""
 
     @abstractmethod
-    def end(self, owner: str) -> None:
-        """``owner``'s session is gone: hide its annotations, but keep them
-        for ``set_visible`` (the newest ``MAX_ENDED`` ended Origins)."""
+    def end(self, key: str) -> None:
+        """``key``'s session (or Thread) is gone: hide its annotations, but
+        keep them for ``set_visible`` (the newest ``MAX_ENDED`` ended)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,9 +231,10 @@ class WalkthroughControl(ABC):
         ValueError for a line showing none."""
 
     @abstractmethod
-    async def ask(self, question: str) -> None:
-        """Send a follow-up about the current step (``FollowUps``). Raises
-        ValueError when no assistant handles this Walkthrough's Origin."""
+    async def ask(self, ctx: CommandContext, question: str) -> None:
+        """Send a follow-up about the current step (``FollowUps``), asked by
+        ``ctx``. Raises ValueError when no assistant handles this
+        Walkthrough's Origin."""
 
     @abstractmethod
     def quit(self) -> None:
@@ -249,9 +262,9 @@ class Walkthroughs(ABC):
 
 @dataclass(frozen=True, kw_only=True)
 class AnnotationsChanged(Event):
-    """``owner``'s annotations were added, removed, hidden or shown."""
+    """``key``'s (``Origin.key``) annotations were added, removed, hidden or shown."""
 
-    owner: str
+    key: str
     added: tuple[str, ...] = ()
     removed: tuple[str, ...] = ()
     visible: bool = True

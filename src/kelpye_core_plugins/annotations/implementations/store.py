@@ -120,7 +120,7 @@ class AnnotationsStore(Annotations):
         api.subscribe(BufferChanged, self._edited)
         api.subscribe(BufferClosed, self._closed)
         api.subscribe(BufferCreated, self._opened)
-        api.subscribe(AgentDetached, lambda r: self.end(r.event.session))
+        api.subscribe(AgentDetached, self._detached)
         api.subscribe(SelectionChanged, lambda r: self.render.cursor_moved(r.event.view))
         api.subscribe(SettingChanged, self._setting)
 
@@ -166,7 +166,7 @@ class AnnotationsStore(Annotations):
         return self.place(origin, resolved)
 
     def check_room(self, origin: Origin, count: int) -> None:
-        o = self.records.get(origin.owner)
+        o = self.records.get(origin.key)
         if (len(o.entries) if o is not None else 0) + count > MAX_PER_SESSION:
             raise ValueError(f"at most {MAX_PER_SESSION} annotations per session; clear some first")
 
@@ -196,13 +196,13 @@ class AnnotationsStore(Annotations):
         return [Item(a, r) for a, r in zip(items, results, strict=True)]
 
     def place(self, origin: Origin, items: Sequence[Item], *, walkthrough: str | None = None) -> tuple[Placed, ...]:
-        o = self.records.get(origin.owner)
+        o = self.records.get(origin.key)
         if o is None:
             self._origins += 1
-            o = self.records[origin.owner] = OriginRecord(origin, self._origins)
+            o = self.records[origin.key] = OriginRecord(origin, self._origins)
         elif o.ended:
-            o.ended, o.visible = False, True  # its session is back (a replayed file loaded again)
-            self._ended.remove(origin.owner)
+            o.ended, o.visible = False, True  # it is back: a resumed Thread, or a replayed file loaded again
+            self._ended.remove(origin.key)
         o.origin = origin
         added: list[Entry] = []
         for n, item in enumerate(items, 1):
@@ -213,11 +213,11 @@ class AnnotationsStore(Annotations):
             o.entries[e.id] = self.entries[e.id] = e
             added.append(e)
         self._redraw(added)
-        self.api.emit(AnnotationsChanged(scope=GLOBAL_PATH, owner=origin.owner, added=tuple(e.id for e in added)))
+        self.api.emit(AnnotationsChanged(scope=GLOBAL_PATH, key=origin.key, added=tuple(e.id for e in added)))
         return tuple(self.placed_of(e) for e in added)
 
-    def remove(self, owner: str, ids: Collection[str] | None = None) -> tuple[str, ...]:
-        o = self.records.get(owner)
+    def remove(self, key: str, ids: Collection[str] | None = None) -> tuple[str, ...]:
+        o = self.records.get(key)
         if o is None:
             return ()
         gone = [e for e in o.entries.values() if e.walkthrough is None and (ids is None or e.id in ids)]
@@ -233,25 +233,26 @@ class AnnotationsStore(Annotations):
     def _drop(self, gone: Sequence[Entry]) -> tuple[str, ...]:
         if not gone:
             return ()
-        owners: dict[str, list[str]] = {}
+        keys: dict[str, list[str]] = {}
         for e in gone:
             del self.entries[e.id]
             del e.origin.entries[e.id]
-            owners.setdefault(e.origin.origin.owner, []).append(e.id)
+            keys.setdefault(e.origin.origin.key, []).append(e.id)
         self.render.forget({e.id for e in gone})
         self._redraw(gone)
-        for owner, ids in owners.items():
-            o = self.records[owner]
+        for key, ids in keys.items():
+            o = self.records[key]
             if not o.entries:
                 self._forget(o)
-            self.api.emit(AnnotationsChanged(scope=GLOBAL_PATH, owner=owner, removed=tuple(ids)))
+            self.api.emit(AnnotationsChanged(scope=GLOBAL_PATH, key=key, removed=tuple(ids)))
         return tuple(e.id for e in gone)
 
     def _forget(self, o: OriginRecord) -> None:
         """Drop an Origin with no entries left, and what was drawn for it."""
-        self.records.pop(o.origin.owner, None)
-        if o.origin.owner in self._ended:
-            self._ended.remove(o.origin.owner)
+        key = o.origin.key
+        self.records.pop(key, None)
+        if key in self._ended:
+            self._ended.remove(key)
         self.render.closed(o)
         if o.child is not None:
             o.child.close()
@@ -261,11 +262,11 @@ class AnnotationsStore(Annotations):
         e = self.entries.get(id)
         return self.placed_of(e) if e is not None else None
 
-    def placed(self, *, owner: str | None = None, buffer: Buffer | None = None,
+    def placed(self, *, key: str | None = None, buffer: Buffer | None = None,
                within: Range | None = None) -> Sequence[Placed]:
         out: list[tuple[tuple[str, Position, int], Placed]] = []
         for e in self.entries.values():
-            if (owner is not None and e.origin.origin.owner != owner) or (buffer is not None and e.buffer != buffer.id):
+            if (key is not None and e.origin.origin.key != key) or (buffer is not None and e.buffer != buffer.id):
                 continue
             p = self.placed_of(e)
             r = p.resolution.range
@@ -277,8 +278,8 @@ class AnnotationsStore(Annotations):
     def origins(self) -> Sequence[OriginState]:
         return [OriginState(o.origin, len(o.entries), o.visible, o.ended) for o in self.records.values()]
 
-    def set_visible(self, owner: str, visible: bool) -> None:
-        o = self.records[owner]
+    def set_visible(self, key: str, visible: bool) -> None:
+        o = self.records[key]
         if o.visible == visible:
             return
         o.visible = visible
@@ -286,19 +287,26 @@ class AnnotationsStore(Annotations):
         if not visible:
             self.render.forget({e.id for e in entries if not self.shown(e)})
         self._redraw(entries)
-        self.api.emit(AnnotationsChanged(scope=GLOBAL_PATH, owner=owner, visible=visible))
+        self.api.emit(AnnotationsChanged(scope=GLOBAL_PATH, key=key, visible=visible))
 
-    def end(self, owner: str) -> None:
-        o = self.records.get(owner)
+    def end(self, key: str) -> None:
+        o = self.records.get(key)
         if o is None or o.ended:
             return
         o.ended = True
-        self.set_visible(owner, False)
-        self._ended.append(owner)
+        self.set_visible(key, False)
+        self._ended.append(key)
         while len(self._ended) > MAX_ENDED:
             oldest = self.records[self._ended[0]]
             self._drop(list(oldest.entries.values()))
             self._forget(oldest)
+
+    def _detached(self, record: EventRecord[AgentDetached]) -> None:
+        """A session ended: so did its own Origin, and the Thread it was the
+        newest to place annotations for, since a Thread's session ends only
+        when the Thread closes. Its process exiting ends neither."""
+        for key in [k for k, o in self.records.items() if o.origin.owner == record.event.session]:
+            self.end(key)
 
     # --- drawing ------------------------------------------------------------------------
 

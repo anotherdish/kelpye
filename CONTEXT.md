@@ -336,7 +336,7 @@ One conversation with a launched agent in a working directory: its entries (mess
 _Avoid_: chat, conversation, session
 
 **Assistant Buffer**:
-The `*assistant:<server>*` Buffer of one Thread, drawn by the `assistant` Plugin: a read-only transcript of its entries above an input region for the next prompt, which is sent with the LLM Context of the View you asked from. Who wrote each entry is drawn as Virtual Text and gutter marks, never as Buffer text. Closing it closes the Thread.
+The `*assistant:<server>*` Buffer of one Thread, drawn by the `assistant` Plugin: a read-only transcript of its entries above an input region for the next prompt, which is sent with the LLM Context of the View you asked from. `assistant-explain-at-point` asks it about the selection or word at point and places the answer there as an Annotation. Who wrote each entry is drawn as Virtual Text and gutter marks, never as Buffer text. Closing it closes the Thread.
 _Avoid_: chat buffer, chat window
 
 **Turn**:
@@ -364,7 +364,7 @@ What an Agent Session may use, named by the Command or Agent Tool it guards (and
 _Avoid_: scope, capability, privilege
 
 **Annotation**:
-A Markdown note an agent anchors to code, a file, a directory or a terminal command's output by a Selector, drawn under its Origin's Owner Label and shown in a popup when the cursor reaches it. It follows edits; when its text is gone it goes stale rather than moving somewhere wrong. Each agent's annotations can be hidden, and stay re-showable after its session ends.
+A Markdown note an agent anchors to code, a file, a directory or a terminal command's output by a Selector, drawn under its Origin's Owner Label and shown in a popup when the cursor reaches it. It follows edits; when its text is gone it goes stale rather than moving somewhere wrong. Each agent's annotations can be hidden, and stay re-showable after its session ends; those made in a Thread belong to the Thread, so they outlast its agent process and sessions until it closes, and follow-ups about them are asked in it.
 _Avoid_: comment, note, bookmark
 
 **Selector**:

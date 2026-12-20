@@ -27,6 +27,7 @@ from kelpye.interfaces.ui.style import StyledRun
 from kelpye.interfaces.ui.transcript import Transcript, end_of
 from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.assistant.implementations import render
+from kelpye_core_plugins.assistant.implementations.explain import Explains
 from kelpye_core_plugins.assistant.interfaces import AGENT, ASSISTANT, PROMPT, AssistantThreads
 
 log = logging.getLogger(__name__)
@@ -178,12 +179,13 @@ def free_name(server: str, taken: set[str]) -> str:
 
 
 class Assistant(AssistantThreads):
-    """Every Thread's ThreadView, and the ``AssistantThreads`` Service."""
+    """Every Thread's ThreadView, the explains awaiting their turns, and the ``AssistantThreads`` Service."""
 
     def __init__(self, api: PluginApi) -> None:
         self.api = api
         self.views: dict[ThreadId, ThreadView] = {}
         self.asked_from: dict[ClientId, ViewId] = {}  # each Client's last focused View outside an assistant Buffer
+        self.explains = Explains(api)
 
     async def follow(self) -> None:
         async for update in self.api.agent_threads.watch():

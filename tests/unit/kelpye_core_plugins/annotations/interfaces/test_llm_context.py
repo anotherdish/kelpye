@@ -69,7 +69,7 @@ async def test_hidden_origins_are_not_sent(tmp_path: Path) -> None:
 async def test_a_question_about_an_annotation_sends_its_anchor_and_thread(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         [p] = await e.add(note(body="why return x", follow_ups=("what calls f?",)))
-        follow = FollowUp(ORIGIN, "and then?", p)
+        follow = FollowUp(ORIGIN, "and then?", p, view=e.view, client=None, cause=None)
         assert follow.about == AnnotationAbout(p.id)
         c = await build(e, about=follow.about)
         [anchor] = [x for x in c.entries if x.reason is Reason.ANCHOR]

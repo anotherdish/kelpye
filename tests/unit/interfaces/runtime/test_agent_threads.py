@@ -49,7 +49,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import TOKEN_ENV, AgentHello, AgentRefused, JsonObject, Peer, ToolResult
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION
 from tests.unit.fakes.acp_agent import Ask, CallKelpye, Crash, Hang, Plan, Say, Script, Think, Title, Tool
-from tests.unit.interfaces.harness import APPROVAL_DELAY, Driver, async_test, logged
+from tests.unit.interfaces.harness import APPROVAL_DELAY, Driver, async_test, logged, no_installed_plugins
 from tests.unit.interfaces.runtime.threads_harness import CWD, SERVER, SOCKET, Threads, threads_core
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
@@ -377,6 +377,7 @@ async def test_calls_to_kelpyes_own_tools_are_let_through(monkeypatch: pytest.Mo
 @async_test
 async def test_watch_replays_then_streams_and_a_turn_survives_a_reload(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    no_installed_plugins(monkeypatch)  # the Reload would import kelpye_core_plugins again under this process's tests
     async with threads_core(monkeypatch, tmp_path, Script(turns=[[Say("one")], [Hang(), Say("late")]])) as t:
         info = await t.threads.start(SERVER, cwd=CWD)
         await run_turn(t, info.id)

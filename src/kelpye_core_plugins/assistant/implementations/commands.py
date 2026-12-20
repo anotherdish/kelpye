@@ -5,27 +5,23 @@ without it."""
 from __future__ import annotations
 
 import posixpath
+import re
 from pathlib import PurePosixPath
 from typing import Annotated, Any
 
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.agent_threads import (
-    LaunchRefusal,
-    LaunchRefused,
-    Prompt,
-    ThreadBusy,
-    ThreadId,
-    ThreadState,
-    TurnId,
-)
+from kelpye.interfaces.runtime.agent_threads import LaunchRefused, ThreadId, ThreadState, TurnId
 from kelpye.interfaces.runtime.command import Ask, CommandContext, command
 from kelpye.interfaces.runtime.plugin import PluginApi
-from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import Candidate
-from kelpye.interfaces.ui.transcript import end_of
-from kelpye.interfaces.ui.view import Cells, View
+from kelpye.interfaces.ui.view import View
+from kelpye_core_plugins.annotations.interfaces.models import MAX_QUOTE
+from kelpye_core_plugins.assistant.implementations import asking
+from kelpye_core_plugins.assistant.implementations.asking import cwd_of, refusal
 from kelpye_core_plugins.assistant.implementations.buffer import BUSY, Assistant, ThreadView
+from kelpye_core_plugins.assistant.implementations.explain import Pending, selector_at
 from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
 from kelpye_core_plugins.assistant.implementations.render import Link
 from kelpye_core_plugins.assistant.interfaces import (
@@ -35,53 +31,46 @@ from kelpye_core_plugins.assistant.interfaces import (
     CLOSE,
     DEFAULT_AGENT,
     DELETE,
+    EXPLAIN,
     NEW,
     OPEN,
     OPEN_ENTRY,
     RESUME,
     RETURN,
     SET_OPTION,
-    SIDE,
     SUBMIT,
     THREADS,
     TOGGLE_ENTRY,
-    WIDTH,
 )
 from kelpye_core_plugins.findandpick.interfaces import DEFAULT_LIMIT, Pickers, go_to
-from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Question
-from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
+from kelpye_core_plugins.llmcontext.interfaces.models import Question
+
+_WORD = re.compile(r"\w+")
 
 
-def refusal(server: str, e: LaunchRefused) -> str:
-    """What to tell the user about a refused launch of ``server``."""
-    match e.reason:
-        case LaunchRefusal.UNKNOWN_SERVER:
-            return f"{server!r} isn't in agent.servers: name it in init.py (the starter has examples)"
-        case LaunchRefusal.AUTH_REQUIRED:
-            return f"{server} needs you to log in first: {e.detail}"
-        case LaunchRefusal.NO_SDK:
-            return "launching agents needs the acp extra: install kelpye[acp] (uv sync --extra acp)"
-        case LaunchRefusal.NOT_FOUND:
-            return f"{server}'s program wasn't found: {e.detail}"
-        case LaunchRefusal.ATTACH_DENIED:
-            return f"{server} wasn't started: agent.permissions denies agent-attach"
-        case _:
-            return f"{server} couldn't be started: {e}"
-
-
-def cwd_of(view: View) -> Location:
-    """Where a Thread asked for from ``view`` runs: its Buffer's Workspace root, else its directory."""
-    b = view.buffer
-    return b.workspace.root if b.workspace is not None else b.directory
+def at_point(view: View) -> Range | None:
+    """The main selection without the blanks around it, else the word at or just before the cursor."""
+    sel = view.selections.main
+    text = view.buffer.text
+    if sel.anchor != sel.head:
+        r = sel.range
+        chosen = text.slice(r)
+        if not chosen.strip():
+            return None
+        start, end = text.offset_of(r.start), text.offset_of(r.end)
+        lead, trail = len(chosen) - len(chosen.lstrip()), len(chosen) - len(chosen.rstrip())
+        return Range(text.position_at(start + lead), text.position_at(end - trail))
+    head = sel.head
+    found = next((m for m in _WORD.finditer(text.line(head.line)) if m.start() <= head.col <= m.end()), None)
+    return Range(Position(head.line, found.start()), Position(head.line, found.end())) if found else None
 
 
 def register(api: PluginApi, assistant: Assistant) -> None:
-    def threads() -> Any:
-        return api.agent_threads
+    threads = api.agent_threads
 
     def thread_of(ctx: CommandContext, thread: str) -> ThreadId:
         if thread:
-            if threads().get(ThreadId(thread)) is None:
+            if threads.get(ThreadId(thread)) is None:
                 raise ValueError(f"no thread {thread!r:.40}")
             return ThreadId(thread)
         found = assistant.current(ctx.view) if ctx.has_client else None
@@ -94,17 +83,17 @@ def register(api: PluginApi, assistant: Assistant) -> None:
             return agent
         if default := api.settings.get(DEFAULT_AGENT):
             return default
-        servers = list(threads().servers())
+        servers = list(threads.servers())
         if not servers:
             raise ValueError("no agent.servers are configured: name one in init.py (the starter has examples)")
         if len(servers) == 1:
             return servers[0]
         picked = await ctx.prompt.choose("Agent: ", [Candidate(s, s) for s in servers])
-        return str(picked)
+        return picked
 
     async def start(ctx: CommandContext, server: str) -> ThreadId:
         try:
-            info = await threads().start(server, cwd=cwd_of(ctx.view))
+            info = await threads.start(server, cwd=cwd_of(ctx.view))
         except LaunchRefused as e:
             raise ValueError(refusal(server, e)) from None
         return info.id
@@ -119,45 +108,12 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         return await start(ctx, server)
 
     def show(ctx: CommandContext, id: ThreadId, *, focus: bool = True) -> View:
-        """Show ``id``'s Buffer: where it is shown, else in an assistant View, else beside ``ctx.view``."""
-        b = assistant.view(id).open()
-        layout = ctx.layout
-        tiled = layout.views()
-        v = next((v for v in tiled if v.buffer.id == b.id), None)
-        if v is None and ctx.view.buffer.type.is_a(ASSISTANT) and not ctx.view.prompt:
-            v = ctx.view
-            v.show(b)
-        if v is None:
-            beside = ctx.view if any(t.id == ctx.view.id for t in tiled) else None
-            v = layout.open(b, beside=beside, side=api.settings.get(SIDE), size=Cells(api.settings.get(WIDTH)),
-                            focus=focus)
-            end = end_of(b.text)
-            v.select(SelectionSet.cursor(end))
-            v.reveal(end)
-        elif focus:
-            layout.focus(v)
-        return v
+        return asking.show(api, assistant, ctx, id, focus=focus)
 
-    async def submit(ctx: CommandContext, id: ThreadId, text: str, about: View) -> TurnId:
-        """Send ``text`` with the LLM Context of ``about``, built for the Thread's Agent Session."""
-        tv = assistant.view(id)
-        if tv.info.state in BUSY:
-            raise ThreadBusy(f"{tv.label} is busy")
-        with api.span("assistant.submit"):
-            info = tv.info
-            if info.session is None:
-                try:
-                    info = await threads().resume(id)
-                except LaunchRefused as e:
-                    raise ValueError(refusal(info.server, e)) from None
-            session = next((s for s in api.agent_sessions() if s.owner == info.session), None)
-            if session is None:
-                raise ValueError(f"{tv.label}'s Agent Session ended; try again")
-            question = Question(text, about, ctx if ctx.has_client else None, cause=ctx.invocation)
-            context = await api.service(LLMContextBuilder).build(question, session, info.capabilities)
-            titles = tuple(e.title for e in context.entries if e.inclusion is not Inclusion.EXCLUDED)
-            prompt = Prompt(context.parts, text, context.id, titles)
-            return await threads().submit(id, prompt, cause=ctx.invocation)
+    async def submit(ctx: CommandContext, id: ThreadId, text: str, view: View) -> TurnId:
+        """Send ``text`` with the LLM Context of ``view``."""
+        question = Question(text, view, ctx if ctx.has_client else None, cause=ctx.invocation)
+        return await asking.submit(api, assistant, id, question)
 
     def here(ctx: CommandContext) -> ThreadView:
         tv = assistant.of(ctx.view.buffer)
@@ -209,10 +165,33 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         if id is None:
             return
         show(ctx, id, focus=False)
+        await submit(ctx, id, question.strip(), assistant.asking_view(ctx.view))
+
+    @command(EXPLAIN, label="explain at point")
+    async def assistant_explain_at_point(ctx: CommandContext) -> None:
+        """Ask the current Thread to explain the selection, else the word at point; its answer is placed as an
+        annotation there once the turn ends. With no Thread here, offers to start one."""
+        view = ctx.view
+        if view.buffer.type.is_a(ASSISTANT):
+            raise ValueError(f"{EXPLAIN} explains code, not an assistant Buffer")
+        r = at_point(view)
+        if r is None:
+            raise ValueError("nothing to explain here: put the cursor on a word or select some text")
+        symbol = view.buffer.text.slice(r)
+        if len(symbol) > MAX_QUOTE:
+            raise ValueError(f"select at most {MAX_QUOTE} characters to explain")
+        selector = selector_at(view.buffer, r)
+        id = await current_or_start(ctx, "")
+        if id is None:
+            return
+        show(ctx, id, focus=False)
+        explains = assistant.explains
+        explains.expect(Pending(ctx.invocation, view.id, selector))
         try:
-            await submit(ctx, id, question.strip(), assistant.asking_view(ctx.view))
-        except ThreadBusy:
-            raise ValueError(f"{assistant.view(id).label} is busy: {CANCEL} stops its turn") from None
+            await submit(ctx, id, f"Explain {symbol}", view)
+        except BaseException:
+            explains.forget(ctx.invocation)
+            raise
 
     @command(SUBMIT, applies_to=ASSISTANT, label="send")
     async def assistant_submit(ctx: CommandContext) -> None:
@@ -267,13 +246,13 @@ def register(api: PluginApi, assistant: Assistant) -> None:
     @command(CANCEL, label="cancel turn")
     def assistant_cancel(ctx: CommandContext, thread: str = "") -> None:
         """Stop the current Thread's running turn."""
-        if not threads().cancel(thread_of(ctx, thread)) and ctx.has_client:
+        if not threads.cancel(thread_of(ctx, thread)) and ctx.has_client:
             ctx.notify("No turn is running")
 
     @command(CLOSE, label="close thread")
     async def assistant_close(ctx: CommandContext, thread: str = "") -> None:
         """End the current Thread's Agent Session; its Buffer stays, and resuming continues it."""
-        await threads().close(thread_of(ctx, thread))
+        await threads.close(thread_of(ctx, thread))
 
     @command(RESUME, label="resume thread")
     async def assistant_resume(ctx: CommandContext, thread: str = "") -> None:
@@ -282,7 +261,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         info = assistant.view(id).info
         if info.state in (ThreadState.ENDED, ThreadState.FAILED):
             try:
-                await threads().resume(id)
+                await threads.resume(id)
             except LaunchRefused as e:
                 raise ValueError(refusal(info.server, e)) from None
         if ctx.has_client:
@@ -297,7 +276,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         name = tv.info.title or tv.label
         if not await ctx.prompt.confirm(f"Delete the thread {name}? "):
             return
-        await threads().delete(id)
+        await threads.delete(id)
 
     @command(SET_OPTION, label="set thread option")
     async def assistant_set_option(ctx: CommandContext, option: str = "", value: str = "", thread: str = "") -> None:
@@ -321,7 +300,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
             new = value.lower() in ("true", "on", "yes", "1")
         else:
             new = not chosen.value
-        await threads().set_option(id, chosen.id, new)
+        await threads.set_option(id, chosen.id, new)
 
     @command(THREADS, label="assistant threads",
              doc=f"{ThreadsPicker.description}.\n\nThe {THREADS} picker: see ``findandpick``.")
@@ -329,7 +308,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
                                 limit: int = DEFAULT_LIMIT) -> Any:
         return await api.service(Pickers).run(ctx, ThreadsPicker, query=query, cwd=cwd, limit=limit)
 
-    for fn in (assistant_new, assistant_ask, assistant_submit, assistant_return, assistant_open_entry,
+    for fn in (assistant_new, assistant_ask, assistant_explain_at_point, assistant_submit, assistant_return, assistant_open_entry,
                assistant_toggle_entry, assistant_open, assistant_cancel, assistant_close, assistant_resume,
                assistant_delete, assistant_set_option, assistant_threads):
         api.register_command(fn)

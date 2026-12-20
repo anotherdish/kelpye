@@ -11,6 +11,10 @@ Virtual Text and gutter marks, which no agent text can produce.
 The current Thread of a View is the Thread of the assistant Buffer it shows,
 else the most recently updated Thread whose working directory is the View's
 Workspace root (else its directory).
+
+Annotations a Thread's session places are its Thread's (``Origin.key``),
+and the Plugin provides ``FollowUps`` for them: a follow-up is asked in that
+Thread, resuming it if it ended.
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ ASSISTANT = BufferType("assistant", "Assistant", parent=SPECIAL,
 
 NEW = "assistant-new"  # (agent?) a new Thread in the View's Workspace, shown beside it
 ASK = "assistant-ask"  # (question) the current Thread, with the LLM Context of the asking View
+EXPLAIN = "assistant-explain-at-point"  # ask the current Thread about the selection or word at point; annotate it
 SUBMIT = "assistant-submit"  # the input region of an assistant Buffer
 RETURN = "assistant-return"  # RET: submit in the input; on an entry, open or fold it
 OPEN = "assistant-open"  # (thread?) show the current Thread's Buffer
@@ -103,7 +108,7 @@ FACES = (
 )
 
 __all__ = [
-    "AGENT", "ASK", "ASSISTANT", "CANCEL", "CLOSE", "DEFAULT_AGENT", "DELETE", "FACES", "FOLDED", "NEW", "OPEN",
+    "AGENT", "ASK", "ASSISTANT", "CANCEL", "CLOSE", "DEFAULT_AGENT", "DELETE", "EXPLAIN", "FACES", "FOLDED", "NEW", "OPEN",
     "OPEN_ENTRY", "PLUGIN", "PROMPT", "RESUME", "RETURN", "SETTINGS", "SET_OPTION", "SIDE", "SUBMIT", "THREADS",
     "TOGGLE_ENTRY", "TOOL", "WAITING", "WIDTH", "YOU", "AssistantThreads",
 ]

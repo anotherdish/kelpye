@@ -12,6 +12,7 @@ from kelpye_core_plugins.assistant.interfaces import (
     ASSISTANT,
     CANCEL,
     DELETE,
+    EXPLAIN,
     NEW,
     OPEN,
     OPEN_ENTRY,
@@ -33,9 +34,8 @@ def bound(api: object, keys: str, at: object = None, state: object = NORMAL) -> 
 async def test_the_starter_binds_the_assistant_keys_and_moves_annotations_ask() -> None:
     async with core(starter.activate, attach=False) as (api, _):
         for keys, command in (("SPC a n", NEW), ("SPC a s", THREADS), ("SPC a o", OPEN), ("SPC a k", CANCEL),
-                              ("SPC a q", ASK), ("SPC a f", ANNOTATIONS_ASK)):
+                              ("SPC a q", ASK), ("SPC a e", EXPLAIN), ("SPC a f", ANNOTATIONS_ASK)):
             assert bound(api, keys) == command, keys
-        assert bound(api, "SPC a e") is None  # kept for explain-at-point
         for keys, command, state in (("C-c C-c", SUBMIT, NORMAL), ("C-c C-c", SUBMIT, INSERT),
                                      ("RET", RETURN, NORMAL), ("TAB", TOGGLE_ENTRY, NORMAL)):
             assert bound(api, keys, ASSISTANT, state) == command, keys
@@ -58,4 +58,4 @@ async def test_agents_may_list_threads_and_open_entries_and_are_asked_for_the_re
 
         assert dict(AssistantPlugin.agent_permissions) == {THREADS: "allow", OPEN_ENTRY: "allow"}
         assert (policy(THREADS), policy(OPEN_ENTRY)) == ("allow", "allow")
-        assert {policy(c) for c in (NEW, ASK, SUBMIT, CANCEL, DELETE)} == {"prompt"}
+        assert {policy(c) for c in (NEW, ASK, EXPLAIN, SUBMIT, CANCEL, DELETE)} == {"prompt"}

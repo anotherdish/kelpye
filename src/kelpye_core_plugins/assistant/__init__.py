@@ -2,7 +2,9 @@
 assistant Buffers, one per Thread (``assistant/interfaces``).
 
 ``SPC a n`` starts a Thread beside the current View, ``SPC a q`` asks the
-current Thread with the LLM Context of the View you ask from, ``SPC a o``
+current Thread with the LLM Context of the View you ask from, ``SPC a e``
+asks it to explain the selection or word at point (the answer is placed as
+an annotation there), ``SPC a o``
 shows its Buffer, ``SPC a s`` picks among Threads (live, kept, and the
 agent's own sessions), ``SPC a k`` cancels the running turn. In an assistant
 Buffer, ``C-c C-c`` sends the input, ``RET`` sends it (in the input) or opens
@@ -22,6 +24,7 @@ from kelpye_core_plugins.annotations import AnnotationsPlugin
 from kelpye_core_plugins.assistant.interfaces import (
     ASK,
     CANCEL,
+    EXPLAIN,
     NEW,
     OPEN,
     OPEN_ENTRY,
@@ -45,6 +48,7 @@ class AssistantPlugin(Plugin):
         KeyBind("a o", OPEN),
         KeyBind("a k", CANCEL),
         KeyBind("a q", ASK),
+        KeyBind("a e", EXPLAIN),
     )
     # Listing Threads and opening what an entry points at change nothing. Prompting, cancelling and
     # managing Threads stay with the user: AgentThreads refuses those calls from agents anyway.
@@ -54,8 +58,10 @@ class AssistantPlugin(Plugin):
         from kelpye.interfaces import core_settings
         from kelpye.interfaces.runtime.events import BufferClosed, ViewFocused
         from kelpye.interfaces.ui.transcript import Transcript
+        from kelpye_core_plugins.annotations.interfaces.follow_ups import FollowUps
         from kelpye_core_plugins.assistant.implementations import commands
         from kelpye_core_plugins.assistant.implementations.buffer import Assistant
+        from kelpye_core_plugins.assistant.implementations.follow_ups import ThreadFollowUps
         from kelpye_core_plugins.assistant.implementations.modeline import mode_line
         from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
         from kelpye_core_plugins.assistant.interfaces import ASSISTANT, FACES, SETTINGS, AssistantThreads
@@ -72,6 +78,7 @@ class AssistantPlugin(Plugin):
         at.state_keymap(NORMAL).bind(KeyBind("C-c C-c", SUBMIT), KeyBind("RET", RETURN), KeyBind("TAB", TOGGLE_ENTRY))
         at.state_keymap(INSERT).bind(KeyBind("C-c C-c", SUBMIT))
         api.provide(AssistantThreads, assistant)
+        api.provide(FollowUps, ThreadFollowUps(api, assistant))
         api.add_middleware(Transcript.middleware(assistant.transcript_of))
         api.subscribe(BufferClosed, assistant.on_closed)
         api.subscribe(ViewFocused, assistant.on_focused)

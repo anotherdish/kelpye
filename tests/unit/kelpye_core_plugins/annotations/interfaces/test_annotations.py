@@ -14,6 +14,7 @@ from kelpye.interfaces.text.text import Position, Range
 from kelpye_core_plugins.annotations.interfaces import AGENT_FILES, FileScope
 from kelpye_core_plugins.annotations.interfaces.service import (
     AnnotationsChanged,
+    Origin,
     Resolved,
     Stale,
     StaleReason,
@@ -40,7 +41,7 @@ async def test_add_places_and_reports_where(tmp_path: Path) -> None:
         assert p.resolution.range == rng((1, 4), (1, 12)) and p.origin == ORIGIN
         assert e.annotations.get(p.id) == p
         [changed] = logged(e.api, AnnotationsChanged)
-        assert changed.event.owner == ORIGIN.owner and changed.event.added == (p.id,)
+        assert changed.event.key == ORIGIN.key and changed.event.added == (p.id,)
 
 
 @async_test
@@ -234,6 +235,22 @@ async def test_remove_touches_only_that_owner(tmp_path: Path) -> None:
         assert e.annotations.remove(ORIGIN.owner) == (mine.id,)
         assert [p.id for p in e.annotations.placed()] == [theirs.id]
         assert logged(e.api, AnnotationsChanged)[-1].event.removed == (mine.id,)
+
+
+@async_test
+async def test_a_threads_annotations_are_grouped_by_thread_whichever_session_placed_them(tmp_path: Path) -> None:
+    first, second = Origin("core:agent-1", "agent:a#1", thread="t1"), Origin("core:agent-2", "agent:a#2", thread="t1")
+    assert first.key == second.key == "t1" and ORIGIN.key == ORIGIN.owner
+    async with env(tmp_path) as e:
+        [a] = await e.add(origin=first)
+        [b] = await e.add(note(quote("def f")), origin=second)
+        [state] = e.annotations.origins()
+        assert state.count == 2 and state.origin == second  # labelled as the newest session
+        assert {p.id for p in e.annotations.placed(key="t1")} == {a.id, b.id}
+        assert e.annotations.remove(second.owner) == ()  # a session's owner isn't the Thread's key
+        e.annotations.end("t1")
+        assert e.annotations.origins()[0].ended
+        assert set(e.annotations.remove("t1")) == {a.id, b.id}
 
 
 @async_test

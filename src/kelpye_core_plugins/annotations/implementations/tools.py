@@ -1,7 +1,8 @@
 """The ``agent-annotations-*`` Agent Tools. Their input schemas are the
 models' (``models.tool_schema``), and arguments are validated by the models
 after the core's own check. A session reaches only its own annotations and
-Walkthrough; everything it places is drawn under its Owner Label.
+Walkthrough (a Thread's session: its Thread's, ``Origin.key``); everything it
+places is drawn under its Owner Label.
 """
 
 from __future__ import annotations
@@ -107,8 +108,8 @@ def row(p: Placed, root: PurePosixPath | None) -> dict[str, Json]:
 def walkthrough_row(state: WalkthroughState, me: str, root: PurePosixPath | None) -> dict[str, Json]:
     return {
         "id": state.id, "title": state.walkthrough.title, "origin": state.origin.label,
-        "yours": state.origin.owner == me, "current": state.current, "steps": len(state.steps),
-        **({"step_rows": [row(p, root) for p in state.steps]} if state.origin.owner == me else {}),
+        "yours": state.origin.key == me, "current": state.current, "steps": len(state.steps),
+        **({"step_rows": [row(p, root) for p in state.steps]} if state.origin.key == me else {}),
     }
 
 
@@ -147,11 +148,11 @@ class ClearTool(AgentTool):
 
     async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
         parsed = parse(ClearArgs, args)
-        me = ctx.session.owner
+        me = Origin.of_tool_call(ctx).key
         removed = ctx.api.service(Annotations).remove(me, parsed.ids)
         unknown: list[Json] = [i for i in parsed.ids or () if i not in removed]
         ended = None
-        if parsed.walkthrough and (state := live(ctx)) is not None and state.origin.owner == me:
+        if parsed.walkthrough and (state := live(ctx)) is not None and state.origin.key == me:
             ctx.api.service(WalkthroughControl, at=WALKTHROUGH).quit()
             ended = state.id
         return ToolResult.json({"removed": [*removed], "unknown": unknown, "walkthrough_ended": ended})
@@ -165,8 +166,8 @@ class ListTool(AgentTool):
     read_only: ClassVar[bool] = True
 
     async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
-        me, root = ctx.session.owner, _root(ctx)
-        mine = ctx.api.service(Annotations).placed(owner=me)
+        me, root = Origin.of_tool_call(ctx).key, _root(ctx)
+        mine = ctx.api.service(Annotations).placed(key=me)
         state = live(ctx)
         return ToolResult.json({
             "annotations": [row(p, root) for p in mine if p.walkthrough is None],

@@ -11,10 +11,16 @@ asks the LLM Context for the annotation's anchored text and thread.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
+from kelpye.interfaces.runtime.events import EventId
 from kelpye_core_plugins.annotations.interfaces.service import Origin, Placed, WalkthroughState
 from kelpye_core_plugins.llmcontext.interfaces.models import About
+
+if TYPE_CHECKING:
+    from kelpye.interfaces.runtime.command import ClientContext
+    from kelpye.interfaces.ui.view import View
 
 NO_ASSISTANT = "no assistant is available"
 
@@ -29,12 +35,16 @@ class AnnotationAbout(About):
 @dataclass(frozen=True, slots=True)
 class FollowUp:
     """``question`` about ``annotation`` (a Walkthrough's step when
-    ``walkthrough`` is set), for the assistant behind ``origin``."""
+    ``walkthrough`` is set), for the assistant behind ``origin``, asked
+    about ``view`` from ``client`` by ``cause`` (the Command run)."""
 
     origin: Origin
     question: str
     annotation: Placed | None = None
     walkthrough: WalkthroughState | None = None
+    view: View = field(kw_only=True)
+    client: ClientContext | None = field(kw_only=True)
+    cause: EventId | None = field(kw_only=True)
 
     @property
     def about(self) -> AnnotationAbout | None:

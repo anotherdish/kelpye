@@ -176,7 +176,7 @@ class Renderer:
         """Show ``e``'s popup in ``client``, about ``view``."""
         o = e.origin
         child = self.child(o)
-        key = (o.origin.owner, client.client_id)
+        key = (o.origin.key, client.client_id)
         with self.api.span("annotations.popup", kind=Label(e.annotation.selector.kind)), child.acting():
             b = self._buffers.get(key)
             if b is None or self.api.buffers.get(b.id) is not b:
@@ -214,7 +214,7 @@ class Renderer:
 
     def closed(self, o: OriginRecord) -> None:
         """``o`` is going, its popup Buffers with it: forget them."""
-        mine = {self._buffers.pop(k).id for k in [k for k in self._buffers if k[0] == o.origin.owner]}
+        mine = {self._buffers.pop(k).id for k in [k for k in self._buffers if k[0] == o.origin.key]}
         for client, p in list(self.popups.items()):
             if p.float.buffer.id in mine:
                 self.close(client)

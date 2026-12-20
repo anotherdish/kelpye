@@ -2,12 +2,13 @@
 ``during=WALKTHROUGH`` and find the live run's control through the View's
 Scope path (``WALKTHROUGH``'s Scope without a View). An Agent Session running
 ``annotations-toggle`` or ``annotations-clear`` reaches only its own
-annotations; ``agent.permissions`` decides whether it may run them at all.
+annotations (its Thread's, for a Thread's session); ``agent.permissions``
+decides whether it may run them at all.
 """
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from kelpye.interfaces.runtime.command import Ask, CommandContext, PendingArg, command
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -44,11 +45,11 @@ _LAST = 2**62
 
 
 def agent_of(api: PluginApi, ctx: CommandContext) -> str | None:
-    """The Agent Session running this command, if one is."""
+    """The ``Origin.key`` of the Agent Session running this command, if one is."""
     record = api.events.get(ctx.invocation)
     source = record.source if record is not None else ""
-    return next((s.owner for s in api.agent_sessions() if source == s.owner or source.startswith(f"{s.owner}:")),
-                None)
+    return next((Origin.of_session(s).key for s in api.agent_sessions()
+                 if source == s.owner or source.startswith(f"{s.owner}:")), None)
 
 
 def question_text(question: str) -> str:
@@ -60,6 +61,12 @@ def question_text(question: str) -> str:
 
 def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService) -> None:
     render = store.render
+
+    def asked_by(ctx: CommandContext) -> dict[str, Any]:
+        """``FollowUp``'s view (the code a popup or outline is about), client and cause."""
+        client = ctx if ctx.has_client else None
+        return {"view": render.work_view(ctx) if client is not None else ctx.view, "client": client,
+                "cause": ctx.invocation}
 
     def control(ctx: CommandContext) -> WalkthroughControl:
         return api.service(WalkthroughControl, at=ctx.view if ctx.has_client else WALKTHROUGH)
@@ -135,21 +142,23 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
         if question is None:
             question = await ctx.prompt.read_text("Ask about this: ")
         state = walks.runs[entry.walkthrough].state if entry.walkthrough in walks.runs else None
-        await follow_ups.ask(FollowUp(entry.origin.origin, question_text(question), store.placed_of(entry), state))
+        await follow_ups.ask(FollowUp(entry.origin.origin, question_text(question), store.placed_of(entry), state,
+                                      **asked_by(ctx)))
 
     async def pick_origin(ctx: CommandContext, origin: str | None, label: str) -> str:
         agent = agent_of(api, ctx)
-        states = [s for s in store.origins() if agent is None or s.origin.owner == agent]
+        states = [s for s in store.origins() if agent is None or s.origin.key == agent]
         if origin is not None:
-            found = next((s.origin.owner for s in states if origin in (s.origin.owner, s.origin.label)), None)
+            found = next((s.origin.key for s in states if origin in (s.origin.key, s.origin.owner, s.origin.label)),
+                         None)
             if found is None:
                 raise ValueError(f"no annotations from {origin!r:.80}" + (" of yours" if agent else ""))
             return found
         if not states:
             raise ValueError("there are no annotations")
         if len(states) == 1:
-            return states[0].origin.owner
-        candidates = [Candidate(s.origin.label, s.origin.owner,
+            return states[0].origin.key
+        candidates = [Candidate(s.origin.label, s.origin.key,
                                 f"{s.count} {'shown' if s.visible else 'hidden'}{', ended' if s.ended else ''}")
                       for s in states]
         return await ctx.prompt.choose(label, candidates, answerer=USER if agent is None else agent)
@@ -157,9 +166,9 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
     @command(TOGGLE, label="toggle annotations")
     async def toggle(ctx: CommandContext, origin: str | None = None) -> None:
         """Hide or show one Origin's annotations (an ended session's too)."""
-        owner = await pick_origin(ctx, origin, "Toggle the annotations of: ")
-        state = next(s for s in store.origins() if s.origin.owner == owner)
-        store.set_visible(owner, not state.visible)
+        key = await pick_origin(ctx, origin, "Toggle the annotations of: ")
+        state = next(s for s in store.origins() if s.origin.key == key)
+        store.set_visible(key, not state.visible)
 
     @command(CLEAR, label="clear annotations")
     async def clear(ctx: CommandContext, origin: str | None = None) -> None:
@@ -214,7 +223,7 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
             raise ValueError(NO_ASSISTANT)
         if question is None:
             question = await ctx.prompt.read_text("Ask about this step: ")
-        await c.ask(question_text(question))
+        await c.ask(ctx, question_text(question))
 
     @command(WALKTHROUGH_STOP, label="stop walkthrough", during=WALKTHROUGH)
     def walkthrough_stop(ctx: CommandContext) -> None:

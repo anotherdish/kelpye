@@ -13,7 +13,7 @@ from pathlib import PurePosixPath
 
 from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.runtime.activity import ActivityRun, EndReason
-from kelpye.interfaces.runtime.command import ClientContext
+from kelpye.interfaces.runtime.command import ClientContext, CommandContext
 from kelpye.interfaces.runtime.events import ActivityEnded, EventRecord
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -180,13 +180,16 @@ class WalkthroughRun(WalkthroughControl):
                                              title=self.walkthrough.title))
             return self.store.placed_of(e)
 
-    async def ask(self, question: str) -> None:
+    async def ask(self, ctx: CommandContext, question: str) -> None:
         follow_ups = follow_ups_for(self.api, self.origin)
         if follow_ups is None:
             raise ValueError(NO_ASSISTANT)
         state = self.state
         step = state.steps[state.current - 1] if state.current is not None else None
-        await follow_ups.ask(FollowUp(self.origin, question, step, state))
+        client = ctx if ctx.has_client else None
+        view = self.store.render.work_view(ctx) if client is not None else ctx.view
+        await follow_ups.ask(FollowUp(self.origin, question, step, state, view=view, client=client,
+                                      cause=ctx.invocation))
 
     def quit(self) -> None:
         self.svc.end(self, WalkthroughEndReason.STOPPED)
@@ -211,7 +214,7 @@ class WalkthroughsService(Walkthroughs):
                     view: View | None, file: Walkthrough | None = None) -> WalkthroughState:
         with self.api.span("annotations.walkthrough.start"):
             live = self.live()
-            if live is not None and live.origin.owner != origin.owner:
+            if live is not None and live.origin.key != origin.key:
                 await self._confirm(client, live, origin, walkthrough)
             items = await self.store.resolve(walkthrough.steps, view, partial=file is not None,
                                              replay=file is not None)
