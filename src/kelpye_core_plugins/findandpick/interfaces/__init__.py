@@ -33,12 +33,14 @@ import re
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from kelpye.interfaces.config.settings import ReadAt
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
 from kelpye.interfaces.text.text import Range
 from kelpye.interfaces.ui.keymap import ANY_STATE, C_G, AnyState, KeyBind, KeyState, parse_keys
@@ -315,6 +317,37 @@ class Pickers(ABC):
     async def run(self, ctx: CommandContext, picker: type[Picker[Any]], *, query: str = "", cwd: str = "",
                   limit: int = DEFAULT_LIMIT) -> Any:
         """Raises ValueError when ``picker`` isn't registered or isn't available here."""
+
+
+RESULTS = Activity("results", "results", "Stepping through exported picker results (C-q in a picker) from any "
+                   "View: one run per export, ended by closing its Buffer.")
+"""The Activity each live Export Buffer is a run of."""
+
+
+class ResultMove(StrEnum):
+    """How ``findandpick-results`` moves through an export."""
+
+    GOTO = "goto"
+    """To the entry at the cursor of the export's own Buffer."""
+    NEXT = "next"
+    PREVIOUS = "previous"
+
+
+class Results(ABC):
+    """One Export Buffer's results, a Service at ``RESULTS``'s Scope (the
+    newest export answers) and at the Export Buffer's own Scope (it answers
+    there, whichever is newest)."""
+
+    @property
+    @abstractmethod
+    def buffer(self) -> Buffer: ...
+
+    @abstractmethod
+    def go(self, ctx: CommandContext, move: ResultMove) -> Entry[Any]:
+        """Move to an entry, with the cursor of each of ``ctx``'s Views
+        showing ``buffer`` following it, and return it. ``GOTO`` reads the
+        cursor of ``ctx.view``. Raises ValueError past either end, and for
+        ``GOTO`` outside ``buffer``."""
 
 
 def go_to(view: View, line: int | None, col: int | None) -> None:

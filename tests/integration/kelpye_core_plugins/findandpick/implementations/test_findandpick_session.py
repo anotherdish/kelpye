@@ -1,5 +1,6 @@
 """findandpick driven by real key sequences through a Client session, with
-the starter configuration: SPC f f, SPC /, marks and C-q export, ]q,
+the starter configuration: SPC f f, SPC /, marks and C-q export, ]q while
+an export's ``RESULTS`` run is live,
 resume, refine, the buffers picker's dd, and an agent's unattended run.
 """
 
@@ -16,13 +17,16 @@ import pytest
 
 from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.command import ClientContext
+from kelpye.interfaces.runtime.command import ClientContext, UnavailableRule
+from kelpye.interfaces.runtime.events import ActivityEnded
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.client import Hello, Mouse, MouseKind
+from kelpye.interfaces.ui.keymap import Bound, parse_keys
 from kelpye.interfaces.ui.prompt import ActivePrompt
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins import starter
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
+from kelpye_core_plugins.findandpick.interfaces import RESULTS, Results
 from tests.unit.interfaces.harness import HELLO, Driver, allow_agents, async_test, core, workspace
 from tests.unit.interfaces.ui.ui_helpers import until
 
@@ -187,6 +191,30 @@ async def test_marks_export_and_step_through_results(tmp_path: Path) -> None:
         assert client.view.buffer is export
         await d.press("g g RET")
         assert client.view.buffer.location == Location.parse((root / first_path).as_uri())
+
+
+@needs_rg
+@async_test
+async def test_an_export_is_a_results_run_whose_keys_go_with_its_buffer(tmp_path: Path) -> None:
+    async with picker_core(tmp_path) as (api, d, client, _):
+        view = client.view
+        assert not isinstance(api.keys.resolve(parse_keys("] q"), view, NORMAL), Bound)
+        why = api.commands.unavailable("findandpick-next-result", view)
+        assert why is not None and why.rule is UnavailableRule.INACTIVE
+        await d.press("SPC f f")
+        await settled(client, lambda: len(labels(client)) == 3)
+        await d.press("C-q")
+        export = client.view.buffer
+        [run] = api.activities.running(RESULTS)
+        bound = api.keys.resolve(parse_keys("] q"), view, NORMAL)
+        assert isinstance(bound, Bound) and bound.command == "findandpick-next-result"
+        assert bound.scope == RESULTS.scope
+        assert api.service(Results, at=view).buffer is export
+        assert api.commands.unavailable("findandpick-next-result", view) is None
+        api.buffers.close(export)
+        await until(lambda: not api.activities.running(RESULTS))  # once BufferClosed is delivered
+        assert [r.event.run for r in api.events.recent() if isinstance(r.event, ActivityEnded)] == [run.id]
+        assert not isinstance(api.keys.resolve(parse_keys("] q"), view, NORMAL), Bound)
 
 
 @needs_rg

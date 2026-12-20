@@ -72,6 +72,8 @@ MAX_RESULT_BYTES = MAX_MESSAGE_BYTES - 64 * 1024
 MAX_DESCRIPTION = 4096
 MAX_PEER_COMMAND_BYTES = 4096
 MAX_JSON_DEPTH = 32
+MAX_SCHEMA_DEPTH = 8
+"""How deep closed objects nest in a tool schema, the schema itself as 1."""
 
 _TOOL_NAME = re.compile(r"[a-z][a-z0-9-]{0,63}")
 _AGENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}")
@@ -139,21 +141,26 @@ def check_schema(schema: JsonObject) -> JsonObject:
     """Return ``schema`` if it uses only the JSON Schema subset the core
     validates, else raise ValueError.
 
-    The top level is ``{"type": "object", "properties": {...}, "required":
-    [...], "additionalProperties": false}``. A property schema uses only:
+    The top level is a closed object: ``{"type": "object", "properties":
+    {...}, "required": [...], "additionalProperties": false}``, where
+    ``required`` names only declared properties. A property schema is one
+    of:
 
-    - ``type``: one of string, integer, number, boolean or array, or a list
-      of one of them and "null";
-    - ``description`` and ``enum``;
-    - ``minimum``, ``maximum`` and ``maxLength``;
-    - ``items``: a property schema without ``items``, allowed only on an
-      array. An array without it holds strings, numbers and booleans.
-    - ``"type": "object"`` only with ``"additionalProperties": true``, and
-      only at the top of a property: named values the tool checks itself,
+    - a value: ``type`` string, integer, number, boolean or array, or a list
+      of one of them and "null"; with ``description`` and ``enum``;
+      ``const``, ``minLength`` and ``maxLength`` on a string; ``minimum``
+      and ``maximum`` on an integer or number; ``items``, ``minItems`` and
+      ``maxItems`` on an array. ``items`` is any property schema but an
+      array or an open object; an array without it holds strings, numbers
+      and booleans.
+    - a closed object, as the top level plus an optional ``description``,
+      nesting at most ``MAX_SCHEMA_DEPTH`` deep.
+    - a tagged union: ``{"oneOf": [closed objects], "description": ...}``
+      whose branches all require one property declared as a string
+      ``const``, with a distinct value per branch.
+    - an open object, ``{"type": "object", "additionalProperties": true}``,
+      only as a top-level property: named values the tool checks itself,
       such as ``agent-run-command``'s ``args``.
-
-    ``required`` names only declared properties, and "null" is never a
-    type on its own.
 
     The subset keeps tool schemas small and easy for an LLM to fill, and
     keeps a JSON Schema library out of the core.
@@ -166,9 +173,11 @@ def check_schema(schema: JsonObject) -> JsonObject:
 def check_args(schema: JsonObject, args: JsonObject) -> JsonObject:
     """Return ``args`` if they satisfy ``schema`` (one that passed
     ``check_schema``), else raise ValueError naming the first offending
-    property, never its value. A ``bool`` isn't an integer or a number; a
+    property by its path (``a[2].b``), never its value. A tagged union's
+    branch is picked by its tag; a missing or unknown tag is refused naming
+    the allowed tags. A ``bool`` isn't an integer or a number; a
     float, even ``1.0``, isn't an integer; NaN and infinities are refused;
-    unknown properties are refused; values nest at most ``MAX_JSON_DEPTH``
+    unknown properties are refused at every depth; values nest at most ``MAX_JSON_DEPTH``
     deep, counting ``args`` itself as 1.
     """
     from kelpye.implementations.agent.schema import check_args as _check_args

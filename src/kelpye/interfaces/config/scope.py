@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Literal
 from kelpye.interfaces.hosts.location import HostId, Location
 
 if TYPE_CHECKING:
+    from kelpye.interfaces.runtime.activity import Activity
     from kelpye.interfaces.text.buffer import Buffer
     from kelpye.interfaces.text.buffer_type import BufferType
     from kelpye.interfaces.ui.view import View
@@ -21,16 +22,17 @@ if TYPE_CHECKING:
 class ScopeKind(IntEnum):
     """Scope levels. Lower values are more specific and win a lookup.
 
-    Order: view > buffer > directory > buffer type > global. A directory's
-    config beats a Buffer Type's defaults, and a type's keys beat global
-    ones.
+    Order: view > buffer > directory > buffer type > activity > global. A
+    directory's config beats a Buffer Type's defaults, a type's keys beat a
+    running Activity's, and an Activity's beat global ones.
     """
 
     VIEW = 0
     BUFFER = 1
     DIRECTORY = 2
     BUFFER_TYPE = 3
-    GLOBAL = 4
+    ACTIVITY = 4
+    GLOBAL = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +43,7 @@ class ScopeRef:
     - BUFFER: the BufferId.
     - DIRECTORY: the directory's ``Location.uri()`` (build it with ``directory``).
     - BUFFER_TYPE: the Buffer Type's name (``BufferType.scope``).
+    - ACTIVITY: the Activity's name (``Activity.scope``).
     - GLOBAL: ``""``.
 
     ``key`` is ``""`` exactly for GLOBAL (ValueError otherwise).
@@ -69,7 +72,8 @@ type ScopePath = tuple[ScopeRef, ...]
 
 DIRECTORY repeats for the directory and every ancestor, innermost first,
 ending at the Host root. BUFFER_TYPE repeats along ``BufferType.lineage``.
-The core computes paths (``View.scope``, ``Buffer.scope``); readers pass an
+ACTIVITY repeats for each running Activity, newest started first, in a
+View's path only (``runtime/activity.py``). The core computes paths (``View.scope``, ``Buffer.scope``); readers pass an
 ``At`` and never build them.
 """
 
@@ -77,7 +81,7 @@ GLOBAL_PATH: ScopePath = (GLOBAL,)
 """The path of something global, e.g. a global Event's ``scope``."""
 
 
-type At = View | Buffer | Location | BufferType | None
+type At = View | Buffer | Location | BufferType | Activity | None
 """What a lookup (Settings, Keymaps, Services) is for. The core turns it
 into a ScopePath:
 

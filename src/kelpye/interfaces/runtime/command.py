@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.runtime.events import EventId
@@ -41,22 +42,26 @@ class Unattended(Exception):
     """
 
 
-type UnavailableRule = Literal["applies-to", "disabled"]
-"""Why a Command is unavailable (``Commands.unavailable``):
+class UnavailableRule(StrEnum):
+    """Why a Command is unavailable (``Commands.unavailable``)."""
 
-- ``"applies-to"``: the Command applies to Buffer Types
-  (``@command(applies_to=...)``) and the Buffer Type at hand is none of
-  them, or there is none.
-- ``"disabled"``: ``commands.disabled`` names it there.
-"""
+    APPLIES_TO = "applies-to"
+    """The Command applies to Buffer Types (``@command(applies_to=...)``)
+    and the Buffer Type at hand is none of them, or there is none."""
+    INACTIVE = "inactive"
+    """The Command is for Activities (``@command(during=...)``) and none of
+    them has a live run."""
+    DISABLED = "disabled"
+    """``commands.disabled`` names it there."""
 
 
 @dataclass(frozen=True, slots=True)
 class Unavailable:
     """Why ``command`` can't run somewhere (``Commands.unavailable``).
 
-    ``provenance`` is what made it unavailable: for ``"applies-to"`` the
-    Command's own (``CommandSpec.provenance``), for ``"disabled"`` where
+    ``provenance`` is what made it unavailable: for ``APPLIES_TO`` and
+    ``INACTIVE`` the Command's own (``CommandSpec.provenance``), for
+    ``DISABLED`` where
     the name in ``commands.disabled`` came from, its Scope and who set it
     (``Resolved.keys``).
     """
@@ -410,6 +415,7 @@ class CommandSpec:
     consequence: str = ""  # its Permission's line for an agent's ask (agent_permissions.HasPermission): the mark's, else doc's first line
     applies_to: tuple[BufferType, ...] = ()  # the mark's; () applies everywhere (Commands.unavailable)
     jump: bool = False  # the mark's
+    during: tuple[Activity, ...] = ()  # the mark's; () is available whatever runs (Commands.unavailable)
 
     @property
     def defined_at(self) -> str | None:
@@ -471,11 +477,13 @@ class CommandMark:
     consequence: str | None = None
     applies_to: tuple[BufferType, ...] = ()
     jump: bool = False
+    during: tuple[Activity, ...] = ()
 
 
 def command[F: Callable[..., Any]](
     name: str | None = None, *, doc: str | None = None, label: str | None = None, consequence: str | None = None,
     applies_to: BufferType | Sequence[BufferType] = (), jump: bool = False,
+    during: Activity | Sequence[Activity] = (),
 ) -> Callable[[F], F]:
     """Mark ``fn`` as a command, used as ``@command()`` or ``@command("name")``.
     Returns ``fn`` itself, or, for a callable that can't carry the mark (a
@@ -500,7 +508,10 @@ def command[F: Callable[..., Any]](
     refuses ``register_command`` (ValueError). A non-str ``name``, as from
     a bare ``@command``, raises TypeError. ``jump``: running it may move the
     cursor far (e.g. go to a definition), so a jump list records where the
-    View was before it if its Buffer or cursor changed.
+    View was before it if its Buffer or cursor changed. ``during`` is the
+    Activities the command is for, one or a sequence: it is available only
+    while one of them has a live run (``Commands.unavailable``), e.g. a
+    walkthrough's next step; anything but Activities raises TypeError.
 
     Marking doesn't register anything; ``PluginApi.register_command`` does.
     """
@@ -515,11 +526,14 @@ def command[F: Callable[..., Any]](
     types = (applies_to,) if isinstance(applies_to, BufferType) else tuple(applies_to)
     if not all(isinstance(t, BufferType) for t in types):
         raise TypeError("applies_to takes a BufferType or a sequence of them")
+    activities = (during,) if isinstance(during, Activity) else tuple(during)
+    if not all(isinstance(a, Activity) for a in activities):
+        raise TypeError("during takes an Activity or a sequence of them")
 
     def mark(fn: F) -> F:
         cmd_name = name if name is not None else check_command_name(fn.__name__.replace("_", "-"))
         mark = CommandMark(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "", label, consequence, types,
-                           jump)
+                           jump, activities)
         target = fn
         if inspect.ismethod(fn):
 
@@ -590,11 +604,13 @@ class Commands(Protocol):
         """Why ``name`` can't run at ``at`` (see ``At``), or None when it
         can. Checked in this order:
 
-        1. ``"applies-to"``: the Command has ``applies_to`` and the Buffer
+        1. ``APPLIES_TO``: the Command has ``applies_to`` and the Buffer
            Type at ``at`` ``is_a`` none of them. That type is a View's or
            Buffer's Buffer's type, or a BufferType itself; a Location or
            None has none, so such a Command is unavailable there.
-        2. ``"disabled"``: ``commands.disabled`` at ``at`` (a merged
+        2. ``INACTIVE``: the Command has ``during`` and none of those
+           Activities has a live run, wherever ``at`` is.
+        3. ``DISABLED``: ``commands.disabled`` at ``at`` (a merged
            Setting) names it; the provenance is
            ``resolve(COMMANDS_DISABLED, at).keys[name]``.
 

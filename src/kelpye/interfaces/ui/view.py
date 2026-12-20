@@ -70,7 +70,8 @@ class View(Protocol):
 
     @property
     def scope(self) -> ScopePath:
-        """``(view,) + buffer.scope``."""
+        """``(view,) + buffer.scope``, with each running Activity's Scope
+        (newest started first) before GLOBAL (``runtime/activity.py``)."""
         ...
 
     @property

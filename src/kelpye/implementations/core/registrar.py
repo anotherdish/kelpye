@@ -24,6 +24,7 @@ from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopePath,
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.config.settings import Setting, Settings, SettingValues
 from kelpye.interfaces.runtime import agent as _agent
+from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.runtime import events as _events
 from kelpye.interfaces.runtime import python as _python
 from kelpye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
@@ -44,6 +45,7 @@ from kelpye.interfaces.ui.view import View, ViewId
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from kelpye.implementations.core.activities import ActivitiesImpl, ActivityRunImpl
     from kelpye.implementations.core.agent_permissions import AgentPermissionsImpl
     from kelpye.implementations.core.core import Core
     from kelpye.interfaces.hosts.host import Host, HostFactory
@@ -169,19 +171,20 @@ class RegistrarImpl:
     def request_types(self, name: str | None = None) -> Sequence[type[Request[Any]]]:
         return self._core.providers.request_types(name)
 
-    def at(self, target: View | Buffer | Location | BufferType | ScopeRef) -> RegistrarImpl:
-        if isinstance(target, BufferType):
-            return RegistrarImpl(self._core, self._owner, target.scope)  # registered or not: it waits
+    def at(self, target: View | Buffer | Location | BufferType | Activity | ScopeRef) -> RegistrarImpl:
+        if isinstance(target, (BufferType, Activity)):
+            return RegistrarImpl(self._core, self._owner, target.scope)  # registered or running or not: it waits
         if isinstance(target, Location):
             return RegistrarImpl(self._core, self._owner, directory(target.host, target.path))
         if isinstance(target, ScopeRef):
             scope = target
-            if scope.kind is ScopeKind.BUFFER_TYPE:
-                raise ValueError("name a Buffer Type by its value: at(T), not at(ScopeRef(BUFFER_TYPE, ...))")
+            if scope.kind in (ScopeKind.BUFFER_TYPE, ScopeKind.ACTIVITY):
+                raise ValueError(f"name a {scope.kind.name} by its value: at(T), not at(ScopeRef({scope.kind.name}, ...))")
         else:
             path = getattr(target, "scope", None)
             if not isinstance(path, tuple) or not path or path[0].kind not in (ScopeKind.VIEW, ScopeKind.BUFFER):
-                raise TypeError(f"at takes a View, Buffer, Location, BufferType or ScopeRef, not {type(target).__name__}")
+                raise TypeError(f"at takes a View, Buffer, Location, BufferType, Activity or ScopeRef, not "
+                                f"{type(target).__name__}")
             scope = path[0]
         if not self._core.scopes.is_open(scope):
             raise ValueError(f"{scope} isn't open")
@@ -298,6 +301,16 @@ class PluginApiImpl(RegistrarImpl):
     @property
     def buffer_types(self) -> BufferTypes:
         return self._core.buffer_types
+
+    def register_activity(self, activity: Activity) -> None:
+        self._core.activities.register(activity, self._owner)
+
+    def begin(self, activity: Activity) -> ActivityRunImpl:
+        return self._core.activities.begin(activity, self._owner)
+
+    @property
+    def activities(self) -> ActivitiesImpl:
+        return self._core.activities
 
     def add_middleware(self, middleware: Middleware) -> None:
         self._core.commands.add_middleware(middleware, self._owner)

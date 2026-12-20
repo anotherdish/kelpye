@@ -8,9 +8,10 @@ from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, ScopeR
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 
 
-def test_kind_order_view_buffer_directory_buffer_type_global() -> None:
+def test_kind_order_view_buffer_directory_buffer_type_activity_global() -> None:
     assert sorted(ScopeKind) == [
-        ScopeKind.VIEW, ScopeKind.BUFFER, ScopeKind.DIRECTORY, ScopeKind.BUFFER_TYPE, ScopeKind.GLOBAL,
+        ScopeKind.VIEW, ScopeKind.BUFFER, ScopeKind.DIRECTORY, ScopeKind.BUFFER_TYPE, ScopeKind.ACTIVITY,
+        ScopeKind.GLOBAL,
     ]
 
 

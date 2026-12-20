@@ -41,9 +41,10 @@ READS: dict[ReadAt, frozenset[ScopeKind]] = {
     "global": frozenset({ScopeKind.GLOBAL}),
     "directory": frozenset({ScopeKind.DIRECTORY, ScopeKind.GLOBAL}),
     "buffer": frozenset({ScopeKind.BUFFER, ScopeKind.DIRECTORY, ScopeKind.BUFFER_TYPE, ScopeKind.GLOBAL}),
-    "view": frozenset(ScopeKind),
+    "view": frozenset(ScopeKind) - {ScopeKind.ACTIVITY},
 }
-"""The Scope kinds each ``ReadAt`` reads, and so the only ones it may be set at."""
+"""The Scope kinds each ``ReadAt`` reads, and so the only ones it may be set at.
+None reads an Activity's Scope (runtime/activity.py)."""
 
 
 @dataclass(eq=False, slots=True)
@@ -365,6 +366,8 @@ class SettingsStore:
         self._check_own_config(owner, setting)
         decl = self._declaration(setting)
         setting = decl.setting
+        if at.kind is ScopeKind.ACTIVITY:
+            raise ValueError(f"{setting.name}: Settings aren't set at an Activity's Scope ({at.key})")
         if at.kind not in READS[setting.read_at]:
             declarer = decl.owner.name if decl.owner is not None else "core"
             raise ValueError(f"{setting.name} (declared by {declarer}) has read_at={setting.read_at!r}, "

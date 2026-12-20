@@ -32,7 +32,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Any, ClassVar, Protocol, overload
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, overload
 
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import BufferType
@@ -63,6 +63,9 @@ from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopeRef
 from kelpye.interfaces.config.settings import ReadAt, Settings, SettingValues
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.ui.view import View
+
+if TYPE_CHECKING:  # activity.py imports this module
+    from kelpye.interfaces.runtime.activity import Activity
 
 
 class Registrar(Protocol):
@@ -257,7 +260,7 @@ class Registrar(Protocol):
         """
         ...
 
-    def at(self, target: View | Buffer | Location | BufferType | ScopeRef) -> Registrar:
+    def at(self, target: View | Buffer | Location | BufferType | Activity | ScopeRef) -> Registrar:
         """A Registrar for the same owner at another Scope, e.g. to give a
         popup View its own Keymap, or at a Buffer Type for every Buffer of
         that type. A View or Buffer gives its own Scope, a Location the
@@ -272,9 +275,12 @@ class Registrar(Protocol):
         a disabled Plugin's type doesn't fail. A DIRECTORY Scope is always
         open, whether or not its Host is connected or the directory exists,
         so per-Host and per-directory values can be set ahead of time.
+        An Activity's Scope is always open too: what is contributed there
+        applies while a run of it is live (``runtime/activity.py``).
         Raises ValueError for a View or Buffer (or its ``ScopeRef``) that
-        isn't open, and for a ``ScopeRef`` of kind BUFFER_TYPE: name a type
-        by its value, so find-references sees every use.
+        isn't open, and for a ``ScopeRef`` of kind BUFFER_TYPE or ACTIVITY:
+        name a type or Activity by its value, so find-references sees
+        every use.
         """
         ...
 

@@ -22,13 +22,16 @@ def _summary(doc: str) -> str:
 
 def scope_name(ref: ScopeRef | None) -> str:
     """``global scope``, ``python type`` for a Buffer Type's Scope,
-    ``directory /src`` for a directory's, or ``default`` for a declared default."""
+    ``directory /src`` for a directory's, ``activity results`` for an
+    Activity's, or ``default`` for a declared default."""
     if ref is None:
         return "default"
     if ref.kind is ScopeKind.BUFFER_TYPE:
         return f"{ref.key} type"
     if ref.kind is ScopeKind.DIRECTORY:
         return f"directory {ref.key}"
+    if ref.kind is ScopeKind.ACTIVITY:
+        return f"activity {ref.key}"
     return f"{ref.kind.name.lower()} scope"
 
 

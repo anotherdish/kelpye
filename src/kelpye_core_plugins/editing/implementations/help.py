@@ -10,7 +10,9 @@ from typing import TYPE_CHECKING, Annotated, Any
 from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
 from kelpye.interfaces.config.settings import Resolved, Setting
 from kelpye.interfaces.core_settings import FACE_OWNER_LABEL, FACE_VIEW_BORDER_AGENT, INITIAL_KEY_STATE
+from kelpye.interfaces.runtime.activity import Activities, RunInfo
 from kelpye.interfaces.runtime.command import Ask, CommandContext, command
+from kelpye.interfaces.runtime.events import CommandInvoked
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.keymap import Bound, Hidden, KeySequence, Prefix, format_keys, parse_keys
 from kelpye.interfaces.ui.prompt import Candidate
@@ -28,13 +30,16 @@ def _summary(doc: str) -> str:
 
 def scope_name(ref: ScopeRef | None) -> str:
     """``global scope``, ``python type`` for a Buffer Type's Scope,
-    ``directory /src`` for a directory's, or ``default`` for a declared default."""
+    ``directory /src`` for a directory's, ``activity results`` for an
+    Activity's, or ``default`` for a declared default."""
     if ref is None:
         return "default"
     if ref.kind is ScopeKind.BUFFER_TYPE:
         return f"{ref.key} type"
     if ref.kind is ScopeKind.DIRECTORY:
         return f"directory {ref.key}"
+    if ref.kind is ScopeKind.ACTIVITY:
+        return f"activity {ref.key}"
     return f"{ref.kind.name.lower()} scope"
 
 
@@ -76,6 +81,20 @@ def describe_bound(bound: Bound) -> str:
     args = ", ".join(f"{k}={v!r}" for k, v in bound.args)
     what = bound.label or bound.doc
     return f"{bound.command}({args}) — {binding_origin(bound)}" + (f": {what}" if what else "")
+
+
+def run_line(run: RunInfo) -> str:
+    """``walk#2, started by user``, with the starter's Owner Label if it has one."""
+    by = f"{run.actor} [{run.actor_label}]" if run.actor_label is not None else run.actor
+    return f"{run.id}, started by {by}"
+
+
+def activity_clause(activities: Activities, bound: Bound) -> str:
+    """``; active: walk#2, started by user`` for a binding at an Activity's Scope, else ``""``."""
+    if bound.scope is None or bound.scope.kind is not ScopeKind.ACTIVITY:
+        return ""
+    runs = [r for r in activities.running() if r.activity.name == bound.scope.key]
+    return "; active: " + "; ".join(run_line(r) for r in runs) if runs else "; not running"
 
 
 def key_stack(found: Sequence[Bound | Hidden], runs: Bound | None) -> list[str]:
@@ -194,7 +213,7 @@ def register(api: PluginApi) -> None:
         if bound is None:
             line = f"{keys} is undefined here"
         else:
-            line = f"{keys} runs {describe_bound(bound)}"
+            line = f"{keys} runs {describe_bound(bound)}{activity_clause(api.activities, bound)}"
         ctx.notify(line)
         found = api.keys.bindings(seq, ctx.view, ctx.view.key_state)
         if len(found) < 2:
@@ -327,5 +346,50 @@ def register(api: PluginApi) -> None:
         show_help(ctx, body)
         return body
 
-    for fn in (execute_command, describe_key, describe_command, describe_setting, describe_face, describe_buffer_type):
+    @command("describe-activities", label="describe activities")
+    def describe_activities(ctx: CommandContext) -> str:
+        """List the live Activity runs, newest first: who owns each, who began it and what caused that,
+        then every registered Activity with the keys bound at its Scope, which apply while it runs."""
+        lines = ["Running (newest first):"]
+        for run in api.activities.running():
+            lines.append(f"  {run_line(run)}; owner {run.owner}; caused by {start_cause(run)}")
+        if len(lines) == 1:
+            lines.append("  none")
+        lines += ["", "Activities:"]
+        for activity in api.activities.registered():
+            registered = api.activities.provenance(activity)
+            lines.append(f"  {activity.name} ({activity.label}), registered by "
+                         f"{registered.source if registered else '?'}" + (f": {activity.doc}" if activity.doc else ""))
+            for info in api.keys.keymaps(activity.scope):
+                where = f"{info.state.name} state" if info.state is not None else "any state"
+                lines += [f"    {format_keys(kb.keys)}  {kb.command}  ({where}, {who(info.owner, file, None)})"
+                          for kb, file in info.bindings]
+        body = "\n".join([*lines, ""])
+        show_help(ctx, body)
+        return body
+
+    def start_cause(run: RunInfo) -> str:
+        """What began ``run``: ``command export-results``, an Event's type, or ``unknown`` once evicted."""
+        started = api.events.get(run.started) if run.started is not None else None
+        cause = api.events.get(started.cause) if started is not None and started.cause is not None else None
+        if cause is None:
+            return "unknown"
+        if isinstance(cause.event, CommandInvoked):
+            return f"command {cause.event.command}"
+        return type(cause.event).__name__
+
+    async def choose_run(ctx: CommandContext, label: str) -> str:
+        runs = api.activities.running()
+        if not runs:
+            raise ValueError("no Activity is running")
+        return await ctx.prompt.choose(label, [Candidate(r.id, r.id, r.activity.label) for r in runs])
+
+    @command("end-activity", label="end activity")
+    def end_activity(ctx: CommandContext, run: Annotated[str, Ask("End activity: ", using=choose_run)]) -> None:
+        """End one live Activity run (``describe-activities`` lists them), removing what it contributed."""
+        api.activities.end(run)
+        ctx.notify(f"ended {run}")
+
+    for fn in (execute_command, describe_key, describe_command, describe_setting, describe_face, describe_buffer_type,
+               describe_activities, end_activity):
         api.register_command(fn)

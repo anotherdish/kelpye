@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.ui.agent import MAX_JSON_DEPTH, Json, JsonObject, check_args, check_schema
+from kelpye.interfaces.ui.agent import MAX_JSON_DEPTH, MAX_SCHEMA_DEPTH, Json, JsonObject, check_args, check_schema
 
 
 def obj(properties: dict[str, Json], required: list[Json] | None = None) -> dict[str, Json]:
@@ -51,7 +51,7 @@ def test_check_schema_accepts_each_type_alone_or_with_null(kind: str) -> None:
 
 
 BAD_SCHEMAS: dict[str, Json] = {
-    "nested object": obj({"o": {"type": "object"}}),
+    "bare nested object": obj({"o": {"type": "object"}}),
     "nested properties": obj({"o": {"type": "string", "properties": {}}}),
     "object items": obj({"xs": {"type": "array", "items": {"type": "object"}}}),
     "items in items": obj({"xs": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}}),
@@ -202,3 +202,176 @@ def test_the_error_names_the_property_but_never_its_value(args: dict[str, Json])
         check_args(NAMED, args)
     assert prop in str(error.value)
     assert SECRET not in str(error.value)
+
+
+# --- closed objects -----------------------------------------------------------------
+
+
+SELECTOR = obj({"file": {"type": "string"}, "symbol": {"type": "string", "minLength": 1}}, ["file"])
+NESTED = obj(
+    {
+        "selector": SELECTOR,
+        "notes": {"type": "array", "items": {**obj({"text": {"type": "string"}}, ["text"]), "description": "a note"}},
+    },
+    ["selector"],
+)
+
+
+def nest(depth: int) -> dict[str, Json]:
+    """A tool schema whose closed objects nest ``depth`` deep, itself included."""
+    schema = obj({"leaf": {"type": "string"}})
+    for _ in range(depth - 1):
+        schema = obj({"o": schema})
+    return schema
+
+
+def test_check_schema_accepts_closed_nested_objects_and_arrays_of_them() -> None:
+    assert check_schema(NESTED) == NESTED
+
+
+def test_check_schema_accepts_closed_objects_up_to_max_schema_depth() -> None:
+    check_schema(nest(MAX_SCHEMA_DEPTH))
+    with pytest.raises(ValueError):
+        check_schema(nest(MAX_SCHEMA_DEPTH + 1))
+
+
+# --- tagged unions ------------------------------------------------------------------
+
+
+def branch(tag: str, **properties: Json) -> dict[str, Json]:
+    return obj({"kind": {"type": "string", "const": tag}, **properties}, ["kind", *properties])
+
+
+UNION: dict[str, Json] = {
+    "oneOf": [branch("file", path={"type": "string"}), branch("symbol", name={"type": "string"})],
+    "description": "what to point at",
+}
+TAGGED = obj({"target": UNION, "targets": {"type": "array", "items": UNION, "minItems": 1, "maxItems": 3}})
+
+
+def test_check_schema_accepts_a_one_of_tagged_by_a_required_string_const() -> None:
+    assert check_schema(TAGGED) == TAGGED
+
+
+def test_check_schema_accepts_length_and_count_bounds() -> None:
+    check_schema(obj({"s": {"type": "string", "minLength": 0, "maxLength": 4}, "xs": {"type": "array", "minItems": 2}}))
+
+
+BAD_SHAPES: dict[str, Json] = {
+    "open nested object": obj({"o": obj({"p": {"type": "object", "additionalProperties": True}})}),
+    "nested required undeclared": obj({"o": obj({"a": {"type": "string"}}, ["b"])}),
+    "nested no additionalProperties": obj({"o": {"type": "object", "properties": {}}}),
+    "nested object type list": obj({"o": {**obj({}), "type": ["object", "null"]}}),
+    "union without a common tag": obj({"u": {"oneOf": [branch("a"), obj({"x": {"type": "string"}}, ["x"])]}}),
+    "union tag not required": obj({"u": {"oneOf": [branch("a"), obj({"kind": {"type": "string", "const": "b"}})]}}),
+    "union duplicate tags": obj({"u": {"oneOf": [branch("a"), branch("a")]}}),
+    "union non-object branch": obj({"u": {"oneOf": [branch("a"), {"type": "string"}]}}),
+    "union with type": obj({"u": {**UNION, "type": "object"}}),
+    "empty union": obj({"u": {"oneOf": []}}),
+    "union tag not a string": obj({"u": {"oneOf": [obj({"kind": {"type": "integer", "const": 1}}, ["kind"])]}}),
+    "const on an integer": obj({"i": {"type": "integer", "const": 1}}),
+    "const not a string": obj({"s": {"type": "string", "const": 1}}),
+    "minItems on a string": obj({"s": {"type": "string", "minItems": 1}}),
+    "maxItems negative": obj({"xs": {"type": "array", "maxItems": -1}}),
+    "minLength on an array": obj({"xs": {"type": "array", "minLength": 1}}),
+    "minLength negative": obj({"s": {"type": "string", "minLength": -1}}),
+    "minLength a bool": obj({"s": {"type": "string", "minLength": True}}),
+    "defs": {**obj({}), "$defs": {}},
+    "any of": obj({"s": {"anyOf": [{"type": "string"}]}}),
+    "title": obj({"s": {"type": "string", "title": "S"}}),
+    "nested title": obj({"o": {**obj({}), "title": "O"}}),
+    "nested ref": obj({"o": obj({"r": {"$ref": "#/$defs/x"}})}),
+}
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("schema", BAD_SHAPES.values(), ids=BAD_SHAPES.keys())
+def test_check_schema_refuses_malformed_nesting_unions_and_bounds(schema: JsonObject) -> None:
+    with pytest.raises(ValueError):
+        check_schema(schema)
+
+
+# --- check_args: nesting ------------------------------------------------------------
+
+
+ANNOTATIONS = obj(
+    {"annotations": {"type": "array", "items": obj({"selector": SELECTOR}, ["selector"])}},
+    ["annotations"],
+)
+
+
+def test_check_args_accepts_valid_nested_values() -> None:
+    args: dict[str, Json] = {"annotations": [{"selector": {"file": "a.py", "symbol": "f"}}]}
+    assert check_args(ANNOTATIONS, args) == args
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    ("args", "path"),
+    [
+        ({"selector": {"file": "a", "extra": SECRET}}, "annotations[2].selector.extra"),
+        ({"selector": {"symbol": SECRET}}, "annotations[2].selector.file"),
+        ({"selector": {"file": "a", "symbol": ""}}, "annotations[2].selector.symbol"),
+        ({"selector": {"file": "a", "symbol": 7}}, "annotations[2].selector.symbol"),
+        ({"selector": SECRET}, "annotations[2].selector"),
+    ],
+    ids=["unknown", "missing", "minLength", "type", "not an object"],
+)
+def test_check_args_names_the_nested_path_but_never_the_value(args: dict[str, Json], path: str) -> None:
+    good: dict[str, Json] = {"selector": {"file": "a"}}
+    with pytest.raises(ValueError) as error:
+        check_args(ANNOTATIONS, {"annotations": [good, good, args]})
+    assert path in str(error.value)
+    assert SECRET not in str(error.value)
+
+
+# --- check_args: unions -------------------------------------------------------------
+
+
+def test_check_args_validates_a_union_by_its_tag() -> None:
+    check_args(TAGGED, {"target": {"kind": "file", "path": "a"}, "targets": [{"kind": "symbol", "name": "f"}]})
+    with pytest.raises(ValueError, match=r"target\.name"):
+        check_args(TAGGED, {"target": {"kind": "file", "name": "f"}})
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    "target", [{"path": SECRET}, {"kind": SECRET, "path": "a"}, {"kind": 1, "path": "a"}],
+    ids=["missing tag", "unknown tag", "tag not a string"],
+)
+def test_a_bad_union_tag_lists_the_allowed_tags(target: dict[str, Json]) -> None:
+    with pytest.raises(ValueError) as error:
+        check_args(TAGGED, {"targets": [target]})
+    message = str(error.value)
+    assert "targets[0]" in message and "kind" in message
+    assert "'file'" in message and "'symbol'" in message
+    assert SECRET not in message
+
+
+def test_a_union_value_is_an_object() -> None:
+    with pytest.raises(ValueError):
+        check_args(TAGGED, {"target": "file"})
+
+
+# --- check_args: const and bounds ---------------------------------------------------
+
+
+def test_const_is_enforced() -> None:
+    schema = obj({"s": {"type": "string", "const": "x"}})
+    check_args(schema, {"s": "x"})
+    with pytest.raises(ValueError):
+        check_args(schema, {"s": "y"})
+
+
+@pytest.mark.parametrize("xs", [[], [{"kind": "file", "path": "a"}] * 4])
+def test_min_and_max_items_are_enforced(xs: list[Json]) -> None:
+    check_args(TAGGED, {"targets": [{"kind": "file", "path": "a"}] * 3})
+    with pytest.raises(ValueError):
+        check_args(TAGGED, {"targets": xs})
+
+
+def test_min_length_is_enforced() -> None:
+    schema = obj({"s": {"type": "string", "minLength": 2}})
+    check_args(schema, {"s": "ab"})
+    with pytest.raises(ValueError):
+        check_args(schema, {"s": "a"})

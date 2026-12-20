@@ -44,6 +44,7 @@ from kelpye.interfaces.runtime.command import (
     Middleware,
     NoClient,
     Unavailable,
+    UnavailableRule,
     mark_of,
 )
 from kelpye.interfaces.runtime.events import CommandCompleted, CommandFailed, CommandInvoked, EventId
@@ -107,7 +108,7 @@ class CommandRegistry:
         sig, params = _params(fn)
         consequence = mark.consequence if mark.consequence is not None else consequence_line(mark.doc)
         spec = CommandSpec(mark.name, mark.doc, fn, Provenance(owner.name, GLOBAL), params, mark.label,
-                           consequence=consequence, applies_to=mark.applies_to, jump=mark.jump)
+                           consequence=consequence, applies_to=mark.applies_to, jump=mark.jump, during=mark.during)
         entry = _Entry(spec, owner, sig)
         stack = self._stacks.setdefault(mark.name, [])
         stack.append(entry)
@@ -152,11 +153,13 @@ class CommandRegistry:
             type = _buffer_type_of(at)
             names = {t.name for t in type.lineage} if type is not None else set()
             if not any(t.name in names for t in spec.applies_to):
-                return Unavailable(name, "applies-to", spec.provenance)
+                return Unavailable(name, UnavailableRule.APPLIES_TO, spec.provenance)
+        if spec.during and not any(self.core.activities.is_running(a) for a in spec.during):
+            return Unavailable(name, UnavailableRule.INACTIVE, spec.provenance)
         disabled = self.core.settings.resolve(core_settings.COMMANDS_DISABLED, at)
         if name in disabled.value:
             provenance = disabled.keys[name] if disabled.keys is not None else disabled.provenance
-            return Unavailable(name, "disabled", provenance)
+            return Unavailable(name, UnavailableRule.DISABLED, provenance)
         return None
 
     def available(self, name: str, at: At = None) -> bool:

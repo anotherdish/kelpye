@@ -21,6 +21,7 @@ from typing import Any
 
 from kelpye._native import RopeStorage
 from kelpye.implementations.core import builtins
+from kelpye.implementations.core.activities import ActivitiesImpl
 from kelpye.implementations.core.agent_permissions import AgentPermissionsImpl
 from kelpye.implementations.core.agents import AgentManager, AgentSession
 from kelpye.implementations.core.browser_asks import BrowserAsks
@@ -113,6 +114,7 @@ class Core:
         self.commands = CommandRegistry(self)
         self.keys = KeyRegistry(self)
         self.buffer_types = BufferTypesImpl(self)
+        self.activities = ActivitiesImpl(self)
         self.buffers = Buffers(self)
         self.workspaces = WorkspacesImpl(self)
         self.hosts = HostManager(self)

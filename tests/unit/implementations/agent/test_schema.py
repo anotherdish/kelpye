@@ -29,7 +29,8 @@ def test_a_huge_integer_is_compared_without_overflowing(prop: str) -> None:
 
 def test_an_array_without_items_holds_scalars_only() -> None:
     check_args(SCHEMA, {"xs": ["a", 1, 2.5, True]})
-    for item in ({"a": 1}, [1], None):
+    items: tuple[Json, ...] = ({"a": 1}, [1], None)
+    for item in items:
         with pytest.raises(ValueError):
             check_args(SCHEMA, {"xs": [item]})
 
@@ -88,7 +89,8 @@ OBJECT: dict[str, Json] = {
 def test_an_object_property_with_additional_properties_holds_named_json_values() -> None:
     assert check_schema(OBJECT) == OBJECT
     check_args(OBJECT, {"o": {"a": 1, "b": "x", "c": [True]}})
-    for value in ("x", [1], None):
+    values: tuple[Json, ...] = ("x", [1], None)
+    for value in values:
         with pytest.raises(ValueError):
             check_args(OBJECT, {"o": value})
 
@@ -99,7 +101,7 @@ def test_an_object_property_with_additional_properties_holds_named_json_values()
     {"type": "string", "additionalProperties": True},
     {"type": "array", "items": {"type": "object", "additionalProperties": True}},
     {"type": "object", "additionalProperties": True, "enum": [{}]},
-], ids=["bare", "closed", "on a string", "in items", "enum"])
-def test_an_object_property_is_only_the_open_top_level_form(prop: dict[str, Json]) -> None:
+], ids=["bare", "closed without properties", "on a string", "in items", "enum"])
+def test_an_object_property_is_open_at_the_top_or_closed(prop: dict[str, Json]) -> None:
     with pytest.raises(ValueError):
         check_schema({"type": "object", "properties": {"p": prop}, "additionalProperties": False})

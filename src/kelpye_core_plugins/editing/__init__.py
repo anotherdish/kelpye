@@ -47,15 +47,17 @@ class EditingPlugin(Plugin):
         KeyBind("h C", "describe-command"),
         KeyBind("h S", "describe-setting"),
         KeyBind("h F", "describe-face"),
+        KeyBind("h a", "describe-activities"),
     )
     # Text, Selections, Views, Buffers by name, prompts and help. Left to prompt: find-file,
     # revert-buffer (read files), save-buffer, save-all, write-file (write them), kill-buffer
-    # (can drop unsaved changes).
+    # (can drop unsaved changes), end-activity (ends what another Plugin began).
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({
         "prompt-*": "allow",                     # answering prompts the agent may answer
         **dict.fromkeys((
             "apply-edits", "change-case", "close-other-views", "close-view", "collapse-selections", "delete",
-            "delete-range", "describe-command", "describe-key", "describe-setting", "describe-face",
+            "delete-range", "describe-activities", "describe-command", "describe-key", "describe-setting",
+            "describe-face",
             "digit-argument",
             "execute-command",                   # M-x: the Command picked is checked itself
             "focus-view", "goto-line", "ignore", "insert-newline", "insert-tab", "insert-text", "join-lines",

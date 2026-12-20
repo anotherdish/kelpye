@@ -5,7 +5,8 @@ more, and pick from them with a preview (Telescope-style).
 preview pane, with the query in the Echo Area. Pickers are Extensions
 (``kelpye_core_plugins.findandpick.interfaces.Picker``), so any Plugin can add one
 by registering it. ``TAB`` marks, ``C-q`` exports the results to a Buffer
-(then ``]q`` / ``[q`` step through them), ``C-SPC`` freezes the results and
+(a run of the ``RESULTS`` Activity: ``]q`` / ``[q`` step through them from
+any View until it closes), ``C-SPC`` freezes the results and
 filters them again, ``C-v`` / ``C-s`` open in a split, ``C-u`` / ``C-d``
 scroll the preview, and ``findandpick picker=resume`` reopens the last
 picker as it was. An agent running it unattended gets the ranked entries.
@@ -23,6 +24,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import ClassVar
 
+from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
@@ -42,6 +44,7 @@ from kelpye_core_plugins.findandpick.implementations.pickers import (
     RegistersPicker,
     SettingsPicker,
 )
+from kelpye_core_plugins.findandpick.interfaces import RESULTS
 
 
 class FindAndPickPlugin(Plugin):
@@ -63,12 +66,14 @@ class FindAndPickPlugin(Plugin):
         KeyBind("*", "findandpick-grep-word"),
         KeyBind("'", "findandpick-resume"),
     )
-    keybinds: ClassVar[tuple[KeyEntry, ...]] = (
-        KeyPrefix("]", "next"),
-        KeyPrefix("[", "previous"),
-        KeyBind("] q", "findandpick-next-result"),
-        KeyBind("[ q", "findandpick-previous-result"),
-    )
+    activity_keybinds: ClassVar[Mapping[Activity, tuple[KeyEntry, ...]]] = MappingProxyType({
+        RESULTS: (
+            KeyPrefix("]", "next"),
+            KeyPrefix("[", "previous"),
+            KeyBind("] q", "findandpick-next-result"),
+            KeyBind("[ q", "findandpick-previous-result"),
+        ),
+    })
     # files, live-grep and grep-word read files under the project root, and registers can show
     # your clipboard, so they are left to prompt; findandpick picker=<name> runs the picker's own
     # command, so the same policy applies.
@@ -92,6 +97,7 @@ class FindAndPickPlugin(Plugin):
         for picker in PICKERS:
             api.register_extension(picker)
         api.register_extension(ExportKeys)
+        api.register_activity(RESULTS)
         fap = FindAndPick(api)
         fap.register(PICKERS)
         api.provide(Pickers, PickersService(fap))

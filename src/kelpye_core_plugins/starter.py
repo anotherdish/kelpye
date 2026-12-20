@@ -3,7 +3,7 @@ again on M-x reload-config.
 
 It enables the bundled Plugins, binds the keys each one offers (under the
 SPC leader, in evil's normal and visual states; keys for typing in its
-insert state) and allows agents what each one offers. Everything is here: change a line, or delete one to leave that
+insert state; keys for while one of its Activities runs) and allows agents what each one offers. Everything is here: change a line, or delete one to leave that
 part out. Each Plugin's Settings have their defaults until set here, e.g.
 api.enable(EvilPlugin, escape_keys="jj"); SPC h s lists them, and
 describe-setting, describe-key and describe-plugins say where a value or
@@ -90,6 +90,12 @@ def activate(api: UserApi) -> None:
     for state in (NORMAL, VISUAL):
         api.state_keymap(state).bind(*binds)
     api.state_keymap(INSERT).bind(*(b for p in PLUGINS for b in p.insert_keybinds))
+    # Keys for while an Activity runs, such as ] q while exported picker results are live,
+    # bound at the Activity's Scope so they work from any View and go when it ends.
+    for plugin in PLUGINS:
+        for activity, activity_binds in plugin.activity_keybinds.items():
+            for state in (NORMAL, VISUAL):
+                api.at(activity).state_keymap(state).bind(*activity_binds)
 
     # What Agent Sessions may do (findandpick picker=agent-permissions lists it). Each Plugin
     # offers rules for its own Commands and Agent Tools; anything no rule names asks you.

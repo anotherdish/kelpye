@@ -78,6 +78,7 @@ from kelpye.interfaces.core_defaults import (
     SHOW_NOTIFICATIONS,
 )
 from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, ScopeRef
+from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied, Policy
 from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, format_keys
 from kelpye.interfaces.ui.chrome import SET_VIEW_CHROME
@@ -215,7 +216,8 @@ def register(core: Core) -> None:
         offers = [_offers("core", CORE_LEADER_KEYBINDS, CORE_KEYBINDS, CORE_AGENT_PERMISSIONS)]
         for name in manager.enabled():
             cls = manager.plugin_class(name)
-            offers.append(_offers(name, cls.leader_keybinds, cls.keybinds, cls.agent_permissions, cls.insert_keybinds))
+            offers.append(_offers(name, cls.leader_keybinds, cls.keybinds, cls.agent_permissions, cls.insert_keybinds,
+                                  cls.activity_keybinds))
         body = (f"Plugins (running {init})\n\n" + "\n".join(rows) + "\n\n"
                 "What each offers for init.py to bind or allow, and what is bound or set now:\n"
                 + "".join(o for o in offers if o))
@@ -227,11 +229,17 @@ def register(core: Core) -> None:
         return body
 
     def _offers(name: str, leader: Sequence[KeyEntry], absolute: Sequence[KeyEntry],
-                permissions: Mapping[str, Policy], insert: Sequence[KeyEntry] = ()) -> str:
+                permissions: Mapping[str, Policy], insert: Sequence[KeyEntry] = (),
+                activities: Mapping[Activity, Sequence[KeyEntry]] | None = None) -> str:
         """``name``'s offered keys and Agent Permission rules, each with what holds now."""
         lines: list[str] = []
-        bound = [(info, kb, file) for info in core.keys.keymaps(GLOBAL) for kb, file in info.bindings]
-        for entries, relative, kind in ((leader, True, "leader "), (absolute, False, ""), (insert, False, "insert ")):
+        at_global = [(info, kb, file) for info in core.keys.keymaps(GLOBAL) for kb, file in info.bindings]
+        offered = [(leader, True, "leader ", at_global), (absolute, False, "", at_global),
+                   (insert, False, "insert ", at_global)]
+        for activity, entries in (activities or {}).items():
+            at_activity = [(info, kb, file) for info in core.keys.keymaps(activity.scope) for kb, file in info.bindings]
+            offered.append((entries, False, f"{activity.name} ", at_activity))
+        for entries, relative, kind, bound in offered:
             for e in entries:
                 if not isinstance(e, KeyBind):
                     continue

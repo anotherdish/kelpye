@@ -24,7 +24,7 @@ from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.client import start_core
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, KeyPrefix, key_prefix, parse_keys
 from kelpye_core_plugins import EditingPlugin, starter
-from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
+from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL, VISUAL
 from kelpye_core_plugins.lsp.interfaces import CATALOGUE, LANGUAGE_SERVERS
 from kelpye_core_plugins.lsp.interfaces.client import Clients, NotStarted
 from tests.unit.interfaces.harness import async_test, core
@@ -71,6 +71,23 @@ async def test_the_starter_binds_every_offered_key_to_a_registered_command() -> 
             if isinstance(e, KeyBind):
                 bound = api.keys.resolve(e.keys, None, INSERT)
                 assert isinstance(bound, Bound) and bound.command == e.command, e
+
+
+@async_test
+async def test_the_starter_binds_offered_activity_keys_at_each_activity_only() -> None:
+    async with core(starter.activate, attach=False) as (api, _):
+        offered = [(a, e) for p in starter.PLUGINS for a, entries in p.activity_keybinds.items() for e in entries]
+        assert offered
+        for activity, e in offered:
+            if not isinstance(e, KeyBind):
+                continue
+            for state in (NORMAL, VISUAL):
+                bound = api.keys.resolve(e.keys, activity, state)
+                assert isinstance(bound, Bound) and bound.command == e.command, e
+                assert bound.scope == activity.scope and bound.file == "starter.py"
+            assert api.commands.get(e.command) is not None, e.command
+            off = api.keys.resolve(e.keys, None, NORMAL)
+            assert not (isinstance(off, Bound) and off.command == e.command), e
 
 
 @async_test

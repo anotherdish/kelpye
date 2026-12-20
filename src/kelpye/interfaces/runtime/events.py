@@ -68,7 +68,8 @@ from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.view import ViewId
 from kelpye.interfaces.hosts.workspace import Workspace
 
-if TYPE_CHECKING:  # provider.py imports trace.py, which imports this module
+if TYPE_CHECKING:  # provider.py imports trace.py, and activity.py extension.py, which import this module
+    from kelpye.interfaces.runtime.activity import Activity, EndReason
     from kelpye.interfaces.runtime.provider import ProviderRef
 
 EventId = NewType("EventId", int)
@@ -491,3 +492,28 @@ class ProvidersChanged(Event):
 
     provider: ProviderRef
     added: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class ActivityEvent(Event):
+    """A run of an Activity (``runtime/activity.py``). ``scope`` is
+    ``(activity.scope, GLOBAL)``; ``run`` is the run's ``RunInfo.id``.
+    """
+
+    activity: Activity
+    run: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class ActivityStarted(ActivityEvent):
+    """A run began (``PluginApi.begin``). Its record's ``source`` is the
+    actor that began it, its ``cause`` the Command run or Event being
+    handled then.
+    """
+
+
+@dataclass(frozen=True, kw_only=True)
+class ActivityEnded(ActivityEvent):
+    """A run ended, and ``reason`` says why."""
+
+    reason: EndReason

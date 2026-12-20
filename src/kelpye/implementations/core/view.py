@@ -129,7 +129,8 @@ class ViewImpl:
 
     @property
     def scope(self) -> ScopePath:
-        return (self.ref, *self._buffer.scope)
+        *buffer, last = self._buffer.scope  # last: GLOBAL
+        return (self.ref, *buffer, *self.core.activities.scopes(), last)
 
     @property
     def prompt(self) -> bool:

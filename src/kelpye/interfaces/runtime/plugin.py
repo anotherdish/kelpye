@@ -18,6 +18,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
+from kelpye.interfaces.runtime.activity import Activities, Activity, ActivityRun
 from kelpye.interfaces.text.buffer import Buffer, Buffers
 from kelpye.interfaces.text.buffer_type import BufferType, BufferTypes
 from kelpye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
@@ -114,6 +115,29 @@ class PluginApi(Registrar, Protocol):
 
     @property
     def buffer_types(self) -> BufferTypes: ...
+
+    def register_activity(self, activity: Activity) -> None:
+        """Register ``activity``, owned by this Plugin (``runtime/activity.py``).
+        The same Plugin registering the name again (a Reload) replaces the
+        value: its label and doc. Raises TypeError for anything but an
+        Activity, ValueError if another Plugin registered the name.
+        """
+        ...
+
+    def begin(self, activity: Activity) -> ActivityRun:
+        """Begin a run of ``activity``: its Scope joins every View's path
+        until the run closes. Publishes ``ActivityStarted``, and
+        ``ActivityEnded`` when it ends. A run is timed as the spans
+        ``activity.begin`` and ``activity.end``, with the ``activity``'s name
+        as a Span Label.
+
+        Raises ValueError if ``activity`` isn't registered, and
+        PermissionError if another Plugin registered it.
+        """
+        ...
+
+    @property
+    def activities(self) -> Activities: ...
 
     def add_middleware(self, middleware: Middleware) -> None: ...
 
@@ -291,7 +315,8 @@ class UserApi(PluginApi, Protocol):
 
     Nothing is bound or permitted for a Plugin's commands until ``init.py``
     says so: Plugins offer ``leader_keybinds``, ``keybinds``,
-    ``insert_keybinds`` and ``agent_permissions`` for it to bind and merge.
+    ``insert_keybinds``, ``activity_keybinds`` and ``agent_permissions`` for
+    it to bind and merge.
     """
 
     def enable(self, plugin: type[Plugin], **config: Any) -> None:
@@ -391,6 +416,9 @@ class Plugin(ABC):
     - ``keybinds``: absolute keys, e.g. ``"] b"`` or ``"M-1"``.
     - ``insert_keybinds``: absolute keys for while text is typed (a modal
       editor's insert state), e.g. ``"C-n"``.
+    - ``activity_keybinds``: absolute keys for while an Activity it
+      registers runs, e.g. ``{RESULTS: (KeyBind("] q", ...),)}``; bound at
+      that Activity's Scope (``api.at(activity)``).
     - ``agent_permissions``: Agent Permission rules for its own commands and
       Agent Tools, merged with ``api.values.update(AGENT_PERMISSIONS, ...)``.
       Every key must be a Permission this Plugin registers, or a prefix
@@ -403,6 +431,7 @@ class Plugin(ABC):
     leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = ()
     keybinds: ClassVar[tuple[KeyEntry, ...]] = ()
     insert_keybinds: ClassVar[tuple[KeyEntry, ...]] = ()
+    activity_keybinds: ClassVar[Mapping[Activity, tuple[KeyEntry, ...]]] = MappingProxyType({})
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({})
 
     @abstractmethod

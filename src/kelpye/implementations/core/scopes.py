@@ -1,10 +1,11 @@
 """Open Scope targets, Scope paths and the one cleanup primitive.
 
 ``own(owner, scope, release)`` ties ``release`` to the owner and, for a Scope
-with a target (VIEW, BUFFER), to that target. DIRECTORY, BUFFER_TYPE and
-GLOBAL Scopes are always open: what is registered at a Buffer Type that
-isn't registered yet waits there, and no path holds it until it is; what is
-registered at a directory applies to whatever comes to be under it.
+with a target (VIEW, BUFFER), to that target. DIRECTORY, BUFFER_TYPE,
+ACTIVITY and GLOBAL Scopes are always open: what is registered at a Buffer
+Type that isn't registered yet, or an Activity with no live run, waits there,
+and no path holds it until it is; what is registered at a directory applies
+to whatever comes to be under it.
 Whichever goes away first runs ``release`` once and unlinks it from the
 other. Every registration in the core goes through it.
 """
@@ -19,11 +20,12 @@ from itertools import count
 from kelpye.implementations.core.owners import Owner
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, At, ScopeKind, ScopePath, ScopeRef, directory
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.text.buffer_type import BufferType
 
 log = logging.getLogger("kelpye.core")
 
-_ALWAYS_OPEN = frozenset({ScopeKind.DIRECTORY, ScopeKind.BUFFER_TYPE, ScopeKind.GLOBAL})
+_ALWAYS_OPEN = frozenset({ScopeKind.DIRECTORY, ScopeKind.BUFFER_TYPE, ScopeKind.ACTIVITY, ScopeKind.GLOBAL})
 
 
 @lru_cache(maxsize=4096)
@@ -41,9 +43,11 @@ def path_of_at(at: At) -> ScopePath:
         return (*directories(at), GLOBAL)
     if isinstance(at, BufferType):
         return (*(t.scope for t in at.lineage), GLOBAL)
+    if isinstance(at, Activity):
+        return (at.scope, GLOBAL)
     scope = getattr(at, "scope", None)
     if not isinstance(scope, tuple):
-        raise TypeError(f"at takes a View, Buffer, Location, BufferType or None, not {type(at).__name__}")
+        raise TypeError(f"at takes a View, Buffer, Location, BufferType, Activity or None, not {type(at).__name__}")
     return scope
 
 
@@ -86,6 +90,8 @@ class ScopeTargets:
             return (*self._type_lineage(ref.key), GLOBAL)
         if ref.kind is ScopeKind.DIRECTORY:
             return (*directories(location_of(ref)), GLOBAL)
+        if ref.kind is ScopeKind.ACTIVITY:
+            return (ref, GLOBAL)
         path = self._paths.get(ref)
         # A closed target keeps a minimal path, so late lookups can't fail.
         return path() if path is not None else (ref, GLOBAL)

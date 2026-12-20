@@ -139,12 +139,16 @@ _Avoid_: open request, server-edit, emacsclient
 ### Scopes and behaviour
 
 **Scope**:
-A level at which configuration and behaviour can be attached: view, buffer, directory, Buffer Type or global. Lookups go from the most specific Scope to the least: the View, its Buffer, the Buffer's directory and each ancestor directory (innermost first, up to the Host's root), the Buffer Type and then its parents, then global. A declared default belongs to no Scope.
+A level at which configuration and behaviour can be attached: view, buffer, directory, Buffer Type, Activity or global. Lookups go from the most specific Scope to the least: the View, its Buffer, the Buffer's directory and each ancestor directory (innermost first, up to the Host's root), the Buffer Type and then its parents, each running Activity (a View's path only, newest first), then global. A declared default belongs to no Scope.
 _Avoid_: context, level, locality
 
 **Buffer Type**:
 What a Buffer is, such as `python`, `repl` or `prompt`, as a Scope between directory and global. Every Buffer has exactly one; it may have one parent, whose Scope follows it. A Plugin declares one as a value and binds keys, sets Settings and writes Activation Rules for it. File types descend from `text`; types whose content and keys a Plugin owns descend from `special` or `prompt`. The `lang` Plugin registers the language types, such as `python`, `go` and `tsx` (a child of `typescript`), each chosen by file name; a type's name is, by default, the language id its language servers are sent.
 _Avoid_: major mode, filetype, buffer kind, mode
+
+**Activity**:
+Something long-lived the user is doing that isn't tied to one View (a guided walkthrough, stepping through results). A Plugin declares it as a value; while a run of it is live its Scope is on every View's path, so Keymaps, Services, Providers and View decorators at that Scope apply wherever focus is. Only its Plugin begins a run, and what a run provides or creates goes when it ends. Settings aren't set at it.
+_Avoid_: mode, sink, minor mode, context, session
 
 **Setting**:
 A named, typed value declared by the core or a plugin. Its declaration says where it is read (global, directory, buffer or view), which bounds the Scopes it may be set at. Its effective value is the first in its stack (see Layer), or, for a merged Setting such as `commands.disabled`, the whole stack folded key by key, where a value higher up can add a key or hide one below it.
@@ -174,7 +178,7 @@ A Plugin's child owner (`api.preset`) for values the user chose from that Plugin
 _Avoid_: profile, variant
 
 **Starter Configuration**:
-`kelpye_core_plugins/starter.py`, an `init.py` shipped with kelpye: it enables the bundled Plugins, binds the keys they offer (`Plugin.leader_keybinds` under `SPC`, `Plugin.keybinds`) in evil's normal and visual states, and merges the Agent Permission rules they offer (`Plugin.agent_permissions`). Language servers stay off: it has one commented line per catalogued server to uncomment. A first run copies it as the user's `init.py`, which the user then owns; it also runs with `--no-init`, and in place of an `init.py` that fails with no earlier load to fall back to. Plugins never bind or permit their offers themselves, so `init.py` says everything that is bound and allowed.
+`kelpye_core_plugins/starter.py`, an `init.py` shipped with kelpye: it enables the bundled Plugins, binds the keys they offer (`Plugin.leader_keybinds` under `SPC`, `Plugin.keybinds`, and `Plugin.activity_keybinds` at each Activity's Scope) in evil's normal and visual states, and merges the Agent Permission rules they offer (`Plugin.agent_permissions`). Language servers stay off: it has one commented line per catalogued server to uncomment. A first run copies it as the user's `init.py`, which the user then owns; it also runs with `--no-init`, and in place of an `init.py` that fails with no earlier load to fall back to. Plugins never bind or permit their offers themselves, so `init.py` says everything that is bound and allowed.
 _Avoid_: system init, default plugins, built-in config
 
 **Reload**:
@@ -242,7 +246,7 @@ A condition that attaches an Extension to a Scope, for example "every buffer who
 _Avoid_: auto-mode-alist, hook
 
 **Command**:
-A named action that a user, key or caller can run. Its typed parameters say what input it needs. It is unavailable where it applies only to other Buffer Types or the `commands.disabled` Setting names it: M-x, which-key and agents don't offer it at the View a run would target, and running it there fails, saying why.
+A named action that a user, key or caller can run. Its typed parameters say what input it needs. It is unavailable where it applies only to other Buffer Types, while none of the Activities it is for runs, or where the `commands.disabled` Setting names it: M-x, which-key and agents don't offer it at the View a run would target, and running it there fails, saying why.
 _Avoid_: action, function, interactive
 
 **Command Middleware**:
@@ -282,7 +286,7 @@ Freezing a picker's current results and filtering them again with a new fuzzy qu
 _Avoid_: narrow, filter mode
 
 **Export Buffer**:
-A read-only Buffer holding a picker's marked Entries, or all its results, one `path:line:col: text` line each, that the user can step through from any View.
+A read-only Buffer holding a picker's marked Entries, or all its results, one `path:line:col: text` line each, that the user can step through from any View while it is open: each is a run of the `results` Activity.
 _Avoid_: quickfix list, results buffer, location list
 
 ### Syntax

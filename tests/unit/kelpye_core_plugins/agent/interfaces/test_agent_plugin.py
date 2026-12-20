@@ -13,6 +13,7 @@ import pytest
 
 from kelpye.implementations.core.params import command_params
 from kelpye.interfaces.config.scope import GLOBAL, Provenance
+from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.runtime.agent import AgentToolCalled
 from kelpye.interfaces.runtime.command import Ask, CommandContext, CommandSpec, PendingArg, command
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -300,6 +301,27 @@ async def test_list_commands_hides_commands_unavailable_at_the_target_view() -> 
         md = client(api).layout.open(api.buffers.create("md", type=MARKDOWN), beside=v, focus=False)
         got = payload(await channel.call("agent-list-commands", {"query": "t-", "view": md.id}))
         assert "t-md" in listed(got)
+
+
+WALK = Activity("t-walk", "Walk")
+
+
+def with_walk_command(api: UserApi) -> None:
+    setup(api)
+    api.register_activity(WALK)
+    register(api, command("t-step", during=WALK)(lambda: None))
+
+
+@async_test
+async def test_list_commands_hides_commands_for_activities_not_running() -> None:
+    async with core(with_walk_command) as (api, d):
+        channel = await attached(api, d)
+        assert "t-step" not in listed(payload(await channel.call("agent-list-commands", {"query": "t-"})))
+        run = api.begin(WALK)
+        assert "t-step" in listed(payload(await channel.call("agent-list-commands", {"query": "t-"})))
+        run.close()
+        got = payload(await channel.call("agent-list-commands", {"query": "t-", "unavailable": True}))
+        assert {c["name"]: c for c in got["commands"]}["t-step"]["unavailable"]["rule"] == "inactive"
 
 
 @async_test

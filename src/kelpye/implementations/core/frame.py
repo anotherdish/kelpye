@@ -29,7 +29,8 @@ For each showing View, from ``top_line``/``top_row`` down (``geometry.walk``):
 - Header rows (see ``geometry``) and the mode line (``ui.mode_line``, or
   the Buffer's name, modified and read-only flags and its Buffer Type's label),
   which starts with the Owner Labels of whoever opened the View, made its
-  Buffer or made its Embed.
+  Buffer or made its Embed; the active View's then shows the newest labelled
+  Transient Keymap and each running Activity's label.
 - View chrome (ui/chrome.py): ``ViewFrame.text`` is ``ViewBox.origin``
   and ``Line.row`` counts from its top. A View gets an ``Outline`` from
   ``ui.view.border``/``ui.view.radius`` in ``view-border-active`` or
@@ -696,6 +697,7 @@ class _Build:
         clip.put(label_text(view), self.table.label_style())
         if view is self.active:
             self._transient_indicator(clip, path, face)
+            self._activity_indicator(clip, path, face)
         runs = self._call(core_settings.MODE_LINE, view, "frame.mode-line") or _default_mode_line(view)
         self._styled(clip, runs, path, face)
         return clip.result()
@@ -712,6 +714,19 @@ class _Build:
                 clip.put(sanitize(f" {t.owner_label} "), self.table.label_style())
             clip.put(sanitize(f" [{t.label}] "), self.table.style((), path, face))
             return
+
+    def _activity_indicator(self, clip: _Clip, path: ScopePath, face: Face) -> None:
+        """Each running Activity's label, newest first, after the Owner Label
+        of whoever began its newest run, so a long-lived layer of keys is
+        never invisible."""
+        shown: set[str] = set()
+        for run in self.core.activities.running():
+            if run.activity.name in shown:
+                continue
+            shown.add(run.activity.name)
+            if run.actor_label is not None:
+                clip.put(sanitize(f" {run.actor_label} "), self.table.label_style())
+            clip.put(sanitize(f" [{run.activity.label}] "), self.table.style((), path, face))
 
     def _styled(self, clip: _Clip, runs: Sequence[StyledRun], path: ScopePath, base_face: Face) -> None:
         for run in runs:

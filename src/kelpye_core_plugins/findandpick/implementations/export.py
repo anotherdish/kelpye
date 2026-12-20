@@ -1,6 +1,7 @@
 """Exported results: a read-only Buffer of ``path:line:col: text`` lines
 (``C-q`` in a picker), and moving through them with ``findandpick-results``
-(``RET``/``gf`` in that Buffer, ``]q``/``[q`` anywhere).
+(``RET``/``gf`` in that Buffer, ``]q``/``[q`` from any View while an export
+is live, as keys of the ``RESULTS`` Activity).
 """
 
 from __future__ import annotations
@@ -13,8 +14,19 @@ from typing import Any, ClassVar
 from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.ui.keymap import ANY_STATE
 from kelpye_core_plugins.evil.interfaces import NORMAL
-from kelpye_core_plugins.findandpick.interfaces import Entry, KeyTable, bind_keys, go_to, keys_field
+from kelpye_core_plugins.findandpick.interfaces import (
+    RESULTS,
+    Entry,
+    KeyTable,
+    ResultMove,
+    Results,
+    bind_keys,
+    go_to,
+    keys_field,
+)
+from kelpye.interfaces.runtime.activity import ActivityRun
 from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.events import BufferClosed, EventRecord
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
@@ -54,63 +66,69 @@ class ExportKeys(Extension):
         bind_keys(at, self.config.keys, command=RESULTS_COMMAND)
 
 
-@dataclass(eq=False)
-class Export:
-    buffer: Buffer
-    entries: Sequence[Entry[Any]]
-    index: int = -1
+class ExportedResults(Results):
+    """One Export Buffer's entries and where stepping is."""
+
+    def __init__(self, buffer: Buffer, entries: Sequence[Entry[Any]]) -> None:
+        self._buffer = buffer
+        self.entries = tuple(entries)
+        self.index = -1
+
+    @property
+    def buffer(self) -> Buffer:
+        return self._buffer
+
+    def go(self, ctx: CommandContext, move: ResultMove) -> Entry[Any]:
+        if move is ResultMove.GOTO:
+            if ctx.view.buffer is not self._buffer:
+                raise ValueError("goto works in a findandpick results Buffer")
+            index = ctx.view.selections.main.head.line
+        elif move is ResultMove.PREVIOUS and self.index < 0:
+            index = len(self.entries) - 1
+        else:
+            index = self.index + (1 if move is ResultMove.NEXT else -1)
+        if not 0 <= index < len(self.entries):
+            raise ValueError("no more results")
+        self.index = index
+        for view in ctx.layout.views():
+            if view.buffer is self._buffer:
+                go_to(view, index, 0)
+        return self.entries[index]
 
 
 class Exports:
-    """Exported results Buffers, newest last."""
+    """Live Export Buffers: each is a run of ``RESULTS`` that owns its
+    Buffer and provides its ``Results``, so closing either ends both."""
 
     def __init__(self, api: PluginApi) -> None:
         self.api = api
-        self._exports: dict[BufferId, Export] = {}
+        self._runs: dict[BufferId, ActivityRun] = {}
+        api.subscribe(BufferClosed, self._closed)
 
-    def _live(self) -> list[Export]:
-        for key, e in list(self._exports.items()):
-            if self.api.buffers.get(key) is not e.buffer:
-                del self._exports[key]
-        return list(self._exports.values())
+    def _closed(self, record: EventRecord[BufferClosed]) -> None:
+        run = self._runs.pop(record.event.buffer, None)
+        if run is not None:
+            run.close()
+
+    def shows_results(self, view: View) -> bool:
+        return view.buffer.id in self._runs
 
     def create(self, ctx: CommandContext, picker: str, query: str, entries: Sequence[Entry[Any]],
                root: PurePosixPath) -> Buffer:
         """A read-only Buffer of ``entries``, shown below ``ctx.view``."""
         name = f"*findandpick: {picker} {query[:MAX_NAME_QUERY]}".rstrip() + "*"
         body = "\n".join(export_line(e, root) for e in entries)
-        buffer = self.api.buffers.create(name, text=body, read_only=True)
-        self._live()
-        self._exports[buffer.id] = Export(buffer, tuple(entries))
+        run = self.api.begin(RESULTS)
+        with run.acting():
+            buffer = self.api.buffers.create(name, text=body, read_only=True)
+        results = ExportedResults(buffer, entries)
+        run.provide(Results, results)
+        run.at(buffer).provide(Results, results)
+        self._runs[buffer.id] = run
         self.api.attach(ExportKeys, buffer)
         target = ctx.view if not ctx.view.prompt else ctx.layout.recent_tree_view()
         ctx.layout.open(buffer, beside=target, side=Direction.DOWN)
         return buffer
-
-    def go(self, ctx: CommandContext, action: str) -> Entry[Any]:
-        """Jump to the entry at the cursor (``goto``) or the next or previous
-        one of the export in ``ctx.view``, else of the newest export."""
-        live = self._live()
-        export = self._exports.get(ctx.view.buffer.id) or (live[-1] if live else None)
-        if export is None:
-            raise ValueError("no exported findandpick results")
-        if action == "goto":
-            if ctx.view.buffer is not export.buffer:
-                raise ValueError("goto works in a findandpick results Buffer")
-            index = ctx.view.selections.main.head.line
-        elif action in ("next", "previous"):
-            index = export.index + (1 if action == "next" else -1)
-            if export.index < 0 and action == "previous":
-                index = len(export.entries) - 1
-        else:
-            raise ValueError(f"unknown action {action!r}: goto, next or previous")
-        if not 0 <= index < len(export.entries):
-            raise ValueError("no more results")
-        export.index = index
-        for view in ctx.layout.views():
-            if view.buffer is export.buffer:
-                go_to(view, index, 0)
-        return export.entries[index]
 
     async def jump(self, ctx: CommandContext, entry: Entry[Any]) -> View:
         """Open ``entry`` in a View that isn't showing results: the current one,
@@ -119,9 +137,9 @@ class Exports:
         if entry.location is None:
             raise ValueError(f"{entry.label!r} has no location")
         view = ctx.view
-        if view.buffer.id in self._exports or view.prompt:
+        if self.shows_results(view) or view.prompt:
             others = [v for v in (ctx.layout.recent_tree_view(), *ctx.layout.views())
-                      if v.buffer.id not in self._exports and self.api.settings.get(FOCUSABLE, v)]
+                      if not self.shows_results(v) and self.api.settings.get(FOCUSABLE, v)]
             buffer = await self.api.buffers.open(entry.location, create=False)
             if others:
                 view = others[0]

@@ -34,11 +34,14 @@ from kelpye_core_plugins.findandpick.interfaces import (
     Pickers,
     NAVIGATION,
     OPEN_ACTIONS,
+    RESULTS,
     SOURCE,
     Entry,
     FindContext,
     Picker,
     Preview,
+    ResultMove,
+    Results,
     bind_keys,
     entry_row,
     short_name,
@@ -570,15 +573,15 @@ class FindAndPick:
             """Reopen this Client's last picker as it was."""
             await self.run(ctx, "resume", "", "", DEFAULT_LIMIT)
 
-        @command("findandpick-next-result", label="next result")
+        @command("findandpick-next-result", label="next result", during=RESULTS)
         async def findandpick_next_result(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
             """Jump to the next exported result."""
-            await findandpick_results(ctx, "next", count)
+            await findandpick_results(ctx, ResultMove.NEXT, count)
 
-        @command("findandpick-previous-result", label="previous result")
+        @command("findandpick-previous-result", label="previous result", during=RESULTS)
         async def findandpick_previous_result(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
             """Jump to the previous exported result."""
-            await findandpick_results(ctx, "previous", count)
+            await findandpick_results(ctx, ResultMove.PREVIOUS, count)
         @command("findandpick-action", label="picker action")
         def findandpick_action(ctx: CommandContext, action: str) -> None:
             """Do ``action`` in the open picker: next, previous, mark, preview-up and
@@ -595,17 +598,20 @@ class FindAndPick:
                 session.export_marked = active.marks > 0
             ctx.prompt.accept(action)
 
-        @command(RESULTS_COMMAND, label="go to result")
-        async def findandpick_results(ctx: CommandContext, action: str = "goto",
+        @command(RESULTS_COMMAND, label="go to result", during=RESULTS)
+        async def findandpick_results(ctx: CommandContext, action: str = ResultMove.GOTO,
                                       count: Annotated[int, PendingArg()] = 1) -> None:
             """Jump to an exported result: ``goto`` the one at the cursor in a results
-            Buffer, or the ``next`` or ``previous`` one (``]q`` / ``[q``)."""
+            Buffer, or the ``next`` or ``previous`` one (``]q`` / ``[q``) of the export
+            shown in this View, else of the newest."""
+            move = ResultMove(action)  # ValueError for another action
+            results = self.api.service(Results, at=ctx.view if ctx.has_client else RESULTS)
             entry = None
-            for _ in range(max(count, 1) if action != "goto" else 1):
-                entry = self.exports.go(ctx, action)
+            for _ in range(max(count, 1) if move is not ResultMove.GOTO else 1):
+                entry = results.go(ctx, move)
             assert entry is not None
             view = await self.exports.jump(ctx, entry)
-            if action == "goto":
+            if move is ResultMove.GOTO:
                 ctx.layout.focus(view)
 
         for fn in (findandpick, findandpick_action, findandpick_results, findandpick_resume,

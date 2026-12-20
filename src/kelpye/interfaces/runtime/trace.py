@@ -33,6 +33,8 @@ core's own work):
   ``frame.view-title`` and ``frame.layout`` under it.
 - ``extension.attach``, ``plugin.activate``, ``save.transform``,
   ``prompt.rank``, ``indent``, ``embed.handle``.
+- ``activity.begin`` and ``activity.end``, owned by the run's owner, with
+  the Activity's name as the ``activity`` Label.
 - ``engine.<seam>.<method>``, e.g. ``engine.storage.apply``, and
   ``host.<op>``, e.g. ``host.read``.
 - ``client.send``.
