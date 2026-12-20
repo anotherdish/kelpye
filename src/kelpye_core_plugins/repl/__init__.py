@@ -51,6 +51,7 @@ class ReplPlugin(Plugin):
         from kelpye_core_plugins.repl.interfaces import CONSOLE_KEYS, IPYTHON, REPL
         from kelpye.interfaces.runtime.agent import AgentPermissionChanged
         from kelpye.interfaces.ui.keymap import KeyBind
+        from kelpye.interfaces.ui.transcript import Transcript
         from kelpye_core_plugins.repl.implementations import commands
         from kelpye_core_plugins.repl.implementations.console import Console
         from kelpye_core_plugins.repl.implementations.settings import SETTINGS
@@ -68,7 +69,7 @@ class ReplPlugin(Plugin):
         console = Console(api)
         at.view_decorator(console.decorate)
         commands.register(api, console)
-        api.add_middleware(console.guard)
+        api.add_middleware(Transcript.middleware(console.find))
         api.subscribe(AgentPermissionChanged, console.on_permission)
         api.spawn_task(console.follow(), name="repl console")
         for tool in TOOLS:

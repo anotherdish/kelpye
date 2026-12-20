@@ -335,6 +335,10 @@ _Avoid_: agent backend, provider
 One conversation with a launched agent in a working directory: its entries (messages, thoughts, tool calls, plans, Permission asks, notices) and Turns, kept by kelpye under `$XDG_STATE_HOME/kelpye/threads/` unless `agent.keep_threads` is off. While open it has one Agent Session; after kelpye restarts it reopens in a new one, continuing the agent's session where the agent can. Only the user starts, prompts, cancels or closes one.
 _Avoid_: chat, conversation, session
 
+**Assistant Buffer**:
+The `*assistant:<server>*` Buffer of one Thread, drawn by the `assistant` Plugin: a read-only transcript of its entries above an input region for the next prompt, which is sent with the LLM Context of the View you asked from. Who wrote each entry is drawn as Virtual Text and gutter marks, never as Buffer text. Closing it closes the Thread.
+_Avoid_: chat buffer, chat window
+
 **Turn**:
 One prompt in a Thread and the agent's work answering it, until the agent stops, is cancelled or its process ends. A Thread runs one at a time; an Agent Tool called during it knows its Turn.
 _Avoid_: exchange, request

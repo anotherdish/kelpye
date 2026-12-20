@@ -1,0 +1,110 @@
+"""Shared setup for the assistant tests: the starter (which enables the
+assistant Plugin) on a core whose local Host launches ``ScriptedAgent``s
+(``threads_harness``), with ``/ws/m.py`` shown in the active View."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+import pytest
+
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_threads import AgentThreads, ThreadId, ThreadInfo, ThreadState
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.ui.view import View
+from kelpye_core_plugins import starter
+from kelpye_core_plugins.assistant.interfaces import NEW, AssistantThreads
+from tests.unit.fakes.acp_agent import Script
+from tests.unit.interfaces.harness import Driver
+from tests.unit.interfaces.runtime.threads_harness import SERVER, Threads, threads_core
+from tests.unit.interfaces.ui.ui_helpers import client, until
+
+CODE = Location.parse("/ws/m.py")
+CODE_TEXT = "def f(x):\n    return x\n"
+
+
+@dataclass
+class Env:
+    t: Threads
+    code: View  # the View questions are asked from
+
+    @property
+    def api(self) -> UserApi:
+        return self.t.api
+
+    @property
+    def d(self) -> Driver:
+        assert self.t.driver is not None
+        return self.t.driver
+
+    @property
+    def threads(self) -> AgentThreads:
+        return self.api.agent_threads
+
+    @property
+    def assistant(self) -> AssistantThreads:
+        return self.api.service(AssistantThreads)
+
+    def info(self, id: ThreadId) -> ThreadInfo:
+        got = self.threads.get(id)
+        assert got is not None
+        return got.info
+
+    async def run(self, name: str, view: View | None = None, **args: Any) -> Any:
+        return await self.api.commands.run(name, view=view or client(self.api).layout.active, **args)
+
+    async def new(self, agent: str = SERVER) -> ThreadId:
+        """``assistant-new`` from the code View; returns the Thread once idle."""
+        before = {i.id for i in self.threads.threads()}
+        await self.run(NEW, self.code, agent=agent)
+        [info] = [i for i in self.threads.threads() if i.id not in before]
+        await self.t.until_state(info.id, ThreadState.IDLE)
+        return info.id
+
+    def buffer(self, id: ThreadId) -> Buffer:
+        b = self.assistant.buffer_of(id)
+        assert b is not None, "the Thread has no open Buffer"
+        return b
+
+    def view_of(self, id: ThreadId) -> View:
+        b = self.buffer(id)
+        return next(v for v in client(self.api).layout.views() if v.buffer.id == b.id)
+
+    def text(self, id: ThreadId) -> str:
+        return str(self.buffer(id).text)
+
+    async def shows(self, id: ThreadId, needle: str) -> None:
+        await until(lambda: self.assistant.buffer_of(id) is not None and needle in self.text(id))
+
+    async def type_input(self, id: ThreadId, text: str) -> None:
+        """Focus the Thread's View, go to the end of its input and type ``text`` (evil: ``G A``)."""
+        v = self.view_of(id)
+        client(self.api).layout.focus(v)
+        await self.d.press("<escape> G A")
+        await self.d.type(text)
+
+
+@asynccontextmanager
+async def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *scripts: Script,
+              permissions: Mapping[str, Policy] | None = None,
+              then: Callable[[UserApi], None] | None = None) -> AsyncIterator[Env]:
+    def setup(api: UserApi) -> None:
+        api.keymap.set_default(None)  # threads_core's stand-in self-insert would beat evil's states
+        starter.activate(api)
+        api.values.update(AGENT_PERMISSIONS, {"agent-attach": "allow", **(permissions or {})})
+        if then is not None:
+            then(api)
+
+    async with threads_core(monkeypatch, tmp_path, *scripts, setup=setup) as t:
+        t.host.tree[PurePosixPath(CODE.path)] = CODE_TEXT.encode()
+        b = await t.api.buffers.open(CODE)
+        v = client(t.api).layout.active
+        v.show(b)
+        yield Env(t, v)

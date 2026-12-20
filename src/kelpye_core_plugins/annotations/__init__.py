@@ -1,8 +1,8 @@
 """The ``annotations`` Plugin: agents anchor Markdown notes on code and run
 guided Walkthroughs through them (``annotations/interfaces``).
 
-``SPC a a`` shows the annotation at point, ``] a`` / ``[ a`` move between
-annotations, ``SPC a t`` hides or shows one agent's, ``SPC a c`` clears them.
+``SPC a a`` shows the annotation at point, ``SPC a f`` asks a follow-up
+about it, ``] a`` / ``[ a`` move between annotations, ``SPC a t`` hides or shows one agent's, ``SPC a c`` clears them.
 While a Walkthrough runs, ``] w`` / ``[ w`` step it from any View; its
 outline takes ``RET`` (or a click), ``n``, ``p``, ``a`` and ``q``, and a
 popup ``q`` and ``RET`` (on a follow-up line).
@@ -41,9 +41,8 @@ from kelpye_core_plugins.annotations.interfaces import (
 class AnnotationsPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
-        KeyPrefix("a", "assistant"),
-        KeyBind("a a", SHOW),
-        KeyBind("a q", ASK),
+        KeyBind("a a", SHOW),  # SPC a is the assistant Plugin's prefix
+        KeyBind("a f", ASK),
         KeyBind("a t", TOGGLE),
         KeyBind("a c", CLEAR),
         KeyPrefix("a w", "walkthrough"),

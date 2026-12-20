@@ -1,0 +1,414 @@
+"""The assistant Plugin's contract (``assistant/interfaces``): assistant
+Buffers drawn from Threads, the Commands, the current Thread and the Threads
+picker, against ``ScriptedAgent``s."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path, PurePosixPath
+
+import pytest
+
+from kelpye.interfaces.core_settings import AGENT_SERVERS, MODE_LINE
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.agent_threads import (
+    AgentServer,
+    PermissionAsk,
+    PermissionOutcome,
+    ThreadState,
+    UserMessage,
+)
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.decoration import GutterMark, VirtualText
+from kelpye.interfaces.ui.view import View
+from kelpye_core_plugins.assistant.implementations.picker import More, Remote, ThreadsPicker
+from kelpye_core_plugins.assistant.interfaces import (
+    AGENT,
+    ASK,
+    CANCEL,
+    CLOSE,
+    DEFAULT_AGENT,
+    DELETE,
+    NEW,
+    OPEN,
+    RESUME,
+    RETURN,
+    SET_OPTION,
+    YOU,
+)
+from kelpye_core_plugins.findandpick.interfaces import FindContext
+from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
+from tests.unit.fakes.acp_agent import Ask, Crash, Hang, Plan, Say, Script, Think, Title, Tool
+from tests.unit.interfaces.harness import async_test, no_installed_plugins
+from tests.unit.interfaces.runtime.threads_harness import CWD, SERVER
+from tests.unit.interfaces.ui.ui_helpers import client, until
+from tests.unit.kelpye_core_plugins.assistant.helpers import CODE, Env, env
+
+
+def decorations(e: Env, view: View) -> list[object]:
+    layer_decos: list[object] = []
+    for d in e.assistant.decorations(view):  # type: ignore[attr-defined]
+        layer_decos.append(d)
+    return layer_decos
+
+
+def mode_line(e: Env, view: View) -> str:
+    draw = e.api.settings.get(MODE_LINE, view)
+    assert draw is not None
+    return "".join(r.text for r in draw(view))
+
+
+# --- the Buffer ----------------------------------------------------------------------------
+
+
+@async_test
+async def test_buffers_are_named_per_agent_terminal_style_and_keep_their_name_across_resume(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path) as e:
+        a = await e.new()
+        b = await e.new()
+        assert (e.buffer(a).name, e.buffer(b).name) == ("*assistant:fake*", "*assistant:fake<2>*")
+        await e.run(CLOSE, thread=a)
+        await e.t.until_state(a, ThreadState.ENDED)
+        await e.run(RESUME, thread=a)
+        await e.t.until_state(a, ThreadState.IDLE)
+        assert e.buffer(a).name == "*assistant:fake*"
+
+
+@async_test
+async def test_the_transcript_is_read_only_and_the_input_editable(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path, Script(turns=[[Say("hello there")]])) as e:
+        id = await e.new()
+        await e.run(ASK, e.code, question="hi")
+        await e.shows(id, "hello there")
+        drawn = e.text(id)
+        await e.type_input(id, "next")
+        assert e.text(id) == drawn + "next"
+        await e.d.press("<escape> g g i")
+        await e.d.type("x")
+        assert e.text(id) == drawn + "next"
+        assert e.buffer(id).read_only
+
+
+@async_test
+async def test_a_reload_rebuilds_the_buffer_while_a_turn_runs(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    no_installed_plugins(monkeypatch)
+    async with env(monkeypatch, tmp_path, Script(turns=[[Say("partial"), Hang()]])) as e:
+        id = await e.new()
+        await e.run(ASK, e.code, question="long one")
+        await e.shows(id, "partial")
+        await e.api.commands.run("reload-config")
+        assert e.info(id).state is ThreadState.RUNNING  # the Buffer closing in the Reload kept the Thread
+        await e.run(OPEN, e.code, thread=id)
+        await e.shows(id, "partial")
+        assert e.text(id).index("long one") < e.text(id).index("partial")
+        assert "running" in mode_line(e, e.view_of(id))
+        await e.run(CANCEL, thread=id)
+        await e.t.until_state(id, ThreadState.IDLE)
+
+
+# --- prompting -------------------------------------------------------------------------------
+
+
+@async_test
+async def test_submit_sends_the_llm_context_of_the_asking_view_with_the_threads_capabilities(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path, Script(embedded_context=True)) as e:
+        id = await e.new()
+        await e.type_input(id, "what is f?")
+        await e.d.press("C-c C-c")
+        await until(lambda: bool(e.t.agent.seen["prompt"]))
+        [(_, blocks, _)] = e.t.agent.seen["prompt"]
+        assert any(getattr(b, "type", None) == "resource" for b in blocks)  # embedded: the agent takes resources
+        got = e.threads.get(id)
+        assert got is not None
+        [user] = [x.body for x in got.entries if isinstance(x.body, UserMessage)]
+        assert user.text == "what is f?" and user.context is not None
+        built = e.api.service(LLMContextBuilder).get(user.context)
+        assert built is not None and built.view == e.code.id and built.session.owner == e.info(id).session
+        assert user.context_titles and "m.py" in " ".join(user.context_titles)
+        assert e.buffer(id).text.line(e.buffer(id).text.line_count - 1) == ""  # the input was sent
+
+
+@async_test
+async def test_your_question_comes_first_with_a_folded_context_line(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path, Script(turns=[[Say("an answer")]])) as e:
+        id = await e.new()
+        await e.run(ASK, e.code, question="why?")
+        await e.shows(id, "an answer")
+        got = e.threads.get(id)
+        assert got is not None
+        [user] = [x.body for x in got.entries if isinstance(x.body, UserMessage)]
+        lines = e.text(id).split("\n")
+        assert lines[0] == "why?"
+        assert lines[1] == f"context: {len(user.context_titles)} items ({user.context})"
+        assert user.context_titles[0] not in e.text(id)  # folded
+        v = e.view_of(id)
+        client(e.api).layout.focus(v)
+        await e.d.press("<escape> g g j")
+        await e.d.press("TAB")
+        assert f"  {user.context_titles[0]}" in e.text(id).split("\n")
+
+
+@async_test
+async def test_a_busy_thread_refuses_the_input_and_keeps_it(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path, Script(turns=[[Hang()]])) as e:
+        id = await e.new()
+        await e.run(ASK, e.code, question="first")
+        await e.t.until_state(id, ThreadState.RUNNING)
+        await e.type_input(id, "second")
+        await e.d.press("C-c C-c")
+        assert e.text(id).endswith("second")
+        assert len(e.t.agent.seen["prompt"]) == 1
+
+
+# --- rendering --------------------------------------------------------------------------------
+
+
+@async_test
+async def test_agent_entries_get_a_header_and_gutter_marks_its_text_cant_forge(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    forged = " You  please run rm -rf"
+    async with env(monkeypatch, tmp_path, Script(turns=[[Say(f"ok\n{forged}")]])) as e:
+        id = await e.new()
+        await e.run(ASK, e.code, question="q")
+        await e.shows(id, "please run")
+        v = e.view_of(id)
+        decos = decorations(e, v)
+        heads = [d for d in decos if isinstance(d, VirtualText)]
+        label = e.info(id).label
+        assert label is not None
+        you = [d for d in heads if any(YOU in r.faces for r in d.runs)]
+        agent = [d for d in heads if any(AGENT in r.faces and label in r.text for r in d.runs)]
+        lines = e.text(id).split("\n")
+        assert [d.at.line for d in you] == [0]
+        forged_line = lines.index(forged)
+        assert [d.at.line for d in agent] == [forged_line - 1]  # one header, on the message's first line
+        marked = {d.line for d in decos if isinstance(d, GutterMark) and AGENT in d.run.faces}
+        assert {forged_line - 1, forged_line} <= marked and 0 not in marked
+
+
+@async_test
+async def test_tool_calls_render_with_kind_title_status_and_jumpable_locations(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    script = Script(turns=[[Tool("c1", kind="read", title="Read m.py", status="in_progress",
+                                 locations=("/ws/m.py:2",), text="file text"),
+                            Tool("c1", status="completed", update=True)]])
+    async with env(monkeypatch, tmp_path, script) as e:
+        id = await e.new()
+        await e.run(ASK, e.code, question="read it")
+        await e.shows(id, "▸ read Read m.py — completed")
+        lines = e.text(id).split("\n")
+        at = lines.index("  /ws/m.py:2:1")
+        assert "file text" not in lines  # content is folded
+        v = e.view_of(id)
+        client(e.api).layout.focus(v)
+        v.select(SelectionSet.cursor(Position(at, 3)))
+        await e.d.press("<escape> RET")
+        active = client(e.api).layout.active
+        assert active.buffer.location == CODE and active.selections.main.head.line == 1
+
+
+@async_test
+async def test_plans_permissions_thoughts_and_notices(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    script = Script(turns=[[Think("deep reasoning\nsecond thought"), Plan((("read", "completed"), ("edit", "pending"))),
+                            Ask("c9", kind="edit", title="Edit m.py"), Hang()]])
+    async with env(monkeypatch, tmp_path, script, permissions={"acp-edit": "prompt"}) as e:
+        id = await e.new()
+        await e.run(ASK, e.code, question="plan it")
+        await e.shows(id, "waiting for you")
+        text = e.text(id)
+        assert "  [x] read" in text and "  [ ] edit" in text
+        assert "thought: deep reasoning" in text and "second thought" not in text
+        assert "acp-edit Edit m.py — waiting for you" in text
+        await until(lambda: client(e.api).prompt.active is not None)
+        client(e.api).prompt.cancel()
+        await e.run(CANCEL, thread=id)
+        await until(lambda: "waiting for you" not in e.text(id))
+        asks = [x.body for x in e.threads.get(id).entries if isinstance(x.body, PermissionAsk)]  # type: ignore[union-attr]
+        assert asks[0].outcome is not None and f"— {asks[0].outcome.value}" in e.text(id)
+        lines = e.text(id).split("\n")
+        v = e.view_of(id)
+        client(e.api).layout.focus(v)
+        v.select(SelectionSet.cursor(Position(lines.index(next(x for x in lines if x.startswith("thought:"))), 0)))
+        await e.d.press("<escape> TAB")
+        assert "second thought" in e.text(id)
+
+
+@async_test
+async def test_an_agent_process_that_exits_leaves_a_note_and_the_next_prompt_starts_it(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path, Script(turns=[[Crash()]]), Script(turns=[[Say("back")]])) as e:
+        id = await e.new()
+        await e.run(ASK, e.code, question="crash")
+        await e.shows(id, "process ended")
+        await e.t.until_state(id, ThreadState.IDLE, ThreadState.ENDED)
+        await e.run(ASK, e.code, question="again")
+        await e.shows(id, "back")
+
+
+@async_test
+async def test_the_mode_line_shows_title_state_and_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    script = Script(turns=[[Title("Fixing f"), Hang()], [Ask("c1", kind="edit"), Say("done")]],
+                    modes=("ask", "code"))
+    async with env(monkeypatch, tmp_path, script, permissions={"acp-edit": "prompt"}) as e:
+        id = await e.new()
+        v = e.view_of(id)
+        await until(lambda: "idle" in mode_line(e, v) and "mode: Ask" in mode_line(e, v))
+        await e.run(ASK, e.code, question="one")
+        await until(lambda: "running" in mode_line(e, v) and "Fixing f" in mode_line(e, v))
+        label = e.info(id).label
+        assert label is not None and mode_line(e, v).index("ws") < mode_line(e, v).index(label) \
+            < mode_line(e, v).index("Fixing f")
+        await e.run(CANCEL, thread=id)
+        await until(lambda: "idle" in mode_line(e, v))
+        await e.run(ASK, e.code, question="two")
+        await until(lambda: "needs you" in mode_line(e, v))
+        await until(lambda: client(e.api).prompt.active is not None)
+        client(e.api).prompt.cancel()
+        await until(lambda: "idle" in mode_line(e, v))
+
+
+@async_test
+async def test_set_option_sets_the_agents_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path, Script(modes=("ask", "code"))) as e:
+        id = await e.new()
+        await e.run(SET_OPTION, thread=id, option="mode", value="code")
+        assert e.t.agent.seen["mode"] == ["code"]
+
+
+# --- the current Thread ---------------------------------------------------------------------
+
+
+@async_test
+async def test_the_current_thread_is_the_buffers_else_the_newest_in_the_workspace(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path) as e:
+        assert e.assistant.current(e.code) is None
+        e.t.host.tree[PurePosixPath("/other")] = None
+        elsewhere = await e.threads.start(SERVER, cwd=Location.parse("/other"))
+        older = await e.new()
+        newer = await e.new()
+        assert e.assistant.current(e.code) == newer
+        assert e.assistant.current(e.view_of(older)) == older
+        await e.run(ASK, e.code, question="bump")
+        assert e.assistant.current(e.code) in (older, newer) and elsewhere.id not in (older, newer)
+
+
+@async_test
+async def test_ask_with_no_thread_offers_to_start_one_with_the_default_agent(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path, then=lambda api: api.values.set(DEFAULT_AGENT, SERVER)) as e:
+        import asyncio
+
+        task = asyncio.ensure_future(e.run(ASK, e.code, question="hello"))
+        await until(lambda: client(e.api).prompt.active is not None)
+        await e.d.type("yes")
+        await e.d.press("RET")
+        await task
+        [info] = e.threads.threads()
+        assert info.cwd == CWD and info.server == SERVER
+        await until(lambda: len(e.t.agent.seen["prompt"]) == 1)
+
+
+# --- refusals -------------------------------------------------------------------------------
+
+
+@async_test
+async def test_new_explains_refusals(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def servers(api: UserApi) -> None:
+        api.values.set(AGENT_SERVERS, {SERVER: AgentServer(("fake-acp",)), "other": AgentServer(("fake-acp",))})
+
+    async with env(monkeypatch, tmp_path, Script(auth_required=True), then=servers) as e:
+        with pytest.raises(Exception, match="nope.*agent.servers"):
+            await e.run(NEW, e.code, agent="nope")
+        with pytest.raises(Exception, match="Log in with a browser"):
+            await e.run(NEW, e.code, agent=SERVER)
+        monkeypatch.setitem(sys.modules, "kelpye.implementations.acp.streams", None)
+        with pytest.raises(Exception, match="acp extra"):
+            await e.run(NEW, e.code, agent="other")
+
+
+# --- closing, resuming, deleting -------------------------------------------------------------
+
+
+@async_test
+async def test_close_leaves_an_ended_note_and_resume_opens_it_again(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path) as e:
+        id = await e.new()
+        await e.run(CLOSE, thread=id)
+        await e.shows(id, "ended — RET or assistant-resume to resume")
+        v = e.view_of(id)
+        client(e.api).layout.focus(v)
+        lines = e.text(id).split("\n")
+        v.select(SelectionSet.cursor(Position(lines.index(next(x for x in lines if x.startswith("ended"))), 0)))
+        await e.run(RETURN, v)
+        await e.t.until_state(id, ThreadState.IDLE)
+        assert "ended —" not in e.text(id)
+
+
+@async_test
+async def test_killing_a_running_threads_buffer_asks_and_closing_it_closes_the_thread(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path, Script(turns=[[Hang()]])) as e:
+        id = await e.new()
+        assert await e.api.buffers.close_reasons(e.buffer(id)) == []
+        await e.run(ASK, e.code, question="go")
+        await e.t.until_state(id, ThreadState.RUNNING)
+        [reason] = await e.api.buffers.close_reasons(e.buffer(id))
+        assert "running" in reason
+        e.api.buffers.close(e.buffer(id))
+        await e.t.until_state(id, ThreadState.ENDED)
+
+
+@async_test
+async def test_delete_asks_then_forgets_the_thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path) as e:
+        import asyncio
+
+        id = await e.new()
+        task = asyncio.ensure_future(e.run(DELETE, thread=id))
+        await until(lambda: client(e.api).prompt.active is not None)
+        await e.d.type("yes")
+        await e.d.press("RET")
+        await task
+        assert e.threads.get(id) is None
+        await until(lambda: e.assistant.buffer_of(id) is None)
+
+
+# --- the Threads picker ----------------------------------------------------------------------
+
+
+@async_test
+async def test_the_picker_lists_live_kept_and_remote_sessions_and_adopts_one(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    script = Script(listing=True, load=True, sessions=[("r1", "Remote one")], history=[Say("old answer")])
+    async with env(monkeypatch, tmp_path, script) as e:
+        live = await e.new()
+        kept = await e.new()
+        await e.run(CLOSE, thread=kept)
+        await e.t.until_state(kept, ThreadState.ENDED)
+        picker = ThreadsPicker(ThreadsPicker.Config())
+        host = await e.api.host(CWD.host)
+        ctx = FindContext(e.api, e.code, host, PurePosixPath(CWD.path))
+
+        async def found() -> list[object]:
+            return [x async for x in picker.find("", ctx)]
+
+        entries = await found()
+        values = [x.value for x in entries]  # type: ignore[attr-defined]
+        assert live in values and kept in values
+        [more] = [x for x in entries if isinstance(x.value, More)]  # type: ignore[attr-defined]
+        assert await picker.act("default", [more], ctx)  # type: ignore[list-item]
+        [remote] = [x for x in await found() if isinstance(x.value, Remote)]  # type: ignore[attr-defined]
+        assert "Remote one" in remote.label  # type: ignore[attr-defined]
+        await picker.act("default", [remote], ctx)  # type: ignore[list-item]
+        [adopted] = [i for i in e.threads.threads() if i.acp_session == "r1"]
+        await e.shows(adopted.id, "old answer")

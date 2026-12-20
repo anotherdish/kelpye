@@ -13,12 +13,14 @@ key came from.
 from __future__ import annotations
 
 from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYBINDS, CORE_LEADER_KEYBINDS
-from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, AGENT_SERVERS  # noqa: F401
+from kelpye.interfaces.runtime.agent_threads import AgentServer  # noqa: F401
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.keymap import key_prefix
 from kelpye_core_plugins import (
     AgentPlugin,
     AnnotationsPlugin,
+    AssistantPlugin,
     BufferlinePlugin,
     CompletionPlugin,
     EditingPlugin,
@@ -55,6 +57,7 @@ PLUGINS = (
     LspPlugin,          # language servers as those Providers (SPC l I lists them)
     AnnotationsPlugin,  # agents' notes on code and guided walkthroughs (SPC a)
     LLMContextPlugin,   # what an assistant is sent with a question (show-llm-context)
+    AssistantPlugin,    # talk to the agents in agent.servers, one buffer per thread (SPC a)
     ReplPlugin,         # the Python Console and eval commands
     ImagePlugin,        # show-image
     FileSyncPlugin,     # files changed outside kelpye
@@ -84,6 +87,16 @@ def activate(api: UserApi) -> None:
     # api.at(CPP).values.set(LANGUAGE_SERVERS, ("clangd",))
     # api.at(TYPESCRIPT).values.set(LANGUAGE_SERVERS, ("typescript-language-server",))
     # api.at(JAVASCRIPT).values.set(LANGUAGE_SERVERS, ("typescript-language-server",))
+
+    # Agents the assistant launches over ACP (SPC a n). Each is a program you install and log in
+    # to yourself; these commands change between releases, so verify the command for your install
+    # before uncommenting. With more than one, api.enable(AssistantPlugin, default_agent="claude")
+    # picks which SPC a n and SPC a q start.
+    # api.values.set(AGENT_SERVERS, {
+    #     "claude": AgentServer(("claude-agent-acp",)),  # Claude Code's ACP adapter (agentclientprotocol/claude-agent-acp)
+    #     "gemini": AgentServer(("gemini", "--experimental-acp")),  # Gemini CLI
+    #     "copilot": AgentServer(("copilot", "--acp")),  # GitHub Copilot CLI
+    # })
 
     # Keys: each Plugin's leader keys under SPC, and its other keys as they are.
     binds = (

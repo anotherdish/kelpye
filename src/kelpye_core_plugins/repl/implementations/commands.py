@@ -20,8 +20,9 @@ from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.python import Evaluation, Failure, Result
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.ui.prompt import Candidate
+from kelpye.interfaces.ui.transcript import end_of
 from kelpye.interfaces.ui.view import Direction, View
-from kelpye_core_plugins.repl.implementations.console import Console, end_of
+from kelpye_core_plugins.repl.implementations.console import Console
 from kelpye_core_plugins.repl.implementations.render import plain
 from kelpye.interfaces.ui.notification import Ack, Level
 
@@ -88,16 +89,17 @@ def register(api: PluginApi, console: Console) -> None:
     @command(CONSOLE_SUBMIT, label="run input")
     async def console_submit(ctx: CommandContext) -> None:
         """Run the Console's input if it is complete Python; else start a new line, indented."""
-        code = console.input_text()
+        t = console.need()
+        code = t.input_text()
         status, indent = api.python.check(code)
         if status == "incomplete":
-            console.insert(ctx.view, "\n" + " " * indent)
+            t.insert(ctx.view, "\n" + " " * indent)
             return
         if not code.strip():
             return
         await console.launch(api.python.evaluate(code, console=True))
         console.history_pos = -1
-        console.set_input("")
+        t.set_input("")
 
     @command(CONSOLE_CANCEL, label="cancel evaluation")
     def console_cancel(ctx: CommandContext) -> None:
@@ -111,28 +113,30 @@ def register(api: PluginApi, console: Console) -> None:
     def console_history(ctx: CommandContext, delta: int) -> None:
         """Replace the input with an earlier (``delta`` -1) or later (+1) console input."""
         history = api.python.history()
+        t = console.need()
         if console.history_pos == -1:
-            console.draft = console.input_text()
+            console.draft = t.input_text()
         pos = max(-1, min(len(history) - 1, console.history_pos - delta))
         if pos == console.history_pos:
             return
         console.history_pos = pos
-        console.set_input(console.draft if pos == -1 else history[pos], ctx.view)
+        t.set_input(console.draft if pos == -1 else history[pos], ctx.view)
 
     @command(CONSOLE_COMPLETE, label="complete")
     async def console_complete(ctx: CommandContext) -> None:
         """Complete the Python at the cursor from the Shell's live namespace."""
-        code, at = console.input_text(), console.cursor(ctx.view)
+        t = console.need()
+        code, at = t.input_text(), t.cursor(ctx.view)
         found = await api.python.complete(code, at)
         if not found.matches:
             ctx.notify("No completions")
             return
         cands = [Candidate(m.text, m.text, m.kind) for m in found.matches]
         picked = await ctx.prompt.pick("Complete: ", cands)
-        if not picked.values or console.input_text() != code:
+        if not picked.values or t.input_text() != code:
             return
         text = picked.values[0]
-        console.set_input(code[: found.start] + text + code[found.end:], ctx.view, found.start + len(text))
+        t.set_input(code[: found.start] + text + code[found.end:], ctx.view, found.start + len(text))
 
     for fn in (eval_expression, eval_region, eval_buffer, eval_line, open_console,
                console_submit, console_cancel, console_history, console_complete):

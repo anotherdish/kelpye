@@ -33,7 +33,8 @@ class Think:
 
 @dataclass(frozen=True)
 class Tool:
-    """A ``tool_call``; with ``update``, a ``tool_call_update`` sending only the fields given."""
+    """A ``tool_call``; with ``update``, a ``tool_call_update`` sending only the fields given.
+    ``locations`` are paths, each optionally ``path:line``."""
 
     call_id: str
     kind: str | None = None
@@ -124,6 +125,13 @@ class Script:
         flags = {k: v for k, v in data.items() if k not in ("turns", "history", "sessions", "record")}
         return cls(turns=[steps(t) for t in data.get("turns", [])], history=steps(data.get("history", [])),
                    sessions=[tuple(s) for s in data.get("sessions", [])], **flags)
+
+
+def _location(spec: str) -> schema.ToolCallLocation:
+    path, _, line = spec.rpartition(":")
+    if path and line.isdigit():
+        return schema.ToolCallLocation(path=path, line=int(line))
+    return schema.ToolCallLocation(path=spec)
 
 
 type Bridge = Callable[[schema.McpServerStdio, str, Mapping[str, Any]], Awaitable[Any]]
@@ -246,7 +254,7 @@ class ScriptedAgent:
                 if status is not None:
                     fields["status"] = status
                 if locations is not None:
-                    fields["locations"] = [schema.ToolCallLocation(path=p) for p in locations]
+                    fields["locations"] = [_location(p) for p in locations]
                 if text is not None:
                     fields["content"] = [schema.ContentToolCallContent(
                         type="content", content=schema.TextContentBlock(type="text", text=text))]

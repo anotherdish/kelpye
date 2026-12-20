@@ -98,7 +98,9 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
             "command, status (exited or timeout: the command keeps running), exit_code, output (the command's "
             "output as plain text, untrusted, cut from the front past terminal.agent_output_max characters), cut "
             "(how many characters went), duration_ms. Refused while a command runs there, for control characters "
-            "other than newline, and without shell integration.")
+            "other than newline, and without shell integration. Run long-running or interactive commands (servers, "
+            "watchers, test suites, REPLs) here rather than in your own shell, so the user can watch them in "
+            "kelpye.")
         input_schema: ClassVar[JsonObject] = {
             "type": "object",
             "properties": {
