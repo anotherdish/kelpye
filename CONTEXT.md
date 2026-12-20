@@ -35,7 +35,7 @@ What one undo or redo moves over: an Edit Group, or a run of Edit Groups that on
 _Avoid_: open group, amalgamation
 
 **Decoration Layer**:
-A named set of annotations over a Buffer, owned by one plugin: styled ranges, Virtual Text, gutter marks and Embeds in rows reserved between lines. They move as the text is edited.
+A named set of decorations over a Buffer, owned by one plugin: styled ranges, Virtual Text, gutter marks and Embeds in rows reserved between lines. They move as the text is edited.
 _Avoid_: text properties, overlays, highlights
 
 **Virtual Text**:
@@ -338,6 +338,18 @@ _Avoid_: MCP tool, function
 **Agent Permission**:
 What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching). The user's `agent.permissions` Setting maps names and prefixes to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `execute-command` or `:w`) is checked as itself. Not a configuration Scope.
 _Avoid_: scope, capability, privilege
+
+**Annotation**:
+A Markdown note an agent anchors to code, a file, a directory or a terminal command's output by a Selector, drawn under its Origin's Owner Label and shown in a popup when the cursor reaches it. It follows edits; when its text is gone it goes stale rather than moving somewhere wrong. Each agent's annotations can be hidden, and stay re-showable after its session ends.
+_Avoid_: comment, note, bookmark
+
+**Selector**:
+How an Annotation names what it is about: a symbol, a quoted piece of text, a line range, a file, a directory or a terminal command. Symbol and quote selectors are re-resolved as the text changes; paths are resolved inside the target View's Workspace.
+_Avoid_: locator, query
+
+**Walkthrough**:
+An ordered set of Annotations (steps) the user steps through with an outline beside the code, as a run of the `walkthrough` Activity. One is live at a time; it can be saved to `.kelpye/walkthroughs/` and replayed, where steps that no longer resolve are marked stale.
+_Avoid_: tour, guide, presentation
 
 **Event Feed**:
 An Agent Session's bounded record of the Events and Command runs since it attached, read from a cursor. When it is full the oldest go, and a reader is told how many it missed. Raw keys are never in it.

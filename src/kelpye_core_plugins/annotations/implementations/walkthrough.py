@@ -1,0 +1,237 @@
+"""Implements ``Walkthroughs`` and ``WalkthroughControl``: each live
+Walkthrough is a run of ``WALKTHROUGH`` that provides its control, owns its
+outline (through a child labelled with the Origin) and has its steps placed
+as that Origin's annotations. When the run ends, however it ends, its steps
+go and ``WalkthroughEnded`` says why.
+"""
+
+from __future__ import annotations
+
+from pathlib import PurePosixPath
+
+from kelpye.interfaces.config.scope import GLOBAL_PATH
+from kelpye.interfaces.runtime.activity import ActivityRun, EndReason
+from kelpye.interfaces.runtime.command import ClientContext
+from kelpye.interfaces.runtime.events import ActivityEnded, EventRecord
+from kelpye.interfaces.runtime.extension import ChildRegistrar
+from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.decoration import Span
+from kelpye.interfaces.ui.prompt import USER
+from kelpye.interfaces.ui.view import Cells, Direction, View
+from kelpye_core_plugins.annotations.implementations.render import follow_ups_for
+from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
+from kelpye_core_plugins.annotations.interfaces import OUTLINE, OUTLINE_PLACEMENT, POPUP_ON_CURSOR, WALKTHROUGH
+from kelpye_core_plugins.annotations.interfaces.follow_ups import NO_ASSISTANT, FollowUp
+from kelpye_core_plugins.annotations.interfaces.models import Walkthrough, WalkthroughDraft
+from kelpye_core_plugins.annotations.interfaces.service import (
+    Origin,
+    Placed,
+    Stale,
+    WalkthroughControl,
+    WalkthroughEnded,
+    WalkthroughEndReason,
+    Walkthroughs,
+    WalkthroughState,
+    WalkthroughStepped,
+)
+
+HEADER = 2
+"""Outline lines before step 1: the title and a blank line."""
+SIDE_CELLS = 40
+STACK_CELLS = 10
+MAX_STEP_TEXT = 60
+
+
+def place_text(p: Placed, root: PurePosixPath | None) -> str:
+    """Where a step is, for the outline: ``path:line``, a Buffer's name, or a directory."""
+    r = p.resolution
+    line = f":{r.range.start.line + 1}" if r.range is not None else ""
+    selector = p.annotation.selector
+    path = getattr(selector, "path", None)
+    if isinstance(r, Stale) or path is None:
+        name = path or getattr(selector, "buffer", None) or getattr(selector, "terminal", None) or "terminal"
+        return f"{name}{line}"
+    location = r.location
+    if location is not None and root is not None and location.path.is_relative_to(root):
+        return f"{location.path.relative_to(root)}{line}"
+    return f"{path}{line}"
+
+
+def outline_lines(state: WalkthroughState, root: PurePosixPath | None) -> list[str]:
+    lines = [state.walkthrough.title, ""]
+    for p in state.steps:
+        a = p.annotation
+        what = a.label or a.body.strip().split("\n", 1)[0][:MAX_STEP_TEXT]
+        stale = f"  (stale: {p.resolution.reason})" if isinstance(p.resolution, Stale) else ""
+        mark = "▶" if p.step == state.current else " "
+        lines.append(f"{mark} {p.step}. {what}  {place_text(p, root)}{stale}")
+    return lines
+
+
+class WalkthroughRun(WalkthroughControl):
+    def __init__(self, svc: WalkthroughsService, run: ActivityRun, ui: ChildRegistrar, origin: Origin,
+                 walkthrough: WalkthroughDraft, steps: tuple[str, ...], file: Walkthrough | None,
+                 root: PurePosixPath | None) -> None:
+        self.svc = svc
+        self.api = svc.api
+        self.store = svc.store
+        self.run = run
+        self.ui = ui
+        self.origin = origin
+        self.walkthrough = walkthrough
+        self.steps = steps
+        self.file = file
+        self.root = root
+        self.current: int | None = None
+        with ui.acting():
+            self.outline = self.api.buffers.create("*walkthrough*", type=OUTLINE, read_only=True, listed=False)
+
+    @property
+    def id(self) -> str:
+        return self.run.info.id
+
+    @property
+    def state(self) -> WalkthroughState:
+        steps = tuple(p for id in self.steps if (p := self.store.get(id)) is not None)
+        return WalkthroughState(self.id, self.walkthrough, self.origin, steps, self.current, self.file)
+
+    # --- outline ------------------------------------------------------------------------
+
+    def draw_outline(self) -> None:
+        state = self.state
+        lines = outline_lines(state, self.root)
+        b = self.outline
+        t = b.text
+        with self.ui.acting():
+            b.apply([TextEdit(Range(Position(0, 0), Position(t.line_count - 1, len(t.line(t.line_count - 1)))),
+                              "\n".join(lines))])
+            spans = []
+            for p in state.steps:
+                assert p.step is not None
+                line = HEADER + p.step - 1
+                face = ("walkthrough-current" if p.step == state.current
+                        else "annotation-stale" if isinstance(p.resolution, Stale) else None)
+                if face is not None:
+                    spans.append(Span(Range(Position(line, 0), Position(line, len(lines[line]))), face))
+            self.ui.decoration_layer(b, "walkthrough").replace(spans, version=b.version)
+
+    def show_outline(self, client: ClientContext, *, focus: bool = True) -> View:
+        shown = next((v for v in client.layout.views() if v.buffer is self.outline), None)
+        if shown is not None:
+            if focus:
+                client.layout.focus(shown)
+            return shown
+        side = self.api.settings.get(OUTLINE_PLACEMENT)
+        size = Cells(SIDE_CELLS if side in (Direction.LEFT, Direction.RIGHT) else STACK_CELLS)
+        with self.ui.acting():
+            return client.layout.open(self.outline, beside=self.store.render.work_view(client), side=side, size=size, focus=focus)
+
+    def step_at(self, line: int) -> int:
+        step = line - HEADER + 1
+        if not 1 <= step <= len(self.steps):
+            raise ValueError("not on a step")
+        return step
+
+    # --- stepping -----------------------------------------------------------------------
+
+    async def go(self, client: ClientContext, step: int) -> Placed:
+        if not 1 <= step <= len(self.steps):
+            raise ValueError(f"no step {step}: this Walkthrough has {len(self.steps)}")
+        with self.api.span("annotations.walkthrough.step"):
+            id = self.steps[step - 1]
+            self.current = step
+            self.store.set_current(id)
+            self.draw_outline()
+            e = self.store.entries[id]
+            view = self.store.render.work_view(client)
+            r = self.store.current_range(e)
+            b = self.api.buffers.get(e.buffer) if e.buffer is not None else None
+            if b is not None and r is not None:
+                view.show(b)
+                before = view.selections
+                view.select(SelectionSet.cursor(r.start))
+                view.reveal(r.start)
+                if not self.api.settings.get(POPUP_ON_CURSOR) or view.selections == before:
+                    self.store.render.show(client, view, e)
+            else:
+                self.store.render.show(client, view, e)
+            self.api.emit(WalkthroughStepped(scope=GLOBAL_PATH, walkthrough=self.id, step=step,
+                                             title=self.walkthrough.title))
+            return self.store.placed_of(e)
+
+    async def ask(self, question: str) -> None:
+        follow_ups = follow_ups_for(self.api, self.origin)
+        if follow_ups is None:
+            raise ValueError(NO_ASSISTANT)
+        state = self.state
+        step = state.steps[state.current - 1] if state.current is not None else None
+        await follow_ups.ask(FollowUp(self.origin, question, step, state))
+
+    def quit(self) -> None:
+        self.svc.end(self, WalkthroughEndReason.STOPPED)
+
+    def finished(self, reason: WalkthroughEndReason) -> None:
+        """The run ended: remove the steps and say why."""
+        self.store.remove_walkthrough(self.id)
+        self.api.emit(WalkthroughEnded(scope=GLOBAL_PATH, walkthrough=self.id, reason=reason))
+
+
+class WalkthroughsService(Walkthroughs):
+    def __init__(self, api: PluginApi, store: AnnotationsStore) -> None:
+        self.api = api
+        self.store = store
+        self.runs: dict[str, WalkthroughRun] = {}
+        api.subscribe(ActivityEnded, self._ended)
+
+    def live(self) -> WalkthroughRun | None:
+        return next(reversed(self.runs.values()), None)
+
+    async def start(self, origin: Origin, walkthrough: WalkthroughDraft, *, client: ClientContext | None,
+                    view: View | None, file: Walkthrough | None = None) -> WalkthroughState:
+        with self.api.span("annotations.walkthrough.start"):
+            live = self.live()
+            if live is not None and live.origin.owner != origin.owner:
+                await self._confirm(client, live, origin, walkthrough)
+            items = await self.store.resolve(walkthrough.steps, view, partial=file is not None,
+                                             replay=file is not None)
+            for old in list(self.runs.values()):
+                self.end(old, WalkthroughEndReason.REPLACED)
+            run = self.api.begin(WALKTHROUGH)
+            self.store.live.add(run.info.id)
+            placed = self.store.place(origin, items, walkthrough=run.info.id)
+            workspace = view.buffer.workspace if view is not None else None
+            w = WalkthroughRun(self, run, run.child("ui", label=origin.label), origin, walkthrough,
+                               tuple(p.id for p in placed), file, workspace.root.path if workspace else None)
+            self.runs[w.id] = w
+            run.provide(WalkthroughControl, w)
+            run.at(w.outline).provide(WalkthroughControl, w)
+            w.draw_outline()
+            if client is not None:
+                w.show_outline(client, focus=False)
+                await w.go(client, 1)
+            return w.state
+
+    async def _confirm(self, client: ClientContext | None, live: WalkthroughRun, origin: Origin,
+                       walkthrough: WalkthroughDraft) -> None:
+        if client is None:
+            raise ValueError("another Walkthrough is live and no Client can confirm replacing it")
+        ok = await client.prompt.confirm(
+            f"Replace the Walkthrough {live.walkthrough.title[:40]!r} from {live.origin.label} with "
+            f"{walkthrough.title[:40]!r} from {origin.label}?", answerer=USER)
+        if not ok:
+            raise ValueError("the user kept the live Walkthrough")
+
+    def end(self, w: WalkthroughRun, reason: WalkthroughEndReason) -> None:
+        if self.runs.pop(w.id, None) is not None:
+            w.run.close()
+            w.finished(reason)
+
+    def _ended(self, record: EventRecord[ActivityEnded]) -> None:
+        """Ended other than through ``end``: ``end-activity``, or the Plugin going."""
+        w = self.runs.pop(record.event.run, None)
+        if w is not None:
+            w.finished(WalkthroughEndReason.GONE if record.event.reason is EndReason.OWNER_GONE
+                       else WalkthroughEndReason.STOPPED)

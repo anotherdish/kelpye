@@ -12,6 +12,7 @@ dependencies = [
     "par-term-emu-core-rust>=0.99,<0.100",
     "pathspec>=1.1.1",
     "protobuf>=7.36.2,<8",
+    "pydantic>=2.14,<3",
     "regex>=2025.1",
     "wcwidth>=0.9.6,<0.10",
 ]
@@ -43,6 +44,7 @@ theme = "kelpye_core_plugins.theme:ThemePlugin"
 syntax = "kelpye_core_plugins.syntax:SyntaxPlugin"
 lang = "kelpye_core_plugins.lang:LangPlugin"
 lsp = "kelpye_core_plugins.lsp:LspPlugin"
+annotations = "kelpye_core_plugins.annotations:AnnotationsPlugin"
 
 [build-system]
 requires = ["maturin==1.14.1"]

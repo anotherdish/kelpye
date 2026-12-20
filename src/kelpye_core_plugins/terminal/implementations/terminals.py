@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Iterable
 from pathlib import PurePosixPath
 from kelpye.interfaces.hosts.host import Host, HostError
 from kelpye.interfaces.hosts.location import LOCAL, HostId
-from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_TYPE
+from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_TYPE, CommandOutput, CommandSpan
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.decoration import Decoration
@@ -66,6 +66,14 @@ class Terminals:
 
     def of(self, buffer: Buffer) -> Session | None:
         return self.sessions.get(buffer.id)
+
+    async def command_output(self, request: CommandOutput) -> CommandSpan | None:
+        """Answers ``CommandOutput``."""
+        s = self.sessions.get(request.buffer.id)
+        r = next((r for r in s.records if r.id == request.command), None) if s is not None else None
+        if s is None or r is None:
+            return None
+        return CommandSpan(s.record(r), s.output_range(r))
 
     def named(self, name: str) -> Session:
         for s in self.sessions.values():

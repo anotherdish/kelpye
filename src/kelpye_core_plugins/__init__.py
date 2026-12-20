@@ -8,6 +8,7 @@ nothing runs until it is enabled. Like any installed Plugin's package,
 
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker, PickerConfig, Preview, keys_field
 from kelpye_core_plugins.agent import AgentPlugin
+from kelpye_core_plugins.annotations import AnnotationsPlugin
 from kelpye_core_plugins.bufferline import BufferlinePlugin
 from kelpye_core_plugins.completion import CompletionPlugin
 from kelpye_core_plugins.editing import EditingPlugin
@@ -42,6 +43,7 @@ from kelpye_core_plugins.which_key import WhichKeyPlugin
 __all__ = [
     "AgentPermissionsPicker",
     "AgentPlugin",
+    "AnnotationsPlugin",
     "BufferlinePlugin",
     "BuffersPicker",
     "CommandsPicker",

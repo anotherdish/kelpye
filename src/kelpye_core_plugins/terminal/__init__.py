@@ -51,6 +51,7 @@ class TerminalPlugin(Plugin):
         from kelpye_core_plugins.terminal.interfaces import (
             COPY_MODE_KEYS,
             SETTINGS,
+            CommandOutput,
             TERMINAL,
             TERMINAL_INPUT,
             TERMINAL_KEYS,
@@ -84,6 +85,7 @@ class TerminalPlugin(Plugin):
         keys.set_default(TERMINAL_INPUT, keys="all")
         at.state_keymap(NORMAL).bind(*(KeyBind(k, t) for k, t in COPY_MODE_KEYS.items()))
         at.view_decorator(terms.decorate)
+        at.add_provider(PLUGIN, CommandOutput.answered_by(terms.command_output))
 
         commands.register(api, terms)
         for tool in make_tools(terms):

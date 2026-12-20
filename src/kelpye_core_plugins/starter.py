@@ -18,6 +18,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.keymap import key_prefix
 from kelpye_core_plugins import (
     AgentPlugin,
+    AnnotationsPlugin,
     BufferlinePlugin,
     CompletionPlugin,
     EditingPlugin,
@@ -51,6 +52,7 @@ PLUGINS = (
     FindAndPickPlugin,  # pickers: files, grep, buffers, commands, ...
     LangPlugin,         # language features from Providers: diagnostics, hover, go to definition (SPC l)
     LspPlugin,          # language servers as those Providers (SPC l I lists them)
+    AnnotationsPlugin,  # agents' notes on code and guided walkthroughs (SPC a)
     ReplPlugin,         # the Python Console and eval commands
     ImagePlugin,        # show-image
     FileSyncPlugin,     # files changed outside kelpye

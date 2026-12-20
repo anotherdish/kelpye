@@ -1,0 +1,37 @@
+"""Follow-up questions: what the user asks about an annotation or a
+Walkthrough step goes to whatever assistant provides ``FollowUps`` (a
+Service at GLOBAL, looked up at each use). Without one, popups list no
+follow-ups and ``annotations-ask`` fails with "no assistant is available".
+
+A follow-up is only ever text handed to the assistant: an annotation's
+``follow_ups`` are shown and sent as questions, never run.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+from kelpye_core_plugins.annotations.interfaces.service import Origin, Placed, WalkthroughState
+
+NO_ASSISTANT = "no assistant is available"
+
+
+@dataclass(frozen=True, slots=True)
+class FollowUp:
+    """``question`` about ``annotation`` (a Walkthrough's step when
+    ``walkthrough`` is set), for the assistant behind ``origin``."""
+
+    origin: Origin
+    question: str
+    annotation: Placed | None = None
+    walkthrough: WalkthroughState | None = None
+
+
+class FollowUps(ABC):
+    @abstractmethod
+    def handles(self, origin: Origin) -> bool:
+        """Whether follow-ups about ``origin``'s annotations come here."""
+
+    @abstractmethod
+    async def ask(self, follow_up: FollowUp) -> None: ...

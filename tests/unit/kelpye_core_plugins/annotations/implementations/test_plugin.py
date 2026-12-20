@@ -1,0 +1,114 @@
+"""Follow-ups, profiling spans, keys as declared, and disabling or
+re-enabling the Plugin."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import pytest
+
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.runtime.service import ServiceUnavailable
+from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position
+from kelpye_core_plugins.annotations import AnnotationsPlugin
+from kelpye_core_plugins.annotations.interfaces import ASK, WALKTHROUGH, WALKTHROUGH_ASK
+from kelpye_core_plugins.annotations.interfaces.follow_ups import NO_ASSISTANT, FollowUp, FollowUps
+from kelpye_core_plugins.annotations.interfaces.service import Annotations, Origin, WalkthroughControl
+from tests.unit.interfaces.harness import async_test
+from tests.unit.interfaces.runtime.trace_harness import named
+from tests.unit.interfaces.ui.ui_helpers import client
+from tests.unit.kelpye_core_plugins.annotations.helpers import ORIGIN, draft, env, note, quote
+
+
+class Assistant(FollowUps):
+    def __init__(self) -> None:
+        self.asked: list[FollowUp] = []
+
+    def handles(self, origin: Origin) -> bool:
+        return origin.owner == ORIGIN.owner
+
+    async def ask(self, follow_up: FollowUp) -> None:
+        self.asked.append(follow_up)
+
+
+@async_test
+async def test_without_an_assistant_follow_ups_are_left_out(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        await e.add(note(follow_ups=["Why x?"]))
+        e.view.select(SelectionSet.cursor(Position(1, 6)))
+        await asyncio.sleep(0.05)
+        [popup] = client(e.api).layout.floats()
+        assert "Why x?" not in str(popup.buffer.text)
+        with pytest.raises(ValueError, match=NO_ASSISTANT):
+            await e.api.commands.run(ASK, question="why?")
+
+
+@async_test
+async def test_follow_ups_go_to_the_assistant(tmp_path: Path) -> None:
+    assistant = Assistant()
+
+    def provide(api: UserApi) -> None:
+        api.provide(FollowUps, assistant)
+
+    async with env(tmp_path, provide) as e:
+        [p] = await e.add(note(follow_ups=["Why x?"]))
+        e.view.select(SelectionSet.cursor(Position(1, 6)))
+        await asyncio.sleep(0.05)
+        [popup] = client(e.api).layout.floats()
+        lines = str(popup.buffer.text).split("\n")
+        assert "? Why x?" in lines
+        client(e.api).layout.focus(popup)
+        popup.select(SelectionSet.cursor(Position(lines.index("? Why x?"), 0)))
+        await e.d.press("RET")
+        await asyncio.sleep(0.05)
+        [asked] = assistant.asked
+        assert asked.question == "Why x?" and asked.annotation is not None and asked.annotation.id == p.id
+
+        await e.walkthroughs.start(ORIGIN, draft(), client=client(e.api), view=e.view)
+        await e.api.commands.run(WALKTHROUGH_ASK, question="and   this\nstep?")
+        last = assistant.asked[-1]
+        assert last.question == "and this step?" and last.walkthrough is not None and last.annotation is not None
+        assert last.annotation.step == 1
+
+
+@async_test
+async def test_spans(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        e.api.profile.start()
+        await e.add()
+        await e.walkthroughs.start(ORIGIN, draft(), client=client(e.api), view=e.view)
+        resolve = named(e.api, "annotations.resolve")
+        assert resolve and all(("kind", "quote") in r.attrs for r in resolve)
+        assert named(e.api, "annotations.render") and named(e.api, "annotations.walkthrough.step")
+
+
+@async_test
+async def test_keys_as_declared(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        await e.add(note(body="one"))
+        await e.d.press("] a")
+        assert e.view.selections.main.head == Position(1, 4)
+        await e.d.press("<escape>")
+        await e.d.press("SPC a a")  # again: into the popup
+        assert client(e.api).view.buffer.name.startswith("*annotation*")
+
+
+@async_test
+async def test_disabling_removes_everything_and_enabling_starts_fresh(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        await e.add()
+        await e.walkthroughs.start(ORIGIN, draft(note(quote("class A"))), client=client(e.api), view=e.view)
+        e.api.disable(AnnotationsPlugin)
+        await asyncio.sleep(0.05)
+        with pytest.raises(ServiceUnavailable):
+            e.api.service(Annotations)
+        with pytest.raises(ServiceUnavailable):
+            e.api.service(WalkthroughControl, at=WALKTHROUGH)
+        assert not client(e.api).layout.floats()
+        assert not any(b.name.startswith(("*walkthrough*", "*annotation*")) for b in e.api.buffers.all())
+        e.api.enable(AnnotationsPlugin)
+        assert e.api.service(Annotations).placed() == []
+        await e.add()
+        assert len(e.api.service(Annotations).placed()) == 1

@@ -136,15 +136,20 @@ use and labelled with the session; it ends with the session, its Buffer kept.
 
 Every Command and Agent Tool is configured only through ``agent.permissions``,
 like any other; the Plugin adds no rules of its own.
+
+Requests: the Plugin answers ``CommandOutput`` for its terminals, so other
+Plugins can point at a command's output (the annotations Plugin does).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import ClassVar, Literal
 
 from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.runtime.provider import BufferRequest
+from kelpye.interfaces.text.text import Range
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
 from kelpye.interfaces.ui.keymap import KeyState
 from kelpye.interfaces.ui.view import PLACEMENTS, Placement
@@ -241,6 +246,27 @@ class CommandRecord:
     duration_ms: int | None
     exit_code: int | None
     output_lines: tuple[int, int] | None
+
+
+@dataclass(frozen=True, slots=True)
+class CommandSpan:
+    """A command's record and where its output is in the terminal Buffer's
+    text, as of the last copy mode: lines [first, last) of the scrollback,
+    or the command's own line when it wrote nothing. ``range`` is None while
+    that text doesn't hold it (copy mode hasn't started since it ran, or it
+    has scrolled away)."""
+
+    record: CommandRecord
+    range: Range | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class CommandOutput(BufferRequest[CommandSpan]):
+    """The command whose ``CommandRecord.id`` is ``command`` in the terminal
+    ``buffer``; no Answer when there is none."""
+
+    name: ClassVar[str] = "terminal-command-output"
+    command: int
 
 
 type Permission = Literal["allow", "prompt", "deny"]

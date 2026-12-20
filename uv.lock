@@ -481,6 +481,7 @@ dependencies = [
     { name = "par-term-emu-core-rust" },
     { name = "pathspec" },
     { name = "protobuf" },
+    { name = "pydantic" },
     { name = "regex" },
     { name = "wcwidth" },
 ]
@@ -511,6 +512,7 @@ requires-dist = [
     { name = "par-term-emu-core-rust", specifier = ">=0.99,<0.100" },
     { name = "pathspec", specifier = ">=1.1.1" },
     { name = "protobuf", specifier = ">=7.36.2,<8" },
+    { name = "pydantic", specifier = ">=2.14,<3" },
     { name = "regex", specifier = ">=2025.1" },
     { name = "wcwidth", specifier = ">=0.9.6,<0.10" },
 ]

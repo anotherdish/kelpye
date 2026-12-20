@@ -1,0 +1,451 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:kelpye:walkthrough:1",
+  "$defs": {
+    "Annotation": {
+      "additionalProperties": false,
+      "description": "A Markdown note anchored by its selector. ``follow_ups`` are questions\nthe user may ask next, shown as text and never run.",
+      "properties": {
+        "selector": {
+          "discriminator": {
+            "mapping": {
+              "directory": "#/$defs/DirectorySelector",
+              "file": "#/$defs/FileSelector",
+              "quote": "#/$defs/QuoteSelector",
+              "range": "#/$defs/RangeSelector",
+              "symbol": "#/$defs/SymbolSelector",
+              "terminal-command": "#/$defs/TerminalCommandSelector"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SymbolSelector"
+            },
+            {
+              "$ref": "#/$defs/QuoteSelector"
+            },
+            {
+              "$ref": "#/$defs/RangeSelector"
+            },
+            {
+              "$ref": "#/$defs/FileSelector"
+            },
+            {
+              "$ref": "#/$defs/DirectorySelector"
+            },
+            {
+              "$ref": "#/$defs/TerminalCommandSelector"
+            }
+          ],
+          "title": "Selector"
+        },
+        "body": {
+          "description": "Markdown.",
+          "maxLength": 8000,
+          "minLength": 1,
+          "title": "Body",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "A short title drawn at the end of the line.",
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "follow_ups": {
+          "default": [],
+          "description": "Questions the user might ask next.",
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Follow Ups",
+          "type": "array"
+        }
+      },
+      "required": [
+        "selector",
+        "body"
+      ],
+      "title": "Annotation",
+      "type": "object"
+    },
+    "DirectorySelector": {
+      "additionalProperties": false,
+      "description": "A directory.",
+      "properties": {
+        "kind": {
+          "const": "directory",
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "path"
+      ],
+      "title": "DirectorySelector",
+      "type": "object"
+    },
+    "FileSelector": {
+      "additionalProperties": false,
+      "description": "A whole file.",
+      "properties": {
+        "kind": {
+          "const": "file",
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "path"
+      ],
+      "title": "FileSelector",
+      "type": "object"
+    },
+    "QuoteSelector": {
+      "additionalProperties": false,
+      "description": "Text quoted exactly, with optional text just before and after it to\ntell apart places where it appears more than once.",
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A file, relative to the Workspace root or absolute inside it.",
+          "title": "Path"
+        },
+        "buffer": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "An open Buffer's name, instead of path.",
+          "title": "Buffer"
+        },
+        "kind": {
+          "const": "quote",
+          "title": "Kind",
+          "type": "string"
+        },
+        "exact": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Exact",
+          "type": "string"
+        },
+        "prefix": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Prefix",
+          "type": "string"
+        },
+        "suffix": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Suffix",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "exact"
+      ],
+      "title": "QuoteSelector",
+      "type": "object"
+    },
+    "RangeSelector": {
+      "additionalProperties": false,
+      "description": "Lines (and columns), 1-based and inclusive; columns count code points.",
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A file, relative to the Workspace root or absolute inside it.",
+          "title": "Path"
+        },
+        "buffer": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "An open Buffer's name, instead of path.",
+          "title": "Buffer"
+        },
+        "kind": {
+          "const": "range",
+          "title": "Kind",
+          "type": "string"
+        },
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Line"
+        },
+        "start_col": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Col"
+        },
+        "end_col": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Col"
+        }
+      },
+      "required": [
+        "kind",
+        "start_line"
+      ],
+      "title": "RangeSelector",
+      "type": "object"
+    },
+    "SymbolSelector": {
+      "additionalProperties": false,
+      "description": "A symbol by its dotted name, as the language servers report it.",
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A file, relative to the Workspace root or absolute inside it.",
+          "title": "Path"
+        },
+        "buffer": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "An open Buffer's name, instead of path.",
+          "title": "Buffer"
+        },
+        "kind": {
+          "const": "symbol",
+          "title": "Kind",
+          "type": "string"
+        },
+        "symbol": {
+          "description": "Dotted, e.g. Class.method.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Symbol",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "symbol"
+      ],
+      "title": "SymbolSelector",
+      "type": "object"
+    },
+    "TerminalCommandSelector": {
+      "additionalProperties": false,
+      "description": "A command's output in a terminal, by its agent-terminal-history id.",
+      "properties": {
+        "kind": {
+          "const": "terminal-command",
+          "title": "Kind",
+          "type": "string"
+        },
+        "command": {
+          "minimum": 1,
+          "title": "Command",
+          "type": "integer"
+        },
+        "terminal": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A terminal Buffer's name; default: the target View's.",
+          "title": "Terminal"
+        }
+      },
+      "required": [
+        "kind",
+        "command"
+      ],
+      "title": "TerminalCommandSelector",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A saved Walkthrough file. ``agent`` is the Owner Label of the session\nthat made it, as the file says: self-reported once the file has left\nkelpye.",
+  "properties": {
+    "title": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "summary": {
+      "default": "",
+      "description": "Markdown.",
+      "maxLength": 4000,
+      "title": "Summary",
+      "type": "string"
+    },
+    "question": {
+      "anyOf": [
+        {
+          "description": "What the user asked that this answers.",
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Question"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/Annotation"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
+    },
+    "$schema": {
+      "default": "./walkthrough.schema.json",
+      "maxLength": 1024,
+      "title": "$Schema",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "created": {
+      "format": "date-time",
+      "title": "Created",
+      "type": "string"
+    },
+    "agent": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Agent",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "steps",
+    "schema_version",
+    "created",
+    "agent"
+  ],
+  "title": "Walkthrough",
+  "type": "object"
+}

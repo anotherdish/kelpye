@@ -1,0 +1,169 @@
+"""Drawing: each Origin's labelled layer, the label setting, popups opened by
+the cursor or ``annotations-show``, moving between annotations, hiding an
+Origin and an Agent Session going away."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position, Range
+from kelpye.interfaces.ui.decoration import GutterMark, Span, VirtualText
+from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
+from kelpye_core_plugins.annotations.interfaces import (
+    CLEAR,
+    LABEL_TEXT,
+    NEXT,
+    POPUP_BUFFER,
+    POPUP_ON_CURSOR,
+    PREVIOUS,
+    SHOW,
+    TOGGLE,
+    LabelText,
+)
+from kelpye_core_plugins.annotations.interfaces.service import Annotations
+from tests.unit.interfaces.harness import async_test, screen
+from tests.unit.interfaces.ui.ui_helpers import client
+from tests.unit.kelpye_core_plugins.annotations.helpers import ORIGIN, OTHER_ORIGIN, Env, env, note, quote
+
+EVERYTHING = Range(Position(0, 0), Position(10**6, 0))
+
+
+def store(e: Env) -> AnnotationsStore:
+    s = e.api.service(Annotations)
+    assert isinstance(s, AnnotationsStore)
+    return s
+
+
+def layer(e: Env, owner: str = ORIGIN.owner) -> list[object]:
+    o = store(e).records[owner]
+    assert o.child is not None
+    return list(o.child.decoration_layer(e.buffer, "annotations").query(EVERYTHING))
+
+
+def popup_text(e: Env) -> str | None:
+    floats = client(e.api).layout.floats()
+    shown = [f for f in floats if f.buffer.name.startswith(POPUP_BUFFER.removesuffix(".md"))]
+    return str(shown[0].buffer.text) if shown else None
+
+
+def move(e: Env, line: int, col: int = 0) -> None:
+    e.view.select(SelectionSet.cursor(Position(line, col)))
+
+
+@async_test
+async def test_each_origin_draws_a_labelled_layer(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        await e.add(note(label="ret"))
+        await e.add(note(quote("class A")), origin=OTHER_ORIGIN)
+        spans = [d for d in layer(e) if isinstance(d, Span)]
+        assert [s.face for s in spans] == ["annotation"]
+        assert any(isinstance(d, GutterMark) for d in layer(e))
+        [label] = [d for d in layer(e) if isinstance(d, VirtualText)]
+        assert "[agent:t#1] ret" in "".join(r.text for r in label.runs)
+        assert len([d for d in layer(e, OTHER_ORIGIN.owner) if isinstance(d, Span)]) == 1
+        await e.settle()
+        assert "[agent:t#1] ret" in screen(e.d)
+
+
+@async_test
+async def test_label_text_setting(tmp_path: Path) -> None:
+    def none(api: UserApi) -> None:
+        api.values.set(LABEL_TEXT, LabelText.NONE)
+
+    async with env(tmp_path, none) as e:
+        await e.add(note(label="ret"))
+        assert not any(isinstance(d, VirtualText) for d in layer(e))
+        e.api.values.set(LABEL_TEXT, LabelText.CURRENT_LINE)
+        await asyncio.sleep(0.05)
+        [label] = [d for d in layer(e) if isinstance(d, VirtualText)]
+        assert label.cursor_line_only
+
+
+@async_test
+async def test_the_cursor_entering_opens_the_popup_and_leaving_closes_it(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        await e.add(note(body="**why** it returns", label="ret"))
+        move(e, 1, 6)
+        await asyncio.sleep(0.05)
+        text = popup_text(e)
+        assert text is not None and "### ret" in text and "**why** it returns" in text
+        move(e, 4)
+        await asyncio.sleep(0.05)
+        assert popup_text(e) is None
+
+
+@async_test
+async def test_popup_on_cursor_off_needs_show(tmp_path: Path) -> None:
+    def off(api: UserApi) -> None:
+        api.values.set(POPUP_ON_CURSOR, False)
+
+    async with env(tmp_path, off) as e:
+        await e.add()
+        move(e, 1, 6)
+        await asyncio.sleep(0.05)
+        assert popup_text(e) is None
+        await e.api.commands.run(SHOW)
+        assert popup_text(e) is not None
+        await e.api.commands.run(SHOW)  # again: into the popup
+        assert client(e.api).view.buffer.name.startswith("*annotation*")
+        await e.d.press("q")
+        assert popup_text(e) is None
+
+
+@async_test
+async def test_one_popup_says_how_many_more_overlap(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        await e.add(note(body="first"), note({"kind": "range", "start_line": 2, "path": "m.py"}, body="second"))
+        move(e, 1, 6)
+        await asyncio.sleep(0.05)
+        text = popup_text(e)
+        assert text is not None and "second" in text and "(+1 more here)" in text
+        assert len(client(e.api).layout.floats()) == 1
+
+
+@async_test
+async def test_next_and_previous_wrap_and_show(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        await e.add(note(body="one"), note(quote("class A"), body="two"))
+        await e.api.commands.run(NEXT)
+        assert e.view.selections.main.head == Position(1, 4) and "one" in (popup_text(e) or "")
+        await e.d.press("] a")
+        assert e.view.selections.main.head == Position(4, 0) and "two" in (popup_text(e) or "")
+        await e.d.press("] a")
+        assert e.view.selections.main.head == Position(1, 4)
+        await e.api.commands.run(PREVIOUS)
+        assert e.view.selections.main.head == Position(4, 0)
+
+
+@async_test
+async def test_toggle_hides_and_shows_an_origin(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        await e.add()
+        await e.api.commands.run(TOGGLE, origin="agent:t#1")
+        assert layer(e) == []
+        await e.api.commands.run(TOGGLE, origin="agent:t#1")
+        assert len(layer(e)) == 2  # no label: span and gutter mark
+
+
+@async_test
+async def test_clear_removes_one_origins_annotations(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        await e.add()
+        [theirs] = await e.add(origin=OTHER_ORIGIN)
+        await e.api.commands.run(CLEAR, origin=ORIGIN.owner)
+        assert [p.id for p in e.annotations.placed()] == [theirs.id]
+        assert ORIGIN.owner not in store(e).records
+
+
+@async_test
+async def test_an_ended_origin_is_hidden_until_shown_again(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        await e.add()
+        e.annotations.end(ORIGIN.owner)
+        [state] = e.annotations.origins()
+        assert state.ended and not state.visible and layer(e) == []
+        await e.api.commands.run(TOGGLE, origin=ORIGIN.label)
+        assert len(layer(e)) == 2

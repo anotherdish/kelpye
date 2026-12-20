@@ -142,6 +142,7 @@ class Session:
         self.snapshot_rows: tuple[TermRow, ...] = ()  # as drawn, for which cells were links
         self.snapshot_wrapped: tuple[bool, ...] = ()
         self.snapshot_cols = 0
+        self.snapshot_base: int | None = None  # the Mark.line of the Buffer's line 0, once copy mode has started
         self.closed = False
         self.frames = 0
         self._next_id = 1
@@ -545,6 +546,7 @@ class Session:
         if engine is None or screen is None:
             return
         text = engine.text(scrollback=True)
+        self.snapshot_base = engine.first_line
         lines = text.split("\n")
         rows = len(screen.rows)
         self.snapshot_first = max(0, len(lines) - rows)
@@ -669,6 +671,20 @@ class Session:
                 return "timeout"
         finally:
             self._done, self.capture = None, None
+
+    def output_range(self, r: _Record) -> Range | None:
+        """Where ``r``'s output is in the Buffer's text (``CommandSpan``)."""
+        base = self.snapshot_base
+        if base is None:
+            return None
+        text = self.buffer.text
+        first = r.first - base
+        last = (r.last if r.last is not None else base + text.line_count) - base
+        if last <= first:  # no output: the command's own line
+            first, last = first - 1, first
+        if first < 0 or last > text.line_count:
+            return None
+        return Range(Position(first, 0), Position(last - 1, len(text.line(last - 1))))
 
     def record(self, r: _Record) -> CommandRecord:
         output: tuple[int, int] | None = None

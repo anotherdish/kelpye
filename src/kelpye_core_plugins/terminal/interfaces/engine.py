@@ -140,6 +140,12 @@ class TerminalEngine(Protocol):
         """
         ...
 
+    @property
+    def first_line(self) -> int:
+        """The ``Mark.line`` of the first line ``text(scrollback=True)``
+        returns: the oldest scrollback line still kept."""
+        ...
+
     def link_at(self, row: int, col: int) -> str | None:
         """The OSC 8 hyperlink target at a screen cell. Untrusted."""
         ...
