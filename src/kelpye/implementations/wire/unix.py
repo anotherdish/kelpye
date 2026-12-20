@@ -20,7 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from kelpye.interfaces.ui.agent import MAX_PEER_COMMAND_BYTES, Peer
+from kelpye.interfaces.ui.agent import MAX_ANCESTORS, MAX_PEER_COMMAND_BYTES, Peer
 
 _SUN_PATH_MAX = 108 if sys.platform.startswith("linux") else 104
 """``sun_path`` holds this many bytes, counting the terminating NUL."""
@@ -136,6 +136,21 @@ def _proc_command(pid: int) -> tuple[str, ...]:
     return tuple(text.split("\0")) if text else ()
 
 
+def _proc_ancestors(pid: int) -> tuple[int, ...]:
+    """``pid``'s parent, its parent and so on up to init, at most
+    ``MAX_ANCESTORS``; as far as could be read."""
+    out: list[int] = []
+    try:
+        while len(out) < MAX_ANCESTORS:
+            pid = _proc_parent(pid)
+            if pid <= 0:
+                break
+            out.append(pid)
+    except (OSError, ValueError, IndexError):
+        pass
+    return tuple(out)
+
+
 def peer(sock: _socket.socket) -> Peer | None:
     """The process at the other end of a Unix socket, as far as this
     platform can tell (ui/agent.py ``Peer``), or None if not even its
@@ -148,6 +163,7 @@ def peer(sock: _socket.socket) -> Peer | None:
     cwd: str | None = None
     parent: int | None = None
     command: tuple[str, ...] = ()
+    ancestors = _proc_ancestors(pid) if sys.platform.startswith("linux") else None  # Linux's /proc/<pid>/stat
     if os.path.isdir("/proc"):
         try:
             cwd = _text(os.readlink(f"/proc/{pid}/cwd".encode()))
@@ -158,7 +174,7 @@ def peer(sock: _socket.socket) -> Peer | None:
             command = _proc_command(parent)
         except (OSError, ValueError, IndexError):
             pass
-    return Peer(pid, cwd, parent, command)
+    return Peer(pid, cwd, parent, command, ancestors)
 
 
 def can_check_peers() -> bool:

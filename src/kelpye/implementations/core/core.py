@@ -23,7 +23,7 @@ from kelpye._native import RopeStorage
 from kelpye.implementations.core import builtins
 from kelpye.implementations.core.activities import ActivitiesImpl
 from kelpye.implementations.core.agent_permissions import AgentPermissionsImpl
-from kelpye.implementations.core.agents import AgentManager, AgentSession
+from kelpye.implementations.core.agents import AgentManager, SessionChannel
 from kelpye.implementations.core.browser_asks import BrowserAsks
 from kelpye.implementations.core.buffer_types import BufferTypesImpl
 from kelpye.implementations.core.buffers import Buffers
@@ -247,11 +247,13 @@ class Core:
             raise RuntimeError("the core is closed")
         return await self.clients.attach(hello)
 
-    async def attach_agent(self, hello: AgentHello, *, peer: Peer | None = None) -> AgentSession:
+    async def attach_agent(self, hello: AgentHello, *, peer: Peer | None = None) -> SessionChannel:
         if hello.protocol_version != PROTOCOL_VERSION:
             raise ProtocolMismatch(f"protocol {hello.protocol_version} isn't {PROTOCOL_VERSION}")
         if self.closed:
             raise AgentRefused("the core is closed")
+        if hello.token is not None:  # a launched agent's bridge: never falls back to asking
+            return await self.agents.bind(hello.token, peer)
         return await self.agents.attach(hello, peer)
 
     async def visit(self, request: Visit, *, peer: Peer | None = None) -> VisitingImpl:

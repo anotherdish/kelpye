@@ -8,6 +8,10 @@ list tools right after connecting. Tool list changes go out both as
 ``notifications/tools/list_changed`` (handshake era) and to
 ``subscriptions/listen`` streams (2026-07-28 era).
 
+Started by an agent kelpye launched, the bridge carries its launch token
+(``ui/agent.py`` ``TOKEN_ENV``, taken out of the environment by
+``kelpye mcp``) in ``AgentHello``, so it binds without asking.
+
 A refused or failed attach, or an ``Exit``, ends the bridge (``Ended``):
 until approval the tool list is empty, so an error result would never
 reach the agent, while a host shows an ended server as failed and can
@@ -64,10 +68,10 @@ def agent_version(version: str) -> str:
     return "".join(c if " " <= c <= "~" else "-" for c in version)[:64]
 
 
-def hello_from(info: types.Implementation | None) -> AgentHello:
+def hello_from(info: types.Implementation | None, token: bytes | None = None) -> AgentHello:
     if info is None:
-        return AgentHello(PROTOCOL_VERSION, "agent")
-    return AgentHello(PROTOCOL_VERSION, agent_name(info.name), agent_version(info.version))
+        return AgentHello(PROTOCOL_VERSION, "agent", token=token)
+    return AgentHello(PROTOCOL_VERSION, agent_name(info.name), agent_version(info.version), token)
 
 
 def to_tool(spec: ToolSpec) -> types.Tool:
@@ -94,8 +98,9 @@ def _error(text: str) -> types.CallToolResult:
 
 
 class _Bridge:
-    def __init__(self, socket: Path, tasks: anyio.abc.TaskGroup) -> None:
+    def __init__(self, socket: Path, tasks: anyio.abc.TaskGroup, token: bytes | None) -> None:
         self._socket = socket
+        self._token = token
         self._tasks = tasks
         self._session: ServerSession | None = None
         self.channel: AgentChannel | None = None
@@ -123,7 +128,7 @@ class _Bridge:
         if self._session is None:
             self._session = ctx.session
             params = ctx.session.client_params
-            self._tasks.start_soon(self._attach, hello_from(params.client_info if params else None))
+            self._tasks.start_soon(self._attach, hello_from(params.client_info if params else None, self._token))
 
     async def _attach(self, hello: AgentHello) -> None:
         try:
@@ -154,12 +159,13 @@ class _Bridge:
         self._tasks.cancel_scope.cancel()
 
 
-async def serve(socket: Path, read_stream: Any, write_stream: Any) -> Ended | None:
+async def serve(socket: Path, read_stream: Any, write_stream: Any, token: bytes | None = None) -> Ended | None:
     """Serve MCP on the two streams until the read side closes (None) or
-    the bridge ends. Closes the Agent Session on the way out.
+    the bridge ends, attaching with ``token`` if given. Closes the channel
+    on the way out (``AgentChannel.close``).
     """
     async with anyio.create_task_group() as tasks:
-        bridge = _Bridge(socket, tasks)
+        bridge = _Bridge(socket, tasks, token)
         server = Server(
             "kelpye",
             version=importlib.metadata.version("kelpye"),
@@ -177,6 +183,6 @@ async def serve(socket: Path, read_stream: Any, write_stream: Any) -> Ended | No
     return bridge.ended
 
 
-async def serve_stdio(socket: Path) -> Ended | None:
+async def serve_stdio(socket: Path, token: bytes | None = None) -> Ended | None:
     async with stdio_server() as (read_stream, write_stream):
-        return await serve(socket, read_stream, write_stream)
+        return await serve(socket, read_stream, write_stream, token)

@@ -105,6 +105,7 @@ CORE_TEXT_ATTRS = frozenset(
         "kelpye.agent.key",  # the agent.permissions key that decided it
         "kelpye.agent.file",  # the config file that set that key
         "kelpye.agent.answer",  # "no", "once", "session", "held" or "none"
+        "kelpye.agent.outcome",  # a launch's or bind's outcome: "launched", "bound" or why it was refused
         "kelpye.event.type",  # an Event class's qualified name
         "kelpye.host",  # a HostId
         "kelpye.message",  # a wire message's type name, e.g. "Frame"

@@ -13,7 +13,9 @@ doesn't leave a core behind.
 
 ``mcp`` runs the MCP Bridge on stdin and stdout for an agent host (needs
 the ``mcp`` extra). It exits when stdin closes, or with a message on stderr
-when the attach is refused or the Agent Session ends.
+when the attach is refused or the Agent Session ends. A launch token in
+``KELPYE_AGENT_TOKEN`` (hex, ``ui/agent.py`` ``TOKEN_ENV``) is removed from
+its environment at once, so nothing it starts inherits it, and sent to bind.
 
 Logs go to stderr, every line made safe (``textsafe.sanitize``), so a file
 name can't put terminal escapes into a log someone reads with ``cat``.
@@ -124,15 +126,37 @@ async def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def take_token() -> bytes | None:
+    """Pop the launch token from the environment. Raises ValueError for one
+    that isn't ``TOKEN_BYTES`` in hex."""
+    from kelpye.interfaces.ui.agent import TOKEN_BYTES, TOKEN_ENV
+
+    raw = os.environ.pop(TOKEN_ENV, None)
+    if raw is None:
+        return None
+    try:
+        token = bytes.fromhex(raw)
+    except ValueError:
+        token = b""
+    if len(token) != TOKEN_BYTES:
+        raise ValueError(f"{TOKEN_ENV} isn't a launch token")
+    return token
+
+
 def _mcp(args: argparse.Namespace) -> int:
+    log = logging.getLogger("kelpye.mcp")
+    try:
+        token = take_token()
+    except ValueError as e:
+        log.error("%s", e)
+        return 1
     if importlib.util.find_spec("mcp") is None:
         print("kelpye-core mcp: install kelpye[mcp]", file=sys.stderr)
         return 1
     from kelpye.implementations.mcp.bridge import serve_stdio
     from kelpye.interfaces.ui.client import default_socket
 
-    log = logging.getLogger("kelpye.mcp")
-    ended = asyncio.run(serve_stdio((args.socket or default_socket()).absolute()))
+    ended = asyncio.run(serve_stdio((args.socket or default_socket()).absolute(), token))
     if ended is None:
         return 0
     (log.error if ended.error else log.info)("%s", ended.reason)

@@ -5,6 +5,12 @@ Every Command and every Agent Tool is a Permission named by its own name
 (``agent-attach``). A name is never both a Command and an Agent Tool:
 registering one that the other registry holds raises ValueError.
 
+The core also provides one Permission per ACP tool kind (``ACP_PERMISSIONS``,
+``acp-read`` ... ``acp-other``), asked when an agent kelpye launched asks
+to act through its own tools (ACP ``session/request_permission``). These
+answers are advisory: the agent's process runs as the user, so ``deny``
+only refuses what the agent asks about; it is not a sandbox.
+
 The Setting ``agent.permissions`` (``core_settings.AGENT_PERMISSIONS``) maps keys to
 a ``Policy`` and is the one place that decides what agents may do:
 
@@ -86,6 +92,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Literal, Protocol
 
 from kelpye.interfaces.config.scope import Provenance
@@ -122,20 +129,48 @@ class HasPermission(Protocol):
 MAX_CONSEQUENCE = 120
 
 
+class PermissionKind(StrEnum):
+    COMMAND = "command"
+    TOOL = "tool"  # an Agent Tool
+    ACP = "acp"  # an ACP tool kind a launched agent acts through (advisory)
+
+
 @dataclass(frozen=True, slots=True)
 class PermissionInfo:
     """One Permission. ``provenance`` is who provides it."""
 
     name: str
     consequence: str
-    kind: Literal["command", "tool"]
+    kind: PermissionKind
     provenance: Provenance
 
 
+_CORE = Provenance("core", None)
+
 ATTACH = PermissionInfo(
-    "agent-attach", "attach to kelpye and use the tools its Permissions allow", "command", Provenance("core", None)
+    "agent-attach", "attach to kelpye and use the tools its Permissions allow", PermissionKind.COMMAND, _CORE
 )
 """Attaching an Agent Session, provided by the core. Its ask is yes/no."""
+
+_ADVISORY = " (advisory: the agent runs as you, so no is not a sandbox)"
+
+ACP_PERMISSIONS: tuple[PermissionInfo, ...] = tuple(
+    PermissionInfo(f"acp-{kind}", what + _ADVISORY, PermissionKind.ACP, _CORE)
+    for kind, what in (
+        ("read", "read files with its own tools"),
+        ("edit", "edit files with its own tools"),
+        ("delete", "delete files with its own tools"),
+        ("move", "move or rename files with its own tools"),
+        ("search", "search files with its own tools"),
+        ("execute", "run commands or programs with its own tools"),
+        ("think", "think or plan"),
+        ("fetch", "fetch from the network with its own tools"),
+        ("switch-mode", "switch its own mode, such as leaving plan mode"),
+        ("other", "use one of its own tools of no listed kind"),
+    )
+)
+"""One Permission per ACP ``ToolKind`` (``switch_mode`` is ``acp-switch-mode``),
+provided by the core. Answers are advisory (see the module docstring)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,7 +189,7 @@ class AgentPermissions(Protocol):
     """``PluginApi.agent_permissions``."""
 
     def all(self) -> Sequence[PermissionInfo]:
-        """Every registered Command and Agent Tool, and ``ATTACH``."""
+        """Every registered Command and Agent Tool, ``ATTACH`` and ``ACP_PERMISSIONS``."""
         ...
 
     def decide(self, permission: str) -> Decision:
@@ -170,4 +205,7 @@ class AgentPermissions(Protocol):
         ...
 
 
-__all__ = ["ATTACH", "MAX_CONSEQUENCE", "Decision", "HasPermission", "Policy", "PermissionDenied", "PermissionInfo", "AgentPermissions"]
+__all__ = [
+    "ACP_PERMISSIONS", "ATTACH", "MAX_CONSEQUENCE", "AgentPermissions", "Decision", "HasPermission", "PermissionDenied",
+    "PermissionInfo", "PermissionKind", "Policy",
+]

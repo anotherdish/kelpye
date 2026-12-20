@@ -1,9 +1,14 @@
-"""Agent Sessions (runtime/agent.py, ui/agent.py): attach, each session's
-channel, tool dispatch, Event Feed and Agent Log, the indicator every
-Client shows while a session is attached, and the core's Agent Permission asks.
+"""Agent Sessions (runtime/agent.py, ui/agent.py, runtime/agent_threads.py):
+attach, launch and bind, each session's channels, tool dispatch, Event
+Feed and Agent Log, the indicator every Client shows while a session is
+attached, and the core's Agent Permission asks.
 
 A session is the core's sub-owner ``core:agent-<n>``, so it survives a
-Reload, and everything it creates closes with it. A tool call runs in its
+Reload, and everything it creates closes with it. A session holds the
+owner, grants, Feed and log; a ``SessionChannel`` is one connection to it.
+A session attached by asking has one channel and ends with it; a launched
+session outlives its channels and ends only through ``AgentManager.close``,
+``agent-stop`` or exit. A tool call runs in its
 own task, in a fresh context, acting as the session: the Plugin that
 registered the tool can unload meanwhile without cancelling it, and the
 call's Events and Command runs carry the session as ``source`` and its
@@ -15,21 +20,26 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import hmac
 import json
 import logging
 import math
+import secrets
 import time
 from collections import deque
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import nullcontext
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from itertools import count
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.agent_permissions import Answer, Use, shown_args, tool_consequence
 from kelpye.interfaces.core_defaults import RELOAD_CONFIG
 from kelpye.implementations.core.owners import Owner, acting, run_as
+from kelpye.interfaces.hosts.host import Host
+from kelpye.interfaces.hosts.programs import ProgramRefusal, ProgramRefused, resolve_program
+from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.implementations.core.registrar import PluginApiImpl, RegistrarImpl
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Provenance
@@ -41,10 +51,12 @@ from kelpye.interfaces.runtime.agent import (
     AgentSessionInfo,
     AgentTool,
     AgentToolCalled,
+    DetachReason,
     FeedPage,
     ToolContext,
 )
-from kelpye.interfaces.runtime.agent_permissions import ATTACH, PermissionDenied, PermissionInfo
+from kelpye.interfaces.runtime.agent_permissions import ATTACH, PermissionDenied, PermissionInfo, PermissionKind
+from kelpye.interfaces.runtime.agent_threads import AgentServer, LaunchRefusal, LaunchRefused, ThreadId
 from kelpye.interfaces.runtime.events import (
     BufferClosed,
     CommandInvoked,
@@ -255,61 +267,44 @@ class AgentLog:
         """One prompt or deny decision of an Agent Permission."""
         self.open().append_text(f"[{time.strftime('%H:%M:%S')}] permission {permission}: {policy}, {_cut(outcome)}\n")
 
+    def note(self, text: str) -> None:
+        """A line about the session's connections, such as a bind or a refused one."""
+        self.open().append_text(f"[{time.strftime('%H:%M:%S')}] {_cut(text)}\n")
+
 
 # --- one session ---------------------------------------------------------------------------
 
 
-class AgentSession:
-    """One attached Agent Session; implements ``AgentChannel``."""
+_EXIT_MESSAGES = {
+    DetachReason.STOPPED: "stopped by the user",
+    DetachReason.EXIT: "kelpye exited",
+    DetachReason.THREAD_CLOSED: "the thread was closed",
+}
 
-    def __init__(self, manager: AgentManager, owner: Owner, info: AgentSessionInfo) -> None:
-        self._manager = manager
-        self._core = manager.core
-        self.owner = owner
-        self.info = info
-        self.feed = EventFeedImpl(self._core, owner.name)
-        self.log = AgentLog(self._core, info.label)
+
+class SessionChannel:
+    """One connection to a session; implements ``AgentChannel``. Its calls
+    run as the session; closing it unbinds it (``AgentSession.unbind``)."""
+
+    def __init__(self, session: AgentSession) -> None:
+        self.session = session
         self.closed = False
-        self._slots = asyncio.Semaphore(ui_agent.MAX_CALLS)
-        self._pending = 0
-        self._tasks: set[asyncio.Task[ToolResult]] = set()
+        self.tasks: set[asyncio.Task[ToolResult]] = set()
         self._updates: asyncio.Queue[AgentUpdate | None] = asyncio.Queue()
         self._iterated = False
-        self.sent: tuple[ToolSpec, ...] = tuple(manager.specs())
-
-    # --- AgentChannel ----------------------------------------------------------------
+        self.sent: tuple[ToolSpec, ...] = tuple(session.manager.specs())
 
     @property
     def label(self) -> str:
-        return self.info.label
+        return self.session.label
 
     def tools(self) -> Sequence[ToolSpec]:
-        return self._manager.specs()
+        return self.session.manager.specs()
 
     async def call(self, tool: str, args: JsonObject) -> ToolResult:
         if self.closed:
             raise RuntimeError("the Agent Session has ended")
-        if self._pending >= ui_agent.MAX_PENDING_CALLS:
-            raise RuntimeError(f"more than {ui_agent.MAX_PENDING_CALLS} unfinished calls")
-        self._pending += 1
-        try:
-            async with self._slots:
-                await self._core.plugins.idle.wait()  # calls start only while no Reload runs
-                if self.closed:
-                    raise RuntimeError("the Agent Session has ended")
-                task = asyncio.get_running_loop().create_task(
-                    self._call(tool, args), name=f"{self.label} {tool:.64}", context=contextvars.Context())
-                self._tasks.add(task)
-                task.add_done_callback(self._tasks.discard)
-                try:
-                    return await task
-                except asyncio.CancelledError:
-                    current = asyncio.current_task()
-                    if current is not None and current.cancelling():
-                        raise
-                    return error("the Agent Session ended during the call")
-        finally:
-            self._pending -= 1
+        return await self.session.call(tool, args, self)
 
     async def updates(self) -> AsyncIterator[AgentUpdate]:
         if self._iterated:
@@ -324,38 +319,125 @@ class AgentSession:
                 return
 
     async def close(self) -> None:
-        self.end("disconnected")
+        self.session.unbind(self)
 
-    # --- ending and updates ------------------------------------------------------------
+    def finish(self, exit: Exit | None) -> None:
+        """Stop this channel: cancel its calls, send ``exit`` if any, end ``updates``."""
+        if self.closed:
+            return
+        self.closed = True
+        current = asyncio.current_task()
+        for task in self.tasks:
+            if task is not current:
+                task.cancel()
+        if exit is not None:
+            self._updates.put_nowait(exit)
+        self._updates.put_nowait(None)
 
-    def end(self, reason: Literal["stopped", "disconnected", "exit"]) -> None:
+    def tools_changed(self) -> None:
+        specs = tuple(self.session.manager.specs())
+        if specs != self.sent and not self.closed:
+            self.sent = specs
+            self._updates.put_nowait(ToolsChanged(specs))
+
+
+class AgentSession:
+    """One Agent Session: its owner, info, Feed, log and channels.
+    ``launched`` sessions outlive their channels; ``token`` and ``pid`` are
+    the current launch token and the local process it was issued for."""
+
+    def __init__(self, manager: AgentManager, owner: Owner, info: AgentSessionInfo, *, launched: bool) -> None:
+        self.manager = manager
+        self._core = manager.core
+        self.owner = owner
+        self.info = info
+        self.launched = launched
+        self.token: bytes | None = None
+        self.pid: int | None = None
+        self.channels: list[SessionChannel] = []
+        self.feed = EventFeedImpl(self._core, owner.name)
+        self.log = AgentLog(self._core, info.label)
+        self.closed = False
+        self._slots = asyncio.Semaphore(ui_agent.MAX_CALLS)
+        self._pending = 0
+        self._tasks: set[asyncio.Task[ToolResult]] = set()
+
+    @property
+    def label(self) -> str:
+        return self.info.label
+
+    # --- channels -----------------------------------------------------------------------
+
+    def open_channel(self) -> SessionChannel:
+        channel = SessionChannel(self)
+        self.channels.append(channel)
+        return channel
+
+    def unbind(self, channel: SessionChannel) -> None:
+        """``channel`` closed: a launched session only drops it; any other ends."""
+        if not self.launched:
+            self.end(DetachReason.DISCONNECTED)
+            return
+        if channel in self.channels:
+            self.channels.remove(channel)
+            channel.finish(None)
+            self.log.note(f"a connection closed; {len(self.channels)} remain")
+
+    def tools_changed(self) -> None:
+        for channel in self.channels:
+            channel.tools_changed()
+
+    # --- ending ---------------------------------------------------------------------------
+
+    def end(self, reason: DetachReason) -> None:
         """End the session: ``reason`` is AgentDetached's. Every reason but
-        ``disconnected`` (the channel's own ``close``) sends ``Exit``. Its
-        grants end with its owner, publishing nothing more.
+        ``DISCONNECTED`` sends each channel ``Exit``. Its grants end with
+        its owner, publishing nothing more.
         """
         if self.closed:
             return
         self.closed = True
+        self.token = None
         current = asyncio.current_task()
         for task in self._tasks:
             if task is not current:
                 task.cancel()
         self.feed.close()
         self.owner.close()
-        self._manager.ended(self)
+        self.manager.ended(self)
         self._core.publish(AgentDetached(scope=GLOBAL_PATH, session=self.owner.name, reason=reason), source=self.owner.name)
-        if reason != "disconnected":
-            message = "stopped by the user" if reason == "stopped" else "kelpye exited"
-            self._updates.put_nowait(Exit(message))
-        self._updates.put_nowait(None)
-
-    def tools_changed(self) -> None:
-        specs = tuple(self._manager.specs())
-        if specs != self.sent and not self.closed:
-            self.sent = specs
-            self._updates.put_nowait(ToolsChanged(specs))
+        message = _EXIT_MESSAGES.get(reason)
+        for channel in self.channels:
+            channel.finish(Exit(message) if message is not None else None)
+        self.channels.clear()
 
     # --- one call ----------------------------------------------------------------------
+
+    async def call(self, tool: str, args: JsonObject, via: SessionChannel) -> ToolResult:
+        if self.closed:
+            raise RuntimeError("the Agent Session has ended")
+        if self._pending >= ui_agent.MAX_PENDING_CALLS:
+            raise RuntimeError(f"more than {ui_agent.MAX_PENDING_CALLS} unfinished calls")
+        self._pending += 1
+        try:
+            async with self._slots:
+                await self._core.plugins.idle.wait()  # calls start only while no Reload runs
+                if self.closed or via.closed:
+                    raise RuntimeError("the Agent Session has ended")
+                task = asyncio.get_running_loop().create_task(
+                    self._call(tool, args), name=f"{self.label} {tool:.64}", context=contextvars.Context())
+                for tasks in (self._tasks, via.tasks):
+                    tasks.add(task)
+                    task.add_done_callback(tasks.discard)
+                try:
+                    return await task
+                except asyncio.CancelledError:
+                    current = asyncio.current_task()
+                    if current is not None and current.cancelling():
+                        raise
+                    return error("the Agent Session ended during the call")
+        finally:
+            self._pending -= 1
 
     async def _call(self, tool: str, args: Any) -> ToolResult:
         started = time.monotonic()
@@ -384,7 +466,7 @@ class AgentSession:
             return error("the arguments aren't JSON")
         if len(encoded.encode("utf-8", "surrogatepass")) > ui_agent.MAX_ARGS_BYTES:
             return error("the arguments are larger than MAX_ARGS_BYTES")
-        found = self._manager.tool(tool)
+        found = self.manager.tool(tool)
         if found is None:
             return error(f"no enabled tool named {tool!r:.70}")
         cls, plugin, registration = found
@@ -396,8 +478,8 @@ class AgentSession:
         except ValueError as e:
             return error(str(e))
         core = self._core
-        use = Use(PermissionInfo(cls.name, tool_consequence(cls), "tool", Provenance(plugin.name, GLOBAL)), registration,
-                  lambda: self._manager.registration(cls.name), given)
+        use = Use(PermissionInfo(cls.name, tool_consequence(cls), PermissionKind.TOOL, Provenance(plugin.name, GLOBAL)), registration,
+                  lambda: self.manager.registration(cls.name), given)
         try:
             await core.agent_permissions.check(self.owner, use, client=client or core.clients.active(), unattended=False)
         except PermissionDenied as e:
@@ -449,9 +531,21 @@ class AgentSession:
 # --- every session ------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class Launched:
+    """A launched session and its first launch token."""
+
+    session: AgentSession
+    token: bytes
+
+
+_KIND_NAMES = {PermissionKind.COMMAND: "a Command", PermissionKind.TOOL: "an Agent Tool",
+               PermissionKind.ACP: "one of its own tools' kinds (advisory: it runs as you)"}
+
+
 class AgentManager:
-    """The core's Agent Sessions: attach, the tool list, the Feeds, the
-    indicator, and asking the user about Agent Permissions."""
+    """The core's Agent Sessions: attach, launch and bind, the tool list,
+    the Feeds, the indicator, and asking the user about Agent Permissions."""
 
     def __init__(self, core: Core) -> None:
         self.core = core
@@ -498,9 +592,10 @@ class AgentManager:
 
     # --- attach ---------------------------------------------------------------------
 
-    async def attach(self, hello: AgentHello, peer: Peer | None) -> AgentSession:
-        """``Core.attach_agent``, once the protocol version matched: the
-        ``agent-attach`` Permission decides, asking yes or no under ``prompt``."""
+    async def attach(self, hello: AgentHello, peer: Peer | None) -> SessionChannel:
+        """``Core.attach_agent`` without a token, once the protocol version
+        matched: the ``agent-attach`` Permission decides, asking yes or no
+        under ``prompt``."""
         if not self.specs():
             raise AgentRefused("no Agent Tool is enabled and allowed by agent.permissions")
         if len(self.sessions) >= ui_agent.MAX_SESSIONS:
@@ -524,7 +619,108 @@ class AgentManager:
                 span.set_core("kelpye.agent.answer", "none")
         if len(self.sessions) >= ui_agent.MAX_SESSIONS:
             raise AgentRefused(f"{ui_agent.MAX_SESSIONS} Agent Sessions are already attached")
-        return self._start(hello, peer)
+        return self._start(hello.name, hello.version, peer, launched=False).open_channel()
+
+    # --- launch and bind (runtime/agent_threads.py) ------------------------------------
+
+    def launch_session(self, server: str, thread: ThreadId, *, actor: Owner | None) -> Launched:
+        """Start a launched session for ``thread`` from ``agent.servers[server]``,
+        labelled with ``server``. Launching is the approval: only ``deny`` of
+        ``agent-attach`` refuses. Raises LaunchRefused."""
+        with self.core.tracer.span("agent.launch", owner="core", event=None,
+                                   **{"kelpye.agent.permission": ATTACH.name}) as span:
+            try:
+                if actor is not None and actor.agent_session:
+                    raise LaunchRefused(LaunchRefusal.AGENT_ACTOR, "an Agent Session can't launch an agent")
+                if server not in self.core.settings.get(core_settings.AGENT_SERVERS):
+                    raise LaunchRefused(LaunchRefusal.UNKNOWN_SERVER, f"{server!r:.40} isn't in agent.servers")
+                d = self.core.agent_permissions.decide(ATTACH.name)
+                span.set_core("kelpye.agent.policy", d.policy)
+                if d.policy == "deny":
+                    raise LaunchRefused(LaunchRefusal.ATTACH_DENIED, f"agent.permissions denies {ATTACH.name}")
+                if len(self.sessions) >= ui_agent.MAX_SESSIONS:
+                    raise LaunchRefused(LaunchRefusal.TOO_MANY_SESSIONS,
+                                        f"{ui_agent.MAX_SESSIONS} Agent Sessions are already attached")
+            except LaunchRefused as e:
+                span.set_core("kelpye.agent.outcome", e.reason.value)
+                raise
+            span.set_core("kelpye.agent.outcome", "launched")
+        session = self._start(server, "", None, launched=True, server=server, thread=thread)
+        session.token = secrets.token_bytes(ui_agent.TOKEN_BYTES)
+        session.log.note(f"launched from agent.servers[{server!r}] for thread {thread}")
+        return Launched(session, session.token)
+
+    def set_process(self, session: AgentSession, pid: int | None) -> bytes:
+        """A new process was started for ``session``: its local ``pid``, or
+        None when there is none on this machine. Returns a new token; the
+        old one stops working."""
+        if session.closed or not session.launched:
+            raise ValueError(f"{session.label} isn't a live launched session")
+        session.pid = pid
+        session.token = secrets.token_bytes(ui_agent.TOKEN_BYTES)
+        session.log.note(f"agent process {pid if pid is not None else '(not local)'}; its launch token replaced")
+        return session.token
+
+    async def bind(self, token: bytes, peer: Peer | None) -> SessionChannel:
+        """``Core.attach_agent`` with a token: a new channel to the launched
+        session holding it, without asking. Raises AgentRefused for an
+        unknown or replaced token, a peer not descended from the session's
+        local process, or ``MAX_CHANNELS_PER_SESSION``."""
+        found: AgentSession | None = None
+        for s in self.sessions:  # compare against every token, in constant time each
+            if s.token is not None and hmac.compare_digest(s.token, token):
+                found = s
+        with self.core.tracer.span("agent.bind", owner=found.owner.name if found else "core", event=None) as span:
+            if found is None:
+                span.set_core("kelpye.agent.outcome", "unknown-token")
+                log.warning("refused an agent bind: unknown or replaced launch token")
+                raise AgentRefused("unknown or replaced launch token")
+            how = self._descends(found, peer)
+            if how is None:
+                span.set_core("kelpye.agent.outcome", "not-descendant")
+                found.log.note(f"refused a connection with this session's token: peer {_pid(peer)} doesn't descend "
+                               f"from the agent process {found.pid}")
+                raise AgentRefused("the connecting process doesn't descend from the launched agent")
+            if len(found.channels) >= ui_agent.MAX_CHANNELS_PER_SESSION:
+                span.set_core("kelpye.agent.outcome", "too-many-channels")
+                found.log.note(f"refused a connection: {ui_agent.MAX_CHANNELS_PER_SESSION} are already bound")
+                raise AgentRefused(f"{ui_agent.MAX_CHANNELS_PER_SESSION} connections are already bound to the session")
+            span.set_core("kelpye.agent.outcome", "bound")
+        found.log.note(f"bound a connection from pid {_pid(peer)}: {how}")
+        return found.open_channel()
+
+    @staticmethod
+    def _descends(session: AgentSession, peer: Peer | None) -> str | None:
+        """How ``peer`` passes the ancestry check for ``session``, or None if it fails."""
+        if session.pid is None:
+            return "no local agent process to check against; accepted by token alone"
+        if peer is None:
+            return None
+        if peer.ancestors is None:
+            return "this platform can't tell process ancestry; accepted by token alone"
+        if session.pid == peer.pid or session.pid in peer.ancestors:
+            return f"descends from the agent process {session.pid}"
+        return None
+
+    def close(self, session: AgentSession, reason: DetachReason) -> None:
+        """End ``session``, e.g. when its Thread closes (``THREAD_CLOSED``)."""
+        session.end(reason)
+
+    async def resolve_server(self, server: str, host: Host, workspace: Workspace | None) -> tuple[tuple[str, ...], AgentServer]:
+        """The absolute argv to start ``agent.servers[server]`` on ``host`` for
+        ``workspace``, and its entry. Raises LaunchRefused: UNKNOWN_SERVER,
+        NOT_FOUND, or INSIDE_WORKSPACE for a program inside an untrusted
+        Workspace (``hosts/programs.py``)."""
+        entry = self.core.settings.get(core_settings.AGENT_SERVERS).get(server)
+        if entry is None:
+            raise LaunchRefused(LaunchRefusal.UNKNOWN_SERVER, f"{server!r:.40} isn't in agent.servers")
+        trusted = workspace is not None and self.core.workspaces.is_trusted(workspace)
+        found = await resolve_program(host, entry.argv, entry.env, workspace.root if workspace else None, trusted)
+        if isinstance(found, ProgramRefused):
+            reason = (LaunchRefusal.NOT_FOUND if found.reason is ProgramRefusal.NOT_FOUND
+                      else LaunchRefusal.INSIDE_WORKSPACE)
+            raise LaunchRefused(reason, found.detail)
+        return found, entry
 
     async def _ask_attach(self, hello: AgentHello, peer: Peer | None) -> bool:
         if self._attaching:
@@ -550,7 +746,7 @@ class AgentManager:
         "no"); None when a Reload withdrew the ask."""
         info = use.info
         label = root.label or root.name
-        kind = "a Command" if info.kind == "command" else "an Agent Tool"
+        kind = _KIND_NAMES[info.kind]
         lines = [f"{label} asks to use {info.name}, {kind} provided by {info.provenance.source}:",
                  f"  {info.consequence or '(no description)'}", "", "With the arguments:",
                  f"  {shown_args(use.args)}"]
@@ -637,12 +833,13 @@ class AgentManager:
 
     # --- sessions ---------------------------------------------------------------------
 
-    def _start(self, hello: AgentHello, peer: Peer | None) -> AgentSession:
+    def _start(self, name: str, version: str, peer: Peer | None, *, launched: bool, server: str | None = None,
+               thread: ThreadId | None = None) -> AgentSession:
         n = next(self._numbers)
-        label = f"agent:{hello.name}#{n}"
+        label = f"agent:{name}#{n}"
         owner = self.core.owner.child(f"agent-{n}", label, agent_session=True)
-        info = AgentSessionInfo(owner.name, label, hello.name, hello.version, peer, time.time())
-        session = AgentSession(self, owner, info)
+        info = AgentSessionInfo(owner.name, label, name, version, peer, time.time(), thread=thread, server=server)
+        session = AgentSession(self, owner, info, launched=launched)
         self.sessions.append(session)
         self._logs = [g for g in self._logs if g.buffer is not None]
         self._logs.append(session.log)
@@ -662,7 +859,7 @@ class AgentManager:
     def close_all(self) -> None:
         """The core is shutting down."""
         for s in list(self.sessions):
-            s.end("exit")
+            s.end(DetachReason.EXIT)
 
     # --- the Event Feeds -----------------------------------------------------------------
 
@@ -720,6 +917,10 @@ class AgentManager:
             anchor = AtCorner(Corner.TOP_RIGHT)
             for client in clients:
                 client.layout.float(buffer, anchor, width=width, height=height, face="owner-label")
+
+
+def _pid(peer: Peer | None) -> str:
+    return str(peer.pid) if peer is not None else "(in process)"
 
 
 def _facts(hello: AgentHello, peer: Peer | None) -> str:

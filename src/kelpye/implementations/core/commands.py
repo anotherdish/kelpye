@@ -33,7 +33,7 @@ from kelpye.implementations.core.owners import (
 )
 from kelpye.implementations.core.params import command_params
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, At, Provenance
-from kelpye.interfaces.runtime.agent_permissions import ATTACH, PermissionInfo
+from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, ATTACH, PermissionInfo, PermissionKind
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.command import (
@@ -103,8 +103,9 @@ class CommandRegistry:
         mark = mark_of(fn)
         if mark is None:
             raise ValueError(f"{getattr(fn, '__name__', fn)!r} isn't marked with @command")
-        if mark.name == ATTACH.name or self.core.extensions.tool_provider(mark.name) is not None:
-            raise ValueError(f"{mark.name!r} is an Agent Tool's or the attach Permission's name")
+        if (mark.name == ATTACH.name or any(p.name == mark.name for p in ACP_PERMISSIONS)
+                or self.core.extensions.tool_provider(mark.name) is not None):
+            raise ValueError(f"{mark.name!r} is an Agent Tool's or one of the core's own Permissions' name")
         sig, params = _params(fn)
         consequence = mark.consequence if mark.consequence is not None else consequence_line(mark.doc)
         spec = CommandSpec(mark.name, mark.doc, fn, Provenance(owner.name, GLOBAL), params, mark.label,
@@ -339,7 +340,7 @@ class CommandRegistry:
                      client: ClientState | None, unattended: bool) -> str:
         """The run's Agent Permission check (runtime/agent_permissions.py); raises PermissionDenied."""
         name = spec.name
-        use = Use(PermissionInfo(name, spec.consequence, "command", spec.provenance), entry,
+        use = Use(PermissionInfo(name, spec.consequence, PermissionKind.COMMAND, spec.provenance), entry,
                   lambda: self.provider(name), args)
         ask_on = client if client is not None else self.core.clients.active()
         return await self.core.agent_permissions.check(source, use, client=ask_on, unattended=unattended)

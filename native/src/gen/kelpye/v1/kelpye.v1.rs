@@ -569,6 +569,7 @@ pub struct Style {
     pub underline: bool,
     #[prost(enumeration = "UnderlineStyle", tag = "6")]
     pub underline_style: i32,
+    /// "#rrggbb"; empty: the fg
     #[prost(string, tag = "7")]
     pub underline_color: ::prost::alloc::string::String,
 }
@@ -774,6 +775,10 @@ pub struct AgentHello {
     pub name: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
     pub version: ::prost::alloc::string::String,
+    /// A launched agent's launch token (32 bytes): binds to its session
+    /// without asking, and name and version are ignored. Empty: ask the user.
+    #[prost(bytes = "vec", tag = "4")]
+    pub token: ::prost::alloc::vec::Vec<u8>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ToolCall {
@@ -1102,6 +1107,7 @@ impl BrowserAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum UnderlineStyle {
+    /// read as STRAIGHT
     Unspecified = 0,
     Straight = 1,
     Curly = 2,

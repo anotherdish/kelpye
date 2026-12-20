@@ -761,7 +761,7 @@ def dump_json(value: object) -> str:
 
 
 def _agent_hello_in(m: pb.AgentHello) -> AgentHello:
-    return _build(AgentHello, m.protocol_version, m.name, m.version)
+    return _build(AgentHello, m.protocol_version, m.name, m.version, m.token or None)
 
 
 def decode_opening(msg: pb.Opening) -> Hello | AgentHello | Visit:
@@ -835,7 +835,8 @@ def decode_agent(msg: pb.AgentMsg) -> AgentMsg:
 def _agent_out(x: AgentMsg) -> pb.AgentMsg:
     match x:
         case AgentHello():
-            return pb.AgentMsg(hello=pb.AgentHello(protocol_version=x.protocol_version, name=x.name, version=x.version))
+            return pb.AgentMsg(hello=pb.AgentHello(protocol_version=x.protocol_version, name=x.name, version=x.version,
+                                                   token=x.token or b""))
         case ToolCall():
             return pb.AgentMsg(call=pb.ToolCall(request=x.request, tool=x.tool, args_json=x.args_json))
         case CancelCall():

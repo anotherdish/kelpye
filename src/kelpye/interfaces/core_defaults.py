@@ -58,4 +58,8 @@ CORE_AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType({
     ACKNOWLEDGE_NOTIFICATION: "allow",
     ACKNOWLEDGE_ALL_NOTIFICATIONS: "allow",
     SHOW_NOTIFICATIONS: "allow",
+    # A launched agent's own tools (advisory: it runs as you). Others prompt.
+    "acp-read": "allow",
+    "acp-search": "allow",
+    "acp-think": "allow",
 })

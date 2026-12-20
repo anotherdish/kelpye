@@ -29,10 +29,16 @@ Flow:
 The bridge knows no tool by name, so adding a tool changes neither the
 bridge nor the proto.
 
+An agent kelpye launched (``runtime/agent_threads.py``) starts the bridge
+with ``TOKEN_ENV`` set; the bridge takes it out of its environment and
+sends it as ``AgentHello.token``, which binds the connection to that
+launched session without asking (step 3). A launched session can have up
+to ``MAX_CHANNELS_PER_SESSION`` bridges bound at once.
+
 Trust:
 
 - The socket's user-id check (``serve``) is the security boundary. The
-  user's approval is consent, not authentication. ``Peer.pid`` comes from
+  user's approval, or launching the agent, is consent, not authentication. ``Peer.pid`` comes from
   the kernel; the other ``Peer`` facts are read from the process table
   afterwards, and any process of this user can set its own command line,
   name and working directory.
@@ -46,7 +52,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import AsyncIterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from kelpye.interfaces.ui.client import MAX_MESSAGE_BYTES, Exit
@@ -57,6 +63,14 @@ type JsonObject = Mapping[str, Json]
 
 MAX_SESSIONS = 8
 """Agent Sessions attached at once. Further attaches are refused."""
+MAX_CHANNELS_PER_SESSION = 4
+"""Bridges bound at once to one launched session. Further binds are refused."""
+TOKEN_BYTES = 32
+"""A launch token's length."""
+TOKEN_ENV = "KELPYE_AGENT_TOKEN"
+"""The bridge's environment variable carrying a launch token, as hex."""
+MAX_ANCESTORS = 16
+"""How many of the peer's ancestor processes ``Peer.ancestors`` holds."""
 MAX_CALLS = 8
 """Tool calls one session runs at once, long ones such as ``agent-wait-events``
 included. Later calls wait their turn."""
@@ -87,18 +101,23 @@ class AgentHello:
     matches ``[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}`` so it can't hide
     characters in a prompt or an Owner Label; the bridge replaces any other
     character with ``-``. ``version`` is at most 64 printable ASCII
-    characters. Raises ValueError otherwise.
+    characters. ``token``, exactly ``TOKEN_BYTES`` when given, binds to the
+    launched session holding it instead of asking; ``name`` and ``version``
+    are then ignored. Raises ValueError otherwise.
     """
 
     protocol_version: int
     name: str
     version: str = ""
+    token: bytes | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if not _AGENT_NAME.fullmatch(self.name):
             raise ValueError("an agent name is 1-32 of [A-Za-z0-9 ._-]")
         if len(self.version) > 64 or not all(" " <= c <= "~" for c in self.version):
             raise ValueError("an agent version is at most 64 printable ASCII characters")
+        if self.token is not None and (not isinstance(self.token, bytes) or len(self.token) != TOKEN_BYTES):
+            raise ValueError(f"a launch token is {TOKEN_BYTES} bytes")
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,13 +126,17 @@ class Peer:
     ``pid`` from SO_PEERCRED (LOCAL_PEERPID on macOS), the rest from the
     process table. A field is None or empty where the platform can't tell.
     ``parent_command`` is cut to ``MAX_PEER_COMMAND_BYTES``. Informative
-    only (see the module docstring).
+    only (see the module docstring), except ``ancestors``, which a launch
+    token's bind checks: the parent, its parent and so on, at most
+    ``MAX_ANCESTORS``; None where the platform has no process ancestry
+    (macOS), empty where it couldn't be read.
     """
 
     pid: int
     cwd: str | None = None
     parent_pid: int | None = None
     parent_command: tuple[str, ...] = ()  # the agent host's argv
+    ancestors: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,7 +267,9 @@ class AgentRefused(Exception):
     """The attach was refused. The message says why: no Agent Tool is
     enabled, no Client to ask, the Client already has an active prompt,
     another attach is already waiting for approval, ``MAX_SESSIONS``, the
-    user said no, or ``ATTACH_SECONDS`` passed.
+    user said no, or ``ATTACH_SECONDS`` passed; for a token, that it is
+    unknown or replaced, the peer isn't the launched process's descendant,
+    or ``MAX_CHANNELS_PER_SESSION``.
     """
 
 
@@ -279,22 +304,24 @@ class AgentChannel(Protocol):
     def updates(self) -> AsyncIterator[AgentUpdate]:
         """``ToolsChanged`` as the tool list changes, then one ``Exit`` when
         the session ends other than by ``close``: the user stopped it
-        (``agent-stop``) or the core is shutting down. Then the iterator
+        (``agent-stop``), its Thread closed, or the core is shutting down. Then the iterator
         ends. A Reload doesn't end a session. Iterate it once.
         """
         ...
 
     async def close(self) -> None:
-        """End the session: its sub-owner closes, removing everything it
-        registered or created, and ``AgentDetached`` is published. Calling
-        it twice does nothing.
+        """Close this channel. A session attached by asking ends with it:
+        its sub-owner closes, removing everything it registered or created,
+        and ``AgentDetached`` is published. A launched session only loses
+        this channel and keeps everything else. Calling it twice does nothing.
         """
         ...
 
 
 __all__ = [
-    "ATTACH_SECONDS", "MAX_ARGS_BYTES", "MAX_CALLS", "MAX_DESCRIPTION", "MAX_JSON_DEPTH", "MAX_PEER_COMMAND_BYTES",
-    "MAX_PENDING_CALLS", "MAX_RESULT_BYTES", "MAX_SESSIONS",
+    "ATTACH_SECONDS", "MAX_ANCESTORS", "MAX_ARGS_BYTES", "MAX_CALLS", "MAX_CHANNELS_PER_SESSION", "MAX_DESCRIPTION",
+    "MAX_JSON_DEPTH", "MAX_PEER_COMMAND_BYTES", "MAX_PENDING_CALLS", "MAX_RESULT_BYTES", "MAX_SESSIONS", "TOKEN_BYTES",
+    "TOKEN_ENV",
     "AgentChannel", "AgentHello", "AgentRefused", "AgentUpdate", "Content", "ImageContent", "Json",
     "JsonObject", "Peer", "TextContent", "ToolResult", "ToolSpec", "ToolsChanged", "check_args", "check_schema",
 ]

@@ -84,7 +84,7 @@ from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, format_keys
 from kelpye.interfaces.ui.chrome import SET_VIEW_CHROME
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.runtime.agent import LOG_COMMAND, STOP_COMMAND
+from kelpye.interfaces.runtime.agent import LOG_COMMAND, STOP_COMMAND, DetachReason
 from kelpye.interfaces.runtime.command import CommandContext, command
 from kelpye.interfaces.runtime.events import CommandInvoked
 from kelpye.interfaces.text.buffer import Buffer
@@ -376,7 +376,7 @@ def register(core: Core) -> None:
         else:
             choices = {s.label: s for s in agents.sessions}
             chosen = choices[await _choose(ctx, "Stop Agent Session: ", list(choices), session)]
-        chosen.end("stopped")
+        chosen.end(DetachReason.STOPPED)
         return chosen.label
 
     @command(LOG_COMMAND)

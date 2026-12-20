@@ -319,6 +319,7 @@ contents = st.one_of(
 )
 AGENT: list[st.SearchStrategy[Any]] = [
     st.builds(a.AgentHello, u32, agent_names, st.from_regex(r"[ -~]{0,8}", fullmatch=True)),
+    st.builds(a.AgentHello, u32, agent_names, st.just(""), st.binary(min_size=a.TOKEN_BYTES, max_size=a.TOKEN_BYTES)),
     st.builds(convert.ToolCall, u64, text, text),
     st.builds(convert.CancelCall, u64),
 ]
@@ -346,6 +347,20 @@ def test_the_first_frame_of_either_rpc_decodes_as_opening() -> None:
     assert isinstance(convert.decode_opening(via_bytes(hello(), pb.Opening)), c.Hello)
     with pytest.raises(ProtocolError):
         convert.decode_opening(via_bytes(pb.ClientMsg(text_input=pb.TextInput(text="x")), pb.Opening))
+
+
+def test_an_agent_hello_token_round_trips_as_an_opening_and_none_stays_none() -> None:
+    token = bytes(range(a.TOKEN_BYTES))
+    for sent in (token, None):
+        hello = a.AgentHello(c.PROTOCOL_VERSION, "bot", token=sent)
+        assert convert.decode_opening(via_bytes(convert.encode_agent(hello), pb.Opening)) == hello
+
+
+@pytest.mark.security
+def test_an_agent_hello_with_a_short_token_is_a_protocol_error() -> None:
+    msg = pb.AgentMsg(hello=pb.AgentHello(protocol_version=c.PROTOCOL_VERSION, name="bot", token=b"short"))
+    with pytest.raises(ProtocolError):
+        convert.decode_agent(via_bytes(msg, pb.AgentMsg))
 
 
 # --- the Visit rpc ---------------------------------------------------------------------

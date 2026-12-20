@@ -575,6 +575,9 @@ message AgentHello {
   uint32 protocol_version = 1;
   string name = 2;
   string version = 3;
+  // A launched agent's launch token (32 bytes): binds to its session
+  // without asking, and name and version are ignored. Empty: ask the user.
+  bytes token = 4;
 }
 
 message ToolCall {

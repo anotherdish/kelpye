@@ -27,7 +27,7 @@ from mcp.shared.exceptions import MCPError
 from mcp.shared.memory import create_client_server_memory_streams
 
 from kelpye.implementations.mcp.bridge import WAITING, Ended, serve
-from kelpye.interfaces.runtime.agent import STOP_COMMAND, AgentAttached, AgentDetached, AgentTool, ToolContext
+from kelpye.interfaces.runtime.agent import STOP_COMMAND, AgentAttached, AgentDetached, AgentTool, DetachReason, ToolContext
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import JsonObject, ToolResult
 from kelpye.interfaces.ui.client import Core, connect, start_core
@@ -167,7 +167,7 @@ async def test_tools_appear_on_approval_and_calls_reach_the_core() -> None:
     ended = await asyncio.wait_for(b.bridge, 5)
     assert ended is None
     detached = [r.event for r in logged(p.api, AgentDetached)]
-    assert [e.reason for e in detached] == ["disconnected"]
+    assert [e.reason for e in detached] == [DetachReason.DISCONNECTED]
 
 
 @async_test

@@ -12,7 +12,7 @@ from typing import Annotated, Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.runtime.agent import STOP_COMMAND, AgentDetached, AgentTool, ToolContext, tool_spec
+from kelpye.interfaces.runtime.agent import STOP_COMMAND, AgentDetached, AgentTool, DetachReason, ToolContext, tool_spec
 from kelpye.interfaces.runtime.command import Ask
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.agent import (
@@ -397,7 +397,7 @@ async def test_agent_stop_ends_the_session_with_exit() -> None:
             pass
         await until(lambda: any(r.event.session == owner for r in logged(api, AgentDetached)))
         [rec] = [r for r in logged(api, AgentDetached) if r.event.session == owner]
-        assert rec.event.reason == "stopped"
+        assert rec.event.reason is DetachReason.STOPPED
 
 
 @async_test

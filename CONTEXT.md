@@ -324,8 +324,16 @@ _Avoid_: session state, live layer
 ### Agents
 
 **Agent Session**:
-One connected LLM agent, from when the user approves its attach through the MCP Bridge until it is stopped or disconnects. The core owns it, so it survives a Reload. Its sub-owner carries an Owner Label, so everything it does or shows is attributed to it. It acts on the user's own Clients through Agent Tools and has none of its own. Each Command and Agent Tool it uses is checked against its Agent Permissions, and it never changes the running Configuration.
+One connected LLM agent, from when the user approves its attach through the MCP Bridge until it is stopped or disconnects; or, for an agent kelpye launched from an Agent Server, from the launch until its Thread closes, it is stopped or kelpye exits: its bridges' connections and its process (restarted, or shut down when idle) come and go without ending it or its grants. The core owns it, so it survives a Reload. Its sub-owner carries an Owner Label, so everything it does or shows is attributed to it. It acts on the user's own Clients through Agent Tools and has none of its own. Each Command and Agent Tool it uses is checked against its Agent Permissions, and it never changes the running Configuration.
 _Avoid_: agent, bot, conversation
+
+**Agent Server**:
+An agent program the user names in `init.py` (`agent.servers`) for kelpye to launch over ACP. Its sessions are labelled with that name, never with what the agent says about itself, and launching it is the approval to attach; `deny` of `agent-attach` still refuses it.
+_Avoid_: agent backend, provider
+
+**Launch Token**:
+The secret a launched agent's MCP Bridge presents, through its environment, to bind to its Agent Session without the attach prompt. It is replaced for each process started, grants no Agent Permission, and on Linux only binds from a descendant of that process.
+_Avoid_: API key, session key
 
 **MCP Bridge**:
 `kelpye-core mcp`, the process an agent host starts over stdio to reach the core. It only relays tool lists and calls; it knows no tool by name.
@@ -336,7 +344,7 @@ A named operation an Agent Session calls with JSON arguments, advertised by the 
 _Avoid_: MCP tool, function
 
 **Agent Permission**:
-What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching). The user's `agent.permissions` Setting maps names and prefixes to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `execute-command` or `:w`) is checked as itself. Not a configuration Scope.
+What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching, and `acp-<kind>` for a launched agent's own tools, which is advisory: the agent runs as the user, so deny is no sandbox). The user's `agent.permissions` Setting maps names and prefixes to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `execute-command` or `:w`) is checked as itself. Not a configuration Scope.
 _Avoid_: scope, capability, privilege
 
 **Annotation**:

@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Sequence
 from typing import ClassVar
 
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker, Preview
-from kelpye.interfaces.runtime.agent_permissions import Decision
+from kelpye.interfaces.runtime.agent_permissions import Decision, PermissionKind
 from kelpye.interfaces.ui.prompt import USER, Answerer
 from kelpye_core_plugins.findandpick.implementations.search import clean
 
@@ -19,6 +19,10 @@ def _decided(d: Decision) -> str:
     p = d.provenance
     where = "" if p is None else f" in {p.file}" if p.file else f" by {p.source}"
     return f"{d.policy} by {d.key!r}{where}"
+
+
+_KINDS = {PermissionKind.COMMAND: "A Command", PermissionKind.TOOL: "An Agent Tool",
+          PermissionKind.ACP: "A launched agent's own tool kind (advisory)"}
 
 
 class AgentPermissionsPicker(Picker[str]):
@@ -47,7 +51,7 @@ class AgentPermissionsPicker(Picker[str]):
         if info is None:
             return None
         held = self._holders(ctx, info.name)
-        lines = [info.name, "", f"A {info.kind} provided by {info.provenance.source}: {info.consequence}",
+        lines = [info.name, "", f"{_KINDS[info.kind]} provided by {info.provenance.source}: {info.consequence}",
                  f"Policy: {_decided(permissions.decide(info.name))}",
                  "Held for the session by: " + (", ".join(label for _, label in held) or "none")]
         if held:

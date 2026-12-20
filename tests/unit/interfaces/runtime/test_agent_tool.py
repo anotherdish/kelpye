@@ -22,6 +22,7 @@ from kelpye.interfaces.runtime.agent import (
     AgentDetached,
     AgentTool,
     AgentToolCalled,
+    DetachReason,
     ToolContext,
     tool_spec,
 )
@@ -464,7 +465,7 @@ async def test_the_indicator_goes_away_with_the_session() -> None:
 AGENT_FACTS: list[Event] = [
     AgentToolCalled(scope=GLOBAL_PATH, session="core:agent-1", tool="agent-get-state"),
     AgentAttached(scope=GLOBAL_PATH, session="core:agent-1", label="agent:x#1"),
-    AgentDetached(scope=GLOBAL_PATH, session="core:agent-1", reason="stopped"),
+    AgentDetached(scope=GLOBAL_PATH, session="core:agent-1", reason=DetachReason.STOPPED),
 ]
 
 

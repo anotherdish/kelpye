@@ -11,6 +11,7 @@ import pytest
 
 from kelpye.interfaces.ui.agent import (
     MAX_DESCRIPTION,
+    TOKEN_BYTES,
     AgentHello,
     ImageContent,
     Json,
@@ -52,6 +53,25 @@ def test_agent_hello_accepts_a_short_printable_version(version: str) -> None:
 def test_agent_hello_refuses_a_long_or_unprintable_version(version: str) -> None:
     with pytest.raises(ValueError):
         AgentHello(PROTOCOL_VERSION, "a", version)
+
+
+def test_agent_hello_carries_a_launch_token_of_exactly_token_bytes() -> None:
+    assert AgentHello(PROTOCOL_VERSION, "a").token is None
+    assert AgentHello(PROTOCOL_VERSION, "a", token=b"k" * TOKEN_BYTES).token == b"k" * TOKEN_BYTES
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("token", [b"", b"k" * (TOKEN_BYTES - 1), b"k" * (TOKEN_BYTES + 1), "k" * TOKEN_BYTES])
+def test_agent_hello_refuses_a_token_of_any_other_length_or_type(token: object) -> None:
+    with pytest.raises(ValueError):
+        AgentHello(PROTOCOL_VERSION, "a", token=token)  # type: ignore[arg-type]
+
+
+@pytest.mark.security
+def test_agent_hello_never_shows_its_token() -> None:
+    token = bytes(range(TOKEN_BYTES))
+    hello = AgentHello(PROTOCOL_VERSION, "a", token=token)
+    assert token.hex() not in repr(hello) and repr(token) not in repr(hello)
 
 
 # --- ToolSpec ---------------------------------------------------------------------

@@ -8,6 +8,7 @@ import os
 import shutil
 import socket
 import stat
+import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from kelpye.implementations.wire import unix
+from kelpye.interfaces.ui.agent import MAX_ANCESTORS
 from kelpye.interfaces.ui.client import connect, default_socket, serve, start_core
 from tests.unit.interfaces.harness import async_test
 
@@ -182,6 +184,33 @@ def test_the_peer_is_found_from_the_kernel_and_the_process_table() -> None:
     assert peer is not None
     assert (peer.pid, peer.parent_pid, peer.cwd) == (os.getpid(), os.getppid(), os.getcwd())
     assert peer.parent_command  # this test runner's parent
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's /proc ancestry")
+def test_the_peers_ancestors_are_its_parent_chain_bounded() -> None:
+    a, b = socket.socketpair()
+    with a, b:
+        peer = unix.peer(a)
+    assert peer is not None and peer.ancestors is not None
+    assert peer.ancestors[0] == os.getppid() and len(peer.ancestors) <= MAX_ANCESTORS
+    assert peer.pid not in peer.ancestors
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's /proc ancestry")
+def test_ancestors_stop_at_the_bound(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(unix, "MAX_ANCESTORS", 1)
+    a, b = socket.socketpair()
+    with a, b:
+        peer = unix.peer(a)
+    assert peer is not None and peer.ancestors == (os.getppid(),)
+
+
+def test_without_linux_proc_ancestry_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(unix.sys, "platform", "darwin")
+    a, b = socket.socketpair()
+    with a, b:
+        peer = unix.peer(a)
+    assert peer is None or peer.ancestors is None
 
 
 @pytest.mark.skipif(not os.path.isdir("/proc"), reason="needs /proc")
