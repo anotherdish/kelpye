@@ -30,10 +30,17 @@ from kelpye.implementations.core.trust_store import FILE, Records, TrustStore, W
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import ScopeRef, directory
 from kelpye.interfaces.hosts.host import FileKind, Host
-from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.programs import ResolvedProgram
-from kelpye.interfaces.hosts.workspace import TrustChoice, TrustRecord, TrustSource, Workspace, too_broad
-from kelpye.interfaces.runtime.command import Unattended
+from kelpye.interfaces.hosts.workspace import (
+    TrustChoice,
+    TrustRecord,
+    TrustSource,
+    WorkingRootReason,
+    Workspace,
+    too_broad,
+)
+from kelpye.interfaces.runtime.command import ClientContext, Unattended
 from kelpye.interfaces.runtime.events import ConfigFileLoaded, WorkspaceOpened, WorkspaceTrustChanged
 from kelpye.interfaces.runtime.trace import Label
 from kelpye.interfaces.ui.notification import Level
@@ -214,6 +221,20 @@ class WorkspacesImpl:
 
     def all(self) -> Sequence[Workspace]:
         return list(self._open.values())
+
+    async def working_root(self, client: ClientContext | None,
+                           host: HostId | None = None) -> tuple[Location, WorkingRootReason]:
+        reason = WorkingRootReason.CURRENT
+        fallback = client.view.buffer.directory.host if client is not None else LOCAL
+        if client is None:
+            recent = self.core.clients.active()
+            client, reason = (recent.context if recent is not None else None), WorkingRootReason.RECENT_CLIENT
+        current = client.workspace if client is not None else None
+        if host is None:
+            host = current.root.host if current is not None else fallback
+        if current is not None and current.root.host == host:
+            return current.root, reason
+        return Location(host, (await self.core.hosts.get(host)).home), WorkingRootReason.HOME
 
     def trust_of(self, location: Location) -> TrustRecord | None:
         best: TrustRecord | None = None

@@ -43,10 +43,11 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
-from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.location import HostId, Location
 
 if TYPE_CHECKING:
     from kelpye.interfaces.hosts.programs import ResolvedProgram
+    from kelpye.interfaces.runtime.command import ClientContext
     from kelpye.interfaces.ui.prompt import Prompt
 
 
@@ -88,6 +89,22 @@ class WorkspaceBinding:
     kind: WorkspaceReasonKind
     via: Location
     referrer: Location | None = None
+
+
+class CurrentReason(StrEnum):
+    """Why a Client's Current Workspace changed (``CurrentWorkspaceChanged``)."""
+
+    INITIAL = "initial"  # discovered from Hello.cwd as the Client attached
+    FILLED = "filled"  # it had none: the first file Buffer focused lying in an open one
+    CHOSEN = "chosen"  # ClientContext.set_workspace
+
+
+class WorkingRootReason(StrEnum):
+    """Which rule ``Workspaces.working_root`` took."""
+
+    CURRENT = "current"  # the given Client's Current Workspace
+    RECENT_CLIENT = "recent-client"  # no Client given: the most recently active Client's
+    HOME = "home"  # no Current Workspace on the Host: its home
 
 
 class TrustSource(StrEnum):
@@ -154,6 +171,19 @@ class Workspaces(Protocol):
         ...
 
     def all(self) -> Sequence[Workspace]: ...
+
+    async def working_root(self, client: ClientContext | None,
+                           host: HostId | None = None) -> tuple[Location, WorkingRootReason]:
+        """The directory work started without an explicit one (a search, a
+        new terminal, an agent Thread) runs in on ``host``: ``client``'s
+        Current Workspace root (``ClientContext.workspace``) when it is on
+        ``host``, else ``host``'s home. With no ``client`` (an agent's
+        unattended run), the most recently active Client's. ``host`` None:
+        the Current Workspace's Host, else, with a ``client``, its View's
+        Buffer's, else the local Host. Raises HostUnavailable as
+        ``PluginApi.host`` does.
+        """
+        ...
 
     def trust_of(self, location: Location) -> TrustRecord | None:
         """The saved trust covering ``location``: the nearest saved root

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, ClassVar, NewType
 
 from kelpye.interfaces.config.scope import Provenance
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.agent import AgentSessionInfo
 from kelpye.interfaces.runtime.agent_permissions import Decision
 from kelpye.interfaces.runtime.events import EventId
@@ -97,13 +98,12 @@ def title_of(text: str) -> str:
     return out or "?"
 
 
-def place(buffer: Buffer) -> str:
-    """Where ``buffer`` is, for a title: its path inside its Workspace, else
-    its file's path, else its name."""
+def place(buffer: Buffer, workspace: Workspace | None) -> str:
+    """Where ``buffer`` is, for a title: its path inside ``workspace`` (the
+    asking Client's Current Workspace), else its file's path, else its name."""
     location = buffer.location
     if location is None:
         return buffer.name
-    workspace = buffer.containing_workspace
     root = workspace.root if workspace is not None else None
     if root is not None and root.host == location.host and location.path.is_relative_to(root.path):
         return str(location.path.relative_to(root.path))

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.hosts.workspace import TrustSource
+from kelpye.interfaces.hosts.workspace import TrustSource, Workspace, WorkspaceReasonKind
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye_core_plugins import starter
 from kelpye_core_plugins.findandpick.interfaces import Entry
@@ -95,3 +95,27 @@ async def test_git_may_run_only_where_saved_trust_covers_the_root(tmp_path: Path
         await api.workspaces.untrust(local(tmp_path))
         await api.workspaces.trust(local(root / "sub"), TrustSource.COMMAND)  # beneath the root only
         assert not await trusted() and await trusted(str(root / "sub"))
+
+
+@async_test
+async def test_searches_run_at_the_current_workspace_and_picks_adopt_it(tmp_path: Path) -> None:
+    root = workspace(tmp_path)
+    other = tmp_path / "other"
+    (other / ".git").mkdir(parents=True)
+    async with core(starter.activate) as (api, _):
+        view(api).show(await api.buffers.open(file(root, "a.py", "x = 1\n")))  # fills the Current Workspace
+        view(api).show(await api.buffers.open(file(other, "b.py", "y = 2\n")))
+        fap = FindAndPick(api)
+        got: list[Any] = []
+
+        async def t_context(ctx: CommandContext) -> None:
+            got.append(await fap.context(ctx, None))
+
+        await api.commands.run(register(api, t_context, "t-context"))
+        [fctx] = got
+        assert fctx.root == PurePosixPath(root) and fctx.workspace == Workspace(local(root))
+        loose = file(tmp_path, "loose/c.py", "z = 3\n")
+        await FilesPicker(FilesPicker.Config()).act("default", [Entry("c.py", "c.py", location=loose)], fctx)
+        w = view(api).buffer.workspace_binding
+        assert w is not None and (w.workspace, w.kind, w.referrer) == (
+            Workspace(local(root)), WorkspaceReasonKind.ADOPTED, None)

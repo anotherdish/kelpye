@@ -376,6 +376,8 @@ class ViewImpl:
             self.take_initial_state()
             self.core.publish(ViewSwitched(scope=self.scope, view=self.id, previous=previous.id, buffer=buffer.id))
             self.client.layout.recheck_focus()
+            if self.client.layout.active is self:
+                self.client.focused(buffer)
         self.core.invalidate()
 
     @property

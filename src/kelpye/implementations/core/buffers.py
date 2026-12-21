@@ -634,11 +634,14 @@ def _adoption(context: Buffer | Workspace | None) -> WorkspaceBinding | None:
 
 def _moved_from(b: BufferImpl) -> WorkspaceBinding | None:
     """What a file Buffer moved by ``save(to=)`` or ``relocate`` keeps if
-    it lands in no Workspace: the Workspace it had, through the same ``via``."""
+    it lands in no Workspace: the Workspace it had, through the same
+    ``via``, and its ``referrer``. Moving is no reference, so one adopted
+    by an open, or moved out of the Workspace it lay in, stays without
+    one (and its own root markers are still looked for: lsp)."""
     by = b.binding_
     if by is None:
         return None
-    return WorkspaceBinding(by.workspace, WorkspaceReasonKind.ADOPTED, by.via, b.location)
+    return WorkspaceBinding(by.workspace, WorkspaceReasonKind.ADOPTED, by.via, by.referrer)
 
 
 def _lines(text: str) -> list[str]:

@@ -679,6 +679,29 @@ async def test_a_loose_file_beside_another_projects_marker_asks_for_that_root(ho
 
 
 @pytest.mark.security
+@pytest.mark.parametrize("how", ["adopted-by-open", "own"])
+@async_test
+async def test_a_file_saved_beside_another_projects_marker_still_asks_for_that_root(how: str) -> None:
+    """Moving a file, adopted by an open or out of the Workspace it lay in,
+    is no reference: it keeps no referrer, so its new root markers are
+    checked as an open's are."""
+    host = LspHost(LIBS)
+    async with core(lsp_setup(host, MARKED)) as (api, d):
+        assert d is not None
+        a, server = await opened(api, host, "/ws/a.tl")
+        view(api).show(a)
+        b = await adopt(api, "/lib/x.tl", Workspace(ROOT)) if how == "adopted-by-open" else a
+        assert (await running(api, b)).key == ClientKey(host.id, SERVER, ROOT)
+        await api.buffers.save(b, to=at("/evil/new.tl"))
+        binding = b.workspace_binding
+        assert binding is not None and (binding.kind, binding.referrer) == (WorkspaceReasonKind.ADOPTED, None)
+        assert "/evil" in (await asked(api)).label
+        await answer(api, d, TrustChoice.DONT)
+        await until(lambda: reasons(api, b) == [NotStartedReason.UNTRUSTED_DECLINED])
+        assert uri("/evil/new.tl") not in server.documents and len(host.servers) == 1
+
+
+@pytest.mark.security
 @async_test
 async def test_a_file_reached_by_reference_joins_even_beside_another_marker() -> None:
     """The server itself handed out the location, so its own markers aren't checked."""

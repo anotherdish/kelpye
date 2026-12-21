@@ -1,4 +1,4 @@
-"""Saving and loading Walkthrough files through the Workspace's Host: a
+"""Saving and loading Walkthrough files through the Current Workspace's Host: a
 file is ``<root>/.kelpye/walkthroughs/<name>.json`` and names
 ``./walkthrough.schema.json``, written beside it each time.
 """
@@ -10,7 +10,8 @@ import re
 from pathlib import PurePosixPath
 
 from kelpye.interfaces.hosts.host import FileTooLarge
-from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.annotations.interfaces import SCHEMA_FILE, WALKTHROUGHS_DIR
@@ -33,10 +34,17 @@ def check_name(name: str) -> str:
     return name
 
 
-def root_of(view: View) -> Location:
-    workspace = view.buffer.containing_workspace
+def current_of(api: PluginApi, view: View | None) -> Workspace | None:
+    """The Current Workspace of ``view``'s Client, where annotation paths
+    resolve and Walkthroughs are saved."""
+    client = api.client_for(view) if view is not None else None
+    return client.workspace if client is not None else None
+
+
+def root_of(api: PluginApi, view: View | None) -> Location:
+    workspace = current_of(api, view)
     if workspace is None:
-        raise ValueError("this View's Buffer has no Workspace")
+        raise ValueError("there is no Current Workspace")
     return workspace.root
 
 
@@ -56,17 +64,18 @@ async def save(api: PluginApi, root: Location, name: str, walkthrough: Walkthrou
     return Location(root.host, directory / f"{name}.json")
 
 
-def location_of(view: View, text: str) -> Location:
-    """A saved Walkthrough's name, or a path relative to the Workspace root or absolute."""
+def location_of(api: PluginApi, view: View | None, text: str) -> Location:
+    """A saved Walkthrough's name, or a path relative to the Current Workspace's root or absolute."""
     if "/" not in text:
-        return Location((root := root_of(view)).host, root.path / WALKTHROUGHS_DIR / f"{check_name(text)}.json")
+        return Location((root := root_of(api, view)).host, root.path / WALKTHROUGHS_DIR / f"{check_name(text)}.json")
     path = PurePosixPath(text)
     if ".." in path.parts:
         raise ValueError("paths may not contain '..'")
     if path.is_absolute():
-        workspace = view.buffer.containing_workspace
-        return Location(workspace.root.host if workspace is not None else view.buffer.directory.host, path)
-    root = root_of(view)
+        workspace = current_of(api, view)
+        host = workspace.root.host if workspace is not None else view.buffer.directory.host if view else LOCAL
+        return Location(host, path)
+    root = root_of(api, view)
     return Location(root.host, root.path / path)
 
 

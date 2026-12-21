@@ -23,6 +23,7 @@ from kelpye.interfaces.ui.cells import wrap
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.prompt import USER
 from kelpye.interfaces.ui.view import Direction, Initial, View
+from kelpye_core_plugins.annotations.implementations.files import current_of
 from kelpye_core_plugins.annotations.implementations.llm_context import Items, walkthrough_step
 from kelpye_core_plugins.annotations.implementations.render import follow_ups_for
 from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
@@ -223,7 +224,7 @@ class WalkthroughsService(Walkthroughs):
             run = self.api.begin(WALKTHROUGH)
             self.store.live.add(run.info.id)
             placed = self.store.place(origin, items, walkthrough=run.info.id)
-            workspace = view.buffer.containing_workspace if view is not None else None
+            workspace = current_of(self.api, view)
             w = WalkthroughRun(self, run, run.child("ui", label=origin.label), origin, walkthrough,
                                tuple(p.id for p in placed), file, workspace.root.path if workspace else None)
             self.runs[w.id] = w

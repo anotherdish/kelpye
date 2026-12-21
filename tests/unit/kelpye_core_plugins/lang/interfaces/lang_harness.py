@@ -43,6 +43,13 @@ async def shown_file(api: PluginApi, tmp_path: Path, text: str, name: str = "m.p
     return b, v
 
 
+def project(tmp_path: Path) -> Path:
+    """Mark ``tmp_path`` a Workspace root: the first file shown from it fills the Current Workspace, where
+    project-wide pickers search."""
+    (tmp_path / ".git").mkdir(exist_ok=True)
+    return tmp_path
+
+
 def at(buffer: Buffer) -> Location:
     assert buffer.location is not None
     return buffer.location

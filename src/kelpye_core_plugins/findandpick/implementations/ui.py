@@ -15,6 +15,7 @@ from typing import Any
 from kelpye.interfaces.hosts.host import FileKind, FileTooLarge, HostError
 from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye_core_plugins.findandpick.interfaces import Preview
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -155,10 +156,12 @@ class PickerUI:
     def clear(self) -> None:
         self._text("", None, ())
 
-    async def load(self, preview: Preview | None, current: Callable[[], bool] = lambda: True) -> None:
+    async def load(self, preview: Preview | None, current: Callable[[], bool] = lambda: True, *,
+                   context: Buffer | Workspace | None = None) -> None:
         """Show ``preview``: read its file (capped, cached), copy its Buffer's
         text, or show its text. Nothing is shown once ``current()`` is False,
-        so a slow read can't replace a newer preview."""
+        so a slow read can't replace a newer preview. A file Buffer opened
+        for it is opened with ``context`` (``Picker.open_context``)."""
         if preview is None:
             self.clear()
         elif preview.text is not None:
@@ -167,7 +170,7 @@ class PickerUI:
             self._text(str(preview.buffer.text)[: self.max_bytes], preview.line, preview.matches)
         elif preview.location is not None:
             if self.opens_buffers:
-                await self._open(preview, current)
+                await self._open(preview, current, context)
             else:
                 text = await self._read(preview.location)
                 if current():
@@ -194,11 +197,11 @@ class PickerUI:
             self._cache.popitem(last=False)
         return text
 
-    async def _open(self, preview: Preview, current: Callable[[], bool]) -> None:
+    async def _open(self, preview: Preview, current: Callable[[], bool], context: Buffer | Workspace | None) -> None:
         assert preview.location is not None
         before = self.api.buffers.find(preview.location)
         try:
-            buffer = before or await self.api.buffers.open(preview.location)
+            buffer = before or await self.api.buffers.open(preview.location, context=context)
         except (HostError, OSError, ValueError) as e:
             self._text(f"[can't open: {e}]", None, ())
             return

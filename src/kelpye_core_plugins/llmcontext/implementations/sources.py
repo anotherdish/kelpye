@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from kelpye.interfaces.core_settings import FOCUSABLE
+from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import PROMPT
@@ -51,22 +52,34 @@ def register(api: PluginApi, trail: Trail) -> None:
         return (LLMContextItem(reason=Reason.PREAMBLE, priority=Priority.REQUIRED, title="preamble",
                                target=Target(buffer.directory), permission=None, body=text),)
 
+    def current(request: LLMContextRequest) -> Workspace | None:
+        """The asking View's Client's Current Workspace."""
+        client = api.client_for(request.view)
+        return client.workspace if client is not None else None
+
     async def workspace(request: LLMContextRequest) -> Items:
-        ws = request.view.buffer.containing_workspace
-        if ws is None:
+        """The Current Workspace, and the asked-about Buffer's effective one when it differs."""
+        ws = current(request)
+        binding = request.view.buffer.workspace_binding
+        lines: list[str] = []
+        if ws is not None:
+            trusted = "yes" if api.workspaces.trust_of(ws.root) is not None else "no"
+            lines += [f"root: {ws.root.path}", f"host: {ws.root.host}", f"trusted: {trusted}"]
+        if binding is not None and binding.workspace != ws:
+            lines.append(f"this buffer's workspace: {binding.workspace.root.uri()} ({binding.kind.value})")
+        if not lines:
             return None
-        root = ws.root
-        trusted = "yes" if api.workspaces.is_trusted(ws) else "no"
+        root = ws.root if ws is not None else binding.workspace.root if binding is not None else None
+        assert root is not None
         return (LLMContextItem(
             reason=Reason.WORKSPACE, priority=Priority.NORMAL, title=title_of(f"workspace {root.path.name}"),
-            target=Target(root), permission=GET_STATE,
-            body=f"root: {root.path}\nhost: {root.host}\ntrusted: {trusted}"),)
+            target=Target(root), permission=GET_STATE, body="\n".join(lines)),)
 
     async def view(request: LLMContextRequest) -> Items:
         v = request.view
         b = v.buffer
         shown = Lines.visible(v)
-        where = place(b)
+        where = place(b, current(request))
         head = v.selections.main.head
         facts = [("buffer", b.name), ("type", b.type.name), ("cursor", f"{head.line + 1}:{head.col + 1}")]
         if b.modified:
@@ -99,7 +112,7 @@ def register(api: PluginApi, trail: Trail) -> None:
             shown = Lines.visible(v)
             items.append(LLMContextItem(
                 reason=Reason.VISIBLE_VIEW, priority=Priority.NORMAL,
-                title=title_of(f"{place(b)} lines {shown.first}-{shown.last}"), target=Target.of(b, shown),
+                title=title_of(f"{place(b, client.workspace)} lines {shown.first}-{shown.last}"), target=Target.of(b, shown),
                 permission=GET_STATE))
         return tuple(items) or None
 
@@ -109,6 +122,7 @@ def register(api: PluginApi, trail: Trail) -> None:
 
     async def recent(request: LLMContextRequest) -> Items:
         items: list[LLMContextItem] = []
+        here = current(request)
         length = api.settings.get(TRAIL_LENGTH)
         for id in trail.recent():
             if len(items) >= length:
@@ -120,7 +134,7 @@ def register(api: PluginApi, trail: Trail) -> None:
             line = v.selections.main.head.line + 1 if v is not None else None
             items.append(LLMContextItem(
                 reason=Reason.TRAIL, priority=Priority.LOW,
-                title=title_of(place(b) + (f" line {line}" if line is not None else "")),
+                title=title_of(place(b, here) + (f" line {line}" if line is not None else "")),
                 target=Target.of(b, Lines(line, line) if line is not None else None), permission=GET_STATE))
         return tuple(items) or None
 

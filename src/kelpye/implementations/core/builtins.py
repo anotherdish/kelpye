@@ -154,7 +154,8 @@ def register(core: Core) -> None:
         """Open ``paths`` on the local Host, each absolute or relative to
         ``cwd``. The first is shown by ``Layout.place`` beside this View
         (``placement``); the others are opened and listed. A missing file
-        gives an empty Buffer. Errors go to the Echo Area. ``origin`` says
+        gives an empty Buffer; one lying in no Workspace adopts the Client's
+        Current one. Errors go to the Echo Area. ``origin`` says
         where the request came from, for provenance. Returns the Buffers
         opened and the View it created, if any.
         """
@@ -165,7 +166,7 @@ def register(core: Core) -> None:
         for path in paths:
             try:
                 location = Location(LOCAL, PurePosixPath(posixpath.normpath(posixpath.join(cwd, path))))
-                buffer = await core.buffers.open(location)
+                buffer = await core.buffers.open(location, context=ctx.workspace if ctx.has_client else None)
             except (ValueError, OSError, HostError) as e:
                 errors.append(f"{path}: {e}")
                 continue

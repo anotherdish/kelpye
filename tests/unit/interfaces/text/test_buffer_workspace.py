@@ -147,12 +147,11 @@ async def test_trust_is_no_input(tmp_path: Path) -> None:
 
 
 @async_test
-async def test_saved_out_of_its_workspace_a_buffer_keeps_it_as_adopted(tmp_path: Path) -> None:
+async def test_saved_out_of_its_workspace_a_buffer_keeps_it_as_adopted_by_no_reference(tmp_path: Path) -> None:
     async with core(attach=False) as (api, _):
         a, ws = await in_workspace(api, tmp_path)
-        before = a.location
         await api.buffers.save(a, to=file(tmp_path, "loose/a.py"))
-        assert a.workspace_binding == WorkspaceBinding(ws, ADOPTED, at(tmp_path / "ws" / "src"), before)
+        assert a.workspace_binding == WorkspaceBinding(ws, ADOPTED, at(tmp_path / "ws" / "src"))
         changed = logged(api, BufferWorkspaceChanged)[-1].event
         assert changed.previous is not None and changed.previous.kind is OWN
 

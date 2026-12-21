@@ -13,7 +13,7 @@ import logging
 from collections.abc import Awaitable, Iterable
 from pathlib import PurePosixPath
 from kelpye.interfaces.hosts.host import Host, HostError
-from kelpye.interfaces.hosts.location import LOCAL, HostId
+from kelpye.interfaces.hosts.location import HostId
 from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_TYPE, CommandOutput, CommandSpan
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
@@ -175,23 +175,6 @@ class Terminals:
 
             self.api.spawn_task(later(), name="terminal sync")
         return ()
-
-    def default_host(self, view: View | None) -> HostId:
-        return view.buffer.directory.host if view is not None else LOCAL
-
-    async def default_cwd(self, host: HostId, view: View | None) -> PurePosixPath | None:
-        """The Workspace root, else the Buffer's directory, else None (home).
-        A Buffer without a Location still at its Host's root, where
-        ``Buffers.create`` puts it by default, counts as having none."""
-        if view is None:
-            return None
-        b = view.buffer
-        if b.containing_workspace is not None and b.containing_workspace.root.host == host:
-            return b.containing_workspace.root.path
-        d = b.directory
-        if d.host != host or (b.location is None and d.path == d.path.parent):
-            return None
-        return d.path
 
     def agent(self, source: str | None) -> str | None:
         """The label of the Agent Session ``source`` acts for, else None."""

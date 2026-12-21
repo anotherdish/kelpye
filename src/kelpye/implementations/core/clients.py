@@ -9,6 +9,7 @@ finish or park on the user.
 from __future__ import annotations
 
 import asyncio
+from pathlib import PurePosixPath
 from collections.abc import Awaitable, Coroutine
 from collections.abc import Mapping
 from itertools import count
@@ -19,8 +20,9 @@ from kelpye.implementations.core.layout import LayoutImpl
 from kelpye.implementations.core.owners import actor
 from kelpye.implementations.core.prompt import PromptImpl
 from kelpye.interfaces.config.scope import GLOBAL_PATH
-from kelpye.interfaces.hosts.location import HostId
-from kelpye.interfaces.runtime.events import ClientAttached
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
+from kelpye.interfaces.hosts.workspace import CurrentReason, Workspace
+from kelpye.interfaces.runtime.events import ClientAttached, CurrentWorkspaceChanged
 from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.ui import client as ui_client
 from kelpye.interfaces.ui.client import (
@@ -52,10 +54,12 @@ SCRATCH = "*scratch*"
 class ClientState:
     """One attached Client: its Layout, Keyboard, Prompt and input state."""
 
-    def __init__(self, core: Core, hello: Hello) -> None:
+    def __init__(self, core: Core, hello: Hello, current: Workspace | None = None) -> None:
         self.core = core
         self.id = ClientId(f"c{next(_ids)}")
         self.hello = hello
+        self.current = current
+        """The Current Workspace (``ClientContext.workspace``)."""
         self.size = (hello.width, hello.height)
         self.dark = hello.dark
         self.previous_command: str | None = None
@@ -77,6 +81,24 @@ class ClientState:
         self.context = ClientContextImpl(self)
         self.prompt_buffer: BufferImpl = core.buffers.create_unowned("*prompt*", listed=False, silent=True,
                                                                          type=PROMPT)
+
+    # --- the Current Workspace --------------------------------------------------------
+
+    def set_current(self, workspace: Workspace, reason: CurrentReason) -> None:
+        previous = self.current
+        if workspace == previous:
+            return
+        self.current = workspace
+        self.core.publish(CurrentWorkspaceChanged(scope=GLOBAL_PATH, client=self.id, workspace=workspace,
+                                                  previous=previous, reason=reason))
+
+    def focused(self, buffer: BufferImpl) -> None:
+        """``buffer`` is now in the focused View: it fills a missing Current
+        Workspace with the open one its file lies in, trusted or not."""
+        if self.current is None and buffer.location is not None:
+            workspace = buffer.containing_workspace
+            if workspace is not None:
+                self.set_current(workspace, CurrentReason.FILLED)
 
     # --- notifications ----------------------------------------------------------------
 
@@ -291,6 +313,13 @@ class ClientContextImpl:
                                          client=self._client.id)
 
     @property
+    def workspace(self) -> Workspace | None:
+        return self._client.current
+
+    def set_workspace(self, workspace: Workspace) -> None:
+        self._client.set_current(workspace, CurrentReason.CHOSEN)
+
+    @property
     def dark(self) -> bool | None:
         return self._client.dark
 
@@ -321,7 +350,8 @@ class ClientRegistry:
     async def attach(self, hello: Hello) -> SessionImpl:
         from kelpye.implementations.core.session import SessionImpl
 
-        client = ClientState(self.core, hello)
+        initial = await self._discover(hello.cwd)
+        client = ClientState(self.core, hello, initial)
         report = self.core.plugins.report_buffer  # shown in a float when there is news (``plugins.attached``)
         listed = [b for b in self.core.buffers.all() if b is not report]
         first = listed[0] if listed else self.core.buffers.create_unowned(SCRATCH)
@@ -331,11 +361,23 @@ class ClientRegistry:
         self.core.plugins.attached(client)
         self.core.agents.client_attached(client)
         self.core.publish(ClientAttached(scope=GLOBAL_PATH, client=client.id, name=hello.client_name))
+        if initial is not None:
+            self.core.publish(CurrentWorkspaceChanged(scope=GLOBAL_PATH, client=client.id, workspace=initial,
+                                                      previous=None, reason=CurrentReason.INITIAL))
         session = SessionImpl(self.core, client)
         client.session = session
         session.start()
         await self.core.bus.drain()
         return session
+
+    async def _discover(self, cwd: str) -> Workspace | None:
+        """The Workspace the Client's working directory lies in, if any."""
+        if not cwd.startswith("/"):
+            return None
+        try:
+            return await self.core.workspaces.discover(Location(LOCAL, PurePosixPath(cwd)))
+        except OSError:
+            return None
 
     def detached(self, client: ClientState) -> None:
         self.core.visits.detached(client)

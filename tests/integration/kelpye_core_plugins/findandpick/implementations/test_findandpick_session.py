@@ -27,7 +27,7 @@ from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins import starter
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
 from kelpye_core_plugins.findandpick.interfaces import RESULTS, Results
-from tests.unit.interfaces.harness import HELLO, Driver, allow_agents, async_test, core, workspace
+from tests.unit.interfaces.harness import HELLO, Driver, allow_agents, async_test, core, isolate_home, workspace
 from tests.unit.interfaces.ui.ui_helpers import until
 
 needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
@@ -398,7 +398,10 @@ async def test_an_agent_runs_a_picker_unattended(tmp_path: Path) -> None:
 
 @needs_rg
 @async_test
-async def test_an_agent_runs_a_picker_with_no_client_attached(tmp_path: Path) -> None:
+async def test_an_agent_runs_a_picker_with_no_client_attached(monkeypatch: pytest.MonkeyPatch,
+                                                              tmp_path: Path) -> None:
+    home = isolate_home(monkeypatch, tmp_path)
+    (home / "notes.txt").write_text("alpha_ at home\n")
     root = workspace(tmp_path)
     for name, text in FILES.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -414,7 +417,7 @@ async def test_an_agent_runs_a_picker_with_no_client_attached(tmp_path: Path) ->
             # cwd= says where to search.
             names = {r["name"] for r in await api.commands.run("findandpick", cwd=str(root), unattended=True)}
             rows = await api.commands.run("findandpick", picker="files", query="bta", cwd=str(root))
-            # Without cwd=, the only open Workspace.
+            # Without cwd= and with no Client's Current Workspace: home, though a Workspace is open.
             await api.workspaces.open(Location.parse(root.as_uri()))
             grep = await api.commands.run("findandpick", picker="live-grep", query="alpha_", unattended=True)
             commands = await api.commands.run("findandpick", picker="commands", query="findandpick-resu",
@@ -427,7 +430,7 @@ async def test_an_agent_runs_a_picker_with_no_client_attached(tmp_path: Path) ->
         assert {"files", "live-grep", "buffers", "commands", "settings"} <= names
         assert not {"lines", "grep-word", "marks"} & names  # these need a View
         assert rows[0]["path"] == str(root / "src/beta.py")
-        assert [(r["path"], r["line"]) for r in grep] == [(str(root / "src/beta.py"), 2)]
+        assert [(r["path"], r["line"]) for r in grep] == [(str(home / "notes.txt"), 1)]
         assert commands[0]["label"] == "findandpick-resume"
 
 

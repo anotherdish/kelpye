@@ -4,7 +4,6 @@ the Thread's Agent Session."""
 
 from __future__ import annotations
 
-from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_threads import LaunchRefusal, LaunchRefused, Prompt, ThreadBusy, ThreadId, TurnId
 from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -36,12 +35,6 @@ def refusal(server: str, e: LaunchRefused) -> str:
             return f"{server} wasn't started: agent.permissions denies agent-attach"
         case _:
             return f"{server} couldn't be started: {e}"
-
-
-def cwd_of(view: View) -> Location:
-    """Where a Thread asked for from ``view`` runs: its Buffer's Workspace root, else its directory."""
-    b = view.buffer
-    return b.containing_workspace.root if b.containing_workspace is not None else b.directory
 
 
 def show(api: PluginApi, assistant: Assistant, client: ClientContext, id: ThreadId, *, focus: bool = True) -> View:

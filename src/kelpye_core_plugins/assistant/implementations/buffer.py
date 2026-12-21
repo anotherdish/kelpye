@@ -228,12 +228,11 @@ class Assistant(AssistantThreads):
 
     # --- AssistantThreads -----------------------------------------------------------------
 
-    def current(self, view: View) -> ThreadId | None:
+    async def current(self, view: View) -> ThreadId | None:
         tv = self.of(view.buffer)
         if tv is not None:
             return tv.id
-        b = view.buffer
-        root = b.containing_workspace.root if b.containing_workspace is not None else b.directory
+        root, _ = await self.api.workspaces.working_root(self.api.client_for(view))
         return next((i.id for i in self.api.agent_threads.threads() if i.cwd == root), None)
 
     def buffer_of(self, thread: ThreadId) -> Buffer | None:

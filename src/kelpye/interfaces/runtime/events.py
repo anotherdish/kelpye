@@ -59,7 +59,7 @@ from kelpye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.host import FsChange
 from kelpye.interfaces.hosts.location import HostId, Location
-from kelpye.interfaces.hosts.workspace import TrustSource, Workspace, WorkspaceBinding
+from kelpye.interfaces.hosts.workspace import CurrentReason, TrustSource, Workspace, WorkspaceBinding
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.text.selection import SelectionSet
@@ -383,6 +383,16 @@ class ClientDetached(ClientEvent):
     """A Client detached, after its Views closed. ``reason`` says why."""
 
     reason: DetachReason
+
+
+@dataclass(frozen=True, kw_only=True)
+class CurrentWorkspaceChanged(ClientEvent):
+    """A Client's Current Workspace (``ClientContext.workspace``) changed;
+    the record's ``source`` is the actor that changed it."""
+
+    workspace: Workspace
+    previous: Workspace | None
+    reason: CurrentReason
 
 
 @dataclass(frozen=True, kw_only=True)

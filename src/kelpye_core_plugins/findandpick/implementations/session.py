@@ -28,7 +28,7 @@ from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.hosts.location import Location
 from kelpye_core_plugins.findandpick.interfaces import (
     DEFAULT_LIMIT,
     Pickers,
@@ -56,7 +56,7 @@ from kelpye.interfaces.ui.prompt import ActivePrompt, Candidate, Pick
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.findandpick.implementations import settings as S
 from kelpye_core_plugins.findandpick.implementations.export import RESULTS_COMMAND, Exports
-from kelpye_core_plugins.findandpick.implementations.search import check_query, resolve_root
+from kelpye_core_plugins.findandpick.implementations.search import check_query, parse_cwd
 from kelpye_core_plugins.findandpick.implementations.ui import PickerUI
 from kelpye.interfaces.ui.notification import Level
 
@@ -305,7 +305,8 @@ class Session:
             except Exception as e:  # noqa: BLE001 - shown in the preview
                 log.warning("%s preview failed", self.cls.name, exc_info=True)
                 preview = Preview(text=f"[preview failed: {e}]")
-            await self.ui.load(preview, current=lambda: generation == self.generation)
+            await self.ui.load(preview, current=lambda: generation == self.generation,
+                               context=self.picker.open_context(self.fctx))
 
     def close(self) -> None:
         opened = self.ui.preview_opened
@@ -363,26 +364,16 @@ class FindAndPick:
 
     async def context(self, ctx: CommandContext, cwd: str | None) -> FindContext:
         """Where pickers opened from ``ctx.view`` (or, from a prompt, the most
-        recently active tree View) run; see ``FindContext``. A run without a Client
-        (an agent) has no View: it searches ``cwd``, else the only open
-        Workspace, else home, on the local Host, with Settings read globally
-        and the search Settings at that root."""
-        if not ctx.has_client:
-            return await self._headless(cwd)
-        view = ctx.view if not ctx.view.prompt else ctx.layout.recent_tree_view()
-        buffer = view.buffer
-        host_id = buffer.directory.host
-        host = await self.api.host(host_id)
-        root = resolve_root(host.home, directory=buffer.directory.path, workspace=buffer.containing_workspace,
-                            cwd=cwd or None)
-        return FindContext(self.api, view, host, root, self._options(Location(host_id, root)))
-
-    async def _headless(self, cwd: str | None) -> FindContext:
-        host = await self.api.host(LOCAL)
-        local = [w for w in self.api.workspaces.all() if w.root.host == LOCAL]
-        only = local[0] if len(local) == 1 and not cwd else None
-        root = resolve_root(host.home, workspace=only, cwd=cwd or None)
-        return FindContext(self.api, None, host, root, self._options(Location(LOCAL, root)))
+        recently active tree View) run; see ``FindContext``. A run without a
+        Client (an agent) has no View, and reads Settings globally and the
+        search Settings at the root."""
+        client = ctx if ctx.has_client else None
+        view = None if client is None else ctx.view if not ctx.view.prompt else ctx.layout.recent_tree_view()
+        workspace = client.workspace if client is not None else None
+        where, _ = await self.api.workspaces.working_root(client)
+        host = await self.api.host(where.host)
+        root = parse_cwd(host.home, cwd) if cwd else where.path
+        return FindContext(self.api, view, host, root, self._options(Location(host.id, root)), workspace=workspace)
 
     def _options(self, root: Location) -> FindOptions:
         """The search Settings at ``root``, trusted (``git`` may run there)

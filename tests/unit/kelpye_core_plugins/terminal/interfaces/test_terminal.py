@@ -489,7 +489,7 @@ async def test_terminal_new_defaults_to_the_workspace_root(tmp_path: Path) -> No
 
 
 @async_test
-async def test_terminal_new_defaults_to_the_buffers_directory_outside_a_workspace(tmp_path: Path) -> None:
+async def test_terminal_new_defaults_to_home_without_a_current_workspace(tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     plain.mkdir()
     (plain / "f.txt").write_text("x", encoding="utf-8")
@@ -499,7 +499,23 @@ async def test_terminal_new_defaults_to_the_buffers_directory_outside_a_workspac
         client(api).view.show(b)
         _, v = await new_terminal(api)
         await command(d, "echo t-cwd-$(pwd)")
-        await shows(d, v, re.escape(f"t-cwd-{plain}") + "$")
+        await shows(d, v, re.escape(f"t-cwd-{Path.home()}") + "$")
+
+
+@async_test
+async def test_terminal_new_defaults_to_the_current_workspace_not_the_buffers(tmp_path: Path) -> None:
+    root = workspace(tmp_path)
+    other = tmp_path / "other"
+    (other / ".git").mkdir(parents=True)
+    (other / "f.txt").write_text("x", encoding="utf-8")
+    (root / "f.txt").write_text("x", encoding="utf-8")
+    async with core(sh(), hello=WIDE) as (api, d):
+        assert d is not None
+        client(api).view.show(await api.buffers.open(Location.parse((root / "f.txt").as_uri())))
+        client(api).view.show(await api.buffers.open(Location.parse((other / "f.txt").as_uri())))
+        _, v = await new_terminal(api)
+        await command(d, "echo t-cwd-$(pwd)")
+        await shows(d, v, re.escape(f"t-cwd-{root}") + "$")
 
 
 @async_test

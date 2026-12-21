@@ -12,8 +12,6 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye_core_plugins.findandpick.implementations.search import (
     GIT_ENV,
     Hit,
@@ -28,9 +26,9 @@ from kelpye_core_plugins.findandpick.implementations.search import (
     git_argv,
     grep,
     grep_argv,
+    parse_cwd,
     parse_rg_json,
     records,
-    resolve_root,
 )
 from tests.unit.fakes.hosts import (
     FakeHost,
@@ -155,21 +153,17 @@ def test_file_hit() -> None:
 # -- root ------------------------------------------------------------------------
 
 
-def test_root_prefers_cwd_then_workspace_then_buffer_dir_then_home() -> None:
+def test_an_explicit_cwd_expands_tilde_and_drops_a_trailing_slash() -> None:
     home = P("/home/u")
-    loc = Location(LOCAL, P("/w/src/a.py"))
-    ws = Workspace(Location(LOCAL, P("/w")))
-    assert resolve_root(home, directory=loc.path.parent, workspace=ws, cwd="~/p") == P("/home/u/p")
-    assert resolve_root(home, directory=loc.path.parent, workspace=ws) == P("/w")
-    assert resolve_root(home, directory=loc.path.parent) == P("/w/src")
-    assert resolve_root(home) == home
-    assert resolve_root(home, cwd="/x/") == P("/x")
+    assert parse_cwd(home, "~/p") == P("/home/u/p")
+    assert parse_cwd(home, "~") == home
+    assert parse_cwd(home, "/x/") == P("/x")
 
 
 @pytest.mark.parametrize("cwd", ["rel", "/a/../b", "/a/./b", "/a//b", "~x", "/a\0"])
 def test_bad_cwd_is_rejected(cwd: str) -> None:
     with pytest.raises(ValueError):
-        resolve_root(P("/home/u"), cwd=cwd)
+        parse_cwd(P("/home/u"), cwd)
 
 
 # -- processes ---------------------------------------------------------------------

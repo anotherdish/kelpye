@@ -92,10 +92,21 @@ def echo(frame: Frame) -> str:
     return safe_text("\n".join("".join(r.text for r in line.runs) for line in frame.echo.lines).rstrip())
 
 
-def client(c: ClientContext, active: bool) -> Json:
+def current(api: PluginApi, c: ClientContext) -> Json:
+    """The Client's Current Workspace, and the saved trust covering it."""
+    w = c.workspace
+    if w is None:
+        return None
+    trust = api.workspaces.trust_of(w.root)
+    return {"root": safe_text(w.root.uri()), "trusted": trust is not None,
+            "trust_root": safe_text(trust.root.uri()) if trust is not None else None}
+
+
+def client(api: PluginApi, c: ClientContext, active: bool) -> Json:
     frame = c.frame
     out: dict[str, Json] = {
-        "id": c.client_id, "name": safe_text(c.client_name), "active": active, "focus": c.layout.active.id,
+        "id": c.client_id, "name": safe_text(c.client_name), "active": active, "current": current(api, c),
+        "focus": c.layout.active.id,
         "size": None, "layout": layout(c.layout.root), "floats": [v.id for v in c.layout.floats()],
         "views": [view(v) for v in (*c.layout.views(), *c.layout.floats())],
         "prompt": prompt(c.prompt.active), "echo": echo(frame) if frame is not None else "",
@@ -138,7 +149,7 @@ def state(api: PluginApi, me: AgentSessionInfo) -> dict[str, Json]:
     active = api.active_client()
     active_id = active.client_id if active is not None else None
     return {
-        "clients": [client(c, c.client_id == active_id) for c in api.clients()],
+        "clients": [client(api, c, c.client_id == active_id) for c in api.clients()],
         "buffers": [buffer(b) for b in api.buffers.all()],
         "agent_sessions": [session(s, s.owner == me.owner) for s in api.agent_sessions()],
     }

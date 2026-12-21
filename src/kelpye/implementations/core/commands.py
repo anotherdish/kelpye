@@ -487,6 +487,13 @@ class CommandContextImpl:
         return self._need().context.notify(body, level, title=title, key=key, ack=ack)
 
     @property
+    def workspace(self) -> Any:
+        return self._need().context.workspace
+
+    def set_workspace(self, workspace: Any) -> None:
+        self._need().context.set_workspace(workspace)
+
+    @property
     def dark(self) -> bool | None:
         return self._need().context.dark
 

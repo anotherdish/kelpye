@@ -35,14 +35,16 @@ type Items = tuple[LLMContextItem, ...] | None
 
 
 def _where(api: PluginApi, p: Placed) -> tuple[Target, Buffer | None, str] | None:
-    """Where ``p`` is: its Target, Buffer and ``place:line``; None for a
-    note on a directory or one gone stale without a Buffer."""
+    """Where ``p`` is: its Target, Buffer and ``place:line`` (inside the most
+    recently active Client's Current Workspace); None for a note on a
+    directory or one gone stale without a Buffer."""
     r = p.resolution
     b = api.buffers.get(r.buffer) if r.buffer is not None else None
     location = r.location if isinstance(r, Resolved) else None
     lines = Lines(r.range.start.line + 1, r.range.end.line + 1) if r.range is not None else None
     if b is not None:
-        target, name = Target.of(b, lines), place(b)
+        client = api.active_client()
+        target, name = Target.of(b, lines), place(b, client.workspace if client is not None else None)
     elif location is not None:
         target, name = Target(location, lines=lines), str(location.path)
     else:

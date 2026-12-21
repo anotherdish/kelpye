@@ -70,7 +70,7 @@ class FilesPicker(Picker[str]):
         path = ctx.root / query.strip()
         if not query.strip() or ".." in path.parts or not path.is_relative_to(ctx.root):
             return False
-        ctx.need_view().show(await ctx.api.buffers.open(Location(ctx.host.id, path)))
+        ctx.need_view().show(await ctx.api.buffers.open(Location(ctx.host.id, path), context=self.open_context(ctx)))
         return True
 
 

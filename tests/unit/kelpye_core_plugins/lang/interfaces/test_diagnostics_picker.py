@@ -13,6 +13,7 @@ from tests.unit.kelpye_core_plugins.lang.interfaces.lang_harness import (
     at,
     diag,
     linter,
+    project,
     provider,
     refreshed,
     setup,
@@ -38,7 +39,7 @@ async def test_buffer_entries_with_provenance(tmp_path: Path) -> None:
 @async_test
 async def test_workspace_includes_unopened(tmp_path: Path) -> None:
     async with core(setup) as (api, _):
-        b, _v = await shown_file(api, tmp_path, TEXT)
+        b, _v = await shown_file(api, project(tmp_path), TEXT)
         unopened = Location(at(b).host, tmp_path / "lib" / "other.py")
         provider(api, "py", {WorkspaceDiagnostics: (FileDiagnostics(unopened, (diag(2, 0, "undefined y"),)),)},
                  at=Location(at(b).host, tmp_path))
@@ -51,7 +52,7 @@ async def test_workspace_includes_unopened(tmp_path: Path) -> None:
 @async_test
 async def test_open_buffer_beats_workspace_copy(tmp_path: Path) -> None:
     async with core(setup) as (api, _):
-        b, _v = await shown_file(api, tmp_path, TEXT)
+        b, _v = await shown_file(api, project(tmp_path), TEXT)
         unopened = Location(at(b).host, tmp_path / "other.py")
         provider(api, "py", {WorkspaceDiagnostics: (FileDiagnostics(at(b), (diag(0, 0, "stale copy"),)),
                                                     FileDiagnostics(unopened, (diag(0, 0, "elsewhere"),)))})

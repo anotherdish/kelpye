@@ -127,7 +127,8 @@ class Buffer(Protocol):
         2. OWN: ``Workspaces.workspace_of(directory)``, trusted or not.
         3. ADOPTED, only while it lies in no Workspace: kept once given,
            from an ``open(context=)`` on its Host (see ``Buffers.open``)
-           or from where ``save(to=)``/``relocate`` moved it from.
+           or from where ``save(to=)``/``relocate`` moved it from, keeping
+           that binding's ``referrer`` (a move is no reference).
         4. None.
 
         Set before ``BufferCreated``, and derived again when a Workspace

@@ -93,7 +93,7 @@ class FileScope(StrEnum):
     """Which files an annotation may open (``AGENT_FILES``)."""
 
     OPEN_BUFFERS = "open-buffers"  # only Buffers already open
-    WORKSPACE = "workspace"  # also files inside the target View's Workspace, on its Host
+    WORKSPACE = "workspace"  # also files inside the target View's Client's Current Workspace, on its Host
 
 
 class LabelText(StrEnum):
@@ -107,7 +107,7 @@ class LabelText(StrEnum):
 AGENT_FILES: Setting[FileScope] = Setting(
     f"{PLUGIN}.agent_files", FileScope, FileScope.WORKSPACE,
     "Which files annotations (from agents or replayed files) may open: open-buffers, or workspace (also files "
-    "inside the target View's Workspace on its Host). Anything else is refused before it is opened.",
+    "inside the Current Workspace of the target View's Client, on its Host). Anything else is refused before it is opened.",
     read_at="global", user_only=True, validate=FileScope)
 LABEL_TEXT: Setting[LabelText] = Setting(
     f"{PLUGIN}.label_text", LabelText, LabelText.ALL,

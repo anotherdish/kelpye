@@ -86,9 +86,9 @@ def register(api: PluginApi, terms: Terminals) -> None:
     @command(TERMINAL_NEW, label="terminal")
     async def terminal_new(ctx: CommandContext, host: str | None = None, cwd: str | None = None,
                            name: str | None = None) -> str:
-        """Start a terminal running ``terminal.shell`` on ``host`` (default:
-        this Buffer's Host) in ``cwd`` (default: the Workspace root, else the
-        Buffer's directory, else home), go to it and return its name.
+        """Start a terminal running ``terminal.shell`` on ``host`` in ``cwd``
+        (default: ``Workspaces.working_root``, the Current Workspace's root,
+        else home), go to it and return its name.
 
         With ``name``, the terminal's Buffer is named exactly that, and if
         that terminal exists it is gone to instead (``host`` and ``cwd``
@@ -102,8 +102,10 @@ def register(api: PluginApi, terms: Terminals) -> None:
             if s.state == "ended":
                 await restart(s)
         else:
-            where: HostId = host_id(host) if host is not None else terms.default_host(view)
-            start = await _cwd(api, where, cwd) if cwd is not None else await terms.default_cwd(where, view)
+            root, _ = await api.workspaces.working_root(ctx if ctx.has_client else None,
+                                                        host_id(host) if host is not None else None)
+            where = root.host
+            start = await _cwd(api, where, cwd) if cwd is not None else root.path
             size = (view.width, view.height) if view is not None and view.width > 0 and view.height > 0 else None
             s = await terms.start(where, start, AGENT.get(), size, name)
         if view is not None:

@@ -11,7 +11,6 @@ import time
 from pathlib import PurePosixPath
 from typing import ClassVar
 
-from kelpye.interfaces.hosts.location import Location
 from kelpye_core_plugins.terminal.interfaces import (
     AGENT_HISTORY,
     AGENT_OUTPUT_MAX,
@@ -51,10 +50,8 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
         b = terms.agent_terminals.get(owner)
         s = terms.sessions.get(b) if b is not None else None
         if s is None or s.state == "ended":
-            client = ctx.api.active_client()
-            view = client.view if client is not None else None
-            host = terms.default_host(view)
-            s = await terms.start(host, await terms.default_cwd(host, view), ctx.session.label)
+            root, _ = await ctx.api.workspaces.working_root(None)
+            s = await terms.start(root.host, root.path, ctx.session.label)
             terms.agent_terminals[owner] = s.buffer.id
         return s
 
@@ -77,11 +74,8 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
             if not s.integrated:
                 raise ValueError("your terminal has no shell integration (bash, zsh or fish)")
             return
-        client = ctx.api.active_client()
-        view = client.view if client is not None else None
-        host = terms.default_host(view)
-        start = await terms.default_cwd(host, view) or (await ctx.api.host(host)).home
-        if not ctx.api.settings.get(SHELL_INTEGRATION, Location(host, start)):
+        root, _ = await ctx.api.workspaces.working_root(None)
+        if not ctx.api.settings.get(SHELL_INTEGRATION, root):
             raise ValueError("terminal.shell_integration is off")
 
     async def shell_reads(s: Session) -> None:

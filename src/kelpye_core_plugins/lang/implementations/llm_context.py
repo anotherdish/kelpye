@@ -28,6 +28,7 @@ def register(api: PluginApi, shown: ShownDiagnostics) -> None:
     async def diagnostics(request: LLMContextRequest) -> tuple[LLMContextItem, ...] | None:
         view = request.view
         b = view.buffer
+        client = api.client_for(view)
         lines = Lines.visible(view)
         visible = Range(Position(lines.first - 1, 0), Position(lines.last, 0))
         found = [s for s in shown.current(b) if s.diagnostic.severity <= Severity.WARNING
@@ -43,7 +44,7 @@ def register(api: PluginApi, shown: ShownDiagnostics) -> None:
                         f"({s.provider.name}): {d.message}")
         return (LLMContextItem(
             reason=Reason.DIAGNOSTICS, priority=Priority.NORMAL,
-            title=title_of(f"diagnostics in {place(b)} lines {lines.first}-{lines.last}"),
+            title=title_of(f"diagnostics in {place(b, client.workspace if client is not None else None)} lines {lines.first}-{lines.last}"),
             target=Target.of(b, lines), permission=ASK, text_origin=TextOrigin.PROGRAM, body="\n".join(rows)),)
 
     api.add_provider("diagnostics", LLMContextRequest.answered_by(diagnostics))

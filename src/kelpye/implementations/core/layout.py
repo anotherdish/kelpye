@@ -402,6 +402,7 @@ class LayoutImpl:
             if keyboard is not None:
                 keyboard.focus_changed(view)
             self.core.publish(ViewFocused(scope=view.scope, view=view.id))
+        self.client.focused(view.buffer)
         self._set_zoom(hiding, False, view)
         self.core.invalidate()
 

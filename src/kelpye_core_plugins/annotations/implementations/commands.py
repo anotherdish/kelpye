@@ -233,13 +233,13 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
     @command(WALKTHROUGH_SAVE, label="save walkthrough", during=WALKTHROUGH,
              consequence="Write the Walkthrough to .kelpye/walkthroughs in the Workspace")
     async def walkthrough_save(ctx: CommandContext, name: Annotated[str, Ask("Save the Walkthrough as: ")]) -> str:
-        """Save the Walkthrough as ``<workspace>/.kelpye/walkthroughs/<name>.json``,
+        """Save the Walkthrough as ``<Current Workspace>/.kelpye/walkthroughs/<name>.json``,
         with its JSON Schema beside it. Returns the file's path."""
         state = control(ctx).state
         file = state.file.model_copy(update={"schema_ref": Walkthrough.model_fields["schema_ref"].default}) \
             if state.file is not None else Walkthrough.of(state.walkthrough, state.origin.label)
         view = render.work_view(ctx) if ctx.has_client else ctx.view
-        saved = await files.save(api, files.root_of(view), name, file)
+        saved = await files.save(api, files.root_of(api, view), name, file)
         if ctx.has_client:
             ctx.notify(f"Saved {saved.path}")
         return str(saved.path)
@@ -250,7 +250,7 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
         """Replay a saved Walkthrough: by name from ``.kelpye/walkthroughs``, or
         a path. Steps that no longer resolve are marked stale. Returns its id."""
         view = render.work_view(ctx) if ctx.has_client else ctx.view
-        location = files.location_of(view, path)
+        location = files.location_of(api, view, path)
         file = await files.load(api, location)
         state = await walks.start(Origin.of_file(files.origin_name(location)), file.draft(),
                                   client=ctx if ctx.has_client else None, view=view, file=file)

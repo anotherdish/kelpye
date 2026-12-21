@@ -25,6 +25,7 @@ from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.text.selection import map_position
 from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
 from kelpye.interfaces.ui.view import View
+from kelpye_core_plugins.annotations.implementations.files import current_of
 from kelpye_core_plugins.annotations.interfaces import AGENT_FILES, FileScope
 from kelpye_core_plugins.annotations.interfaces.models import (
     DirectorySelector,
@@ -126,13 +127,12 @@ class Resolver:
         path = PurePosixPath(text)
         if ".." in path.parts:
             return Stale(StaleReason.REFUSED, "paths may not contain '..'")
-        workspace = view.buffer.containing_workspace if view is not None else None
+        workspace = current_of(self.api, view)
         if path.is_absolute():
             host = workspace.root.host if workspace is not None else view.buffer.directory.host if view else LOCAL
             location = Location(host, path)
         elif workspace is None:
-            where = f"{view.buffer.name}'s directory {view.buffer.directory.path}" if view is not None else "no View"
-            return Stale(StaleReason.REFUSED, f"a relative path needs a Workspace: {where:.200} isn't in an open one")
+            return Stale(StaleReason.REFUSED, "a relative path needs a Current Workspace, and there is none")
         else:
             location = Location(workspace.root.host, workspace.root.path / path)
         if not directory and (b := self.api.buffers.find(location)) is not None:

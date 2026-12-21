@@ -67,6 +67,20 @@ async def test_view_workspace_and_question(tmp_path: Path) -> None:
 
 
 @async_test
+async def test_the_workspace_item_is_the_current_one_and_names_the_buffers_when_it_differs(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        def workspace_text(c: Any) -> str:
+            return "\n".join(p.text for p in c.parts if isinstance(p, TextPart) and "root:" in p.text)
+
+        assert f"root: {e.root}" in (here := workspace_text(await e.build())) and "this buffer's" not in here
+        other = tmp_path / "other"
+        (other / ".git").mkdir(parents=True)
+        e.view.show(await e.api.buffers.open(file(other, "o.py", "x = 1\n")))  # never moves the Current one
+        there = workspace_text(await e.build())
+        assert f"root: {e.root}" in there and f"this buffer's workspace: {local(other).uri()} (own)" in there
+
+
+@async_test
 async def test_selection_is_required_and_kept_over_budget(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         e.view.select(SelectionSet((Selection(Position(0, 4), Position(1, 5)),)))

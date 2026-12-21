@@ -105,7 +105,9 @@ def doc_line(spec: CommandSpec) -> str:
 class GetState(AgentTool):
     name: ClassVar[str] = GET_STATE
     description: ClassVar[str] = (
-        "Describe kelpye now. Returns clients (id, name, size, focus: the active View id, layout: the tree of "
+        "Describe kelpye now. Returns clients (id, name, size, current: the Current Workspace, the user's chosen "
+        "project, null or root, trusted and trust_root: the saved trust covering it; focus: the active View id, "
+        "layout: the tree of "
         "Containers and Views, floats, views with their buffer, key_state, selections as 1-based [line, col] "
         "anchor/head, scroll and embed, the active prompt with label, candidates, selected and input unless "
         "secret, echo: the Echo Area text, pass_through), buffers (id, name, location, type: its Buffer Type, "

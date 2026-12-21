@@ -43,6 +43,7 @@ from tests.unit.kelpye_core_plugins.lang.interfaces.lang_harness import (
     here,
     loc,
     notified,
+    project,
     provider,
     rng,
     setup,
@@ -108,7 +109,7 @@ async def test_a_picked_location_in_no_workspace_adopts_the_source_files(tmp_pat
 @async_test
 async def test_dedup_then_picker_labelled(tmp_path: Path) -> None:
     async with core(setup) as (api, _):
-        b, v = await shown_file(api, tmp_path, TEXT)
+        b, v = await shown_file(api, project(tmp_path), TEXT)
         a = provider(api, "alpha", {Definition: (loc(at(b), 5, 4), loc(at(b), 2, 4))})
         provider(api, "beta", {Definition: (loc(at(b), 5, 4), loc(at(b), 6, 4))}, label="Agent")
         api.values.set(PROVIDERS_ORDER, ("alpha", "beta"))  # alpha's (5, 4) is kept
@@ -142,7 +143,7 @@ async def test_jump_recorded(tmp_path: Path) -> None:
 @async_test
 async def test_references_unattended_rows(tmp_path: Path) -> None:
     async with core(setup) as (api, _):
-        b, v = await shown_file(api, tmp_path, TEXT)
+        b, v = await shown_file(api, project(tmp_path), TEXT)
         p = provider(api, "py", {References: (loc(at(b), 3, 11), loc(at(b), 5, 4))})
         cursor(v, 5, 5)
         rows = await api.commands.run(REFERENCES_PICKER, unattended=True)
@@ -156,7 +157,7 @@ async def test_references_unattended_rows(tmp_path: Path) -> None:
 @async_test
 async def test_workspace_symbols_live_query(tmp_path: Path) -> None:
     async with core(setup) as (api, _):
-        b, _v = await shown_file(api, tmp_path, TEXT)
+        b, _v = await shown_file(api, project(tmp_path), TEXT)
 
         def symbols(req: WorkspaceSymbols) -> tuple[WorkspaceSymbol, ...]:
             return tuple(WorkspaceSymbol(name=n, kind=SymbolKind.FUNCTION, at=loc(at(b), line, 4), container="m")

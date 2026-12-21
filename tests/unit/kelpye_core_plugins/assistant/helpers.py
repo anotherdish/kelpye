@@ -1,6 +1,7 @@
 """Shared setup for the assistant tests: the starter (which enables the
 assistant Plugin) on a core whose local Host launches ``ScriptedAgent``s
-(``threads_harness``), with ``/ws/m.py`` shown in the active View."""
+(``threads_harness``), with ``/ws/m.py`` shown in the active View and
+``/ws`` the Current Workspace."""
 
 from __future__ import annotations
 
@@ -104,6 +105,7 @@ async def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *scripts: Script,
 
     async with threads_core(monkeypatch, tmp_path, *scripts, setup=setup) as t:
         t.host.tree[PurePosixPath(CODE.path)] = CODE_TEXT.encode()
+        await t.api.workspaces.open(CODE.parent)  # shown, it is the Current Workspace, where Threads start
         b = await t.api.buffers.open(CODE)
         v = client(t.api).layout.active
         v.show(b)

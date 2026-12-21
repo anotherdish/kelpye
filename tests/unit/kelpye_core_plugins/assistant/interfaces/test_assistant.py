@@ -319,15 +319,15 @@ async def test_set_option_sets_the_agents_mode(monkeypatch: pytest.MonkeyPatch, 
 async def test_the_current_thread_is_the_buffers_else_the_newest_in_the_workspace(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path) as e:
-        assert e.assistant.current(e.code) is None
+        assert await e.assistant.current(e.code) is None
         e.t.host.tree[PurePosixPath("/other")] = None
         elsewhere = await e.threads.start(SERVER, cwd=Location.parse("/other"))
         older = await e.new()
         newer = await e.new()
-        assert e.assistant.current(e.code) == newer
-        assert e.assistant.current(e.view_of(older)) == older
+        assert await e.assistant.current(e.code) == newer
+        assert await e.assistant.current(e.view_of(older)) == older
         await e.run(ASK, e.code, question="bump")
-        assert e.assistant.current(e.code) in (older, newer) and elsewhere.id not in (older, newer)
+        assert await e.assistant.current(e.code) in (older, newer) and elsewhere.id not in (older, newer)
 
 
 @async_test

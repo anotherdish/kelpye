@@ -424,9 +424,11 @@ def register(api: PluginApi, service: EditingService) -> None:
         return await ctx.prompt.read_text(label, initial=initial)
 
     @command("file-open", label="find file")
-    async def find_file(view: View, path: Annotated[str, Ask("Find file: ", using=read_path)]) -> None:
-        """Open ``path`` (relative to the Buffer's directory, on the same Host) in this View."""
-        buffer = await api.buffers.open(resolve_path(view.buffer, path))
+    async def find_file(ctx: CommandContext, view: View,
+                        path: Annotated[str, Ask("Find file: ", using=read_path)]) -> None:
+        """Open ``path`` (relative to the Buffer's directory, on the same Host) in this View; a file lying in
+        no Workspace adopts the Current one."""
+        buffer = await api.buffers.open(resolve_path(view.buffer, path), context=ctx.workspace)
         view.show(buffer)
 
     @command("buffer-save", label="save buffer")

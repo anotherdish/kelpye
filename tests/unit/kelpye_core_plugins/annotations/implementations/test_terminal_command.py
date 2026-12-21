@@ -13,6 +13,7 @@ import pytest
 
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import TextContent, ToolResult
 from kelpye_core_plugins import TerminalPlugin
@@ -84,18 +85,14 @@ async def test_an_unknown_command_fails_the_add(tmp_path: Path) -> None:
 
 
 @async_test
-async def test_relative_paths_from_a_terminal_follow_its_shells_directory(tmp_path: Path) -> None:
+async def test_relative_paths_resolve_in_the_current_workspace_wherever_the_terminal_is(tmp_path: Path) -> None:
     async with env(tmp_path, terminal) as e:
         channel = await agent(e.api, e.d)
-        ran = ok(await channel.call(AGENT_RUN, {"command": "cd pkg"}))  # started at the Workspace root
+        ran = ok(await channel.call(AGENT_RUN, {"command": "cd .."}))  # started at the Workspace root: out of it
         b = e.api.buffers.named(ran["terminal"])
         assert b is not None
         client(e.api).view.show(b)
-        await until(lambda: b.directory == Location.parse((e.root / "pkg").as_uri()))
+        await until(lambda: b.directory == Location.parse(tmp_path.as_uri()))
+        assert client(e.api).workspace == Workspace(Location.parse(e.root.as_uri()))
         added = ok(await channel.call(AGENT_ADD, {"annotations": [{"selector": quote("return x"), "body": "x"}]}))
         assert "stale" not in added["annotations"][0]
-
-        ok(await channel.call(AGENT_RUN, {"command": "cd ../..", "terminal": ran["terminal"]}))  # out of it
-        await until(lambda: b.directory == Location.parse(tmp_path.as_uri()))
-        result = await channel.call(AGENT_ADD, {"annotations": [{"selector": quote("return x"), "body": "x"}]})
-        assert result.is_error and "isn't in an open one" in result.content[0].text  # type: ignore[union-attr]

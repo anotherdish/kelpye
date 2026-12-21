@@ -17,6 +17,7 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.runtime.events import EventId
 from kelpye.interfaces.hosts.location import HostId
+from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.ui.keymap import MAX_LABEL, ArgValue, Key, Keyboard, KeySequence, check_text
 from kelpye.interfaces.ui.prompt import Prompt
 from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
@@ -203,6 +204,24 @@ class ClientContext(Protocol):
     @property
     def view(self) -> View:
         """The Client's active View, read live (``layout.active``)."""
+        ...
+
+    @property
+    def workspace(self) -> Workspace | None:
+        """The Client's Current Workspace: the project the user is working
+        in, the default root of searches, new terminals, agent Threads and
+        annotation paths (``Workspaces.working_root``). It grants nothing,
+        so it may be untrusted. Set as the Client attaches to
+        ``Workspaces.discover(Hello.cwd)``; while None, the first file
+        Buffer focused in the Client that lies in an open Workspace fills
+        it. Otherwise only ``set_workspace`` changes it: opening files,
+        navigating and Visits never do. Each change publishes
+        ``CurrentWorkspaceChanged``. Raises NoClient without a Client.
+        """
+        ...
+
+    def set_workspace(self, workspace: Workspace) -> None:
+        """Make ``workspace`` the Current Workspace (``CurrentReason.CHOSEN``)."""
         ...
 
     @property

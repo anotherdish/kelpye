@@ -379,7 +379,7 @@ A Markdown note an agent anchors to code, a file, a directory or a terminal comm
 _Avoid_: comment, note, bookmark
 
 **Selector**:
-How an Annotation names what it is about: a symbol, a quoted piece of text, a line range, a file, a directory or a terminal command. Symbol and quote selectors are re-resolved as the text changes; paths are resolved inside the target View's Workspace.
+How an Annotation names what it is about: a symbol, a quoted piece of text, a line range, a file, a directory or a terminal command. Symbol and quote selectors are re-resolved as the text changes; paths are resolved inside the target View's Client's Current Workspace.
 _Avoid_: locator, query
 
 **Walkthrough**:
@@ -457,8 +457,12 @@ A Host together with an absolute path on that Host.
 _Avoid_: path, filename, URI (a URI is only how a Location is written)
 
 **Workspace**:
-A project: a root directory on a Host, found by its markers (`workspace.markers`) or opened explicitly. A Host's root, or a directory holding the Host's home, is one only when opened explicitly. It is the default root for searches and the starting directory of terminals. Not a Scope: its Directory Config sets values at its root directory.
+A project: a root directory on a Host, found by its markers (`workspace.markers`) or opened explicitly. A Host's root, or a directory holding the Host's home, is one only when opened explicitly. Not a Scope: its Directory Config sets values at its root directory.
 _Avoid_: folder, repo
+
+**Current Workspace**:
+The Workspace one Client is working in, chosen by the user: the root of searches, new terminals and agent Threads started without an explicit directory (else the Host's home), and where annotation paths resolve. It starts as the Workspace the Client's working directory lies in; while it has none, the first file focused in that Client lying in an open Workspace fills it. Otherwise only an explicit choice changes it: opening files, navigating, Visits and a terminal's `cd` never do. It grants nothing, so it may be untrusted. Without a Client, the most recently active Client's counts.
+_Avoid_: project root, cwd, active workspace
 
 **Effective Workspace**:
 The Workspace whose tooling, such as language servers, serves a Buffer, and why: chosen for it, the one it lies in (own), or, for a file lying in none, adopted from the Buffer it was navigated from or the Workspace it was opened from, on the same Host. Providers are found along the Buffer's own directories and then the Effective Workspace's, so a library file reached from a project is answered by the project's language server; so are the few Settings that choose tooling, such as `lsp.language_servers`. It never decides trust or other Directory Config: those go by where the file lies, and a language server's trust by the root it runs at.

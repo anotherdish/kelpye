@@ -205,8 +205,9 @@ class FindContext:
     ``available``. Pass ``view`` as ``at`` to resolve Settings, keys and
     Services (``at=None``, globally, without one).
     ``host`` and ``root`` are where searches run: the ``cwd=`` given, else
-    the Workspace root of ``view``'s Buffer, else that Buffer's
-    ``directory``; with no View, the only open Workspace, else home.
+    ``Workspaces.working_root`` (the Current Workspace's root, else home).
+    ``workspace`` is the Client's Current Workspace (None without a
+    Client), which the default ``open_context`` gives.
     ``command`` is the ``findandpick`` run, for actions that open Views or
     ask; None in an unattended run, which never acts. ``report`` names the search
     backend used (``"rg"``, ``"git"`` ...), recorded on the
@@ -218,6 +219,7 @@ class FindContext:
     host: Host
     root: PurePosixPath
     options: FindOptions = FindOptions()
+    workspace: Workspace | None = None
     command: CommandContext | None = None
     report: Callable[[str], None] = lambda backend: None
 
@@ -281,10 +283,12 @@ class Picker[T](Extension):
         return Preview(location=entry.location, line=entry.line)
 
     def open_context(self, ctx: FindContext) -> Buffer | Workspace | None:
-        """What the default open actions pass as ``Buffers.open(context=)``,
-        whose Workspace a picked file lying in none adopts: None by default.
-        A Picker of what a Buffer refers to (its definitions) gives that Buffer."""
-        return None
+        """What the default open actions and the preview pass as
+        ``Buffers.open(context=)``, whose Workspace a picked file lying in
+        none adopts: by default the Client's Current Workspace
+        (``ctx.workspace``). A Picker of what a Buffer refers to (its
+        definitions) gives that Buffer."""
+        return ctx.workspace
 
     async def act(self, action: str, entries: Sequence[Entry[T]], ctx: FindContext) -> bool:
         """Do ``action`` on ``entries`` (the marked ones in mark order, else the

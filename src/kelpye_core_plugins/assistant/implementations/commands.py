@@ -19,7 +19,7 @@ from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.annotations.interfaces.models import MAX_QUOTE
 from kelpye_core_plugins.assistant.implementations import asking
-from kelpye_core_plugins.assistant.implementations.asking import cwd_of, refusal
+from kelpye_core_plugins.assistant.implementations.asking import refusal
 from kelpye_core_plugins.assistant.implementations.buffer import BUSY, Assistant, ThreadView
 from kelpye_core_plugins.assistant.implementations.explain import Pending, selector_at
 from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
@@ -68,12 +68,12 @@ def at_point(view: View) -> Range | None:
 def register(api: PluginApi, assistant: Assistant) -> None:
     threads = api.agent_threads
 
-    def thread_of(ctx: CommandContext, thread: str) -> ThreadId:
+    async def thread_of(ctx: CommandContext, thread: str) -> ThreadId:
         if thread:
             if threads.get(ThreadId(thread)) is None:
                 raise ValueError(f"no thread {thread!r:.40}")
             return ThreadId(thread)
-        found = assistant.current(ctx.view) if ctx.has_client else None
+        found = await assistant.current(ctx.view) if ctx.has_client else None
         if found is None:
             raise ValueError(f"no assistant Thread here; {NEW} starts one")
         return found
@@ -93,15 +93,16 @@ def register(api: PluginApi, assistant: Assistant) -> None:
 
     async def start(ctx: CommandContext, server: str) -> ThreadId:
         try:
-            info = await threads.start(server, cwd=cwd_of(ctx.view))
+            cwd, _ = await api.workspaces.working_root(ctx if ctx.has_client else None)
+            info = await threads.start(server, cwd=cwd)
         except LaunchRefused as e:
             raise ValueError(refusal(server, e)) from None
         return info.id
 
     async def current_or_start(ctx: CommandContext, thread: str) -> ThreadId | None:
         """``thread``, the current Thread, or a new one the user agrees to start."""
-        if thread or assistant.current(ctx.view) is not None:
-            return thread_of(ctx, thread)
+        if thread or await assistant.current(ctx.view) is not None:
+            return await thread_of(ctx, thread)
         server = await server_of(ctx, "")
         if not await ctx.prompt.confirm(f"No assistant Thread here. Start one with {server}? "):
             return None
@@ -244,20 +245,20 @@ def register(api: PluginApi, assistant: Assistant) -> None:
             show(ctx, id)
 
     @command(CANCEL, label="cancel turn")
-    def assistant_cancel(ctx: CommandContext, thread: str = "") -> None:
+    async def assistant_cancel(ctx: CommandContext, thread: str = "") -> None:
         """Stop the current Thread's running turn."""
-        if not threads.cancel(thread_of(ctx, thread)) and ctx.has_client:
+        if not threads.cancel(await thread_of(ctx, thread)) and ctx.has_client:
             ctx.notify("No turn is running")
 
     @command(CLOSE, label="close thread")
     async def assistant_close(ctx: CommandContext, thread: str = "") -> None:
         """End the current Thread's Agent Session; its Buffer stays, and resuming continues it."""
-        await threads.close(thread_of(ctx, thread))
+        await threads.close(await thread_of(ctx, thread))
 
     @command(RESUME, label="resume thread")
     async def assistant_resume(ctx: CommandContext, thread: str = "") -> None:
         """Open an ended Thread again with a new Agent Session, and show it."""
-        id = thread_of(ctx, thread)
+        id = await thread_of(ctx, thread)
         info = assistant.view(id).info
         if info.state in (ThreadState.ENDED, ThreadState.FAILED):
             try:
@@ -271,7 +272,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
     async def assistant_delete(ctx: CommandContext, thread: str = "") -> None:
         """After asking, close the current Thread and forget it: kelpye's record, its Buffer, and the agent's
         own session where the agent can delete it."""
-        id = thread_of(ctx, thread)
+        id = await thread_of(ctx, thread)
         tv = assistant.view(id)
         name = tv.info.title or tv.label
         if not await ctx.prompt.confirm(f"Delete the thread {name}? "):
@@ -282,7 +283,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
     async def assistant_set_option(ctx: CommandContext, option: str = "", value: str = "", thread: str = "") -> None:
         """Set one of the options the agent offers for the current Thread, such as its mode; asks which and
         to what unless given (on/off options: ``true`` or ``false``)."""
-        id = thread_of(ctx, thread)
+        id = await thread_of(ctx, thread)
         options = assistant.view(id).info.options
         if not options:
             raise ValueError("the agent offers no options for this thread")

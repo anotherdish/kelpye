@@ -56,10 +56,10 @@ class AssistantThreads(ABC):
     """A Service at GLOBAL: which Thread a View's questions go to."""
 
     @abstractmethod
-    def current(self, view: View) -> ThreadId | None:
+    async def current(self, view: View) -> ThreadId | None:
         """The Thread of the assistant Buffer ``view`` shows, else the most
-        recently updated Thread whose cwd is ``view``'s Workspace root (or
-        its Buffer's directory), open or kept."""
+        recently updated Thread, open or kept, whose cwd is where a new one
+        from ``view`` starts: ``Workspaces.working_root`` of its Client."""
 
     @abstractmethod
     def buffer_of(self, thread: ThreadId) -> Buffer | None:
