@@ -8,7 +8,7 @@ from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.notification import Level
-from kelpye_core_plugins.lsp.implementations.gaps import not_started
+from kelpye_core_plugins.lsp.implementations.gaps import not_started, served
 from kelpye_core_plugins.lsp.implementations.log import clean
 from kelpye_core_plugins.lsp.interfaces import LANGUAGE_SERVERS, LSP_RESTART, LSP_SERVERS, LSP_START, LSP_STOP
 from kelpye_core_plugins.lsp.interfaces.client import ClientKey, Clients, NotStarted
@@ -75,12 +75,8 @@ def register(api: PluginApi, clients: Clients) -> None:
 
 
 def _render(clients: Clients, buffer: Buffer | None) -> str:
-    lines = [f"Buffer {buffer.name}:" if buffer is not None else "No Buffer."]
-    for e in clients.explain(buffer) if buffer is not None else ():
-        if isinstance(e, ClientKey):
-            lines.append(f"  {e.server}: open with the client at {e.root.path}")
-        else:
-            lines.append(f"  {e.server} {not_started(e)}")
+    lines = ["No Buffer."] if buffer is None else [
+        f"Buffer {buffer.name}:", *(_entry(buffer, e) for e in clients.explain(buffer))]
     statuses = clients.all()
     lines += ["", "Clients:" if statuses else "No clients."]
     for s in statuses:
@@ -91,3 +87,10 @@ def _render(clients: Clients, buffer: Buffer | None) -> str:
             f"    pid {s.pid}, {s.restarts} restarts, {s.documents} documents, log {s.log}",
         ]
     return clean("\n".join(lines) + "\n")
+
+
+def _entry(buffer: Buffer, e: ClientKey | NotStarted) -> str:
+    if isinstance(e, NotStarted):
+        return f"  {e.server} {not_started(e)}"
+    why = served(buffer, e.root)
+    return f"  {e.server}: open with the client at {e.root.path}" + (f" ({why})" if why else "")

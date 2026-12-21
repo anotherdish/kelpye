@@ -14,20 +14,22 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.hosts import host as host_api
-from kelpye.interfaces.hosts.workspace import TrustChoice, TrustSource, Workspace
+from kelpye.interfaces.hosts.workspace import TrustChoice, TrustSource, Workspace, WorkspaceReasonKind
 from kelpye.interfaces.runtime.events import CommandInvoked, Event, EventRecord, HostConnected, HostDisconnected
 from kelpye.interfaces.runtime.extension import Registrar
 from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import USER, ActivePrompt, PromptCancelled
-from kelpye_core_plugins.lang.interfaces.requests import Format
+from kelpye_core_plugins.lang.interfaces.requests import Diagnostics, Format
 from kelpye_core_plugins.lsp import LspPlugin
 from kelpye_core_plugins.lsp.interfaces import (
     IDLE_SECONDS,
     LABEL_PREFIX,
     LANGUAGE_SERVERS,
+    LSP_SERVERS,
     LSP_STOP,
+    SERVERS,
     ServerSpec,
 )
 from kelpye_core_plugins.lsp.interfaces.client import (
@@ -46,10 +48,14 @@ from tests.unit.fakes.lsp import (
     PROGRAM,
     ROOT,
     SERVER,
+    TEXT_SYNC,
     LspHost,
+    ask,
     at,
+    lsp_range,
     lsp_setup,
     opened,
+    provided,
     uri,
 )
 from tests.unit.interfaces.harness import Driver, async_test, core, logged, view
@@ -599,3 +605,172 @@ async def test_unknown_server_name_is_a_key_error() -> None:
         with pytest.raises(KeyError):
             await clients(api).start("nope", b, None)
 
+
+# --- the effective Workspace -----------------------------------------------------------------------
+
+LIBS = {**TREE, "/lib": None, "/lib/x.tl": b"x\n", "/lib2": None, "/lib2/y.tl": b"y\n",
+        "/evil": None, "/evil/proj.toml": b"", "/evil/main.tl": b"m\n"}
+MARKED = ServerSpec(("fake-ls",), (".git", "proj.toml"), env={"PATH": "/usr/bin"})
+"""``proj.toml`` marks the server's roots but isn't a ``workspace.markers`` entry."""
+
+
+async def adopt(api: PluginApi, path: str, context: Buffer | Workspace) -> Buffer:
+    b = await api.buffers.open(at(path), context=context)
+    view(api).show(b)
+    return b
+
+
+async def lsp_servers(api: PluginApi) -> str:
+    name = await api.commands.run(LSP_SERVERS, view=view(api))
+    b = api.buffers.named(name)
+    assert b is not None
+    return str(b.text)
+
+
+@pytest.mark.security
+@async_test
+async def test_adopted_by_reference_joins_the_referrers_client_unasked() -> None:
+    """A library file reached from a project file, and one reached from
+    that, are opened with the project's running server: no new process,
+    no question, even though the user only said start for the project."""
+    host = LspHost(LIBS)
+    async with core(lsp_setup(host, trusted=False)) as (api, d):
+        assert d is not None
+        a = await shown(api, "/ws/a.tl")
+        await answer(api, d, TrustChoice.START)
+        key = (await running(api, a)).key
+        x = await adopt(api, "/lib/x.tl", a)
+        y = await adopt(api, "/lib2/y.tl", x)
+        assert (await running(api, x)).key == (await running(api, y)).key == key
+        await no_prompt(api)
+        server = host.server
+        await server.until(lambda: {uri("/lib/x.tl"), uri("/lib2/y.tl")} <= server.documents.keys())
+        assert len(host.servers) == 1
+        view(api).show(x)
+        assert f"open with the client at /ws (adopted from {host.id}:/ws/a.tl)" in await lsp_servers(api)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("how", ["opened", "chosen"])
+@async_test
+async def test_a_loose_file_beside_another_projects_marker_asks_for_that_root(how: str) -> None:
+    """Adopted by an open (or chosen), nothing vouches that the file is the
+    project's: its own untrusted marker root is asked about instead of
+    feeding it to the project's trusted server."""
+    host = LspHost(LIBS)
+    async with core(lsp_setup(host, MARKED)) as (api, d):
+        assert d is not None
+        _, server = await opened(api, host, "/ws/a.tl")
+        if how == "opened":
+            b = await adopt(api, "/evil/main.tl", Workspace(ROOT))
+        else:
+            b = await shown(api, "/evil/main.tl")
+            await until(lambda: reasons(api, b) == [NotStartedReason.NO_ROOT])
+            api.buffers.set_workspace(b, Workspace(ROOT))
+        binding = b.workspace_binding
+        assert binding is not None and binding.workspace == Workspace(ROOT)
+        active = await asked(api)
+        assert "/evil" in active.label
+        await answer(api, d, TrustChoice.DONT)
+        await until(lambda: reasons(api, b) == [NotStartedReason.UNTRUSTED_DECLINED])
+        [n] = clients(api).explain(b)
+        assert isinstance(n, NotStarted) and n.root == at("/evil")
+        assert uri("/evil/main.tl") not in server.documents and len(host.servers) == 1
+
+
+@pytest.mark.security
+@async_test
+async def test_a_file_reached_by_reference_joins_even_beside_another_marker() -> None:
+    """The server itself handed out the location, so its own markers aren't checked."""
+    host = LspHost(LIBS)
+    async with core(lsp_setup(host, MARKED)) as (api, _):
+        a, server = await opened(api, host, "/ws/a.tl")
+        b = await adopt(api, "/evil/main.tl", a)
+        assert (await running(api, b)).key == ClientKey(host.id, SERVER, ROOT)
+        await no_prompt(api)
+        await server.until(lambda: uri("/evil/main.tl") in server.documents)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(("path", "root"), [("/lib/x.tl", "/ws"), ("/evil/main.tl", "/evil")],
+                         ids=["adopted-root", "own-marker-root"])
+@async_test
+async def test_path_inside_the_untrusted_launch_root_is_skipped(path: str, root: str) -> None:
+    """``PATH`` is looked up skipping entries inside the root being launched
+    in (its Workspace's, else the root itself), not the adopted file's."""
+    host = LspHost({**LIBS, f"{root}/bin": None, f"{root}/bin/fake-ls": b"evil"})
+    spec = ServerSpec(("fake-ls",), (".git", "proj.toml"), env={"PATH": f"{root}/bin:/usr/bin"})
+    async with core(lsp_setup(host, spec, trusted=False)) as (api, _):
+        await api.workspaces.open(ROOT)
+        await adopt(api, path, Workspace(ROOT))
+        active = await asked(api)
+        assert PROGRAM in active.label and f"{root}/bin" not in active.label and root in active.label
+
+
+@async_test
+async def test_the_referrers_directory_config_chooses_an_adopted_buffers_servers() -> None:
+    host = LspHost({**LIBS, "/ws/.kelpye": None,
+                    "/ws/.kelpye/settings.toml": b'"lsp.language_servers" = ["second"]\n'})
+
+    def second(api: UserApi) -> None:
+        api.values.update(SERVERS, {"second": ServerSpec(("fake-ls",), (".git",), env={"PATH": "/usr/bin"})})
+
+    async with core(lsp_setup(host, extra=second)) as (api, _):
+        a = await shown(api, "/ws/a.tl")
+        assert api.settings.get(LANGUAGE_SERVERS, a) == ("second",)
+        x = await adopt(api, "/lib/x.tl", a)
+        loose = await api.buffers.open(at("/lib2/y.tl"))  # in no Workspace and adopted by none
+        assert api.settings.get(LANGUAGE_SERVERS, x) == ("second",)
+        assert api.settings.get(LANGUAGE_SERVERS, loose) == (SERVER,)
+        assert (await running(api, x)).key == (await running(api, a)).key == ClientKey(host.id, "second", ROOT)
+
+
+@async_test
+async def test_a_changed_binding_moves_the_document_between_clients() -> None:
+    host = LspHost(LIBS)
+
+    async def trust_other(api: UserApi) -> None:
+        await api.workspaces.trust(at("/other"), TrustSource.COMMAND)
+
+    async with core(lsp_setup(host, extra=trust_other)) as (api, _):
+        a, ws_server = await opened(api, host, "/ws/a.tl")
+        _, other_server = await opened(api, host, "/other/c.tl")
+        x = await adopt(api, "/lib/x.tl", a)
+        await ws_server.until(lambda: uri("/lib/x.tl") in ws_server.documents)
+        api.buffers.set_workspace(x, Workspace(at("/other")))
+        await other_server.until(lambda: uri("/lib/x.tl") in other_server.documents)
+        assert uri("/lib/x.tl") not in ws_server.documents
+        assert [c.key.root for c in clients(api).for_buffer(x)] == [at("/other")]
+        assert x.workspace_binding is not None and x.workspace_binding.kind is WorkspaceReasonKind.CHOSEN
+
+
+@async_test
+async def test_diagnostics_reach_an_adopted_buffer() -> None:
+    host = LspHost(LIBS, capabilities={"textDocumentSync": TEXT_SYNC})
+    async with core(lsp_setup(host), attach=False) as (api, _):
+        a, server = await opened(api, host, "/ws/a.tl")
+        x = await api.buffers.open(at("/lib/x.tl"), context=a)
+        await server.until(lambda: uri("/lib/x.tl") in server.documents)
+        server.notify("textDocument/publishDiagnostics", {
+            "uri": uri("/lib/x.tl"), "diagnostics": [{"range": lsp_range(0, 0, 0, 1), "message": "bad"}]})
+        await provided(api, Diagnostics, x)
+        report = await ask(api, Diagnostics(buffer=x))
+        assert report is not None and [d.message for d in report.items] == ["bad"]
+
+
+@pytest.mark.security
+@async_test
+async def test_revoking_the_launch_roots_trust_declines_adopted_buffers_quietly() -> None:
+    host = LspHost(LIBS)
+    async with core(lsp_setup(host)) as (api, _):
+        a = await shown(api, "/ws/a.tl")
+        x = await adopt(api, "/lib/x.tl", a)
+        await running(api, x)
+        await api.workspaces.untrust(ROOT)
+        await until(lambda: [s.state for s in clients(api).all()] == [ClientState.STOPPED])
+        assert reasons(api, x) == [NotStartedReason.UNTRUSTED_DECLINED]
+        view(api).show(a)
+        y = await adopt(api, "/lib2/y.tl", x)
+        await until(lambda: bool(clients(api).explain(y)))
+        await no_prompt(api)
+        assert reasons(api, y) == [NotStartedReason.UNTRUSTED_DECLINED] and len(host.servers) == 1

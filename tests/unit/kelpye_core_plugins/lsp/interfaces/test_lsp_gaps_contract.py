@@ -85,3 +85,30 @@ async def test_no_server_for_the_type() -> None:
         b = await api.buffers.open(at("/ws/notes.txt"))
         assert await gaps(api, b) == (
             Gap("lsp", f"has no server for {b.type.label} Buffers (lsp.language_servers)"),)
+
+
+LIBS = {"/": None, "/ws": None, "/ws/.git": None, "/ws/a.tl": b"a\n", "/lib": None, "/lib/x.tl": b"x\n"}
+
+
+@async_test
+async def test_an_adopted_buffer_running_with_its_referrers_server_has_no_gap() -> None:
+    host = LspHost(LIBS, capabilities=CAPS)
+    async with core(lsp_setup(host), attach=False) as (api, _):
+        a, _ = await opened(api, host)
+        x = await api.buffers.open(at("/lib/x.tl"), context=a)
+        await until(lambda: bool(api.service(Clients).for_buffer(x)))
+        assert await gaps(api, x) is None
+
+
+@async_test
+async def test_an_adopted_buffer_declined_with_its_referrer_says_so_without_trusting_itself() -> None:
+    """workspace-trust without a root trusts this Buffer's own Workspace,
+    and it has none, so it isn't offered."""
+    host = LspHost(LIBS)
+    async with core(lsp_setup(host, trusted=False)) as (api, d):
+        assert d is not None
+        a = await declined(api, d)
+        x = await api.buffers.open(at("/lib/x.tl"), context=a)
+        await until(lambda: bool(api.service(Clients).explain(x)))
+        assert await gaps(api, x) == (Gap(
+            SERVER, "isn't running for fake:/ws: declined this session (adopted from fake:/ws/a.tl)", (LSP_START,)),)

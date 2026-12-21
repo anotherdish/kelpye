@@ -15,7 +15,7 @@ from kelpye.interfaces.config.scope import GLOBAL, ScopePath, directory
 from kelpye.interfaces.hosts.host import Host, HostUnavailable
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.programs import ResolvedProgram
-from kelpye.interfaces.hosts.workspace import TrustChoice, Workspace, too_broad
+from kelpye.interfaces.hosts.workspace import TrustChoice, Workspace, WorkspaceReasonKind, too_broad
 from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.events import (
     BufferChanged,
@@ -24,6 +24,7 @@ from kelpye.interfaces.runtime.events import (
     BufferMoved,
     BufferSaved,
     BufferTypeChanged,
+    BufferWorkspaceChanged,
     EventRecord,
     HostConnected,
     SettingChanged,
@@ -34,6 +35,7 @@ from kelpye.interfaces.runtime.events import (
 )
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.runtime.trace import Label
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.view import View
@@ -106,6 +108,7 @@ class LspClients(Clients):
         api.subscribe(BufferCreated, self._on_created)
         api.subscribe(BufferTypeChanged, self._on_retyped)
         api.subscribe(BufferMoved, self._on_moved)
+        api.subscribe(BufferWorkspaceChanged, self._on_rebound)
         api.subscribe(BufferClosed, self._on_closed)
         api.subscribe(BufferChanged, self._on_changed)
         api.subscribe(BufferSaved, self._on_saved)
@@ -196,6 +199,15 @@ class LspClients(Clients):
 
     async def _gate(self, server: str, spec: ServerSpec, buffer: Buffer, view: View | None, *,
                     manual: bool) -> Gate:
+        binding = buffer.workspace_binding
+        kind = binding.kind.value if binding is not None else "none"
+        with self.api.span("lsp.gate", server=Label(server), kind=Label(kind)) as span:
+            result = await self._gated(server, spec, buffer, view, manual=manual)
+            span.set("result", Label(result.reason.value if isinstance(result, NotStarted) else "open"))
+            return result
+
+    async def _gated(self, server: str, spec: ServerSpec, buffer: Buffer, view: View | None, *,
+                     manual: bool) -> Gate:
         if (reason := self._static_reason(buffer)) is not None:
             if reason is NotStartedReason.LONE_CR:
                 self._lone_cr.add(buffer.id)
@@ -203,14 +215,14 @@ class LspClients(Clients):
         location = buffer.location
         assert location is not None
         host = await self.api.host(location.host)
-        found = await _root(host, spec, buffer.directory, buffer.containing_workspace)
+        found = await self._launch_root(host, spec, buffer)
         if found is None:
             return NotStarted(server, NotStartedReason.NO_ROOT)
         root, single_file = found
         key = ClientKey(location.host, server, root)
         trusted = self.api.workspaces.trust_of(root) is not None
-        workspace = self.api.workspaces.workspace_of(location)
-        untrusted = workspace.root.path if workspace is not None and not trusted else None
+        workspace = self.api.workspaces.workspace_of(root)
+        untrusted = None if trusted else (workspace.root if workspace is not None else root).path
         program = await resolve_command(host, server, spec, untrusted)
         if isinstance(program, NotStarted):
             return replace(program, root=root)
@@ -234,6 +246,28 @@ class LspClients(Clients):
         if not m.active and (manual or not m.held):
             self._launch(m, manual=manual)
         return key
+
+    async def _launch_root(self, host: Host, spec: ServerSpec, buffer: Buffer) -> tuple[Location, bool] | None:
+        """The root ``buffer``'s server runs at (True: single-file), rooted
+        from its effective Workspace: from ``via`` up to the Workspace's
+        root, so a file adopted from a project joins the project's server.
+
+        A file adopted by an open, or chosen, has no server's word for being
+        part of that project, so its own root markers are looked for too: a
+        root they mark outside the Workspace that isn't trusted is where it
+        is started instead, so a loose file beside another project's
+        ``Cargo.toml`` is never fed to a trusted server that would run that
+        project's build config."""
+        binding = buffer.workspace_binding
+        if binding is None:
+            return await _root(host, spec, buffer.directory, None)
+        top = binding.workspace.root
+        if binding.kind is WorkspaceReasonKind.CHOSEN or (
+                binding.kind is WorkspaceReasonKind.ADOPTED and binding.referrer is None):
+            own = await _marked(host, spec, buffer.directory, None)
+            if own is not None and not own.is_within(top) and self.api.workspaces.trust_of(own) is None:
+                return own, False
+        return await _root(host, spec, binding.via, top)
 
     def _detach(self, id: BufferId) -> None:
         self._explained.pop(id, None)
@@ -423,6 +457,10 @@ class LspClients(Clients):
     async def _on_retyped(self, record: EventRecord[BufferTypeChanged]) -> None:
         await self._reopen(record.event.buffer)
 
+    async def _on_rebound(self, record: EventRecord[BufferWorkspaceChanged]) -> None:
+        """Its effective Workspace changed, so may the client it belongs with."""
+        await self._reopen(record.event.buffer)
+
     async def _reopen(self, id: BufferId) -> None:
         self._detach(id)
         if (buffer := self.api.buffers.get(id)) is not None:
@@ -478,8 +516,8 @@ class LspClients(Clients):
 
     async def _on_trust(self, record: EventRecord[WorkspaceTrustChanged]) -> None:
         """Revoked: stop the clients beneath the root and ask again before
-        starting them. Trusted: open the Buffers beneath it that were
-        declined or had no Client to ask."""
+        starting them. Trusted: open the Buffers whose servers' roots are
+        beneath it that were declined or had no Client to ask."""
         root = record.event.root
         if not record.event.trusted:
             trust_of = self.api.workspaces.trust_of
@@ -497,8 +535,8 @@ class LspClients(Clients):
         waiting = (NotStartedReason.UNTRUSTED_DECLINED, NotStartedReason.NO_CLIENT_TO_ASK)
         for buffer in self.api.buffers.all(unlisted=True):
             entries = self._explained.get(buffer.id, {}).values()
-            if (buffer.location is not None and buffer.location.is_within(root)
-                    and any(isinstance(e, NotStarted) and e.reason in waiting for e in entries)):
+            if any(isinstance(e, NotStarted) and e.reason in waiting and e.root is not None
+                   and e.root.is_within(root) for e in entries):
                 await self._evaluate(buffer)
 
     def _on_setting(self, record: EventRecord[SettingChanged]) -> None:
@@ -523,26 +561,31 @@ class _FeatureSubscription:
 
 
 async def _root(host: Host, spec: ServerSpec, start: Location,
-                workspace: Workspace | None) -> tuple[Location, bool] | None:
-    """The nearest directory from ``start`` up to ``workspace``'s root
-    holding a marker, else the Workspace root, else ``start`` for a
-    single-file server (True). Markers outside the Workspace, at the Host's
-    root or at a directory holding its home never count."""
-    if workspace is not None:
-        top = workspace.root
-        path: PurePosixPath = start.path
-        while True:
-            for marker in spec.root_markers if not too_broad(path, host.home) else ():
-                try:
-                    await host.stat(path / marker)
-                    return Location(start.host, path), False
-                except (OSError, ValueError):
-                    pass
-            if path == top.path or path == path.parent:
-                break
-            path = path.parent
-        return top, False
+                top: Location | None) -> tuple[Location, bool] | None:
+    """With a Workspace root ``top``: the nearest directory from ``start``
+    up to it holding a marker, else ``top``. Without one: ``start`` for a
+    single-file server (True), else None."""
+    if top is not None:
+        return (await _marked(host, spec, start, top) or top), False
     return (start, True) if spec.single_file else None
+
+
+async def _marked(host: Host, spec: ServerSpec, start: Location, top: Location | None) -> Location | None:
+    """The nearest directory from ``start`` up to ``top`` (else up to the
+    Host's root) holding one of ``spec.root_markers``. The Host's root and
+    directories holding its home never count, nor does anything above them."""
+    path: PurePosixPath = start.path
+    while not too_broad(path, host.home):
+        for marker in spec.root_markers:
+            try:
+                await host.stat(path / marker)
+                return Location(start.host, path)
+            except (OSError, ValueError):
+                pass
+        if top is not None and path == top.path:
+            return None
+        path = path.parent
+    return None
 
 
 def root_path(root: Location) -> ScopePath:

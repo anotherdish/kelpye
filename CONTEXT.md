@@ -222,7 +222,7 @@ Text edits and file creates, renames and deletes across many files, such as a re
 _Avoid_: refactoring, changeset, patch
 
 **Language Client**:
-The `lsp` Plugin's connection to one running language server, one per Host, server and root. `lsp.language_servers`, set per Buffer Type, names the servers a Buffer is opened with. The server is a program the user installed; unless its root is trusted the user is asked before it starts. In an untrusted Workspace its program is looked up skipping `PATH` entries inside the Workspace, and the ask warns when the program still lies inside it. Revoking trust stops the clients beneath the root. What it shows carries the Owner Label `lsp:<server>`, and an edit it sends unasked is applied only after the user confirms it.
+The `lsp` Plugin's connection to one running language server, one per Host, server and root. `lsp.language_servers`, set per Buffer Type, names the servers a Buffer is opened with. The root comes from the Buffer's Effective Workspace, so a file adopted from a project joins the project's client; a file adopted by an open or chosen whose own root markers name an untrusted root outside that Workspace runs at that root instead. The server is a program the user installed; unless its root is trusted the user is asked before it starts. Under an untrusted root its program is looked up skipping `PATH` entries inside the root's Workspace (else the root), and the ask warns when the program still lies inside it. Revoking trust stops the clients beneath the root. What it shows carries the Owner Label `lsp:<server>`, and an edit it sends unasked is applied only after the user confirms it.
 _Avoid_: LSP session, server instance, language server (that is the program)
 
 **Feature**:
@@ -461,7 +461,7 @@ A project: a root directory on a Host, found by its markers (`workspace.markers`
 _Avoid_: folder, repo
 
 **Effective Workspace**:
-The Workspace whose tooling, such as language servers, serves a Buffer, and why: chosen for it, the one it lies in (own), or, for a file lying in none, adopted from the Buffer it was navigated from or the Workspace it was opened from, on the same Host. It never decides trust or Directory Config: those go by where the file lies.
+The Workspace whose tooling, such as language servers, serves a Buffer, and why: chosen for it, the one it lies in (own), or, for a file lying in none, adopted from the Buffer it was navigated from or the Workspace it was opened from, on the same Host. Providers are found along the Buffer's own directories and then the Effective Workspace's, so a library file reached from a project is answered by the project's language server; so are the few Settings that choose tooling, such as `lsp.language_servers`. It never decides trust or other Directory Config: those go by where the file lies, and a language server's trust by the root it runs at.
 _Avoid_: buffer project, active workspace
 
 **Workspace Trust**:

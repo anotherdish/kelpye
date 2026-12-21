@@ -71,9 +71,11 @@ class WorkspaceReasonKind(StrEnum):
 @dataclass(frozen=True, slots=True)
 class WorkspaceBinding:
     """A Buffer's effective Workspace: the one whose tooling (language
-    servers, Providers) serves it, and why. Never a trust or Settings
-    input: those ask ``Workspaces.workspace_of`` and ``trust_of`` about
-    the file's own Location.
+    servers, Providers) serves it, and why. Providers are found along its
+    directories and then ``via``'s, as are Settings declared ``tooling``
+    (``Setting.tooling``). Never a trust input, nor other Settings': those
+    ask ``Workspaces.workspace_of`` and ``trust_of`` about the file's own
+    Location, or about the root a tool runs at.
 
     ``via`` is where tooling roots are looked up from, on the Buffer's
     Host: CHOSEN, the Workspace's root; OWN, the Buffer's directory;

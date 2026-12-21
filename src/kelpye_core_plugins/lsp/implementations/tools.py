@@ -7,22 +7,28 @@ from typing import ClassVar
 from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
-from kelpye_core_plugins.lsp.implementations.gaps import not_started
+from kelpye_core_plugins.lsp.implementations.gaps import not_started, served
 from kelpye_core_plugins.lsp.interfaces import AGENT_LSP_SERVERS
-from kelpye_core_plugins.lsp.interfaces.client import ClientKey, Clients, ClientStatus
+from kelpye_core_plugins.lsp.interfaces.client import ClientKey, Clients, ClientStatus, NotStarted
 
 
 def listing(clients: Clients, buffer: Buffer | None) -> dict[str, Json]:
-    """``buffer``'s servers (the client each is open with, or why not) and every client."""
-    servers: list[Json] = []
-    for entry in clients.explain(buffer) if buffer is not None else ():
-        if isinstance(entry, ClientKey):
-            servers.append({"server": entry.server, "client": _key(entry)})
-        else:
-            servers.append({"server": entry.server, "not_started": entry.reason.value, "detail": entry.detail,
-                            "why": not_started(entry)})
-    return {"buffer": buffer.name if buffer is not None else None, "servers": servers,
-            "clients": [_status(s) for s in clients.all()]}
+    """``buffer``'s effective Workspace, its servers (the client each is
+    open with and, when not its own Workspace's, why; or why not) and every
+    client."""
+    servers: list[Json] = [] if buffer is None else [_entry(buffer, e) for e in clients.explain(buffer)]
+    binding = buffer.workspace_binding if buffer is not None else None
+    return {"buffer": buffer.name if buffer is not None else None,
+            "binding": None if binding is None else {
+                "kind": binding.kind.value, "workspace": str(binding.workspace.root.path),
+                "referrer": str(binding.referrer.path) if binding.referrer is not None else None},
+            "servers": servers, "clients": [_status(s) for s in clients.all()]}
+
+
+def _entry(buffer: Buffer, e: ClientKey | NotStarted) -> dict[str, Json]:
+    if isinstance(e, NotStarted):
+        return {"server": e.server, "not_started": e.reason.value, "detail": e.detail, "why": not_started(e)}
+    return {"server": e.server, "client": _key(e), "served": served(buffer, e.root)}
 
 
 def _key(key: ClientKey) -> dict[str, Json]:
@@ -37,7 +43,8 @@ def _status(s: ClientStatus) -> dict[str, Json]:
 class ServersTool(AgentTool):
     name: ClassVar[str] = AGENT_LSP_SERVERS
     description: ClassVar[str] = (
-        "List the language servers of the current Buffer (with why any isn't running) and every "
+        "List the language servers of the current Buffer (with why any isn't running, and why it is served "
+        "by another Workspace's client: adopted or chosen) and every "
         "client: server, host, root, state, reason, resolved command, pid, restarts, documents and log Buffer.")
     read_only: ClassVar[bool] = True
 

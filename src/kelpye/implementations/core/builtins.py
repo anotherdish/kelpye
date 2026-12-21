@@ -61,6 +61,7 @@ from typing import TYPE_CHECKING, Any
 from kelpye.implementations.core.agent_permissions import approval
 from kelpye.implementations.core.geometry import owners_of
 from kelpye.implementations.core.owners import Owner, actor, session_of
+from kelpye.implementations.core.scopes import provider_path
 from kelpye.implementations.core.settings import validate
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
@@ -205,7 +206,7 @@ def register(core: Core) -> None:
         rows: list[str] = []
         for kind in kinds:
             rows.append(f"{kind.name} ({kind.__module__}.{kind.__qualname__}{', edits' if kind.edits else ''})")
-            for info in core.providers.describe(kind, ctx.view.scope):
+            for info in core.providers.describe(kind, provider_path(ctx.view)):
                 p = info.provider
                 place = f"{info.rank:>4}" if info.rank is not None else "   -"
                 why = "" if info.excluded is None else (

@@ -8,6 +8,7 @@ from collections.abc import Mapping
 
 from kelpye.interfaces.core_defaults import TRUST_WORKSPACE
 from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.hosts.workspace import WorkspaceReasonKind
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.provider import Handler
 from kelpye.interfaces.text.buffer import Buffer
@@ -40,6 +41,17 @@ def where(root: Location) -> str:
     return str(root.path) if root.host == LOCAL else f"{root.host}:{root.path}"
 
 
+def served(buffer: Buffer, root: Location) -> str | None:
+    """Why ``buffer`` is with the client at ``root`` when that isn't its
+    own Workspace's: ``adopted from /ws/foo.py``."""
+    b = buffer.workspace_binding
+    if b is None or b.kind is WorkspaceReasonKind.OWN or not root.is_within(b.workspace.root):
+        return None
+    if b.kind is WorkspaceReasonKind.CHOSEN:
+        return f"chosen Workspace {where(b.workspace.root)}"
+    return f"adopted from {where(b.referrer if b.referrer is not None else b.workspace.root)}"
+
+
 def not_started(n: NotStarted) -> str:
     """``isn't running for /ws: declined this session``"""
     why = f"{n.detail} isn't on the Host" if n.reason is NotStartedReason.NOT_FOUND and n.detail else WHY[n.reason]
@@ -47,9 +59,13 @@ def not_started(n: NotStarted) -> str:
 
 
 def _not_started(api: PluginApi, n: NotStarted, buffer: Buffer) -> Gap:
-    trustable = api.workspaces.workspace_of(buffer.directory) is not None  # what workspace-trust trusts
+    """Trust is the server root's: workspace-trust helps only when the
+    Workspace it trusts (this Buffer's own) is the root's."""
+    ws = api.workspaces.workspace_of
+    trustable = n.root is not None and (own := ws(buffer.directory)) is not None and ws(n.root) == own
     hints = ((TRUST_WORKSPACE, LSP_START) if trustable else (LSP_START,)) if n.reason in _ASK_AGAIN else ()
-    return Gap(n.server, not_started(n), hints)
+    why = served(buffer, n.root) if n.root is not None else None
+    return Gap(n.server, not_started(n) + (f" ({why})" if why else ""), hints)
 
 
 def _client(api: PluginApi, q: ProviderGaps, status: ClientStatus) -> Gap | None:

@@ -19,7 +19,7 @@ from kelpye.implementations.core.implementations.trace.otel import check_attr
 from kelpye.implementations.core.faces import FacesImpl
 from kelpye.implementations.core.notifications import NotificationsView
 from kelpye.implementations.core.owners import Owner, acting
-from kelpye.implementations.core.scopes import path_of_at
+from kelpye.implementations.core.scopes import path_of_at, provider_path
 from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopePath, ScopeRef, directory
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.config.settings import Setting, Settings, SettingValues
@@ -172,7 +172,7 @@ class RegistrarImpl:
     def describe_providers(self, request: type[Request[Any]], at: At = None) -> Sequence[ProviderInfo]:
         if not (isinstance(request, type) and issubclass(request, Request)):
             raise TypeError(f"describe_providers takes a Request type, not {request!r:.60}")
-        return self._core.providers.describe(request, path_of_at(at))
+        return self._core.providers.describe(request, provider_path(at))
 
     def request_types(self, name: str | None = None) -> Sequence[type[Request[Any]]]:
         return self._core.providers.request_types(name)
@@ -447,7 +447,7 @@ def _request_path(request: Request[Any], at: At) -> ScopePath:
         raise TypeError(f"expected a Request, not {type(request).__name__}")
     if at is None and isinstance(request, BufferRequest):
         at = request.buffer
-    return path_of_at(at)
+    return provider_path(at)
 
 
 def _check_class(interface: object) -> None:

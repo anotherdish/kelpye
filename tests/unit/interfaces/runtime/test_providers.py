@@ -21,7 +21,8 @@ from kelpye.interfaces.core_settings import (
     PROVIDERS_ORDER,
     PROVIDERS_TIMEOUT,
 )
-from kelpye.interfaces.hosts.workspace import TrustSource
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.workspace import TrustSource, Workspace
 from kelpye.interfaces.runtime.events import Event, ProvidersChanged
 from kelpye.interfaces.runtime.extension import Registrar
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
@@ -40,7 +41,7 @@ from kelpye.interfaces.runtime.provider import (
 )
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position
-from tests.unit.interfaces.harness import async_test, core, edit, file, logged, workspace
+from tests.unit.interfaces.harness import async_test, core, edit, file, logged, view, workspace
 from tests.unit.interfaces.runtime.trace_harness import named
 
 
@@ -693,3 +694,81 @@ async def test_describe_providers_command_shows_rank_and_exclusions() -> None:
             ["-", "lsp", "shadowed by user:c at global"], ["-", "off", "disabled by user at global"]]
         with pytest.raises(ValueError):
             await api.commands.run("providers-describe", request="t-nobody")
+
+
+# --- a Buffer's effective Workspace ------------------------------------------------------
+
+
+def local(path: Path) -> Location:
+    return Location.parse(path.as_uri())
+
+
+async def adopted(api: PluginApi, tmp_path: Path) -> tuple[Buffer, Buffer]:
+    """``ws/src/a.py`` in a Workspace, and ``lib/x.py``, in none, opened from it."""
+    a = await api.buffers.open(file(workspace(tmp_path), "src/a.py"))
+    return a, await api.buffers.open(file(tmp_path, "lib/x.py"), context=a)
+
+
+def everywhere(api: PluginApi, tmp_path: Path, b: Buffer) -> None:
+    """A Provider of Ping and Hover at each kind of place on ``b``'s path."""
+    for name, where in (("own", local(tmp_path / "lib")), ("shared", local(tmp_path)),
+                        ("via", local(tmp_path / "ws" / "src")), ("root", local(tmp_path / "ws"))):
+        api.at(where).add_provider(name, ping(says(name)), Hover.answered_by(says(name)))
+    api.at(b.type).add_provider("typed", ping(says("typed")))
+    api.add_provider("global", ping(says("global")))
+
+
+@async_test
+async def test_an_adopted_buffer_asks_its_via_directories_after_its_own(tmp_path: Path) -> None:
+    """Own directories first (one shared with ``via`` stays there), then
+    ``via``'s, then the Buffer Type, then GLOBAL."""
+    async with core(attach=False) as (api, _):
+        _, b = await adopted(api, tmp_path)
+        everywhere(api, tmp_path, b)
+        assert await asked(api, Ping(), at=b) == ["own", "shared", "via", "root", "typed", "global"]
+
+
+@async_test
+async def test_a_provider_at_the_via_root_answers_an_adopted_buffers_request(tmp_path: Path) -> None:
+    async with core(attach=False) as (api, _):
+        _, b = await adopted(api, tmp_path)
+        api.at(local(tmp_path / "ws")).add_provider("root", Hover.answered_by(says("from the root")))
+        async with api.ask(Hover(buffer=b)) as asking:  # at None: the request's Buffer
+            assert await values(asking) == ["from the root"]
+        [ref] = [i.provider for i in api.describe_providers(Hover, b)]
+        assert await api.ask_one(ref, Hover(buffer=b)) == "from the root"
+
+
+@async_test
+async def test_describe_providers_agrees_with_ask_for_buffers_and_views(tmp_path: Path) -> None:
+    async with core() as (api, _):
+        _, b = await adopted(api, tmp_path)
+        everywhere(api, tmp_path, b)
+        api.values.set(PROVIDERS_DISABLED, frozenset({DisabledProvider(name="shared")}))
+        v = view(api)
+        v.show(b)
+        for target in (b, v):
+            described = [i.provider.name for i in api.describe_providers(Ping, target) if i.rank is not None]
+            assert described == await asked(api, Ping(), at=target) == ["own", "via", "root", "typed", "global"]
+
+
+@async_test
+async def test_an_own_or_unbound_buffers_path_is_unchanged(tmp_path: Path) -> None:
+    async with core(attach=False) as (api, _):
+        a, _ = await adopted(api, tmp_path)
+        loose = await api.buffers.open(file(tmp_path, "lib/y.py"))  # no context: no Workspace
+        assert loose.workspace_binding is None
+        everywhere(api, tmp_path, loose)
+        assert await asked(api, Ping(), at=a) == ["via", "root", "shared", "typed", "global"]
+        assert await asked(api, Ping(), at=loose) == ["own", "shared", "typed", "global"]
+
+
+@async_test
+async def test_a_chosen_workspace_adds_its_root(tmp_path: Path) -> None:
+    async with core(attach=False) as (api, _):
+        loose = await api.buffers.open(file(tmp_path, "lib/y.py"))
+        other = tmp_path / "other"
+        (other / ".git").mkdir(parents=True)
+        api.buffers.set_workspace(loose, Workspace(local(other)))
+        api.at(local(other)).add_provider("chosen", ping(says("chosen")))
+        assert await asked(api, Ping(), at=loose) == ["chosen"]

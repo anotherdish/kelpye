@@ -228,7 +228,10 @@ class Registrar(Protocol):
     def ask[R](self, request: Request[R], *, at: At = None, timeout: float | None = None) -> Asking[R]:
         """Ask every Provider along ``at``'s Scope path that answers exactly
         ``type(request)``, starting all handlers now. ``at`` None means
-        ``request.buffer`` for a ``BufferRequest``, else GLOBAL.
+        ``request.buffer`` for a ``BufferRequest``, else GLOBAL. A View's or
+        Buffer's path has its effective Workspace's ``via`` directories
+        after its own (``WorkspaceBinding``), so tooling at the root of the
+        Workspace serving it answers.
 
         Rank follows the Settings stack (narrower Scope, higher Layer,
         later-enabled Plugin), not registration time, then ``providers.order``
@@ -258,8 +261,9 @@ class Registrar(Protocol):
         ...
 
     def describe_providers(self, request: type[Request[Any]], at: At = None) -> Sequence[ProviderInfo]:
-        """Every Provider of ``request`` along ``at``'s path, as ``ask``
-        would rank them, the excluded ones with why.
+        """Every Provider of ``request`` along ``at``'s path (with ``via``'s
+        directories, as ``ask``), as ``ask`` would rank them, the excluded
+        ones with why.
         """
         ...
 

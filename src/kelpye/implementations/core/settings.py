@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from kelpye.implementations.core.geometry import owners_of
 from kelpye.implementations.core.owners import STACK_ORDER, Owner, check_configuration_write, config_file, running
 from kelpye.interfaces import core_settings
-from kelpye.implementations.core.scopes import path_of_at
+from kelpye.implementations.core.scopes import path_of_at, provider_path
 from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopePath, ScopeRef
 from kelpye.interfaces.config.settings import ReadAt, Resolved, Setting
 from kelpye.interfaces.runtime.events import SettingChanged
@@ -136,10 +136,10 @@ class SettingsStore:
     # --- reading -------------------------------------------------------------------
 
     def get[T](self, setting: Setting[T], at: At = None) -> T:
-        return self.resolve_path(setting, path_of_at(at)).value
+        return self.resolve(setting, at).value
 
     def resolve[T](self, setting: Setting[T], at: At = None) -> Resolved[T]:
-        return self.resolve_path(setting, path_of_at(at))
+        return self.resolve_path(setting, provider_path(at) if setting.tooling else path_of_at(at))
 
     def get_path[T](self, setting: Setting[T], path: ScopePath) -> T:
         return self.resolve_path(setting, path).value

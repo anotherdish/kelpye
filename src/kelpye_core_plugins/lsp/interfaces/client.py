@@ -63,6 +63,14 @@ class Method[P, R]:
 
 @dataclass(frozen=True, slots=True)
 class ClientKey:
+    """``root`` comes from the Buffer's effective Workspace
+    (``Buffer.workspace_binding``): the nearest root marker from its ``via``
+    up to the Workspace's root, else that root, so a file adopted from a
+    project shares the project's client. Without one, the Buffer's
+    directory for a ``single_file`` server. A file adopted by an open, or
+    chosen, whose own markers name an untrusted root outside the Workspace
+    is keyed at that root instead. Trust is decided for ``root``."""
+
     host: HostId
     server: str
     root: Location

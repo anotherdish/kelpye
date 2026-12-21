@@ -72,6 +72,12 @@ class Setting[T]:
       (``SettingValues.remove``, ``SettingValues.clear``): config files,
       Directory Config included, only add keys or elements, so a hostile
       repository can't re-enable what the user disabled.
+    - ``tooling``: the value chooses a Buffer's tooling, so a View's or
+      Buffer's value is read along its Provider path (``provider_path``):
+      after its own directories come those of its effective Workspace's
+      ``via``, so a file adopted from a project reads the project's value.
+      Each directory's value still needs that directory's own trust. E.g.
+      ``lsp.language_servers``.
     """
 
     name: str
@@ -85,6 +91,7 @@ class Setting[T]:
     user_only: bool = False
     validate: Callable[[Any], T] | None = None
     merge: bool = False
+    tooling: bool = False
 
     def __post_init__(self) -> None:
         if self.read_at == "global" and self.workspace is not None:

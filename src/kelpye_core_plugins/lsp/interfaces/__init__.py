@@ -174,8 +174,9 @@ SERVERS: Setting[Mapping[str, ServerSpec]] = Setting(
     read_at="global", code_only=True, merge=True, validate=_servers)
 LANGUAGE_SERVERS: Setting[tuple[str, ...]] = Setting(
     f"{PLUGIN}.language_servers", tuple, (),
-    "The servers a Buffer is opened with, by name from lsp.servers; set per Buffer Type.",
-    read_at="buffer", validate=_names)
+    "The servers a Buffer is opened with, by name from lsp.servers; set per Buffer Type. A file adopted "
+    "from a Workspace also reads that Workspace's directories.",
+    read_at="buffer", validate=_names, tooling=True)
 SETTINGS: Setting[Mapping[str, Json]] = Setting(
     f"{PLUGIN}.settings", dict, {},
     "Per server name, settings merged over its spec's for workspace/configuration.",

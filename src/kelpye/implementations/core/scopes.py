@@ -16,12 +16,17 @@ import logging
 from collections.abc import Callable
 from functools import lru_cache
 from itertools import count
+from typing import TYPE_CHECKING, cast
 
 from kelpye.implementations.core.owners import Owner
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, At, ScopeKind, ScopePath, ScopeRef, directory
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.text.buffer_type import BufferType
+
+if TYPE_CHECKING:
+    from kelpye.interfaces.text.buffer import Buffer
+    from kelpye.interfaces.ui.view import View
 
 log = logging.getLogger("kelpye.core")
 
@@ -49,6 +54,29 @@ def path_of_at(at: At) -> ScopePath:
     if not isinstance(scope, tuple):
         raise TypeError(f"at takes a View, Buffer, Location, BufferType, Activity or None, not {type(at).__name__}")
     return scope
+
+
+def provider_path(at: At) -> ScopePath:
+    """``at``'s path for finding Providers: a View's or Buffer's own
+    directories, then those of its ``workspace_binding.via`` not already
+    on it, then the rest of its path. So tooling registered at the root of
+    the Workspace serving a Buffer (a language server's) answers a file
+    adopted from it. Any other ``at``, or a Buffer whose ``via`` is its own
+    directory, gives ``path_of_at(at)``."""
+    path = path_of_at(at)
+    first = path[0].kind
+    if first not in (ScopeKind.VIEW, ScopeKind.BUFFER):
+        return path
+    buffer = cast("View", at).buffer if first is ScopeKind.VIEW else cast("Buffer", at)
+    binding = buffer.workspace_binding
+    if binding is None:
+        return path
+    on = set(path)
+    via = tuple(d for d in directories(binding.via) if d not in on)
+    if not via:
+        return path
+    end = max(i for i, ref in enumerate(path) if ref.kind is ScopeKind.DIRECTORY) + 1
+    return (*path[:end], *via, *path[end:])
 
 
 def location_of(ref: ScopeRef) -> Location:
