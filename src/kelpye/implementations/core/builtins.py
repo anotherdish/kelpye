@@ -38,6 +38,8 @@ A Plugin can shadow any of them by name, as with any Command.
 - ``view-chrome-set``: sets ``ui/chrome.py``'s ``AGENT_SETTINGS`` at this
   View's own Scope, as the Agent Session running it (only at a View it is
   a sub-owner of: the agent exception) or else as the ``user`` Owner.
+- ``view-wrap-toggle``: sets ``ui.wrap`` at this View, to ``mode`` or the
+  next of off, word, char, written as ``view-chrome-set`` writes.
 - the notification Commands (``core_defaults``, ``ui/notification.py``):
   each acts as the run's source, the ``user`` Owner for a run from code.
 - ``session-stop`` and ``session-log-show``: end an Agent Session and show its
@@ -78,6 +80,7 @@ from kelpye.interfaces.core_defaults import (
     OPEN_NOTIFICATION,
     RAISE_NOTIFICATION,
     SHOW_NOTIFICATIONS,
+    TOGGLE_VIEW_WRAP,
 )
 from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied, Policy
@@ -92,11 +95,12 @@ from kelpye.interfaces.runtime.events import CommandInvoked, KeyInput
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.notification import Ack, Level, Notification, NotificationId
 from kelpye.interfaces.ui.prompt import Candidate
-from kelpye.interfaces.ui.view import PLACEMENTS
+from kelpye.interfaces.ui.view import PLACEMENTS, Wrap
 from kelpye.interfaces.ui.visit import VISIT_ABORT, VISIT_DONE, VISIT_FILES
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
+    from kelpye.implementations.core.view import ViewImpl
 
 PLUGINS_BUFFER = "*plugins*"
 PROVIDERS_BUFFER = "*providers*"
@@ -329,14 +333,7 @@ def register(core: Core) -> None:
         ``clear`` first removes the values this writer set here. An Agent
         Session may style only Views it opened or whose Buffer or Embed it
         made; the user's values outrank its own."""
-        view = core.clients.view(ctx.view.id)
-        if view is None:
-            raise ValueError(f"{ctx.view.id} isn't open")
-        who = actor()
-        session = session_of(who) if who is not None else None
-        if session is not None and not any(o.within(session) for o in owners_of(view)):
-            raise PermissionDenied(SET_VIEW_CHROME, f"{session.name} may style only its own Views")
-        writer = session if session is not None else core.user
+        view, writer = view_writer(ctx, SET_VIEW_CHROME)
         at = ScopeRef(ScopeKind.VIEW, view.id)
         settings = core.settings
         padding = None
@@ -355,6 +352,34 @@ def register(core: Core) -> None:
         for setting, value in values:
             if value is not None:
                 settings.set_value(writer, setting, value, at)
+
+    @command(TOGGLE_VIEW_WRAP, consequence="changes how this View wraps long lines")
+    def toggle_view_wrap(ctx: CommandContext, mode: str | None = None) -> str:
+        """Set this View's ``ui.wrap``: ``mode`` (off, word or char), or
+        else the next of off, word, char after its value now. Writes as
+        ``view-chrome-set`` does: an Agent Session only at its own Views,
+        the user outranking it. Returns the mode."""
+        view, writer = view_writer(ctx, TOGGLE_VIEW_WRAP)
+        if mode is None:
+            order = tuple(Wrap)
+            new = order[(order.index(core.settings.get(core_settings.WRAP, view)) + 1) % len(order)]
+        else:
+            new = Wrap(mode)
+        core.settings.set_value(writer, core_settings.WRAP, new, ScopeRef(ScopeKind.VIEW, view.id))
+        return new.value
+
+    def view_writer(ctx: CommandContext, name: str) -> tuple[ViewImpl, Owner]:
+        """The View a chrome Command writes at, and who writes: the running
+        Agent Session, allowed only at a View it is a sub-owner of, or else
+        the ``user`` Owner."""
+        view = core.clients.view(ctx.view.id)
+        if view is None:
+            raise ValueError(f"{ctx.view.id} isn't open")
+        who = actor()
+        session = session_of(who) if who is not None else None
+        if session is not None and not any(o.within(session) for o in owners_of(view)):
+            raise PermissionDenied(name, f"{session.name} may change only its own Views")
+        return view, session if session is not None else core.user
 
     @command(STOP_COMMAND)
     async def agent_stop(ctx: CommandContext, session: str | None = None) -> str:
@@ -516,7 +541,7 @@ def register(core: Core) -> None:
         ctx.layout.show_buffer(buffer, view=ctx.view)
 
     for fn in (show_keys, recent_keys, open_config, close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, describe_providers,
-               reload_config, close_init_report, set_buffer_type, show_buffer, set_view_chrome, agent_stop, show_agent_log,
+               reload_config, close_init_report, set_buffer_type, show_buffer, set_view_chrome, toggle_view_wrap, agent_stop, show_agent_log,
                raise_notification, list_notifications, open_notification, acknowledge_notification,
                acknowledge_all_notifications, show_notifications):
         core.commands.register(fn, core.owner)

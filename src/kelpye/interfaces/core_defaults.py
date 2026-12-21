@@ -31,6 +31,7 @@ SHOW_KEYS = "keys-show"  # (prefix="") the keys under a prefix here, and where e
 RECENT_KEYS = "keys-recent"  # the last keys typed
 OPEN_CONFIG = "config-open"  # init.py in the config directory
 EXECUTE_COMMAND = "command-execute"  # M-x; registered by the editing Plugin
+TOGGLE_VIEW_WRAP = "view-wrap-toggle"  # (mode=None: the next of off, word, char) ui.wrap at this View
 
 # Notifications (ui/notification.py), each acting as the running actor.
 RAISE_NOTIFICATION = "notification-raise"  # (body, level="info", title=None, key=None, ack=None)
@@ -52,6 +53,7 @@ OPEN = Keyspace("open", "open", "Open a tool: a terminal, the Python Console.")
 NOTIFY = Keyspace("notify", "notifications", "Notifications: open, acknowledge, history.")
 AGENTS = Keyspace("agents", "agents", "Agent Threads and annotations.")
 QUIT = Keyspace("quit", "quit", "Leave kelpye.")
+TOGGLE = Keyspace("toggle", "toggle", "Toggle display options: wrap.")
 LOCAL = Keyspace("local", "local", "Keys for this kind of Buffer, bound at its Buffer Type.")
 CTL_C = Keyspace("ctl-c", "buffer actions", "C-c keys for this kind of Buffer: C-c C-c sends or commits, C-c C-k aborts.")
 NEXT = Keyspace("next", "next", "Go to the next one: buffer, diagnostic, annotation, result.")
@@ -68,6 +70,7 @@ CORE_KEYS: tuple[KeyOffer, ...] = (
     KeyOffer(FILE, KeyBind("p", OPEN_CONFIG)),
     KeyOffer(HELP, KeyBind("p", DESCRIBE_PLUGINS), KeyBind("P", DESCRIBE_PROVIDERS), KeyBind("e", SHOW_NOTIFICATIONS),
              KeyBind("r", RELOAD_CONFIG), KeyBind("m", SHOW_KEYS), KeyBind("l", RECENT_KEYS)),
+    KeyOffer(TOGGLE, KeyBind("w", TOGGLE_VIEW_WRAP)),
 )
 
 # Prompt (unlisted): config-reload (its ask lists the changed config files), kelpye-exit,
@@ -82,6 +85,7 @@ CORE_AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType({
     SHOW_KEYS: "allow",
     CLOSE_INIT_REPORT: "allow",
     SET_VIEW_CHROME: "allow",       # padding, Outline and rounding of its own Views only
+    TOGGLE_VIEW_WRAP: "allow",      # wrapping of its own Views only
     SHOW_BUFFER: "allow",
     # Always labelled with the agent and capped per owner; an agent can only acknowledge its own.
     RAISE_NOTIFICATION: "allow",

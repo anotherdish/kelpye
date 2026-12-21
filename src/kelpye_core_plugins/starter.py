@@ -32,6 +32,7 @@ from kelpye.interfaces.core_defaults import (
     PREVIOUS,
     QUIT,
     SEARCH,
+    TOGGLE,
     TYPING,
     VIEW,
     WINDOW,
@@ -161,6 +162,7 @@ def activate(api: UserApi) -> None:
         KeyMount("q", QUIT),
         KeyMount("o", OPEN),
         KeyMount("m", LOCAL),
+        KeyMount("t", TOGGLE),
     )
     api.keyspace(AGENTS).bind(KeyMount("m", ANNOTATIONS), KeyMount("w", WALKTHROUGH_KEYS))
 

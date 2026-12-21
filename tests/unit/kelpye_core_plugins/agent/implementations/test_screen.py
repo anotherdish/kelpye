@@ -51,11 +51,11 @@ def test_one_view_and_the_echo_area() -> None:
     assert render_screen(frame(), INFOS) == (
         '[view v1] buffer "*scratch*" (b1) at row 0 col 0, 40x3, active, state normal\n'
         "  selections: 2:3\n"
-        "   0  |hello\n"
-        "   1 >|world\n"
-        "   2 =| NORMAL  *scratch*\n"
+        "   0 L1  |hello\n"
+        "   1 L2 >|world\n"
+        "   2    =| NORMAL  *scratch*\n"
         '[echo v4] buffer "*prompt*" (b9) at row 3 col 0, 40x1\n'
-        "   3  |Saved\n"
+        "   3 L1  |Saved\n"
     )
 
 
@@ -75,15 +75,38 @@ def test_splits_bars_floats_and_embeds_in_draw_order() -> None:
     assert render_screen(f, infos) == (
         '[view v1] buffer "a.py" (b1) at row 0 col 0, 20x2, active\n'
         "  selections: 1:1-1:4, *1:5\n"
-        "   0  | 1 left\n"
+        "   0 L1  | 1 left\n"
         "[view v2] buffer ? at row 0 col 21, 19x2\n"
         "  embed e1 at row 0 col 21, 19x2\n"
         "[bar] at row 0 col 20, 1x2: │\n"
         "[float v3] buffer ? at row 1 col 5, 10x1\n"
         "   1  |popup\n"
         '[echo v4] buffer "*prompt*" (b9) at row 3 col 0, 40x1\n'
-        "   3  |Saved\n"
+        "   3 L1  |Saved\n"
     )
+
+
+def wrapped(top: tuple[int, int], *numbers: int) -> str:
+    lines = tuple(Line(i, n, (Run(f"r{i}", 0),)) for i, n in enumerate(numbers))
+    f = frame(views=(ViewFrame(V1, Rect(0, 0, 40, len(lines)), 0, lines, Rect(0, 0, 40, len(lines))),), cursor=None)
+    return render_screen(f, {V1: ViewInfo("b1", "a", top=top)}).split("\n")[1:len(lines) + 1]
+
+
+def test_a_wrapped_lines_further_rows_are_labelled_with_their_row() -> None:
+    assert wrapped((38, 0), 38, 39, 39, 39, 40) == [
+        "   0 L39    |r0", "   1 L40    |r1", "   2 L40.1  |r2", "   3 L40.2  |r3", "   4 L41    |r4"]
+
+
+def test_a_top_line_scrolled_into_its_rows_counts_from_the_top_row() -> None:
+    assert wrapped((39, 2), 39, 39, 40) == ["   0 L40.2  |r0", "   1 L40.3  |r1", "   2 L41    |r2"]
+
+
+def test_rows_the_core_draws_have_no_label() -> None:
+    assert wrapped((0, 0), -1, -1, 0) == ["   0     |r0", "   1     |r1", "   2 L1  |r2"]
+
+
+def test_a_view_of_core_rows_only_has_no_label_column() -> None:
+    assert wrapped((0, 0), -1) == ["   0  |r0"]
 
 
 def test_pass_through_is_said_last() -> None:

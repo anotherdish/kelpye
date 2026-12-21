@@ -146,7 +146,7 @@ class GetScreen(AgentTool):
                 # A Terminal's screen is drawn as the View's lines; its Buffer's Selections aren't shown.
                 terminal = v.embed is not None and isinstance(v.embed.content, Terminal)
                 infos[vf.view] = ViewInfo(v.buffer.id, v.buffer.name, v.key_state.name if v.key_state else None,
-                                          None if terminal else v.selections)
+                                          None if terminal else v.selections, (v.top_line, v.top_row))
         screen = render_screen(frame, infos)
         out: dict[str, Json] = {"client": client.client_id, "screen": screen}
         images: list[ImageContent] = []

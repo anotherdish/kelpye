@@ -100,7 +100,8 @@ under the exception above (PermissionDenied for a View it doesn't own).
 Run by the user, it writes as the ``user`` Owner, so the values outrank
 an agent's and last until the View closes or the next load. Its default
 policy is "allow" (``core_defaults.CORE_AGENT_PERMISSIONS``): cosmetic, its own Views only, and
-the agent floor holds whatever it sets.
+the agent floor holds whatever it sets. ``view-wrap-toggle(mode=None)``
+writes ``ui.wrap`` the same way.
 """
 
 from __future__ import annotations
@@ -112,7 +113,7 @@ from kelpye.interfaces.config.settings import Setting
 
 SET_VIEW_CHROME = "view-chrome-set"
 
-AGENT_SETTINGS: frozenset[Setting[Any]] = frozenset({cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS})
+AGENT_SETTINGS: frozenset[Setting[Any]] = frozenset({cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS, cs.WRAP})
 """The only Settings an Agent Session may set, and only at its own Views' Scopes."""
 
 MIN_CONTRAST = 3.0

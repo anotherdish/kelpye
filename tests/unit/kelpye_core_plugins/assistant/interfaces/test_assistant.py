@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from kelpye.interfaces.core_settings import AGENT_SERVERS, MODE_LINE
+from kelpye.interfaces.core_settings import AGENT_SERVERS, MODE_LINE, WRAP
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_threads import (
     AgentServer,
@@ -22,8 +22,9 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.decoration import GutterMark, VirtualText
-from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.view import View, Wrap
 from kelpye_core_plugins.assistant.implementations.picker import More, Remote, ThreadsPicker
+from kelpye_core_plugins.assistant.implementations.render import GUTTER
 from kelpye_core_plugins.assistant.interfaces import (
     AGENT,
     ASK,
@@ -192,6 +193,33 @@ async def test_agent_entries_get_a_header_and_gutter_marks_its_text_cant_forge(
         assert [d.at.line for d in agent] == [forged_line - 1]  # one header, on the message's first line
         marked = {d.line for d in decos if isinstance(d, GutterMark) and AGENT in d.run.faces}
         assert {forged_line - 1, forged_line} <= marked and 0 not in marked
+
+
+@async_test
+async def test_assistant_views_wrap_words_and_mark_every_row_of_an_agent_paragraph(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    paragraph = " ".join(f"word{i}" for i in range(60))
+    async with env(monkeypatch, tmp_path, Script(turns=[[Say(paragraph)]])) as e:
+        id = await e.new()
+        await e.run(ASK, e.code, question="q")
+        await e.shows(id, "word59")
+        v = e.view_of(id)
+        assert e.api.settings.get(WRAP, v) is Wrap.WORD
+        line = e.text(id).split("\n").index(paragraph)
+
+        def rows() -> list[tuple[str, str]]:
+            frame = e.d.frame
+            vf = next((f for f in frame.views if f.view == v.id), None) if frame is not None else None
+            return [("".join(r.text for r in l.gutter), "".join(r.text for r in l.runs))
+                    for l in (vf.lines if vf is not None else ()) if l.number == line]
+
+        await until(lambda: "".join(text for _, text in rows()).endswith("word59"))
+        got = rows()
+        assert len(got) > 1
+        assert all(GUTTER in gutter for gutter, _ in got)
+        assert [gutter.endswith("↪") for gutter, _ in got] == [False] + [True] * (len(got) - 1)
+        assert "".join(text for _, text in got).endswith(paragraph)  # broken only after spaces, which stay
+        assert all(len(text.rstrip()) <= v.width for _, text in got)
 
 
 @async_test

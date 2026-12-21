@@ -42,8 +42,8 @@ def at_view(v: View) -> ScopeRef:
     return ScopeRef(ScopeKind.VIEW, v.id)
 
 
-def test_agent_settings_are_padding_border_and_radius() -> None:
-    assert AGENT_SETTINGS == frozenset({cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS})
+def test_agent_settings_are_padding_border_radius_and_wrap() -> None:
+    assert AGENT_SETTINGS == frozenset({cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS, cs.WRAP})
     assert SET_VIEW_CHROME == "view-chrome-set"
 
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from kelpye.interfaces.core_defaults import FILE
+from kelpye.interfaces.core_defaults import FILE, TOGGLE_VIEW_WRAP
 from kelpye.interfaces.text.buffer_type import PROMPT, TEXT
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, Prefix, parse_keys
 from kelpye_core_plugins import starter
@@ -90,6 +90,12 @@ async def test_local_keys_differ_per_buffer_type() -> None:
         assert command(api, "M-SPC m k", REPL, IPYTHON) == CONSOLE_CANCEL
         assert command(api, "SPC m r", TERMINAL_TYPE, NORMAL) == TERMINAL_RESTART
         assert command(api, "SPC m c", TEXT, NORMAL) is None
+
+
+@async_test
+async def test_spc_t_w_toggles_wrap() -> None:
+    async with core(starter.activate, attach=False) as (api, _):
+        assert command(api, "SPC t w") == command(api, "M-SPC t w", None, INSERT) == TOGGLE_VIEW_WRAP
 
 
 @async_test

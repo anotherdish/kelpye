@@ -23,7 +23,9 @@ agent-state-get         (targets)                               clients (id, nam
 agent-screen-get        format="text", embeds=false (targets)   the Client's newest Frame as text: each
                                                                 View as a box with its id, Buffer and
                                                                 geometry, cursor and Selection marks,
-                                                                mode line; floats in draw order; Echo
+                                                                rows labelled by Buffer line (L40, and
+                                                                L40.1 for its wrapped next row), mode
+                                                                line; floats in draw order; Echo
                                                                 Area. With embeds, each placed Embed's
                                                                 text alternative and, for Images and
                                                                 Screencasts, the image, leaving out
