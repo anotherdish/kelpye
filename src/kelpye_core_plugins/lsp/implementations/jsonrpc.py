@@ -104,7 +104,10 @@ class Connection(JsonRpc):
             return await reply
         except asyncio.CancelledError:
             if self._pending.pop(id, None) is not None:  # still unanswered: tell the server
-                self.notify(_CANCEL, {"id": id})
+                try:
+                    self.notify(_CANCEL, {"id": id})
+                except Exception:  # the cancellation propagates, not a failure to say so
+                    log.exception("couldn't send %s for %s", _CANCEL, method)
             raise
 
     def notify(self, method: str, params: Json) -> None:

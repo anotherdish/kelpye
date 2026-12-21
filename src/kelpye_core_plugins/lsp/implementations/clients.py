@@ -334,7 +334,8 @@ class LspClients(Clients):
 
     async def _supervise(self, m: _Managed) -> None:
         c = m.client
-        m.supervisor = asyncio.current_task()
+        task = m.supervisor = asyncio.current_task()
+        assert task is not None
         try:
             while True:
                 self._set(m, ClientState.STARTING, c.reason if c.restarts else None)
@@ -348,6 +349,8 @@ class LspClients(Clients):
                     reason = await self._run(m, host)
                     if m.stopping:
                         return
+                    if task.cancelling():  # a run that failed as it was cancelled: never restart it
+                        raise asyncio.CancelledError(reason)
                     delay = m.policy.crashed(time.monotonic())
                     await asyncio.wait((closed,), timeout=LOST_GRACE if delay is None else delay)
                     if closed.done():

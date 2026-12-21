@@ -458,6 +458,23 @@ async def test_idle_shutdown_after_last_document() -> None:
 
 @pytest.mark.usefixtures("fast_restarts")
 @async_test
+async def test_closing_the_core_while_a_server_starts_ends_it() -> None:
+    """Trusting the Workspace while its server is still initializing, then
+    quitting: the start is cancelled, never retried, and close returns."""
+    host = LspHost(TREE, script=lambda s: s.on("initialize", lambda _: asyncio.Event().wait()))
+    async with asyncio.timeout(3):
+        async with core(lsp_setup(host, trusted=False)) as (api, d):
+            assert d is not None
+            await shown(api, "/ws/a.tl")
+            await answer(api, d, TrustChoice.START)
+            await until(lambda: bool(host.servers))
+            await host.server.wait_for("initialize")
+            await api.workspaces.trust(ROOT, TrustSource.COMMAND)
+    assert len(host.servers) == 1 and host.server.exited is not None
+
+
+@pytest.mark.usefixtures("fast_restarts")
+@async_test
 async def test_host_disconnect_failed_reconnect_restarts_if_documents() -> None:
     host = LspHost(TREE)
     async with core(lsp_setup(host), attach=False) as (api, _):
