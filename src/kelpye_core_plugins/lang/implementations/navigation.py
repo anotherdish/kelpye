@@ -76,7 +76,10 @@ def take(view: View, kind: type[Navigation]) -> list[Target] | None:
 
 
 async def jump(api: PluginApi, view: View, target: Target) -> None:
-    buffer = view.buffer if view.buffer.location == target.location else await api.buffers.open(target.location)
+    if view.buffer.location == target.location:
+        buffer = view.buffer
+    else:
+        buffer = await api.buffers.open(target.location, context=view.buffer)
     if view.buffer is not buffer:
         view.show(buffer)
     go_to(view, target.range.start.line, target.range.start.col)

@@ -79,7 +79,7 @@ class WorkspacesImpl:
         await self.read_directories(root)
         ref = directory(root.host, root.path)
         self.core.publish(WorkspaceOpened(scope=self.core.scopes.path_of(ref), workspace=ws))
-        self.core.buffers.workspace_opened(root)
+        self.core.buffers.rebind_within(root)
         return ws
 
     async def discover(self, location: Location) -> Workspace | None:

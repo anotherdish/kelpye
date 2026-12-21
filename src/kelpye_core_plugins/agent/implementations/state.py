@@ -13,6 +13,7 @@ from typing import Any
 
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.workspace import WorkspaceBinding
 from kelpye.interfaces.runtime.agent import AgentSessionInfo
 from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.events import Event, EventRecord
@@ -111,7 +112,16 @@ def client(c: ClientContext, active: bool) -> Json:
 
 def buffer(b: Buffer) -> Json:
     return {"id": b.id, "name": safe_text(b.name), "location": safe_text(b.location.uri()) if b.location else None,
-            "type": b.type.name, "modified": b.modified, "read_only": b.read_only, "lines": b.text.line_count}
+            "type": b.type.name, "modified": b.modified, "read_only": b.read_only, "lines": b.text.line_count,
+            "workspace": workspace_binding(b.workspace_binding)}
+
+
+def workspace_binding(w: WorkspaceBinding | None) -> Json:
+    """A Buffer's effective Workspace and why."""
+    if w is None:
+        return None
+    return {"kind": w.kind.value, "root": safe_text(w.workspace.root.uri()), "via": safe_text(w.via.uri()),
+            "referrer": safe_text(w.referrer.uri()) if w.referrer is not None else None}
 
 
 def session(s: AgentSessionInfo, own: bool) -> Json:

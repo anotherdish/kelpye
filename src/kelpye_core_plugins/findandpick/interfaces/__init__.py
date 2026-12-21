@@ -48,6 +48,7 @@ from kelpye.interfaces.ui.prompt import ANYONE, Answerer
 
 if TYPE_CHECKING:
     from kelpye.interfaces.hosts.host import Host
+    from kelpye.interfaces.hosts.workspace import Workspace
     from kelpye.interfaces.runtime.command import CommandContext
     from kelpye.interfaces.runtime.plugin import PluginApi
     from kelpye.interfaces.text.buffer import Buffer
@@ -279,6 +280,12 @@ class Picker[T](Extension):
             return None
         return Preview(location=entry.location, line=entry.line)
 
+    def open_context(self, ctx: FindContext) -> Buffer | Workspace | None:
+        """What the default open actions pass as ``Buffers.open(context=)``,
+        whose Workspace a picked file lying in none adopts: None by default.
+        A Picker of what a Buffer refers to (its definitions) gives that Buffer."""
+        return None
+
     async def act(self, action: str, entries: Sequence[Entry[T]], ctx: FindContext) -> bool:
         """Do ``action`` on ``entries`` (the marked ones in mark order, else the
         selected one). Returns True to keep the picker open: it is reopened
@@ -286,17 +293,18 @@ class Picker[T](Extension):
 
         The default handles ``OPEN_ACTIONS`` for Entries with a ``location``:
         each is opened at its line and column in ``ctx.view`` (``default``),
-        or in a new View below (``split``) or beside it (``vsplit``). Raises
-        ValueError for any other action.
+        or in a new View below (``split``) or beside it (``vsplit``), with
+        ``open_context``. Raises ValueError for any other action.
         """
         from kelpye.interfaces.ui.view import Direction
 
         if action not in OPEN_ACTIONS or not entries or any(e.location is None for e in entries):
             raise ValueError(f"{self.name} can't {action}")
         view = ctx.need_view()
+        context = self.open_context(ctx)
         for entry in entries:
             assert entry.location is not None
-            buffer = await ctx.api.buffers.open(entry.location)
+            buffer = await ctx.api.buffers.open(entry.location, context=context)
             if action != "default" and ctx.command is not None:
                 side = Direction.DOWN if action == "split" else Direction.RIGHT
                 view = ctx.command.layout.open(buffer, beside=view, side=side)

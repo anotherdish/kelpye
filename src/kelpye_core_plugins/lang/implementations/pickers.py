@@ -49,7 +49,15 @@ type Here = tuple[int, int]
 """A line and column in the picker's View's Buffer."""
 
 
-class _InBuffer[T](Picker[T]):
+class _Referred[T](Picker[T]):
+    """Entries the View's Buffer refers to, from its Providers: a picked
+    file lying in no Workspace adopts the Buffer's (``Buffers.open(context=)``)."""
+
+    def open_context(self, ctx: FindContext) -> Buffer | None:
+        return ctx.view.buffer if ctx.view is not None else None
+
+
+class _InBuffer[T](_Referred[T]):
     """Entries in the View's own Buffer, which may have no Location: picked
     ones move its cursor."""
 
@@ -74,7 +82,7 @@ class _InBuffer[T](Picker[T]):
 # --- locations ------------------------------------------------------------------------
 
 
-class LocationsPicker(Picker[Target]):
+class LocationsPicker(_Referred[Target]):
     request: ClassVar[type[Navigation]]
 
     def available(self, ctx: FindContext) -> bool:
@@ -150,7 +158,7 @@ class SymbolsPicker(_InBuffer[Here]):
                             location=buffer.location, line=at.line, col=at.col, text=s.name)
 
 
-class WorkspaceSymbolsPicker(Picker[Location]):
+class WorkspaceSymbolsPicker(_Referred[Location]):
     name: ClassVar[str] = WORKSPACE_SYMBOLS_PICKER
     short: ClassVar[str] = "workspace-symbols"
     description: ClassVar[str] = "Symbols across the project, as you type"

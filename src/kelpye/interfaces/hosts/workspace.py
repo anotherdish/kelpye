@@ -60,6 +60,34 @@ class Workspace:
     root: Location
 
 
+class WorkspaceReasonKind(StrEnum):
+    """Why a Buffer's Workspace is the one whose tooling serves it."""
+
+    CHOSEN = "chosen"  # Buffers.set_workspace
+    OWN = "own"  # the Workspace it lies in (Workspaces.workspace_of)
+    ADOPTED = "adopted"  # it lies in none: taken from what it was opened from
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceBinding:
+    """A Buffer's effective Workspace: the one whose tooling (language
+    servers, Providers) serves it, and why. Never a trust or Settings
+    input: those ask ``Workspaces.workspace_of`` and ``trust_of`` about
+    the file's own Location.
+
+    ``via`` is where tooling roots are looked up from, on the Buffer's
+    Host: CHOSEN, the Workspace's root; OWN, the Buffer's directory;
+    ADOPTED, what it was adopted from had (so a chain of references keeps
+    the first one's). ``referrer`` is, for ADOPTED by reference, the file
+    it was opened from (provenance only).
+    """
+
+    workspace: Workspace
+    kind: WorkspaceReasonKind
+    via: Location
+    referrer: Location | None = None
+
+
 class TrustSource(StrEnum):
     """How a trust decision was made."""
 

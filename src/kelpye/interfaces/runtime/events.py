@@ -59,7 +59,7 @@ from kelpye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.host import FsChange
 from kelpye.interfaces.hosts.location import HostId, Location
-from kelpye.interfaces.hosts.workspace import TrustSource, Workspace
+from kelpye.interfaces.hosts.workspace import TrustSource, Workspace, WorkspaceBinding
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.text.selection import SelectionSet
@@ -254,6 +254,15 @@ class BufferMoved(BufferEvent):
     previous_location: Location | None
     directory: Location
     previous_directory: Location
+
+
+@dataclass(frozen=True, kw_only=True)
+class BufferWorkspaceChanged(BufferEvent):
+    """A Buffer's ``workspace_binding`` changed after it was created (see
+    ``Buffer.workspace_binding``); Activation Rules have been checked again."""
+
+    binding: WorkspaceBinding | None
+    previous: WorkspaceBinding | None
 
 
 @dataclass(frozen=True, kw_only=True)

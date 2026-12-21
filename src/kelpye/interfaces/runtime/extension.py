@@ -469,7 +469,8 @@ class ActivationRule:
     """Attach ``extension`` to every target of kind ``scope`` that satisfies ``when``.
 
     Rules are re-checked when targets appear or change, for example when a
-    Buffer is opened or saved under a new Location, or a View shows another
+    Buffer is opened or saved under a new Location, its effective Workspace
+    changes (``Buffer.workspace_binding``), or a View shows another
     Buffer. A ``when`` that raises counts as False and is logged against
     the rule's Plugin.
 

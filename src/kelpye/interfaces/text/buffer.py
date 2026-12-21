@@ -12,7 +12,7 @@ from kelpye.interfaces.text.codec import CodecInfo
 from kelpye.interfaces.hosts.host import ChangeKind, FileStat
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.config.scope import ScopePath
-from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye.interfaces.hosts.workspace import Workspace, WorkspaceBinding
 from kelpye.interfaces.text.text import Text, TextEdit
 
 if TYPE_CHECKING:
@@ -116,6 +116,24 @@ class Buffer(Protocol):
         ``Buffers.create`` and ``Buffers.set_directory`` don't. Not for
         trust decisions: those ask ``Workspaces.trust_of`` and
         ``Workspaces.workspace_of`` about the file's own Location.
+        """
+        ...
+
+    @property
+    def workspace_binding(self) -> WorkspaceBinding | None:
+        """Its effective Workspace, the first that applies:
+
+        1. CHOSEN by ``Buffers.set_workspace``.
+        2. OWN: ``Workspaces.workspace_of(directory)``, trusted or not.
+        3. ADOPTED, only while it lies in no Workspace: kept once given,
+           from an ``open(context=)`` on its Host (see ``Buffers.open``)
+           or from where ``save(to=)``/``relocate`` moved it from.
+        4. None.
+
+        Set before ``BufferCreated``, and derived again when a Workspace
+        opens and when it moves (``BufferMoved``); each change publishes
+        ``BufferWorkspaceChanged`` and checks Activation Rules again, so
+        rules testing the Workspace read this.
         """
         ...
 
@@ -317,10 +335,16 @@ class Buffers(Protocol):
 
     async def open(
         self, location: Location, *, type: BufferType | None = None, force_large: bool = False,
-        create: bool = True,
+        create: bool = True, context: Buffer | Workspace | None = None,
     ) -> Buffer:
         """Return the open Buffer for ``location``, or load it through its
         Host. Concurrent calls for the same Location return the same Buffer.
+        ``context`` is what it is opened from: the Buffer navigated from
+        (by reference), or the caller's Workspace. It only fills in a
+        ``workspace_binding`` that is None, the Buffer already open
+        included, as ADOPTED (see ``Buffer.workspace_binding``): from a
+        Buffer, its binding's Workspace and ``via``, with ``referrer`` its
+        Location; from a Workspace, ``via`` its root.
         A ``type`` is set as by ``set_type``, raising as it does, before
         Activation Rules run, so "open as" never attaches the Extensions of
         the type rules would have chosen. For a Buffer already open it is
@@ -440,6 +464,15 @@ class Buffers(Protocol):
         (``BufferType.owned``), since an owned type is given only at
         creation, or if ``buffer`` was created by another Plugin
         (``Buffer.owner``): a Plugin's generated Buffer is typed by it.
+        """
+        ...
+
+    def set_workspace(self, buffer: Buffer, workspace: Workspace | None) -> None:
+        """Make ``workspace`` the Buffer's CHOSEN effective Workspace
+        (``via`` its root), or with None drop the choice and derive it
+        again. Not a trust decision: the caller asks the user when the
+        Buffer's own Workspace is untrusted. Raises ValueError for a
+        Workspace on another Host.
         """
         ...
 

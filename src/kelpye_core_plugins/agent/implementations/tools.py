@@ -109,7 +109,9 @@ class GetState(AgentTool):
         "Containers and Views, floats, views with their buffer, key_state, selections as 1-based [line, col] "
         "anchor/head, scroll and embed, the active prompt with label, candidates, selected and input unless "
         "secret, echo: the Echo Area text, pass_through), buffers (id, name, location, type: its Buffer Type, "
-        "modified, read_only, lines), agent_sessions (you: true marks this session), and client/view: the targets resolved for this "
+        "modified, read_only, lines, workspace: the Workspace whose tooling serves it, null or kind "
+        "(chosen, own: the one it lies in, adopted: from the file it was opened from, referrer), root and via: "
+        "where tooling roots are looked up from), agent_sessions (you: true marks this session), and client/view: the targets resolved for this "
         "call.")
     read_only: ClassVar[bool] = True
 

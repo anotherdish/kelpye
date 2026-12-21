@@ -24,7 +24,7 @@ from kelpye.implementations.core.scopes import directories
 from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, ScopePath, ScopeRef
 from kelpye.interfaces.hosts.host import ChangeKind, FileStat
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye.interfaces.hosts.workspace import Workspace, WorkspaceBinding
 from kelpye.interfaces.runtime.events import BufferChanged
 from kelpye.interfaces.text.buffer import BufferId, ReadOnlyError
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
@@ -150,6 +150,8 @@ class BufferImpl:
         self.location_ = location
         self.directory_ = directory if directory is not None else _local_home()
         """The directory of a Buffer without a Location (``Buffer.directory``)."""
+        self.binding_: WorkspaceBinding | None = None
+        """``Buffer.workspace_binding``, kept by ``Buffers``."""
         self.listed = listed
         self._read_only = read_only
         self.masked = masked
@@ -208,6 +210,10 @@ class BufferImpl:
     @property
     def containing_workspace(self) -> Workspace | None:
         return self.core.workspaces.containing(self.directory)
+
+    @property
+    def workspace_binding(self) -> WorkspaceBinding | None:
+        return self.binding_
 
     @property
     def directory(self) -> Location:

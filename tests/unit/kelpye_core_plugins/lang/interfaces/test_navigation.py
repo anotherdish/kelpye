@@ -13,6 +13,7 @@ import pytest
 
 from kelpye.interfaces.core_settings import PROVIDERS_ORDER, PROVIDERS_TIMEOUT
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.workspace import WorkspaceReasonKind
 from kelpye.interfaces.text.text import Position
 from kelpye_core_plugins import starter
 from kelpye_core_plugins.lang.interfaces import (
@@ -34,7 +35,7 @@ from kelpye_core_plugins.lang.interfaces.requests import (
     WorkspaceSymbols,
 )
 from tests.unit.fakes.providers import Raise, Reply, Slow
-from tests.unit.interfaces.harness import async_test, core, view
+from tests.unit.interfaces.harness import async_test, core, file, view, workspace
 from tests.unit.interfaces.ui.ui_helpers import client, until
 from tests.unit.kelpye_core_plugins.lang.interfaces.lang_harness import (
     at,
@@ -65,6 +66,43 @@ async def test_single_jumps(tmp_path: Path) -> None:
         cursor(v, 3, 12)
         await api.commands.run(DEFINITION)
         assert v.buffer.location == target and here(v) == (2, 4)
+
+
+@async_test
+async def test_jumping_into_a_file_in_no_workspace_adopts_the_source_files(tmp_path: Path) -> None:
+    async with core(starter.activate) as (api, d):
+        assert d is not None
+        b, v = await shown_file(api, workspace(tmp_path), TEXT)
+        lib = tmp_path / "site" / "lib.py"
+        lib.parent.mkdir()
+        lib.write_text("def helper(): ...\n")
+        target = Location(at(b).host, at(b).path.parents[2] / "site" / "lib.py")
+        provider(api, "py", {Definition: (CodeLocation(target, rng(0, 4)),)})
+        cursor(v, 3, 12)
+        await d.press("g d")
+        assert v.buffer.location == target
+        source, w = b.workspace_binding, v.buffer.workspace_binding
+        assert source is not None and w is not None
+        assert (w.kind, w.workspace, w.via, w.referrer) == (WorkspaceReasonKind.ADOPTED, source.workspace,
+                                                            b.directory, at(b))
+
+
+@async_test
+async def test_a_picked_location_in_no_workspace_adopts_the_source_files(tmp_path: Path) -> None:
+    async with core(setup) as (api, _):
+        b, v = await shown_file(api, workspace(tmp_path), TEXT)
+        first, second = (file(tmp_path, f"site/{n}.py", "x = 1\n") for n in ("one", "two"))
+        provider(api, "py", {Definition: (CodeLocation(first, rng(0, 0)), CodeLocation(second, rng(0, 0)))})
+        run = asyncio.create_task(api.commands.run(DEFINITION))
+        await until(lambda: client(api).prompt.active is not None and len(client(api).prompt.active.candidates) == 2)
+        active = client(api).prompt.active
+        assert active is not None
+        client(api).prompt.select(next(i for i, c in enumerate(active.candidates) if "two.py" in c.label))
+        client(api).prompt.accept()
+        await run
+        w = v.buffer.workspace_binding
+        assert v.buffer.location == second and w is not None
+        assert (w.kind, w.referrer) == (WorkspaceReasonKind.ADOPTED, at(b))
 
 
 @async_test

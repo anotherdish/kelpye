@@ -460,6 +460,10 @@ _Avoid_: path, filename, URI (a URI is only how a Location is written)
 A project: a root directory on a Host, found by its markers (`workspace.markers`) or opened explicitly. A Host's root, or a directory holding the Host's home, is one only when opened explicitly. It is the default root for searches and the starting directory of terminals. Not a Scope: its Directory Config sets values at its root directory.
 _Avoid_: folder, repo
 
+**Effective Workspace**:
+The Workspace whose tooling, such as language servers, serves a Buffer, and why: chosen for it, the one it lies in (own), or, for a file lying in none, adopted from the Buffer it was navigated from or the Workspace it was opened from, on the same Host. It never decides trust or Directory Config: those go by where the file lies.
+_Avoid_: buffer project, active workspace
+
 **Workspace Trust**:
 The user's decision to trust a root directory on a Host and everything beneath it, nested Workspaces included: there the config files may set the Settings whose Workspace Policy requires trust, and language servers start without asking. Runtime state, not Configuration: saved per Host and root in kelpye's state directory, kept across restarts, read at start and on Reload. Never given to a Host's root or a directory holding its home. Changed by `workspace-trust` and `workspace-untrust` (an agent's use of `workspace-trust` is checked as that Agent Permission, prompt by default); removing it from a root that an ancestor's trust still covers leaves it trusted.
 

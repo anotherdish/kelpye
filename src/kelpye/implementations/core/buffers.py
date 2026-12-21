@@ -2,11 +2,11 @@
 text). ``UserApi.patch`` docs cite ``Buffers.save`` by this path.
 
 Status: create/create_unowned/get/find/all/close/touch, guard_close/close_reasons, ``open`` (read,
-decode, Workspace discovery and directory config files, the Buffer Type, Activation Rules), ``set_type``,
-``set_directory`` and a basic ``save`` are implemented, the file of every open Buffer is watched for
-``FileChangedOnDisk``, and ``sync`` (and ``revert``, built on it) applies the
-file as a line diff (``difflib``). Full save-transform semantics (dropping a transform's edits
-when the Buffer changed while it awaited) are WP3's.
+decode, Workspace discovery and directory config files, the Buffer Type, the effective Workspace,
+Activation Rules), ``set_type``, ``set_directory``, ``set_workspace`` and a basic ``save`` are
+implemented, the file of every open Buffer is watched for ``FileChangedOnDisk``, and ``sync`` (and
+``revert``, built on it) applies the file as a line diff (``difflib``). Full save-transform
+semantics (dropping a transform's edits when the Buffer changed while it awaited) are WP3's.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL, Provenance
 from kelpye.interfaces.hosts.host import ChangeKind, FileKind, FileStat, FsChange, Host
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.workspace import Workspace, WorkspaceBinding, WorkspaceReasonKind
 from kelpye.interfaces.runtime.command import SaveTransform
 from kelpye.interfaces.runtime.events import (
     BufferClosed,
@@ -32,8 +33,10 @@ from kelpye.interfaces.runtime.events import (
     BufferMoved,
     BufferSaved,
     BufferTypeChanged,
+    BufferWorkspaceChanged,
     FileChangedOnDisk,
 )
+from kelpye.interfaces.runtime.trace import Label
 from kelpye.interfaces.text.buffer import CLOSE_CHECK_SECONDS, Buffer, BufferId, DiskFile
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from kelpye.interfaces.text.codec import CodecInfo, Newline
@@ -83,7 +86,8 @@ class Buffers:
             n += 1
         return f"{name}<{n}>"
 
-    def _add(self, buffer: BufferImpl, *, silent: bool = False) -> BufferImpl:
+    def _add(self, buffer: BufferImpl, *, silent: bool = False, adopt: WorkspaceBinding | None = None) -> BufferImpl:
+        self._rebind(buffer, None, adopt)  # before BufferCreated: its subscribers read it
         self._buffers[buffer.id] = buffer
         self._mru.append(buffer)
         self.core.scopes.open(buffer.ref, lambda: buffer.scope)
@@ -132,8 +136,10 @@ class Buffers:
         return self._add(b, silent=silent)
 
     async def open(self, location: Location, *, type: BufferType | None = None,
-                   force_large: bool = False, create: bool = True) -> BufferImpl:
+                   force_large: bool = False, create: bool = True,
+                   context: Buffer | Workspace | None = None) -> BufferImpl:
         given = self.core.buffer_types.given(type) if type is not None else None  # raises before loading
+        adopt = _adoption(context)
         existing = self.find(location)
         pending = self._opening.get(location)
         if existing is None and pending is not None:
@@ -141,11 +147,13 @@ class Buffers:
         if existing is not None:
             if given is not None:
                 self.set_type(existing, given)
+            if adopt is not None and existing.binding_ is None:
+                self._announce(existing, self._rebind(existing, None, adopt))
             return existing
         future: asyncio.Future[BufferImpl] = asyncio.get_running_loop().create_future()
         self._opening[location] = future
         try:
-            buffer = await self._load(location, force_large, given, create)
+            buffer = await self._load(location, force_large, given, create, adopt)
             future.set_result(buffer)
             return buffer
         except BaseException as e:
@@ -156,7 +164,7 @@ class Buffers:
             del self._opening[location]
 
     async def _load(self, location: Location, force_large: bool, type: BufferType | None,
-                    create: bool) -> BufferImpl:
+                    create: bool, adopt: WorkspaceBinding | None) -> BufferImpl:
         host = await self.core.hosts.get(location.host)
         limit = None if force_large else self.core.settings.get(core_settings.FILES_MAX_SIZE)
         try:
@@ -183,7 +191,7 @@ class Buffers:
         if data is not None:
             b.disk_text_ = b.text
         with run_as(None):
-            self._add(b)
+            self._add(b, adopt=adopt)
         self.watch(b)
         return b
 
@@ -220,6 +228,7 @@ class Buffers:
         finally:
             b.saving = False
         previous_location, previous = b.location, b.directory
+        adopt = _moved_from(b)
         if to is not None:
             b.codec_ = b.codec_ or NEW_FILE_CODEC
             await self._move_to(b, to)
@@ -227,7 +236,7 @@ class Buffers:
         b.disk_changed_ = None
         b.mark_saved()
         if to is not None and to != previous_location:
-            self._moved(b, previous_location, previous)
+            self._moved(b, previous_location, previous, adopt)
         self.core.publish(BufferSaved(scope=b.scope, buffer=b.id, location=target))
 
     async def relocate(self, buffer: Buffer, to: Location) -> None:
@@ -240,10 +249,11 @@ class Buffers:
         if to == b.location:
             return
         previous_location, previous = b.location, b.directory
+        adopt = _moved_from(b)
         b.disk_stat_ = await self._stat(await self.core.hosts.get(to.host), to)
         b.disk_changed_ = None
         await self._move_to(b, to)
-        self._moved(b, previous_location, previous)
+        self._moved(b, previous_location, previous, adopt)
 
     def _check_free(self, b: BufferImpl, to: Location) -> None:
         other = self.find(to)
@@ -326,13 +336,16 @@ class Buffers:
         if directory == previous:
             return
         b.directory_ = directory
-        self._moved(b, None, previous)
+        self._moved(b, None, previous, None)
 
-    def _moved(self, b: BufferImpl, previous_location: Location | None, previous_directory: Location) -> None:
-        """``b``'s Location or directory changed: Activation Rules again, and
-        Configs too if the directory (so the Scope path) changed, then
-        ``BufferMoved``."""
+    def _moved(self, b: BufferImpl, previous_location: Location | None, previous_directory: Location,
+               adopt: WorkspaceBinding | None) -> None:
+        """``b``'s Location or directory changed: its effective Workspace
+        (``adopt`` from where it was), Activation Rules again, and Configs
+        too if the directory (so the Scope path) changed, then
+        ``BufferMoved`` and any ``BufferWorkspaceChanged``."""
         with self.core.tracer.span("buffers.moved"):
+            rebound = self._rebind(b, b.binding_, adopt)
             if b.directory != previous_directory:
                 self.core.extensions.refresh(b)
                 for view in self.core.clients.views_showing(b):
@@ -342,16 +355,53 @@ class Buffers:
             self.core.publish(BufferMoved(scope=b.scope, buffer=b.id, location=b.location,
                                           previous_location=previous_location, directory=b.directory,
                                           previous_directory=previous_directory))
+            if rebound is not None:
+                self.core.publish(rebound)
             self.core.invalidate()
 
-    def workspace_opened(self, root: Location) -> None:
-        """A Workspace opened at ``root``: Buffers under it have a new
-        ``workspace``, which Activation Rules may test."""
+    # --- the effective Workspace ---------------------------------------------------------
+
+    def set_workspace(self, buffer: Buffer, workspace: Workspace | None) -> None:
+        b = self._impl(buffer)
+        if workspace is None:
+            self._announce(b, self._rebind(b, None, None))
+            return
+        if workspace.root.host != b.directory.host:
+            raise ValueError(f"{b.name} is on {b.directory.host}; its Workspace must be too")
+        chosen = WorkspaceBinding(workspace, WorkspaceReasonKind.CHOSEN, workspace.root)
+        self._announce(b, self._rebind(b, chosen, None))
+
+    def rebind_within(self, root: Location) -> None:
+        """A Workspace opened at ``root``: the Buffers beneath it may now lie
+        in it, an ADOPTED one becoming OWN."""
         for b in list(self._buffers.values()):
             if b.directory.is_within(root):
-                self.core.extensions.reconcile(b)
-                for view in self.core.clients.views_showing(b):
-                    self.core.extensions.reconcile(view)
+                self._announce(b, self._rebind(b, b.binding_, None))
+
+    def _rebind(self, b: BufferImpl, kept: WorkspaceBinding | None,
+                adopt: WorkspaceBinding | None) -> BufferWorkspaceChanged | None:
+        """Derive ``b``'s binding again (``Buffer.workspace_binding``), keeping
+        ``kept`` if CHOSEN, or if ADOPTED while it lies in no Workspace. The
+        Event to publish when it changed."""
+        current = b.binding_
+        with self.core.tracer.span("buffers.workspace") as span:
+            binding = _derive(self.core.workspaces.workspace_of(b.directory), b.directory, kept, adopt)
+            span.set("kind", Label(binding.kind.value if binding is not None else "none"))
+            span.set("changed", binding != current)
+        if binding == current:
+            return None
+        b.binding_ = binding
+        return BufferWorkspaceChanged(scope=b.scope, buffer=b.id, binding=binding, previous=current)
+
+    def _announce(self, b: BufferImpl, changed: BufferWorkspaceChanged | None) -> None:
+        """Activation Rules again for a changed binding, then the Event."""
+        if changed is None:
+            return
+        self.core.extensions.reconcile(b)
+        for view in self.core.clients.views_showing(b):
+            self.core.extensions.reconcile(view)
+        self.core.publish(changed)
+        self.core.invalidate()
 
     # --- Buffer Types ------------------------------------------------------------------
 
@@ -557,6 +607,38 @@ class Buffers:
         if b is None or b is not buffer:
             raise ValueError(f"{buffer.name} isn't open")
         return b
+
+
+def _derive(own: Workspace | None, directory: Location, kept: WorkspaceBinding | None,
+            adopt: WorkspaceBinding | None) -> WorkspaceBinding | None:
+    """The precedence of ``Buffer.workspace_binding``: ``own`` is the
+    Workspace ``directory`` lies in."""
+    if kept is not None and kept.kind is WorkspaceReasonKind.CHOSEN:
+        return kept
+    if own is not None:
+        return WorkspaceBinding(own, WorkspaceReasonKind.OWN, directory)
+    for b in (kept, adopt):
+        if b is not None and b.kind is WorkspaceReasonKind.ADOPTED and b.via.host == directory.host:
+            return b
+    return None
+
+
+def _adoption(context: Buffer | Workspace | None) -> WorkspaceBinding | None:
+    """What ``open(context=)`` offers a Buffer lying in no Workspace."""
+    if isinstance(context, Workspace):
+        return WorkspaceBinding(context, WorkspaceReasonKind.ADOPTED, context.root)
+    if context is None or (by := context.workspace_binding) is None:
+        return None
+    return WorkspaceBinding(by.workspace, WorkspaceReasonKind.ADOPTED, by.via, context.location)
+
+
+def _moved_from(b: BufferImpl) -> WorkspaceBinding | None:
+    """What a file Buffer moved by ``save(to=)`` or ``relocate`` keeps if
+    it lands in no Workspace: the Workspace it had, through the same ``via``."""
+    by = b.binding_
+    if by is None:
+        return None
+    return WorkspaceBinding(by.workspace, WorkspaceReasonKind.ADOPTED, by.via, b.location)
 
 
 def _lines(text: str) -> list[str]:
