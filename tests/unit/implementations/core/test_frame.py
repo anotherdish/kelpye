@@ -18,7 +18,7 @@ from kelpye.interfaces.ui.client import CursorShape, ResolvedStyle
 from kelpye.interfaces.ui.decoration import EmbedBlock, GutterMark, Placement, Span, VirtualText
 from kelpye.interfaces.ui.embed import Asset, EmbedInstance, Page
 from kelpye.interfaces.ui.style import Style, StyledRun
-from kelpye.interfaces.ui.view import AtCorner, Corner, Direction, Mode
+from kelpye.interfaces.ui.view import AtCorner, AtPosition, Corner, Direction, Mode, Wrap
 from tests.unit.implementations.core.presentation_helpers import (
     bar_texts,
     client,
@@ -588,3 +588,108 @@ async def test_emoji_join_in_buffer_text_but_not_in_names() -> None:
         assert frame.cursor is not None and frame.cursor.col == vf.area.left + 2
         assert vf.mode_line is not None
         assert "<U+200D>" in "".join(r.text for r in vf.mode_line)
+
+
+# --- wrapping (ui.wrap) --------------------------------------------------------------------------
+
+
+async def wrapping(api, d, body: str, wrap: Wrap = Wrap.WORD):  # type: ignore[no-untyped-def]
+    """``body`` shown in the active View with ``ui.wrap`` on: its text is 79 cells wide beside the wrap column."""
+    v, b = await showing(api, d, body)
+    api.at(v).values.set(cs.WRAP, wrap)
+    return v, b
+
+
+def rows_of(vf, number: int) -> list[str]:  # type: ignore[no-untyped-def]
+    return [text(line) for line in vf.lines if line.number == number]
+
+
+def cursor_cell(frame, vf) -> tuple[int, int]:  # type: ignore[no-untyped-def]
+    """The cursor as (row, col) in ``vf``'s text, right of its gutter."""
+    assert frame.cursor is not None
+    return frame.cursor.row - vf.text.top, frame.cursor.col - vf.text.left - vf.gutter_width
+
+
+@async_test
+async def test_a_wrapped_line_is_drawn_as_rows_with_its_marks_on_each() -> None:
+    async with client() as (api, d):
+        v, b = await wrapping(api, d, "a" * 70 + " " + "b" * 20 + " c\nz")
+        api.decoration_layer(b, "marks").replace([GutterMark(0, StyledRun("*"))], version=b.version)
+        vf = view_frame(await d.refresh(), v.id)
+        assert vf.gutter_width == 2
+        assert rows_of(vf, 0) == ["a" * 70 + " ", "b" * 20 + " c"]
+        assert [(line.number, gutter(line)) for line in vf.lines[:3]] == [(0, "* "), (0, "*\u21aa"), (1, "  ")]
+
+
+@async_test
+async def test_wrap_off_draws_one_clipped_row_and_no_wrap_column() -> None:
+    async with client() as (api, d):
+        v, _ = await showing(api, d, "a" * 100)
+        vf = view_frame(await d.refresh(), v.id)
+        assert vf.gutter_width == 0 and rows_of(vf, 0) == ["a" * 80]
+
+
+@async_test
+async def test_the_cursor_is_drawn_on_its_continuation_row() -> None:
+    async with client() as (api, d):
+        v, _ = await wrapping(api, d, "a" * 70 + " " + "b" * 20)
+        v.select(SelectionSet.cursor(P(0, 75)))
+        frame = await d.refresh()
+        assert cursor_cell(frame, view_frame(frame, v.id)) == (1, 4)
+
+
+@async_test
+async def test_a_cursor_on_a_hanging_space_is_drawn_in_the_last_column() -> None:
+    async with client() as (api, d):
+        v, _ = await wrapping(api, d, "a" * 79 + " b")
+        v.select(SelectionSet.cursor(P(0, 79)))
+        frame = await d.refresh()
+        vf = view_frame(frame, v.id)
+        assert rows_of(vf, 0) == ["a" * 79, "b"]  # the space hangs past the edge, cut off
+        assert cursor_cell(frame, vf) == (0, 78)
+
+
+@async_test
+async def test_end_of_line_virtual_text_is_clipped_to_the_last_row() -> None:
+    async with client() as (api, d):
+        v, b = await wrapping(api, d, "a" * 79 + " bb")
+        api.decoration_layer(b, "eol").replace(
+            [VirtualText(P(0, 0), (StyledRun("E" * 100),), Placement.END_OF_LINE)], version=b.version)
+        vf = view_frame(await d.refresh(), v.id)
+        assert rows_of(vf, 0) == ["a" * 79, "bb" + "E" * 77]
+
+
+@async_test
+async def test_inline_virtual_text_takes_cells_and_can_wrap_the_line() -> None:
+    async with client() as (api, d):
+        v, b = await wrapping(api, d, "a" * 75 + " bbb")  # 79 cells: one row without the Virtual Text
+        api.decoration_layer(b, "vt").replace([VirtualText(P(0, 76), (StyledRun("X" * 7),))], version=b.version)
+        v.select(SelectionSet.cursor(P(0, 77)))
+        frame = await d.refresh()
+        vf = view_frame(frame, v.id)
+        assert rows_of(vf, 0) == ["a" * 75 + " ", "X" * 7 + "bbb"]
+        assert cursor_cell(frame, vf) == (1, 8)
+
+
+@async_test
+async def test_an_at_position_float_sits_below_a_continuation_row() -> None:
+    async with client() as (api, d):
+        v, _ = await wrapping(api, d, "a" * 70 + " " + "b" * 20 + "\nz")
+        pop = api.buffers.create("pop", text="hi", listed=False)
+        f = d_layout(api).float(pop, AtPosition(v.id, P(0, 75)), max_width=10, max_height=3)
+        frame = await d.refresh()
+        vf = view_frame(frame, v.id)
+        area = view_frame(frame, f.id).area
+        assert (area.top, area.left) == (vf.text.top + 2, vf.text.left + vf.gutter_width + 4)
+
+
+@async_test
+async def test_a_floats_height_counts_its_wrapped_rows() -> None:
+    async with client() as (api, d):
+        await showing(api, d, "x")
+        pop = api.buffers.create("pop", text="x" * 40, listed=False)
+        f = d_layout(api).float(pop, AtCorner(Corner.TOP_LEFT), max_width=20, max_height=10)
+        api.at(f).values.set(cs.WRAP, Wrap.CHAR)
+        vf = view_frame(await d.refresh(), f.id)
+        assert (vf.area.width, vf.area.height, vf.gutter_width) == (20, 3, 1)
+        assert rows_of(vf, 0) == ["x" * 19, "x" * 19, "x" * 2]

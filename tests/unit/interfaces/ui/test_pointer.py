@@ -1,6 +1,7 @@
 """Pointer input (``ui.focusable``, keymap.py step 2): a mouse-1 press
 focuses the focusable View it hits, then runs as its key there; each
-button's drags and release go to the View its press hit.
+button's drags and release go to the View its press hit. A click lands on
+the Buffer position drawn in its cell (``geometry.position_at``).
 """
 
 from __future__ import annotations
@@ -9,13 +10,18 @@ import dataclasses
 
 import pytest
 
+from kelpye.interfaces.core_settings import WRAP
+from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.events import KeyInput, ViewFocused
 from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.client import Mouse, MouseKind, ViewFrame, WindowFocus
+from kelpye.interfaces.ui.decoration import VirtualText
 from kelpye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Page
 from kelpye.interfaces.ui.keymap import KeyBind, Pending
-from kelpye.interfaces.ui.view import View
-from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, logged, view
+from kelpye.interfaces.ui.style import StyledRun
+from kelpye.interfaces.ui.view import View, Wrap
+from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, editing, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, recorder
 
 EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})
@@ -134,3 +140,57 @@ async def test_a_press_in_another_view_clears_a_pending_prefix() -> None:
         assert kb.pending.keys
         await d.send(press(of))
         assert kb.pending == Pending() and client(api).layout.active is other
+
+
+# --- where a click lands --------------------------------------------------------------------------
+
+
+def recording_clicks(clicks: list[object]):  # type: ignore[no-untyped-def]
+    def setup(api: UserApi) -> None:
+        editing(api)
+
+        def t_click(ctx: CommandContext) -> None:
+            assert ctx.mouse is not None
+            clicks.append(ctx.mouse.pos)
+
+        register(api, t_click, "t-click")
+        api.keymap.bind(KeyBind("<mouse-1>", "t-click"))
+
+    return setup
+
+
+async def click(d: Driver, v: View, row: int, col: int) -> None:
+    """Press mouse-1 at ``col`` cells right of ``v``'s gutter, ``row`` rows into its text."""
+    vf = d.view_frame(v.id)
+    assert vf is not None
+    await d.send(Mouse(MouseKind.PRESS, vf.text.top + row, vf.text.left + vf.gutter_width + col, button=1))
+
+
+@async_test
+async def test_a_click_on_a_continuation_row_lands_in_its_part_of_the_line() -> None:
+    clicks: list[object] = []
+    async with core(recording_clicks(clicks)) as (api, d):
+        assert d is not None
+        v = view(api)
+        v.show(api.buffers.create("t", text="a" * 70 + " " + "b" * 20 + "\nz"))
+        api.at(v).values.set(WRAP, Wrap.WORD)
+        await d.send(WindowFocus(True))
+        await click(d, v, 1, 4)
+        await click(d, v, 1, 50)  # past the row's end: the line's end
+        await click(d, v, 2, 0)
+        assert clicks == [Position(0, 75), Position(0, 91), Position(1, 0)]
+
+
+@async_test
+async def test_a_click_counts_inline_virtual_text_as_drawn() -> None:
+    clicks: list[object] = []
+    async with core(recording_clicks(clicks)) as (api, d):
+        assert d is not None
+        v = view(api)
+        b = api.buffers.create("t", text="abcdef")
+        v.show(b)
+        api.decoration_layer(b, "vt").replace([VirtualText(Position(0, 2), (StyledRun("XYZ"),))], version=b.version)
+        await d.send(WindowFocus(True))
+        await click(d, v, 0, 6)  # drawn "abXYZcdef": d
+        await click(d, v, 0, 3)  # inside the Virtual Text: the column after it
+        assert clicks == [Position(0, 3), Position(0, 2)]

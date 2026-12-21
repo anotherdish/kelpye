@@ -6,8 +6,10 @@ For each showing View, from ``top_line``/``top_row`` down (``geometry.walk``):
   rendered by ``textsafe.units`` in the ``unsafe`` face, each grapheme
   cluster taking the Cells ``cells.graphemes`` gives it, clipped to
   ``[left_col, left_col + width)`` (a cluster cut by an edge becomes
-  spaces). Face and cursor boundaries inside a cluster move to its start,
-  so a cluster is never split between Runs.
+  spaces), or with ``ui.wrap`` on, one Line per row ``geometry.layout_line``
+  breaks it into (a breaking space past the edge is cut off; the cursor
+  after it shows in the last column). Face and cursor boundaries inside a
+  cluster move to its start, so a cluster is never split between Runs.
 - Faces, lowest first: the View's base face (``default`` in the tree, the
   float's own face for a float), Spans from layers and view decorators in
   priority order, ``selection`` on non-empty Selections,
@@ -16,9 +18,11 @@ For each showing View, from ``top_line``/``top_row`` down (``geometry.walk``):
   never looks like the text around it (``StyleTable.unsafe_style``).
 - VirtualText: INLINE before the character at ``at`` (higher priority
   first), END_OF_LINE after the line's last character.
-- The gutter: one column per layer or decorator with visible GutterMarks,
-  as wide as its widest visible mark, higher priority further right. The
-  gutter is at most half the View's width.
+- The gutter: one column per layer or decorator with GutterMarks on the
+  lines the View can show, as wide as its widest such mark, higher
+  priority further right, each mark on every row of its line; then, while
+  wrapping, one column with ``WRAPPED`` on continuation rows. The gutter
+  is at most half the View's width.
 - EmbedBlock rows below their line, highest priority first. A block from
   an owner with an Owner Label has a label row pinned to the top of its visible part,
   outside the Embed, and its gutter rows are marked in ``owner-label``
@@ -66,7 +70,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.decorations import Block, Source
@@ -78,6 +82,7 @@ from kelpye.implementations.core.geometry import (
     LABEL,
     PASS_THROUGH,
     Geometry,
+    LaidLine,
     Row,
     Title,
     ViewBox,
@@ -87,6 +92,7 @@ from kelpye.implementations.core.geometry import (
     layouter,
     owners_of,
     walk,
+    wrap_of,
 )
 from kelpye.implementations.core.keyboard import escape_chords
 from kelpye.implementations.core.owners import run_as
@@ -119,7 +125,7 @@ from kelpye.interfaces.ui.embed import Browser, TermStyle
 from kelpye.interfaces.ui.keymap import format_keys
 from kelpye.interfaces.ui.notification import Ack, Level
 from kelpye.interfaces.ui.style import Face, StyledRun
-from kelpye.interfaces.ui.view import ViewId
+from kelpye.interfaces.ui.view import ViewId, Wrap
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState
@@ -130,6 +136,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("kelpye.frame")
 
 MAX_MARK_CELLS = 32
+WRAPPED = "\u21aa"  # ↪ in the wrap gutter column, on each continuation row
 
 
 # --- clipping ---------------------------------------------------------------------------
@@ -198,15 +205,21 @@ class _Clip:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Prepared:
-    """One View's rows and Decorations, collected once per Frame."""
+    """One View's rows and Decorations, collected once per Frame over the
+    lines it can show, ``[lo, hi]``."""
 
     height: int  # the text area's height they were collected for
+    width: int  # the text width its lines were laid out at
+    lo: int
+    hi: int
     rows: list[Row]
-    first: int
-    last: int
-    sources: list[Source]
+    lay: Callable[[int], LaidLine]
+    wrap: bool
+    spans: dict[int, list[tuple[int, int, Face]]]
+    inline: dict[int, list[tuple[int, _Inline]]]
+    eol: dict[int, list[tuple[StyledRun, ...]]]
     columns: list[tuple[int, dict[int, StyledRun]]]
-    gutter: int  # the width its GutterMarks want, before ``clamp_gutter``
+    gutter: int  # the width its GutterMarks (and the wrap column) want, before ``clamp_gutter``
 
 
 class FrameBuilder:
@@ -236,13 +249,14 @@ class _Build:
     def _layout(self) -> Geometry:
         """Lay the screen out with this Frame's gutters.
 
-        A gutter is as wide as its GutterMarks, which view decorators give
-        only while a Frame is built, and a float's width depends on its
-        gutter. So each shown View's Decorations are collected first, and
-        the screen is laid out again when a gutter changed. Rows don't
-        depend on gutters, so what was collected stays valid; laying out
-        again can move floats anchored to a resized float, which are then
-        collected in turn.
+        A gutter is as wide as its GutterMarks, and inline Virtual Text
+        takes cells, both given by view decorators only while a Frame is
+        built; a float's size and place depend on them. So each shown View's
+        Decorations are collected first, and the screen is laid out again
+        when a gutter or inline Virtual Text changed. What was collected
+        stays valid (a View whose text width then changes is prepared again
+        in ``_view``); laying out again can move floats anchored to a
+        resized float, which are then collected in turn.
         """
         layout = self.client.layout
         geometry = compute(self.client)
@@ -252,8 +266,9 @@ class _Build:
                 box = geometry.views.get(view.id)
                 if box is None or view.id in self._prepared:
                     continue
+                inline = view.inline_cells
                 prepared = self._prepared[view.id] = self._prepare(view, box)
-                if prepared.gutter != view.gutter_width:
+                if prepared.gutter != view.gutter_width or view.inline_cells != inline:
                     view.gutter_width = prepared.gutter
                     changed = True
             if not changed:
@@ -262,19 +277,36 @@ class _Build:
         return geometry
 
     def _prepare(self, view: ViewImpl, box: ViewBox) -> _Prepared:
+        """Collect ``view``'s Decorations, measure its inline Virtual Text
+        into ``view.inline_cells`` and lay its rows out. Every line takes a
+        row, so the lines shown are among ``[top_line, top_line + height)``:
+        collecting over those first fixes the gutter and the Virtual Text
+        before the rows are known.
+        """
+        height = box.text.height
         if isinstance(view.embed, TerminalEmbedImpl):  # no Buffer text, so nothing to decorate
-            return _Prepared(box.text.height, [], view.top_line, view.top_line - 1, [], [], 0)
+            return _Prepared(height, box.text.width, view.top_line, view.top_line - 1, [], layouter(view, 1),
+                             False, {}, {}, {}, [], 0)
         decorations = self.core.decorations
-        lay = layouter(view, max(box.text.width - box.gutter_width, 1))
-        rows = walk(view, decorations.blocks(view), box.text.height, lay)
-        text_lines = [r.line for r in rows if r.block is None]
-        first, last = (text_lines[0], text_lines[-1]) if text_lines else (view.top_line, view.top_line - 1)
-        sources = decorations.collect(view, first, last)
-        columns = self._gutter_columns(sources, first, last)
-        gutter = sum(w for w, _ in columns)
-        if any(r.block is not None and r.block.label is not None for r in rows):
+        lo = view.top_line
+        hi = min(lo + height, view.buffer.text.line_count) - 1
+        sources = decorations.collect(view, lo, hi)
+        spans, inline, eol = _by_line(sources, lo, hi, view.selections.main.head.line)
+        view.inline_cells = {line: tuple((c, self._vt_cells(runs)) for c, runs in items)
+                             for line, items in inline.items()}
+        wrap = wrap_of(view) is not Wrap.OFF
+        columns = self._gutter_columns(sources, lo, hi)
+        gutter = sum(w for w, _ in columns) + int(wrap)  # the wrap column, next to the text
+        blocks = decorations.blocks(view)
+        if any(b.label is not None for line in range(lo, hi + 1) for b in blocks.get(line, ())):
             gutter = max(gutter, 1)
-        return _Prepared(box.text.height, rows, first, last, sources, columns, gutter)
+        width = max(box.text.width - clamp_gutter(gutter, box.text.width), 0)
+        lay = layouter(view, max(width, 1))
+        with self.core.tracer.span("frame.layout", owner="core") as span:
+            rows = walk(view, blocks, height, lay)
+            span.set_core("kelpye.rows", len(rows))
+            span.set_core("kelpye.lines", len({r.line for r in rows}))
+        return _Prepared(height, width, lo, hi, rows, lay, wrap, spans, inline, eol, columns, gutter)
 
     # --- the Frame ------------------------------------------------------------------
 
@@ -332,11 +364,11 @@ class _Build:
         base = self.table.style((), path, base_face)
         tab = self.core.settings.get_path(core_settings.TAB_WIDTH, path)
         prepared = self._prepared.get(view.id)
-        if prepared is None or prepared.height != box.text.height:
+        if (prepared is None or prepared.height != box.text.height
+                or prepared.width != max(box.text.width - clamp_gutter(prepared.gutter, box.text.width), 0)):
             prepared = self._prepare(view, box)
             view.gutter_width = prepared.gutter
-        rows, first, last, sources, columns = (
-            prepared.rows, prepared.first, prepared.last, prepared.sources, prepared.columns)
+        rows, columns = prepared.rows, prepared.columns
         gutter_width = clamp_gutter(prepared.gutter, box.text.width)
         box = dataclasses.replace(box, gutter_width=gutter_width)
         text_left = box.text.left + gutter_width
@@ -359,7 +391,6 @@ class _Build:
 
         # Text rows and blocks
         sels = view.selections
-        spans, inline, eol = _by_line(sources, first, last, sels.main.head.line)
         is_active = view is self.cursor_view
         shown_embed = view.embed is not None and self.core.embeds.shown(self.client, view.embed.id, view.id)
         embeds: list[EmbedPlacement] = []
@@ -375,28 +406,33 @@ class _Build:
         i = 0
         while i < len(rows):
             r = rows[i]
-            if r.block is None:
-                s = text.line(r.line)
-                head = main_head.col if is_active and main_head.line == r.line else None
-                clip = _Clip(view.left_col, text_width)
-                x = self._line(clip, s, tab, path, base_face, unsafe, r.line, sels.selections, sels.primary,
-                               spans.get(r.line, ()), inline.get(r.line, ()), eol.get(r.line, ()), head,
-                               heads=heads)
-                gutter = self._gutter(columns, r.line, gutter_width, path, base_face, base)
-                lines.append(Line(top + i - origin.top, r.line, clip.result(), gutter))
-                if x is not None and not shown_embed and self.client.keyboard.passing_through is None:
-                    col = x - view.left_col
-                    if 0 <= col < max(text_width, 1):
-                        self.cursor = Cursor(top + i, text_left + col)
-                i += 1
-                continue
-            # one block: its consecutive visible rows
-            block = r.block
             n = 1
-            while i + n < len(rows) and rows[i + n].block is block:
-                n += 1
-            self._block(view, block, r.offset, n, top + i, text_left, text_width, gutter_width, box,
-                        core_rows, embeds, path, base_face)
+            while i + n < len(rows) and rows[i + n].line == r.line and rows[i + n].block is r.block:
+                n += 1  # a run of rows of one line's text, or of one block
+            if r.block is not None:
+                self._block(view, r.block, r.offset, n, top + i, text_left, text_width, gutter_width, box,
+                            core_rows, embeds, path, base_face)
+                i += n
+                continue
+            laid = prepared.lay(r.line)
+            bounds = [laid.cells(r.offset + k, text_width, view.left_col) for k in range(n)]
+            head = main_head.col if is_active and main_head.line == r.line else None
+            clip = _Clip(bounds[0][0], bounds[-1][1] - bounds[0][0])
+            x = self._line(clip, text.line(r.line), tab, path, base_face, unsafe, r.line, sels.selections,
+                           sels.primary, prepared.spans.get(r.line, ()), prepared.inline.get(r.line, ()),
+                           prepared.eol.get(r.line, ()), head, heads=heads)
+            segments = [clip.result()] if n == 1 else _split_runs(clip.result(), bounds[0][0], bounds)
+            for k, segment in enumerate(segments):
+                gutter = self._gutter(columns, r.line, gutter_width, path, base_face, base,
+                                      wrapped=r.offset + k > 0 if prepared.wrap else None)
+                lines.append(Line(top + i + k - origin.top, r.line, segment, gutter))
+            if x is not None and not shown_embed and self.client.keyboard.passing_through is None:
+                k = bisect_right(laid.lefts, x) - 1 - r.offset
+                col = x - bounds[k][0] if 0 <= k < n else -1
+                if laid.wraps and col >= 0:  # past a hanging space: the last column
+                    col = min(col, max(text_width, 1) - 1)
+                if 0 <= col < max(text_width, 1):
+                    self.cursor = Cursor(top + i + k, text_left + col)
             i += n
 
         lines.extend(core_rows.lines())
@@ -581,16 +617,34 @@ class _Build:
             self._virtual(clip, runs, path, base_face)
         return found
 
-    def _virtual(self, clip: _Clip, runs: _Inline, path: ScopePath, base_face: Face) -> None:
+    def _vt_pieces(self, runs: _Inline) -> Iterator[tuple[str, tuple[Face, ...] | None]]:
+        """Virtual Text's untrusted texts and their faces; None for the
+        safe text of an OriginLabel, drawn in the Owner Label style."""
         if isinstance(runs, OriginLabel):
             n = self.core.notifications.get(runs.notification)
             if n is not None:
-                clip.put(f" {sanitize(n.origin)} ", self.table.label_style())
+                yield f" {sanitize(n.origin)} ", None
             return
         for run in runs:
-            faces = plain(run.faces)
-            clip.put_unsafe_aware(run.text, self.table.style(faces, path, base_face),
-                                  self.table.unsafe_style(faces, path, base_face))
+            yield run.text, plain(run.faces)
+
+    def _virtual(self, clip: _Clip, runs: _Inline, path: ScopePath, base_face: Face) -> None:
+        for text, faces in self._vt_pieces(runs):
+            if faces is None:
+                clip.put(text, self.table.label_style())
+            else:
+                clip.put_unsafe_aware(text, self.table.style(faces, path, base_face),
+                                      self.table.unsafe_style(faces, path, base_face))
+
+    def _vt_cells(self, runs: _Inline) -> int:
+        """The cells ``_virtual`` draws ``runs`` in."""
+        clip = _Clip(0, 0)
+        for text, faces in self._vt_pieces(runs):
+            if faces is None:
+                clip.put(text, 0)
+            else:
+                clip.put_unsafe_aware(text, 0, 0)
+        return clip.col
 
     # --- the gutter --------------------------------------------------------------------------
 
@@ -606,7 +660,9 @@ class _Build:
         return columns
 
     def _gutter(self, columns: list[tuple[int, dict[int, StyledRun]]], line: int, width: int, path: ScopePath,
-                base_face: Face, base: int) -> tuple[Run, ...]:
+                base_face: Face, base: int, *, wrapped: bool | None = None) -> tuple[Run, ...]:
+        """One row's gutter: each column's mark for ``line`` (on every row
+        of it), then, while wrapping, ``WRAPPED`` on a continuation row."""
         if width <= 0:
             return ()
         clip = _Clip(0, width)
@@ -621,6 +677,8 @@ class _Build:
                 for t, st in inner.runs:
                     clip.put(t, st)
             clip.put(" " * (start + col_width - clip.col), base)
+        if wrapped is not None:
+            clip.put(WRAPPED if wrapped else " ", self.table.style(("muted",), path, base_face) if wrapped else base)
         if clip.col < width:
             clip.put(" " * (width - clip.col), base)
         return clip.result()
@@ -876,7 +934,7 @@ class _CoreRows:
         if text:
             self._rows[row] = (False, self._rows.get(row, (False, None, ()))[1], clip.result())
         else:
-            head, rest = _split_runs(clip.result(), gutter)
+            head, rest = _split_runs(clip.result(), 0, [(0, gutter), (gutter, width)])
             self._rows[row] = (True, head if gutter else None, rest)
 
     def gutter(self, row: int, n: int, width: int, style: int) -> None:
@@ -899,13 +957,23 @@ class _CoreRows:
         return out
 
 
-def _split_runs(runs: tuple[Run, ...], cells: int) -> tuple[tuple[Run, ...], tuple[Run, ...]]:
-    """``runs`` cut after ``cells`` cells."""
-    head, tail = _Clip(0, cells), _Clip(cells, 1 << 30)
+def _split_runs(runs: tuple[Run, ...], base: int, bounds: Sequence[tuple[int, int]]) -> list[tuple[Run, ...]]:
+    """``runs``, drawn from cell ``base``, cut into the cells ``[a, b)`` of
+    each of ``bounds`` (in order, not overlapping); cells between them are
+    dropped and a cluster cut by an edge becomes spaces."""
+    clips = [_Clip(a, b - a) for a, b in bounds]
+    k, x = 0, base
     for run in runs:
-        head.put(run.text, run.style)
-        tail.put(run.text, run.style)
-    return head.result(), tail.result()
+        end = x + cell_width(run.text)
+        while k < len(clips) and clips[k].right <= x:
+            k += 1
+        j = k
+        while j < len(clips) and clips[j].left < end:
+            clips[j].col = x
+            clips[j].put(run.text, run.style)
+            j += 1
+        x = end
+    return [clip.result() for clip in clips]
 
 
 # --- helpers ------------------------------------------------------------------------------------------

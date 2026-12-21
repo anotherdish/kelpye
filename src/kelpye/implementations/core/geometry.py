@@ -172,22 +172,6 @@ def display_width(line: str, tab: int, cap: int, join_emoji: bool = True) -> int
     return x
 
 
-def col_at(line: str, x: int, tab: int, join_emoji: bool = True) -> int:
-    """The code point of ``line`` drawn at cell column ``x``: the start of
-    the cluster covering it, or the line's end past its last cell.
-    Virtual Text isn't counted.
-    """
-    if _plain(line):
-        return min(max(x, 0), len(line))
-    left = 0
-    for u in units(line, join_emoji):
-        right = left + (tab - left % tab if u.text == TAB else u.width)
-        if x < right:
-            return u.start
-        left = right
-    return len(line)
-
-
 # --- laying out a line -----------------------------------------------------------------
 
 
@@ -313,12 +297,17 @@ def layout_line(text: str, wrap: Wrap, width: int, tab: int,
                     tuple(cols[u] for u in text_units))
 
 
+def wrap_of(view: ViewImpl) -> Wrap:
+    """How ``view`` wraps its lines (``ui.wrap``): the prompt View never does."""
+    return Wrap.OFF if view.is_prompt else view.core.settings.get(core_settings.WRAP, view)
+
+
 def layouter(view: ViewImpl, width: int) -> Callable[[int], LaidLine]:
     """Lays out ``view``'s lines in a text area ``width`` cells wide, each
     line once per call. Inline Virtual Text counts as the latest Frame drew
-    it (``view.inline_cells``). The prompt View never wraps.
+    it (``view.inline_cells``).
     """
-    wrap = Wrap.OFF if view.is_prompt else view.core.settings.get(core_settings.WRAP, view)
+    wrap = wrap_of(view)
     tab, join, text, inline = tab_width(view), joins_emoji(view), view.buffer.text, view.inline_cells
     memo: dict[int, LaidLine] = {}
 
@@ -627,8 +616,13 @@ def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBo
                     widest = max(widest, cell_width(label_text(view)) - gutter)
                 w = min(min(max(widest + gutter, 1), max_w) + 2 * px, screen.width)
             if fixed_h is None:
+                text_w = w - 2 * px
+                lay = layouter(view, max(text_w - clamp_gutter(gutter, text_w), 1))
                 blocks = view.core.decorations.blocks(view)
-                rows = text.line_count + sum(b.total for bs in blocks.values() for b in bs)
+                rows = line = 0
+                while line < text.line_count and rows < max_h:
+                    rows += lay(line).rows + reserved(blocks, line)
+                    line += 1
                 h = min(min(rows + len(headers), max_h) + 2 * py, screen.height)
     if isinstance(anchor, AtCorner):
         top = base.top if anchor.corner in (Corner.TOP_LEFT, Corner.TOP_RIGHT) else base.top + base.height - h
@@ -663,18 +657,15 @@ def _position_cell(view: ViewImpl, anchor: AtPosition, text_area: Rect) -> tuple
     target = view.core.clients.view(anchor.view)
     if target is None or target.embed is not None:
         return None
-    text = target.buffer.text
-    pos = text.clamp(anchor.position)
+    pos = target.buffer.text.clamp(anchor.position)
     gutter = clamp_gutter(target.gutter_width, text_area.width)
-    lay = layouter(target, max(text_area.width - gutter, 1))
+    width = max(text_area.width - gutter, 1)
+    lay = layouter(target, width)
     rows = walk(target, target.core.decorations.blocks(target), text_area.height, lay)
-    i = next((i for i, r in enumerate(rows) if r.line == pos.line and r.block is None), None)
-    if i is None:
+    cell = cell_of(rows, lay, pos, width, target.left_col)
+    if cell is None:
         return None
-    x = display_col(text.line(pos.line), pos.col, tab_width(target), joins_emoji(target)) - target.left_col
-    if not 0 <= x < max(text_area.width - gutter, 1):
-        return None
-    return text_area.top + i, text_area.left + gutter + x
+    return text_area.top + cell[0], text_area.left + gutter + cell[1]
 
 
 def _extent(size: int | float | None, base: int, screen: int) -> int | None:

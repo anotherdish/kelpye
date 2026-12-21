@@ -706,25 +706,17 @@ def _target(view: ViewImpl, box: ViewBox, m: Mouse) -> MouseTarget:
 
 
 def _text_position(view: ViewImpl, box: ViewBox, m: Mouse) -> Position:
-    """The Buffer position drawn at ``m``'s cell: rows through ``geometry.walk``
-    (an EmbedBlock's rows count as its line), columns through the line's
-    grapheme clusters and tabs, as the Frame draws them. A cell in the
-    View's padding counts as the nearest text cell (ui/chrome.py).
+    """The Buffer position drawn at ``m``'s cell, as the Frame lays the
+    View out (``geometry.position_at``). A cell in the View's padding counts
+    as the nearest text cell (ui/chrome.py).
     """
-    from kelpye.implementations.core.geometry import col_at, joins_emoji, layouter, tab_width, walk
+    from kelpye.implementations.core.geometry import layouter, position_at, walk
 
-    text = view.buffer.text
     t = box.text
-    rows = walk(view, view.core.decorations.blocks(view), t.height, layouter(view, max(t.width - box.gutter_width, 1)))
-    r = min(m.row - t.top, t.height - 1)
-    if r < 0:
-        line = view.top_line
-    elif r < len(rows):
-        line = rows[r].line
-    else:
-        return text.clamp(Position(text.line_count, 0))  # below the text: its end
-    x = view.left_col + max(min(m.col, t.left + t.width - 1) - t.left - box.gutter_width, 0)
-    return Position(line, col_at(text.line(line), x, tab_width(view), joins_emoji(view)))
+    lay = layouter(view, max(t.width - box.gutter_width, 1))
+    rows = walk(view, view.core.decorations.blocks(view), t.height, lay)
+    x = max(min(m.col, t.left + t.width - 1) - t.left - box.gutter_width, 0)
+    return position_at(view, rows, lay, min(m.row - t.top, t.height - 1), x)
 
 
 def _kind(input: ClientInput | _Submit) -> str:

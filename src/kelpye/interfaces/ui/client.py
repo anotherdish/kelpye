@@ -560,8 +560,9 @@ class Rect:
 
 @dataclass(frozen=True, slots=True)
 class Line:
-    """One visible line of text, drawn at ``row`` within the View's ``text``.
-    Rows between Lines are reserved for Embeds. ``runs`` cover only the
+    """One visible row of text, drawn at ``row`` within the View's ``text``.
+    Consecutive rows with one ``number`` are one Buffer line wrapped
+    (``ui.wrap``). Rows between Lines are reserved for Embeds. ``runs`` cover only the
     visible columns; Selections, secondary cursors and Virtual Text are
     already applied. ``gutter`` is padded by the core to exactly the View's
     ``gutter_width`` cells.
