@@ -3,6 +3,7 @@
 //! `tree_sitter::Language`, which every parser takes. Implementations live
 //! in `implementations`.
 
+pub mod flex;
 pub mod grammar;
 pub mod syntax;
 pub mod text;

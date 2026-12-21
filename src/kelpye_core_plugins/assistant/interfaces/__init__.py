@@ -84,7 +84,7 @@ SIDE: Setting[Direction] = Setting(
     "Which side of the View an assistant Buffer opens on: right, left, up or down.",
     read_at="global", validate=Direction)
 WIDTH: Setting[int] = Setting(
-    f"{PLUGIN}.width", int, 80, "Cells across (or rows, opened up or down) of a newly opened assistant Buffer.",
+    f"{PLUGIN}.width", int, 80, "About how many Cells across (or rows, opened up or down) an assistant Buffer takes when opened.",
     read_at="global", validate=_width)
 SETTINGS = (DEFAULT_AGENT, SIDE, WIDTH)
 

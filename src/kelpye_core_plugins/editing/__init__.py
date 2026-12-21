@@ -34,7 +34,12 @@ class EditingPlugin(Plugin):
                  KeyBind("c", "view-close"),
                  KeyBind("q", "view-close"),
                  KeyBind("o", "view-others-close"),
-                 KeyBind("z", "view-zoom-toggle")),
+                 KeyBind("z", "view-zoom-toggle"),
+                 KeyBind(">", "view-resize", {"axis": "width", "by": 1}),
+                 KeyBind("<", "view-resize", {"axis": "width", "by": -1}),
+                 KeyBind("+", "view-resize", {"axis": "height", "by": 1}),
+                 KeyBind("-", "view-resize", {"axis": "height", "by": -1}),
+                 KeyBind("=", "view-balance")),
         KeyOffer(HELP, KeyBind("k", "key-describe"), KeyBind("f", "command-describe"),
                  KeyBind("v", "setting-describe"), KeyBind("F", "face-describe"), KeyBind("A", "activities-show")),
         KeyOffer(None, KeyBind("q", "view-close"), at=SPECIAL),  # Buffers a Plugin owns: image, review, Console
@@ -54,7 +59,7 @@ class EditingPlugin(Plugin):
             "move", "view-move", "argument-negative", "buffer-next", "line-open", "buffer-previous", "recenter",
             "redo", "range-replace", "scroll", "page-scroll", "buffer-select", "object-select", "ranges-select",
             "lines-shift", "view-split", "buffer-switch", "view-zoom-toggle", "chars-transpose", "undo",
-            "undo-travel", "argument-universal",
+            "undo-travel", "argument-universal", "view-resize", "view-balance",
         ), "allow"),
     })
 

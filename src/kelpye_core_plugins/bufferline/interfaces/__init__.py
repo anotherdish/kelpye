@@ -21,7 +21,7 @@ active), ``visible`` when shown in another of its tree Views, else
 ``hidden``.
 
 The bar. Each Client gets one View at the top edge of its tree
-(``Layout.open(beside=None, side=UP, size=Cells(1), focus=False)``), showing
+(``Layout.open(beside=None, side=UP, size=Flex.fixed(1), focus=False)``), showing
 the unlisted ``BUFFERLINE`` Buffer ``*bufferline*``. Its row is drawn by a
 View decorator each Frame; the Buffer's text stays empty. The Plugin sets
 ``ui.focusable = False`` and ``ui.dedicated = True`` at that View's own

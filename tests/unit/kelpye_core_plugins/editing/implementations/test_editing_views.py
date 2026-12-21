@@ -6,14 +6,17 @@ unavailable; ``scroll``, ``page-scroll`` and ``recenter`` count rows.
 
 from __future__ import annotations
 
+import pytest
+
 from kelpye.interfaces.core_settings import COMMANDS_DISABLED, DEDICATED, WRAP
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.decoration import EmbedBlock
 from kelpye.interfaces.ui.embed import Image
-from kelpye.interfaces.ui.view import Cells, Container, Direction, Wrap
+from kelpye.interfaces.ui.view import Axis, Container, Direction, Flex, Wrap
 from kelpye_core_plugins import EditingPlugin
+from kelpye_core_plugins.editing.interfaces import CannotResize
 from tests.unit.implementations.core.presentation_helpers import client as client_with_embeds, png
 from tests.unit.interfaces.harness import async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import client
@@ -27,7 +30,7 @@ def setup(api: UserApi) -> None:
 async def test_close_other_views_leaves_dedicated_views() -> None:
     async with core(setup) as (api, _):
         layout, v = client(api).layout, view(api)
-        bar = layout.open(api.buffers.create("bar", listed=False), beside=None, side=Direction.UP, size=Cells(1),
+        bar = layout.open(api.buffers.create("bar", listed=False), beside=None, side=Direction.UP, size=Flex.fixed(1),
                           focus=False)
         api.at(bar).values.set(DEDICATED, True)
         other = layout.split(v, focus=False)
@@ -132,3 +135,47 @@ async def test_scrolling_counts_embed_block_rows() -> None:
         await api.commands.run("recenter", view=v, where="bottom")
         assert (v.top_line, v.top_row) == (30 - (v.height - 1) + 3, 0)  # line 25's block takes 3 rows
         assert v.visible_rows()[-1].start == Position(30, 0)
+
+
+def grows(api: UserApi) -> list[float]:
+    root = client(api).layout.root
+    assert isinstance(root, Container)
+    return [f.grow for f in root.flex]
+
+
+@async_test
+async def test_resize_view_moves_by_times_count_cells() -> None:
+    async with core(setup) as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v, focus=False)
+        before = v.width, b.width
+        await api.commands.run("view-resize", view=v, axis=Axis.WIDTH, by=2, count=3)
+        assert (v.width, b.width) == (before[0] + 6, before[1] - 6)
+        await api.commands.run("view-resize", view=v, axis=Axis.WIDTH, by=-1)
+        assert v.width == before[0] + 5
+
+
+@async_test
+async def test_resize_view_to_a_fraction() -> None:
+    async with core(setup) as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.split(v, focus=False)
+        await api.commands.run("view-resize", view=v, axis=Axis.WIDTH, to=0.25)
+        assert grows(api) == pytest.approx([0.25, 0.75])
+
+
+@async_test
+async def test_resize_view_with_no_split_fails_with_cannot_resize() -> None:
+    async with core(setup) as (api, _):
+        with pytest.raises(CannotResize):
+            await api.commands.run("view-resize", view=view(api), axis=Axis.HEIGHT, by=1)
+
+
+@async_test
+async def test_balance_views_evens_the_splits() -> None:
+    async with core(setup) as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.split(v, focus=False)
+        await api.commands.run("view-resize", view=v, axis=Axis.WIDTH, to=0.8)
+        await api.commands.run("view-balance", view=v)
+        assert grows(api) == pytest.approx([0.5, 0.5])

@@ -95,6 +95,15 @@ def trace_stop() -> None:
 def drain_spans() -> list[NativeSpan]:
     """Take every native span recorded so far, in the order they finished."""
 
+type FlexNode = tuple[int, int, int, float, float, int]
+"""``(parent, kind, gap, grow, shrink, basis)``: ``parent`` the index of an
+earlier split node, -1 for the root; ``kind`` 0 leaf, 1 row, 2 column."""
+
+def flex_layout(nodes: Sequence[FlexNode], width: int, height: int) -> list[tuple[int, int, int, int]]:
+    """Lay out a flex tree (native/src/interfaces/flex.rs), ``nodes`` in
+    preorder: one absolute ``(top, left, width, height)`` per node, in
+    order. ValueError for an invalid tree."""
+
 type FailureKind = Literal[
     "invalid-name", "invalid-source", "unknown", "not-installed", "network", "integrity", "cache", "load"
 ]

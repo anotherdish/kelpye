@@ -37,7 +37,7 @@ mod _native {
     };
     #[pymodule_export]
     use crate::implementations::python::{
-        RopeStorage, RopeText, drain_spans, trace_start, trace_stop,
+        RopeStorage, RopeText, drain_spans, flex_layout, trace_start, trace_stop,
     };
 
     #[pymodule_init]

@@ -9,16 +9,18 @@ exists.
   ``ui.view.margin``; Floating Views use the whole screen.
 - A View in the tree has a mode line as its last row, unless
   ``ui.show_mode_line`` is off. Neighbouring children of a split are
-  ``ui.view.gap`` apart (``Gap``), narrowed so each child keeps a cell.
+  ``ui.view.gap`` apart (``Gap``).
 - View chrome (ui/chrome.py): ``ui.view.padding`` insets a View's text
   area from what its header rows and mode line leave, shrunk so the text
   keeps at least one column and row. A tree View's header rows keep the
   area's full width; a Floating View's sit inside its padding, above its
   text, since they are drawn as its Lines. ``ui.view.chrome`` off drops
   padding.
-- ``Cells`` sizes come first, then ``Share`` weights; Shares shrink first.
-- A TABBED Container has one row of tabs and a STACKED one a title row per
-  child, above the focused child, which is the only one shown.
+- The tree is laid out as CSS flexbox (``_native.flex_layout``): a split's
+  children by their ``Flex``, a TABBED Container as one row of tabs and a
+  STACKED one as a title row per child, above the focused child, which is
+  the only one shown. Space that fixed sizes and gaps can't fit is cut off
+  at the end of the split.
 - A zoomed Container (``Layout.zoom``) lays out only its focused child:
   a split keeps its dedicated leaves beside it, and the focused child
   takes all the rest; a TABBED or STACKED one draws no tab or title rows.
@@ -55,12 +57,15 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from enum import IntEnum
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
+from kelpye._native import flex_layout
 from kelpye.implementations.textsafe import TAB, sanitize, units
+from kelpye.interfaces import core_settings
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.cells import cell_width, wrap_rows
-from kelpye.interfaces import core_settings
 from kelpye.interfaces.ui.client import MAX_COLS, MAX_ROWS, Rect
 from kelpye.interfaces.ui.embed import Browser, Terminal
 from kelpye.interfaces.ui.view import (
@@ -68,16 +73,16 @@ from kelpye.interfaces.ui.view import (
     AtCorner,
     AtPosition,
     Beside,
-    Cells,
     Corner,
+    Flex,
     Mode,
-    Share,
     Side,
     ViewId,
     Wrap,
 )
 
 if TYPE_CHECKING:
+    from kelpye._native import FlexNode
     from kelpye.implementations.core.clients import ClientState
     from kelpye.implementations.core.decorations import Block
     from kelpye.implementations.core.layout import _Node
@@ -125,6 +130,7 @@ class Geometry:
     titles: tuple[Title, ...]
     gaps: tuple[Gap, ...]
     echo: Rect
+    areas: dict[_Node, Rect]  # every laid-out tree node, Containers included
 
 
 # --- measuring text --------------------------------------------------------------------
@@ -432,46 +438,100 @@ def headers_of(view: ViewImpl, *, is_float: bool) -> tuple[str, ...]:
 # --- layout -----------------------------------------------------------------------------
 
 
+class _Kind(IntEnum):
+    """A ``_native.FlexNode``'s kind."""
+
+    LEAF = 0
+    ROW = 1
+    COLUMN = 2
+
+
+_ROOT = -1  # a ``_native.FlexNode``'s parent when it is the root
+_FILL = Flex()  # a zoomed or a TABBED/STACKED Container's shown child
+
+
+@dataclass(frozen=True, slots=True)
+class _TitleRow:
+    node: _Node
+    index: int | None
+
+
 def compute(client: ClientState) -> Geometry:
-    width = min(max(client.size[0], 0), MAX_COLS)
-    height = min(max(client.size[1], 0), MAX_ROWS)
-    screen = Rect(0, 0, width, max(height - 1, 0))
-    settings = client.core.settings
-    mx, my = settings.get(core_settings.VIEW_MARGIN)
-    mx, my = min(mx, screen.width // 2), min(my, screen.height // 2)
-    tree = Rect(my, mx, screen.width - 2 * mx, screen.height - 2 * my)
-    g = _Layout(settings.get(core_settings.VIEW_GAP))
-    layout = client.layout
-    g.place(layout.root_node, tree)
-    for f in layout.floats():
-        box = _float(f, screen, g.views)
-        if box is not None:
-            g.views[f.id] = box
-    echo = Rect(max(height - 1, 0), 0, width, 1 if height > 0 else 0)
-    if layout.prompt_view is not None:
-        g.views[layout.prompt_view.id] = ViewBox(echo, echo)
-    return Geometry(g.views, tuple(g.titles), tuple(g.gaps), echo)
+    with client.core.tracer.span("geometry.compute", owner="core"):
+        width = min(max(client.size[0], 0), MAX_COLS)
+        height = min(max(client.size[1], 0), MAX_ROWS)
+        screen = Rect(0, 0, width, max(height - 1, 0))
+        settings = client.core.settings
+        mx, my = settings.get(core_settings.VIEW_MARGIN)
+        mx, my = min(mx, screen.width // 2), min(my, screen.height // 2)
+        tree = Rect(my, mx, screen.width - 2 * mx, screen.height - 2 * my)
+        layout = client.layout
+        views: dict[ViewId, ViewBox] = {}
+        areas: dict[_Node, Rect] = {}
+        titles, gaps = _tile(layout.root_node, tree, settings.get(core_settings.VIEW_GAP), views, areas)
+        for f in layout.floats():
+            box = _float(f, screen, views)
+            if box is not None:
+                views[f.id] = box
+        echo = Rect(max(height - 1, 0), 0, width, 1 if height > 0 else 0)
+        if layout.prompt_view is not None:
+            views[layout.prompt_view.id] = ViewBox(echo, echo)
+        return Geometry(views, titles, gaps, echo, areas)
 
 
-def _split(total: int, sizes: list[object]) -> list[int]:
-    total = max(total, 0)
-    fixed = [max(s.n, 0) if isinstance(s, Cells) else 0 for s in sizes]
-    left = total - sum(fixed)
-    if left < 0:  # Cells shrink once Shares have nothing left
-        scale = total / max(sum(fixed), 1)
-        fixed = [int(n * scale) for n in fixed]
-        left = total - sum(fixed)
-    weights = [max(s.weight, 0.0) if isinstance(s, Share) else 0.0 for s in sizes]
-    wsum = sum(weights)
-    out, used = [], 0
-    for n, w in zip(fixed, weights):
-        share = int(left * w / wsum) if wsum else 0
-        out.append(n + share)
-        used += n + share
-    if out:  # rounding leftovers go to the last Share child (or the last child)
-        idx = max((i for i, w in enumerate(weights) if w), default=len(out) - 1)
-        out[idx] += total - used
-    return out
+def _tile(root: _Node, tree: Rect, gap: tuple[int, int], views: dict[ViewId, ViewBox],
+          areas: dict[_Node, Rect]) -> tuple[tuple[Title, ...], tuple[Gap, ...]]:
+    """Lays out the Container tree in ``tree``: one flex node per shown
+    Container, View and title row, in one ``flex_layout`` call. Fills
+    ``views`` and ``areas``; returns the title rows and the gaps."""
+    nodes: list[FlexNode] = []
+    slots: list[_Node | _TitleRow] = []
+    shown: dict[_Node, list[int]] = {}  # each split's laid-out children, as indices into ``nodes``
+
+    def add(slot: _Node | _TitleRow, parent: int, kind: _Kind, gap: int, flex: Flex) -> int:
+        nodes.append((parent, kind, gap, flex.grow, flex.shrink, flex.basis.n))
+        slots.append(slot)
+        return len(nodes) - 1
+
+    def visit(node: _Node, parent: int, flex: Flex) -> int:
+        if node.view is not None:
+            return add(node, parent, _Kind.LEAF, 0, flex)
+        if node.mode in (Mode.TABBED, Mode.STACKED):
+            at = add(node, parent, _Kind.COLUMN, 0, flex)
+            if not node.zoomed:
+                for i in [None] if node.mode is Mode.TABBED else range(len(node.children)):
+                    add(_TitleRow(node, i), at, _Kind.LEAF, 0, Flex.fixed(1))
+            visit(node.children[node.focused], at, _FILL)
+            return at
+        row = node.mode is Mode.SPLIT_H
+        at = add(node, parent, _Kind.ROW if row else _Kind.COLUMN, gap[0] if row else gap[1], flex)
+        shown[node] = [visit(c, at, _FILL if node.zoomed and i == node.focused else f)
+                       for i, (c, f) in enumerate(zip(node.children, node.flex))
+                       if not node.zoomed or node.kept(i)]
+        return at
+
+    visit(root, _ROOT, _FILL)
+    rects = [Rect(tree.top + t, tree.left + left, w, h)
+             for t, left, w, h in flex_layout(nodes, max(tree.width, 0), max(tree.height, 0))]
+    titles: list[Title] = []
+    for slot, r in zip(slots, rects):
+        if isinstance(slot, _TitleRow):
+            if r.height:
+                titles.append(Title(r, slot.node, slot.index))
+            continue
+        areas[slot] = r
+        if slot.view is not None:
+            views[slot.view.id] = _box(slot.view, r, is_float=False)
+    gaps: list[Gap] = []
+    for node, kids in shown.items():
+        p, row = areas[node], node.mode is Mode.SPLIT_H
+        for a, b in pairwise(kids):
+            ra, rb = rects[a], rects[b]
+            if row and (n := rb.left - (ra.left + ra.width)) > 0:
+                gaps.append(Gap(Rect(p.top, ra.left + ra.width, n, p.height), True))
+            elif not row and (n := rb.top - (ra.top + ra.height)) > 0:
+                gaps.append(Gap(Rect(ra.top + ra.height, p.left, p.width, n), False))
+    return tuple(titles), tuple(gaps)
 
 
 def clamp_gutter(wanted: int, width: int) -> int:
@@ -510,57 +570,6 @@ def _box(view: ViewImpl, area: Rect, *, is_float: bool) -> ViewBox:
     terminal = view.embed is not None and isinstance(view.embed.content, Terminal)  # drawn edge to edge
     gutter = 0 if terminal else clamp_gutter(getattr(view, "gutter_width", 0), text.width)
     return ViewBox(area, text, gutter, mode_line, headers[:top], head, lines_at)
-
-
-class _Layout:
-    def __init__(self, gap: tuple[int, int]) -> None:
-        self.gap = gap
-        self.views: dict[ViewId, ViewBox] = {}
-        self.titles: list[Title] = []
-        self.gaps: list[Gap] = []
-
-    def place(self, node: _Node, area: Rect) -> None:
-        if node.view is not None:
-            self.views[node.view.id] = _box(node.view, area, is_float=False)
-            return
-        if node.mode in (Mode.TABBED, Mode.STACKED):
-            if node.zoomed:
-                self.place(node.children[node.focused], area)
-                return
-            if node.mode is Mode.TABBED:
-                n = min(1, area.height)
-                if n:
-                    self.titles.append(Title(Rect(area.top, area.left, area.width, 1), node, None))
-            else:
-                n = min(len(node.children), area.height)
-                for i in range(n):
-                    self.titles.append(Title(Rect(area.top + i, area.left, area.width, 1), node, i))
-            inner = Rect(area.top + n, area.left, area.width, max(area.height - n, 0))
-            self.place(node.children[node.focused], inner)
-            return
-        horizontal = node.mode is Mode.SPLIT_H
-        # The zoomed child takes a Share, so a Cells size can't leave the rest to a kept bar.
-        shown = [(c, Share() if node.zoomed and i == node.focused else s)
-                 for i, (c, s) in enumerate(zip(node.children, node.sizes)) if not node.zoomed or node.kept(i)]
-        k = len(shown)
-        total = area.width if horizontal else area.height
-        gap = self.gap[0] if horizontal else self.gap[1]
-        if k > 1:  # narrowed so each child keeps a cell
-            gap = min(gap, max(total - k, 0) // (k - 1))
-        else:
-            gap = 0
-        lengths = _split(total - gap * (k - 1), [s for _, s in shown])
-        offset = 0
-        for i, ((child, _), n) in enumerate(zip(shown, lengths)):
-            if horizontal:
-                self.place(child, Rect(area.top, area.left + offset, n, area.height))
-            else:
-                self.place(child, Rect(area.top + offset, area.left, area.width, n))
-            offset += n
-            if gap and i < k - 1:
-                self.gaps.append(Gap(Rect(area.top, area.left + offset, gap, area.height) if horizontal
-                                     else Rect(area.top + offset, area.left, area.width, gap), horizontal))
-                offset += gap
 
 
 def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBox | None:

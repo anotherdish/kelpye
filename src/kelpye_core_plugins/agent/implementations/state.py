@@ -24,7 +24,7 @@ from kelpye.interfaces.ui.agent import Json
 from kelpye.interfaces.ui.client import Frame, safe_text
 from kelpye.interfaces.ui.embed import Browser, Embed, EmbedKind, Image, Page
 from kelpye.interfaces.ui.prompt import ActivePrompt
-from kelpye.interfaces.ui.view import Cells, Container, LayoutNode, View
+from kelpye.interfaces.ui.view import Container, LayoutNode, View
 
 MAX_CANDIDATES = 50
 """A prompt's candidates listed; ``total`` says how many there are."""
@@ -66,7 +66,7 @@ def view(v: View) -> Json:
 def layout(node: LayoutNode) -> Json:
     if isinstance(node, Container):
         return {"mode": node.mode.value, "focused": node.focused, "zoomed": node.zoomed, "children": [layout(c) for c in node.children],
-                "sizes": [{"cells": s.n} if isinstance(s, Cells) else {"share": s.weight} for s in node.sizes]}
+                "flex": [{"grow": f.grow, "shrink": f.shrink, "basis": {"cells": f.basis.n}} for f in node.flex]}
     return {"view": node.view}
 
 

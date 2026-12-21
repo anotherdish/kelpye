@@ -90,6 +90,8 @@ async def test_get_state_describes_clients_views_buffers_targets_and_its_own_pee
         c = got["clients"][0]
         assert c["active"] is True and c["focus"] == v.id
         assert c["layout"]["mode"] == "split-v" and c["layout"]["children"][-1] == {"view": v.id}  # under the bufferline
+        assert c["layout"]["flex"] == [{"grow": 0.0, "shrink": 0.0, "basis": {"cells": 1}},
+                                       {"grow": 1.0, "shrink": 1.0, "basis": {"cells": 0}}]
         shown = next(x for x in c["views"] if x["id"] == v.id)
         assert shown["buffer"] == b.id and shown["selections"]["selections"] == [{"anchor": [1, 1], "head": [1, 1]}]
         assert {"id": b.id, "name": "t-state", "location": None, "type": "text", "modified": False, "read_only": False,

@@ -27,10 +27,10 @@ from kelpye.interfaces.text.selection import Selection, SelectionSet, map_positi
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import Candidate
-from kelpye.interfaces.ui.view import Direction, View
+from kelpye.interfaces.ui.view import Axis, Direction, View
 from kelpye_core_plugins.editing.implementations import text as _text
 from kelpye_core_plugins.editing.implementations.service import PROMPT_HISTORY
-from kelpye_core_plugins.editing.interfaces import INDENT_UNIT, CannotMove, TextObject, Unit
+from kelpye_core_plugins.editing.interfaces import INDENT_UNIT, CannotMove, CannotResize, TextObject, Unit
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
@@ -537,6 +537,24 @@ def register(api: PluginApi, service: EditingService) -> None:
         """Move this View one step in ``direction``."""
         ctx.layout.move(ctx.view, Direction(direction))
 
+    @command("view-resize", label="resize view")
+    def resize_view(ctx: CommandContext, axis: Axis, by: int = 1, to: float | None = None,
+                    count: Count = None) -> None:
+        """Grow this View by ``by`` times ``count`` Cells along ``axis`` (shrink when negative), or with
+        ``to`` make it that fraction (between 0 and 1) of its split's flexible space."""
+        try:
+            if to is not None:
+                ctx.layout.resize_to(ctx.view, Axis(axis), to)
+            else:
+                ctx.layout.resize(ctx.view, Axis(axis), by * (count or 1))
+        except ValueError as e:
+            raise CannotResize(str(e)) from None
+
+    @command("view-balance", label="balance views")
+    def balance_views(ctx: CommandContext) -> None:
+        """Give the flexible Views of every split an equal share."""
+        ctx.layout.balance()
+
     # --- arguments -----------------------------------------------------------------------------
 
     @command("argument-digit", label="digit argument")
@@ -675,6 +693,7 @@ def register(api: PluginApi, service: EditingService) -> None:
                collapse_selections, goto_line, scroll, scroll_page, recenter, undo, redo, undo_travel, find_file,
                save_buffer, write_file, save_all, revert_buffer, switch_buffer, kill_buffer, next_buffer,
                previous_buffer, split_view, close_view, close_other_views, toggle_zoom_view, focus_view, move_view,
+               resize_view, balance_views,
                digit_argument, negative_argument, universal_argument, prompt_accept, prompt_cancel,
                prompt_history_previous, prompt_history_next, prompt_next, prompt_previous, prompt_select,
                prompt_toggle_mark, ignore):

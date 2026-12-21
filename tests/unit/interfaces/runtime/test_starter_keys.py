@@ -84,6 +84,16 @@ async def test_c_w_and_spc_w_reach_the_same_window_binding() -> None:
 
 
 @async_test
+async def test_the_window_keyspace_resizes_like_vim() -> None:
+    async with core(starter.activate, attach=False) as (api, _):
+        for keys, args in (("C-w >", {"axis": "width", "by": 1}), ("C-w <", {"axis": "width", "by": -1}),
+                           ("C-w +", {"axis": "height", "by": 1}), ("C-w -", {"axis": "height", "by": -1})):
+            got = api.keys.resolve(parse_keys(keys), None, NORMAL)
+            assert isinstance(got, Bound) and (got.command, dict(got.args)) == ("view-resize", args), keys
+        assert command(api, "C-w =") == "view-balance"
+
+
+@async_test
 async def test_local_keys_differ_per_buffer_type() -> None:
     async with core(starter.activate, attach=False) as (api, _):
         assert command(api, "SPC m c", ASSISTANT, NORMAL) == SUBMIT

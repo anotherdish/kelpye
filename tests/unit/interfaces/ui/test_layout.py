@@ -14,18 +14,19 @@ from kelpye.interfaces.ui.view import (
     AtCenter,
     AtCorner,
     AtPosition,
+    Axis,
     Beside,
-    Cells,
     Container,
     Corner,
     Direction,
+    Flex,
+    Initial,
     Leaf,
     Mode,
-    Share,
     Side,
     ViewId,
 )
-from kelpye.interfaces.ui.client import Rect
+from kelpye.interfaces.ui.client import Rect, Resize
 from tests.unit.interfaces.harness import async_test, core, edit, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt
 
@@ -99,25 +100,32 @@ async def test_open_beside_a_view_in_a_tabbed_container_adds_a_tab():
 
 @async_test
 async def test_open_with_no_beside_docks_at_the_edge_of_the_tree():
-    async with core() as (api, _):
+    async with core() as (api, d):
         layout, v = client(api).layout, view(api)
         b = layout.open(api.buffers.create("b"), beside=v, side=Direction.DOWN)
-        panel = layout.open(api.buffers.create("panel"), side=Direction.LEFT, size=Cells(20))
+        panel = layout.open(api.buffers.create("panel"), side=Direction.LEFT, size=Initial(20))
         root = layout.root
         assert isinstance(root, Container)
         assert shape(root) == (Mode.SPLIT_H, (panel.id, (Mode.SPLIT_V, (v.id, b.id))))
-        assert root.sizes[0] == Cells(20)
+        assert (await width(d, panel)) == 20
 
 
 @async_test
-async def test_open_size_defaults_to_an_equal_share():
+async def test_open_takes_half_of_beside_and_leaves_its_other_siblings():
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
-        layout.open(api.buffers.create("b"), beside=v)
+        b = layout.open(api.buffers.create("b"), beside=v)
+        layout.open(api.buffers.create("c"), beside=b)
+        assert grows(layout.root) == pytest.approx([0.5, 0.25, 0.25])
+
+
+@async_test
+async def test_open_stores_a_flex_as_given():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.open(api.buffers.create("bar"), beside=v, side=Direction.UP, size=Flex.fixed(1))
         root = layout.root
-        assert isinstance(root, Container)
-        assert root.sizes[0] == root.sizes[1]
-        assert isinstance(root.sizes[1], Share)
+        assert isinstance(root, Container) and root.flex[0] == Flex.fixed(1)
 
 
 @async_test
@@ -302,14 +310,14 @@ async def test_open_tab_wraps_only_beside_inside_a_split_keeping_its_size_and_si
         layout, v = client(api).layout, view(api)
         b = layout.open(api.buffers.create("b"), beside=v, side=Direction.RIGHT)
         c = layout.open(api.buffers.create("c"), beside=b, side=Direction.RIGHT)
-        layout.resize(v, Cells(30))
+        layout.resize_to(v, Axis.WIDTH, 0.3)
         before = layout.root
         assert isinstance(before, Container)
         new = layout.open_tab(api.buffers.create("d"), beside=b)
         after = layout.root
         assert isinstance(after, Container)
         assert shape(after) == (Mode.SPLIT_H, (v.id, (Mode.TABBED, (b.id, new.id)), c.id))
-        assert after.sizes == before.sizes
+        assert after.flex == before.flex
 
 
 @async_test
@@ -391,34 +399,14 @@ async def test_set_mode_changes_the_parent_container():
 
 
 @async_test
-async def test_resize_sets_the_size_within_the_parent():
-    async with core() as (api, _):
-        layout, v = client(api).layout, view(api)
-        b = layout.split(v)
-        layout.resize(b, Cells(30))
-        root = layout.root
-        assert isinstance(root, Container)
-        assert root.sizes[1] == Cells(30)
-
-
-@async_test
 async def test_resize_of_a_float_raises():
     async with core() as (api, _):
         layout = client(api).layout
         f = layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=10, max_height=5)
         with pytest.raises(ValueError):
-            layout.resize(f, Cells(3))
-
-
-@pytest.mark.parametrize("mode", [Mode.TABBED, Mode.STACKED])
-@async_test
-async def test_resize_in_a_tabbed_or_stacked_container_raises(mode):
-    async with core() as (api, _):
-        layout, v = client(api).layout, view(api)
-        b = layout.split(v)
-        layout.set_mode(b, mode)
+            layout.resize(f, Axis.WIDTH, 3)
         with pytest.raises(ValueError):
-            layout.resize(b, Cells(3))
+            layout.resize_to(f, Axis.WIDTH, 0.5)
 
 
 # --- neighbor / move ----------------------------------------------------------------
@@ -985,7 +973,7 @@ async def test_a_zoomed_split_lays_out_only_the_view():
 async def test_a_zoomed_split_keeps_dedicated_views():
     async with core() as (api, d):
         layout, v = client(api).layout, view(api)
-        bar = layout.open(api.buffers.create("bar", listed=False), beside=None, side=Direction.UP, size=Cells(1),
+        bar = layout.open(api.buffers.create("bar", listed=False), beside=None, side=Direction.UP, size=Flex.fixed(1),
                           focus=False)
         api.at(bar).values.set(DEDICATED, True)
         other = layout.split(v, focus=False)
@@ -1006,13 +994,12 @@ async def test_zoom_one_level_hides_only_the_inner_siblings():
 
 
 @async_test
-async def test_a_zoomed_view_sized_in_cells_still_fills():
+async def test_a_zoomed_fixed_view_still_fills():
     async with core() as (api, d):
         layout, v = client(api).layout, view(api)
-        layout.split(v, focus=False)
-        layout.resize(v, Cells(10))
-        layout.zoom(v)
-        assert await area(d, v) == SCREEN
+        fixed = layout.open(api.buffers.create("fixed"), beside=v, size=Flex.fixed(10), focus=False)
+        layout.zoom(fixed)
+        assert await area(d, fixed) == SCREEN
 
 
 @async_test
@@ -1072,14 +1059,14 @@ async def test_opening_into_a_zoomed_split_clears_it():
 
 
 @async_test
-async def test_move_and_resize_keep_zoom():
+async def test_move_and_balance_keep_zoom():
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
         b = layout.split(v, focus=False)
         layout.split(b, focus=False)
         layout.zoom(b)
         layout.move(b, Direction.RIGHT)
-        layout.resize(b, Cells(5))
+        layout.balance()
         root = layout.root
         assert isinstance(root, Container) and root.zoomed and root.children[root.focused] == Leaf(b.id)
         assert zooms(api) == [True]
@@ -1225,3 +1212,257 @@ async def test_at_position_unknown_view_raises():
         with pytest.raises(ValueError):
             client(api).layout.float(api.buffers.create("f"), AtPosition(ViewId("nope"), Position(0, 0)),
                                      width=5, height=1)
+
+
+# --- sizes: Flex ratios, resize, resize_to, balance ---------------------------------
+# SCREEN is 80 x 23 with a 1-column gap between side-by-side Views (ui.view.gap).
+
+
+def grows(node) -> list[float]:
+    assert isinstance(node, Container)
+    return [f.grow for f in node.flex]
+
+
+async def width(d, v) -> int:
+    a = await area(d, v)
+    assert a is not None
+    return a.width
+
+
+async def height(d, v) -> int:
+    a = await area(d, v)
+    assert a is not None
+    return a.height
+
+
+async def window(d, columns: int, rows: int) -> None:
+    await d.send(Resize(columns, rows, 8.0, 16.0))
+
+
+def flexible_sums(node) -> list[float]:
+    """Each split's sum of grows over its children with grow > 0."""
+    if isinstance(node, Leaf):
+        return []
+    own = [sum(f.grow for f in node.flex if f.grow > 0)] if node.mode in (Mode.SPLIT_H, Mode.SPLIT_V) else []
+    return own + [s for c in node.children for s in flexible_sums(c)]
+
+
+@async_test
+async def test_an_initial_size_keeps_its_ratio_when_the_window_resizes():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        panel = layout.open(api.buffers.create("panel"), beside=v, size=Initial(20))
+        assert await width(d, panel) == 20
+        await window(d, 160, 24)
+        assert abs(await width(d, panel) - 40) <= 1
+        await window(d, 40, 24)
+        assert abs(await width(d, panel) - 10) <= 1
+
+
+@async_test
+async def test_an_initial_size_larger_than_beside_leaves_it_one_cell():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        panel = layout.open(api.buffers.create("panel"), beside=v, size=Initial(500))
+        assert (await width(d, panel), await width(d, v)) == (SCREEN.width - 2, 1)
+        assert all(g > 0 for g in grows(layout.root))
+
+
+@async_test
+async def test_a_fixed_view_keeps_its_cells_when_the_window_resizes():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        bar = layout.open(api.buffers.create("bar"), side=Direction.UP, size=Flex.fixed(1), focus=False)
+        for rows in (24, 48, 10):
+            await window(d, 80, rows)
+            assert await height(d, bar) == 1
+
+
+@async_test
+async def test_split_ratios_survive_a_window_resize():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        layout.resize_to(v, Axis.WIDTH, 0.25)
+        await window(d, 161, 24)  # 160 flexible columns
+        assert (await width(d, v), await width(d, b)) == (40, 120)
+
+
+@async_test
+async def test_flexible_grows_sum_to_1_after_any_change():
+    async with core() as (api, _):
+        layout, v, b, c = nested(api)
+        layout.open(api.buffers.create("bar"), side=Direction.UP, size=Flex.fixed(1), focus=False)
+        layout.open(api.buffers.create("e"), beside=c, size=Initial(3))
+        layout.move(c, Direction.RIGHT)
+        layout.close(b)
+        layout.resize_to(v, Axis.WIDTH, 0.7)
+        assert flexible_sums(layout.root) == pytest.approx([1.0] * len(flexible_sums(layout.root)))
+
+
+@async_test
+async def test_closing_a_view_keeps_the_others_ratios():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.open(api.buffers.create("b"), beside=v)
+        c = layout.open(api.buffers.create("c"), beside=b)  # [0.5, 0.25, 0.25]
+        layout.close(b)
+        assert grows(layout.root) == pytest.approx([2 / 3, 1 / 3])
+        assert shape(layout.root) == (Mode.SPLIT_H, (v.id, c.id))
+
+
+@async_test
+async def test_moving_out_into_the_parent_takes_an_equal_share():
+    async with core() as (api, _):
+        layout, v, b, c = nested(api)  # SPLIT_H [v, SPLIT_V [b, c]]
+        layout.move(c, Direction.RIGHT)
+        assert shape(layout.root) == (Mode.SPLIT_H, (v.id, b.id, c.id))
+        assert grows(layout.root) == pytest.approx([1 / 3] * 3)
+
+
+@async_test
+async def test_resize_takes_cells_from_the_next_flexible_sibling():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        c = layout.open(api.buffers.create("c"), beside=b)
+        before = [await width(d, x) for x in (v, b, c)]
+        layout.resize(v, Axis.WIDTH, 5)
+        assert [await width(d, x) for x in (v, b, c)] == [before[0] + 5, before[1] - 5, before[2]]
+        layout.resize(v, Axis.WIDTH, -3)
+        assert [await width(d, x) for x in (v, b, c)] == [before[0] + 2, before[1] - 2, before[2]]
+
+
+@async_test
+async def test_resize_of_the_last_child_takes_from_the_previous_one():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        before = await width(d, v), await width(d, b)
+        layout.resize(b, Axis.WIDTH, 4)
+        assert (await width(d, v), await width(d, b)) == (before[0] - 4, before[1] + 4)
+
+
+@async_test
+async def test_resize_is_clamped_at_1_cell_and_keeps_the_sibling_flexible():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        layout.resize(v, Axis.WIDTH, 1000)
+        assert (await width(d, v), await width(d, b)) == (SCREEN.width - 2, 1)
+        layout.resize(b, Axis.WIDTH, 10)
+        assert await width(d, b) == 11
+
+
+@async_test
+async def test_resize_leaves_fixed_siblings_alone():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        panel = layout.open(api.buffers.create("panel"), beside=v, side=Direction.LEFT, size=Flex.fixed(10),
+                            focus=False)
+        layout.resize(v, Axis.WIDTH, 5)
+        layout.resize(b, Axis.WIDTH, 5)
+        assert await width(d, panel) == 10
+
+
+@async_test
+async def test_resize_acts_in_the_nearest_split_along_the_axis():
+    async with core() as (api, d):
+        layout, v, b, c = nested(api)  # SPLIT_H [v, SPLIT_V [b, c]]
+        before = await width(d, b), await height(d, b)
+        layout.resize(c, Axis.WIDTH, 3)  # the SPLIT_V column grows, b with it
+        assert (await width(d, b), await height(d, b)) == (before[0] + 3, before[1])
+        layout.resize(c, Axis.HEIGHT, 2)
+        assert await height(d, b) == before[1] - 2
+
+
+@async_test
+async def test_resize_climbs_past_tabbed_and_stacked_containers():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        b = layout.split(v)
+        t = layout.open_tab(api.buffers.create("t"), beside=b)
+        before = await width(d, t)
+        layout.resize(t, Axis.WIDTH, 3)
+        assert await width(d, t) == before + 3
+
+
+@async_test
+async def test_resize_climbs_past_a_split_whose_other_children_are_fixed():
+    async with core() as (api, d):
+        layout, v = client(api).layout, view(api)
+        layout.split(v)  # SPLIT_V [bar, SPLIT_H [v, b]] once the bar docks
+        layout.open(api.buffers.create("bar"), side=Direction.UP, size=Flex.fixed(1), focus=False)
+        before = await width(d, v)
+        layout.resize(v, Axis.WIDTH, 2)
+        assert await width(d, v) == before + 2
+        with pytest.raises(ValueError):  # only the bar shares the SPLIT_V
+            layout.resize(v, Axis.HEIGHT, 2)
+
+
+@async_test
+async def test_resize_skips_zoomed_containers():
+    async with core() as (api, _):
+        layout, v, b, c = nested(api)
+        layout.zoom(c, 1)  # the SPLIT_V shows only c
+        with pytest.raises(ValueError):
+            layout.resize(c, Axis.HEIGHT, 2)
+
+
+@async_test
+async def test_resize_with_no_split_raises():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        with pytest.raises(ValueError):
+            layout.resize(v, Axis.WIDTH, 1)
+
+
+@async_test
+async def test_resize_to_sets_the_fraction_and_keeps_the_others_ratios():
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        b = layout.open(api.buffers.create("b"), beside=v)
+        layout.open(api.buffers.create("c"), beside=b)  # [0.5, 0.25, 0.25]
+        layout.resize_to(b, Axis.WIDTH, 0.5)
+        assert grows(layout.root) == pytest.approx([1 / 3, 0.5, 1 / 6])
+
+
+@pytest.mark.parametrize("bad", [0.0, 1.0, -0.1, 1.1, float("nan")])
+@async_test
+async def test_resize_to_rejects_a_fraction_not_strictly_between_0_and_1(bad):
+    async with core() as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.split(v)
+        with pytest.raises(ValueError):
+            layout.resize_to(v, Axis.WIDTH, bad)
+
+
+@async_test
+async def test_balance_evens_every_split_and_leaves_fixed_children():
+    async with core() as (api, _):
+        layout, v, b, c = nested(api)
+        layout.open(api.buffers.create("bar"), side=Direction.UP, size=Flex.fixed(1), focus=False)
+        layout.resize_to(v, Axis.WIDTH, 0.8)
+        layout.resize_to(b, Axis.HEIGHT, 0.1)
+        layout.balance()
+        root = layout.root
+        assert isinstance(root, Container) and root.flex[0] == Flex.fixed(1)
+        row = root.children[1]
+        assert grows(row) == pytest.approx([0.5, 0.5])
+        assert isinstance(row, Container) and grows(row.children[1]) == pytest.approx([0.5, 0.5])
+
+
+@async_test
+async def test_a_tiny_window_draws_every_view_inside_it_without_overlap():
+    async with core() as (api, d):
+        layout, v, b, c = nested(api)
+        layout.open(api.buffers.create("bar"), side=Direction.UP, size=Flex.fixed(1), focus=False)
+        layout.open(api.buffers.create("side"), beside=v, side=Direction.LEFT, size=Flex.fixed(30), focus=False)
+        await window(d, 4, 3)
+        rects = [a for x in layout.views() if (a := await area(d, x)) is not None and a.width and a.height]
+        for a in rects:
+            assert a.left + a.width <= 4 and a.top + a.height <= 2  # less the Echo Area
+        cells = [(r, col) for a in rects for r in range(a.top, a.top + a.height)
+                 for col in range(a.left, a.left + a.width)]
+        assert len(cells) == len(set(cells))

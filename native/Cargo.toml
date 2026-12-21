@@ -34,6 +34,9 @@ ureq = { version = "3", features = ["platform-verifier"] }
 sha2 = "0.11"
 serde_json = "1"
 fd-lock = "4"
+# Flexbox for the Container tree (implementations/flex). MIT. Only the flex
+# algorithm and its node tree: no grid, block or float layout.
+taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
 
 [dev-dependencies]
 # Interface contract tests (interfaces/grammar.rs): private temp dirs.

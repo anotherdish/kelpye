@@ -218,7 +218,8 @@ async def test_assistant_views_wrap_words_and_mark_every_row_of_an_agent_paragra
         assert len(got) > 1
         assert all(GUTTER in gutter for gutter, _ in got)
         assert [gutter.endswith("↪") for gutter, _ in got] == [False] + [True] * (len(got) - 1)
-        assert "".join(text for _, text in got).endswith(paragraph)  # broken only after spaces, which stay
+        # Broken only after spaces (a space hanging past a full row is cut off).
+        assert " ".join(text.rstrip() for _, text in got).endswith(paragraph)
         assert all(len(text.rstrip()) <= v.width for _, text in got)
 
 

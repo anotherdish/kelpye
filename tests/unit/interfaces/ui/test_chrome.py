@@ -20,7 +20,7 @@ from kelpye.interfaces.ui.chrome import MIN_CONTRAST, SEPARATOR
 from kelpye.interfaces.ui.client import Bar, Frame, Mouse, MouseKind, Outline, Rect, ViewFrame
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.style import Style
-from kelpye.interfaces.ui.view import AtCorner, Cells, Corner, Direction, View, ViewId
+from kelpye.interfaces.ui.view import AtCorner, Corner, Direction, Flex, View, ViewId
 from tests.unit.interfaces.harness import Driver, async_test, core, register, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, until
 
@@ -226,7 +226,7 @@ async def test_padding_shrinks_so_the_text_keeps_one_column_and_one_row():
         assert d is not None
         v = view(api)
         narrow = client(api).layout.open(api.buffers.create("n", text="x"), side=Direction.LEFT,
-                                         size=Cells(3), focus=False)
+                                         size=Flex.fixed(3), focus=False)
         api.at(narrow).values.set(cs.VIEW_PADDING, (4, 4))
         vf = await shown(d, narrow, lambda vf: vf.area.width == 3)
         assert vf.text.width >= 1 and vf.text.height >= 1 and inside(vf.text, vf.area)

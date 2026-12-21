@@ -6,29 +6,33 @@ Status: implemented.
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import count
 from typing import TYPE_CHECKING, Any
 
+from kelpye.implementations.core import geometry
 from kelpye.implementations.core.owners import running
 from kelpye.implementations.core.view import ViewImpl
+from kelpye.interfaces import core_settings
 from kelpye.interfaces.runtime.events import ViewClosed, ViewCreated, ViewFocused, ZoomChanged
 from kelpye.interfaces.ui.view import (
     Anchor,
     AtCenter,
     AtCorner,
     AtPosition,
+    Axis,
     Beside,
     Container,
-    Extent,
     Direction,
-    Leaf,
+    Extent,
+    Flex,
+    Initial,
     LayoutNode,
+    Leaf,
     Mode,
     Placement,
-    Share,
-    Size,
 )
 
 if TYPE_CHECKING:
@@ -45,6 +49,8 @@ _AXIS = {
     Direction.DOWN: (Mode.SPLIT_V, Mode.STACKED),
 }
 _SPLITS = (Mode.SPLIT_H, Mode.SPLIT_V)
+_ALONG = {Axis.WIDTH: Mode.SPLIT_H, Axis.HEIGHT: Mode.SPLIT_V}
+_TINY = 1e-6  # the least grow a flexible child is given, so it stays flexible
 _SIDES = {"right": Direction.RIGHT, "left": Direction.LEFT, "below": Direction.DOWN, "above": Direction.UP}
 
 
@@ -53,7 +59,7 @@ class _Node:
     view: ViewImpl | None = None  # a leaf
     mode: Mode = Mode.SPLIT_H
     children: list[_Node] = field(default_factory=list)
-    sizes: list[Size] = field(default_factory=list)
+    flex: list[Flex] = field(default_factory=list)
     focused: int = 0
     parent: _Node | None = None
     zoomed: bool = False
@@ -61,7 +67,7 @@ class _Node:
     def snapshot(self) -> LayoutNode:
         if self.view is not None:
             return Leaf(self.view.id)
-        return Container(self.mode, tuple(c.snapshot() for c in self.children), tuple(self.sizes), self.focused,
+        return Container(self.mode, tuple(c.snapshot() for c in self.children), tuple(self.flex), self.focused,
                          self.zoomed)
 
     def kept(self, i: int) -> bool:
@@ -72,6 +78,22 @@ class _Node:
     def hides(self) -> bool:
         """Whether this zoomed Container hides something: siblings, or tab/title rows."""
         return self.zoomed and (self.mode not in _SPLITS or not all(map(self.kept, range(len(self.children)))))
+
+    def flexible(self) -> list[int]:
+        """The children with grow > 0."""
+        return [i for i, f in enumerate(self.flex) if f.grow > 0]
+
+    def set_grows(self, grows: dict[int, float]) -> None:
+        """Set the grows of flexible children, then keep the flexible grows summing to 1."""
+        for i, g in grows.items():
+            self.flex[i] = replace(self.flex[i], grow=max(g, _TINY))
+        self.normalize()
+
+    def normalize(self) -> None:
+        flexible = self.flexible()
+        total = sum(self.flex[i].grow for i in flexible)
+        for i in flexible:
+            self.flex[i] = replace(self.flex[i], grow=self.flex[i].grow / total)
 
     def leaves(self) -> list[ViewImpl]:
         if self.view is not None:
@@ -164,17 +186,17 @@ class LayoutImpl:
         *,
         beside: Any = None,
         side: Direction = Direction.RIGHT,
-        size: Size | None = None,
+        size: Flex | Initial | None = None,
         focus: bool = True,
     ) -> ViewImpl:
-        return self._open(buffer, beside, side, size or Share(), focus=focus)
+        return self._open(buffer, beside, side, size, focus=focus)
 
     def open_tab(self, buffer: Any, *, beside: Any, focus: bool = True) -> ViewImpl:
         if beside is None:
             raise ValueError("beside must be a View in this Layout's tree")
-        return self._open(buffer, beside, Direction.RIGHT, Share(), focus=focus, tab=True)
+        return self._open(buffer, beside, Direction.RIGHT, None, focus=focus, tab=True)
 
-    def _open(self, buffer: Any, beside: Any, side: Direction, size: Size, *, focus: bool,
+    def _open(self, buffer: Any, beside: Any, side: Direction, size: Flex | Initial | None, *, focus: bool,
               tab: bool = False) -> ViewImpl:
         b = self._check_buffer(buffer)
         if beside is not None and (beside not in self._leaf or beside.closed):
@@ -187,7 +209,7 @@ class LayoutImpl:
         self.core.invalidate()
         return view
 
-    def _insert(self, view: ViewImpl, beside: ViewImpl | None, side: Direction, size: Size,
+    def _insert(self, view: ViewImpl, beside: ViewImpl | None, side: Direction, size: Flex | Initial | None,
                 *, tab: bool = False) -> None:
         """Put ``view``'s leaf on ``side`` of ``beside`` (the whole tree if
         None): into ``beside``'s Container if it runs along that axis, else
@@ -200,24 +222,62 @@ class LayoutImpl:
         after = tab or side in (Direction.RIGHT, Direction.DOWN)
         target = self._leaf[beside] if beside is not None else self._root
         parent = target.parent
-        if parent is not None and (parent.mode == Mode.TABBED if tab else parent.mode in _AXIS[side]):
-            i = parent.children.index(target) + (1 if after else 0)
+        joins = parent is not None and (parent.mode == Mode.TABBED if tab else parent.mode in _AXIS[side])
+        mode = Mode.TABBED if tab else _AXIS[side][0]
+        taken = self._taken(target, mode, size, wraps=not joins) if isinstance(size, Initial) else 0.5
+        if parent is not None and joins:
+            donor = parent.children.index(target)
+            i = donor + (1 if after else 0)
             parent.children.insert(i, leaf)
-            parent.sizes.insert(i, size)
+            parent.flex.insert(i, self._new_flex(parent, donor, size, taken))
             if parent.focused >= i:
                 parent.focused += 1  # the shown child stays shown
             leaf.parent = parent
+            parent.normalize()
             return
-        mode = Mode.TABBED if tab else _AXIS[side][0]
         wrapper = _Node(mode=mode, parent=parent)
         if parent is not None:
             parent.children[parent.children.index(target)] = wrapper
         else:
             self._root = wrapper
         wrapper.children = [target, leaf] if after else [leaf, target]
-        wrapper.sizes = [Share(), size] if after else [size, Share()]
+        wrapper.flex = [Flex(), Flex()]
+        donor = 0 if after else 1
+        wrapper.flex[1 - donor] = self._new_flex(wrapper, donor, size, taken)
         target.parent = wrapper
         leaf.parent = wrapper
+        wrapper.normalize()
+
+    def _taken(self, target: _Node, mode: Mode, size: Initial, *, wraps: bool) -> builtins.float:
+        """The fraction of ``target``'s length along ``mode``'s axis that
+        ``size`` takes, leaving it at least one Cell (half when it has
+        none to spare). Read before the tree changes."""
+        area = geometry.compute(self.client).areas.get(target)
+        if area is None:
+            return 0.5
+        horizontal = mode is Mode.SPLIT_H
+        length = area.width if horizontal else area.height
+        if wraps:  # the new Container puts a gap between them
+            gx, gy = self.core.settings.get(core_settings.VIEW_GAP)
+            length -= gx if horizontal else gy
+        if length <= 1:
+            return 0.5
+        return min(size.cells, length - 1) / length
+
+    @staticmethod
+    def _new_flex(parent: _Node, donor: int, size: Flex | Initial | None, taken: builtins.float) -> Flex:
+        """The new child's Flex, beside ``parent``'s child ``donor``: a Flex
+        as given, else ``taken`` of the donor's grow (which it gives up).
+        A fixed donor has none to give: the new child gets the mean grow
+        of the flexible ones."""
+        if isinstance(size, Flex):
+            return size
+        given = parent.flex[donor]
+        if given.grow <= 0:
+            flexible = parent.flexible()
+            return Flex(sum(parent.flex[i].grow for i in flexible) / len(flexible) if flexible else 1.0)
+        parent.flex[donor] = replace(given, grow=given.grow * (1 - taken))
+        return Flex(given.grow * taken)
 
     def place(self, buffer: Any, placement: Placement, *, beside: Any) -> ViewImpl:
         b = self._check_buffer(buffer)
@@ -384,21 +444,60 @@ class LayoutImpl:
     def set_mode(self, view: Any, mode: Mode) -> None:
         leaf = self._tree_leaf(view)
         if leaf.parent is None:
-            wrapper = _Node(mode=mode, children=[leaf], sizes=[Share()])
+            wrapper = _Node(mode=mode, children=[leaf], flex=[Flex()])
             leaf.parent = wrapper
             self._root = wrapper
         else:
             leaf.parent.mode = mode
         self.core.invalidate()
 
-    def resize(self, view: Any, size: Size) -> None:
-        leaf = self._tree_leaf(view)
-        parent = leaf.parent
-        if parent is None:
-            return
-        if parent.mode in (Mode.TABBED, Mode.STACKED):
-            raise ValueError("Views in a TABBED or STACKED Container have no size")
-        parent.sizes[parent.children.index(leaf)] = size
+    def resize(self, view: Any, axis: Axis, cells: int) -> None:
+        parent, i, j = self._resizing(view, axis)
+        area = geometry.compute(self.client).areas
+        if any(c not in area for c in parent.children):
+            raise ValueError("the View's split isn't shown")
+        lengths = {k: (area[c].width if axis is Axis.WIDTH else area[c].height) - parent.flex[k].basis.n
+                   for k, c in enumerate(parent.children) if parent.flex[k].grow > 0}
+        lo, hi = 1 - lengths[i], lengths[j] - 1  # neither goes below 1 Cell
+        d = min(max(cells, lo), hi) if lo <= hi else 0
+        lengths[i] += d
+        lengths[j] -= d
+        total = sum(max(n, 0) for n in lengths.values())
+        if total > 0:
+            parent.set_grows({k: max(n, 0) / total for k, n in lengths.items()})
+        self.core.invalidate()
+
+    def resize_to(self, view: Any, axis: Axis, fraction: builtins.float) -> None:
+        if isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not 0 < fraction < 1:
+            raise ValueError(f"a fraction is between 0 and 1, not {fraction!r}")
+        parent, i, _ = self._resizing(view, axis)
+        others = [k for k in parent.flexible() if k != i]
+        total = sum(parent.flex[k].grow for k in others)
+        grows = {k: (1 - fraction) * (parent.flex[k].grow / total if total > 0 else 1 / len(others)) for k in others}
+        parent.set_grows({i: fraction, **grows})
+        self.core.invalidate()
+
+    def _resizing(self, view: Any, axis: Axis) -> tuple[_Node, int, int]:
+        """The split ``resize`` acts in, the index of the child holding
+        ``view``, and of the flexible sibling it trades space with."""
+        mode = _ALONG[axis]
+        for parent, i in self._path(self._tree_leaf(view)):
+            flexible = parent.flexible()
+            if parent.mode is not mode or parent.zoomed or i not in flexible or len(flexible) < 2:
+                continue
+            after = [k for k in flexible if k > i]
+            return parent, i, after[0] if after else max(k for k in flexible if k < i)
+        raise ValueError(f"no split holding the View can change its {axis}")
+
+    def balance(self) -> None:
+        def even(node: _Node) -> None:
+            if node.mode in _SPLITS:
+                node.set_grows(dict.fromkeys(node.flexible(), 1.0))
+            for c in node.children:
+                even(c)
+
+        if self._root is not None:
+            even(self._root)
         self.core.invalidate()
 
     def _tree_leaf(self, view: Any) -> _Node:
@@ -495,16 +594,19 @@ class LayoutImpl:
                 if node is leaf and 0 <= i + step < len(parent.children):
                     j = i + step
                     parent.children[i], parent.children[j] = parent.children[j], parent.children[i]
-                    parent.sizes[i], parent.sizes[j] = parent.sizes[j], parent.sizes[i]
+                    parent.flex[i], parent.flex[j] = parent.flex[j], parent.flex[i]
                     break
                 if node is not leaf:
                     # Out of its Container, beside the ancestor that holds it.
                     # Detaching only collapses inside ``node``, so ``i`` stays valid.
                     self._detach(leaf)
                     k = i + (1 if step > 0 else 0)
+                    flexible = parent.flexible()
+                    grow = sum(parent.flex[f].grow for f in flexible) / len(flexible) if flexible else 1.0
                     parent.children.insert(k, leaf)
-                    parent.sizes.insert(k, Share())
+                    parent.flex.insert(k, Flex(grow))
                     leaf.parent = parent
+                    parent.normalize()
                     break
             node = parent
         else:
@@ -562,7 +664,8 @@ class LayoutImpl:
             return
         i = parent.children.index(leaf)
         del parent.children[i]
-        del parent.sizes[i]
+        del parent.flex[i]
+        parent.normalize()
         leaf.parent = None
         if parent.focused > i:
             parent.focused -= 1

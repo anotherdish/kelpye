@@ -73,6 +73,11 @@ class CannotMove(Exception):
     """
 
 
+class CannotResize(Exception):
+    """``view-resize`` found no split to resize the View in. Fails the
+    command with its short message, as CannotMove."""
+
+
 type Case = Literal["smart", "sensitive", "ignore"]
 """Smart: case-insensitive unless the pattern has an upper-case letter."""
 

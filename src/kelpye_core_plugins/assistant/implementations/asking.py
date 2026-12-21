@@ -10,7 +10,7 @@ from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.ui.transcript import end_of
-from kelpye.interfaces.ui.view import Cells, View
+from kelpye.interfaces.ui.view import Initial, View
 from kelpye_core_plugins.assistant.implementations.buffer import BUSY, Assistant
 from kelpye_core_plugins.assistant.interfaces import ASSISTANT, CANCEL, SIDE, WIDTH
 from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Question
@@ -53,7 +53,7 @@ def show(api: PluginApi, assistant: Assistant, client: ClientContext, id: Thread
         v.show(b)
     if v is None:
         beside = client.view if any(t.id == client.view.id for t in tiled) else None
-        v = layout.open(b, beside=beside, side=api.settings.get(SIDE), size=Cells(api.settings.get(WIDTH)),
+        v = layout.open(b, beside=beside, side=api.settings.get(SIDE), size=Initial(api.settings.get(WIDTH)),
                         focus=focus)
         end = end_of(b.text)
         v.select(SelectionSet.cursor(end))

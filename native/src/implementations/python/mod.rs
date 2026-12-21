@@ -19,8 +19,10 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyInt, PyTuple, PyType};
 
+use crate::implementations::flex::TaffyFlex;
 use crate::implementations::rope::{Encoding, RopeShared, RopeSnapshot};
 use crate::implementations::trace;
+use crate::interfaces::flex::{Direction as FlexDirection, FlexItem, FlexLayout, FlexNode, NodeKind};
 use crate::interfaces::text::SharedText;
 use crate::interfaces::trace::{Anchor, AttrValue, in_anchor};
 use crate::proto;
@@ -508,4 +510,36 @@ pub fn drain_spans(py: Python<'_>) -> PyResult<Vec<Py<PyTuple>>> {
             Ok(fields.into_pyobject(py)?.unbind())
         })
         .collect()
+}
+
+/// One `FlexNode` as Python passes it: `(parent, kind, gap, grow, shrink,
+/// basis)`, `parent` -1 for the root, `kind` 0 leaf, 1 row, 2 column.
+type PyFlexNode = (i64, i64, i64, f32, f32, i64);
+
+fn flex_node(i: usize, (parent, kind, gap, grow, shrink, basis): PyFlexNode) -> PyResult<FlexNode> {
+    let bad = |what: String| PyValueError::new_err(format!("flex node {i}: {what}"));
+    let cells = |what: &str, v: i64| u16::try_from(v).map_err(|_| bad(format!("{what} {v} is not 0..=65535")));
+    let parent = match parent {
+        -1 => None,
+        p => Some(usize::try_from(p).map_err(|_| bad(format!("parent {p}")))?),
+    };
+    let kind = match kind {
+        0 => NodeKind::Leaf,
+        1 => NodeKind::Split { direction: FlexDirection::Row, gap: cells("gap", gap)? },
+        2 => NodeKind::Split { direction: FlexDirection::Column, gap: cells("gap", gap)? },
+        k => return Err(bad(format!("kind {k}"))),
+    };
+    Ok(FlexNode { parent, kind, item: FlexItem { grow, shrink, basis: cells("basis", basis)? } })
+}
+
+/// Lays out a flex tree (`interfaces::flex`): one `(top, left, width,
+/// height)` per node, absolute, in the nodes' order. ValueError for an
+/// invalid tree.
+#[pyfunction]
+pub fn flex_layout(py: Python<'_>, nodes: Vec<PyFlexNode>, width: u16, height: u16) -> PyResult<Vec<(u16, u16, u16, u16)>> {
+    let nodes = nodes.into_iter().enumerate().map(|(i, n)| flex_node(i, n)).collect::<PyResult<Vec<_>>>()?;
+    let rects = anchored(py, || {
+        guarded(AssertUnwindSafe(|| TaffyFlex.layout(&nodes, width, height).map_err(|e| value_error(format!("{e:?}")))))
+    })?;
+    Ok(rects.into_iter().map(|r| (r.top, r.left, r.width, r.height)).collect())
 }

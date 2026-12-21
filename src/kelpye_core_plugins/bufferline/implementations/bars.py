@@ -20,7 +20,7 @@ from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.decoration import Decoration, VirtualText
-from kelpye.interfaces.ui.view import Cells, Direction, View, ViewId
+from kelpye.interfaces.ui.view import Direction, Flex, View, ViewId
 from kelpye_core_plugins.bufferline.implementations.strip import Drawn, Strip, TabCell, draw, tab_cells
 
 BAR_NAME = "*bufferline*"
@@ -124,7 +124,7 @@ class Bars:
         for v in found[len(keep):]:
             client.layout.close(v)
         if want and not keep:
-            view = client.layout.open(self._bar_buffer(), beside=None, side=Direction.UP, size=Cells(1),
+            view = client.layout.open(self._bar_buffer(), beside=None, side=Direction.UP, size=Flex.fixed(1),
                                       focus=False)
             at = self._owner.at(view)
             at.values.set(FOCUSABLE, False)

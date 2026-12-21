@@ -22,7 +22,7 @@ from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.cells import wrap
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.prompt import USER
-from kelpye.interfaces.ui.view import Cells, Direction, View
+from kelpye.interfaces.ui.view import Direction, Initial, View
 from kelpye_core_plugins.annotations.implementations.llm_context import Items, walkthrough_step
 from kelpye_core_plugins.annotations.implementations.render import follow_ups_for
 from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
@@ -143,7 +143,7 @@ class WalkthroughRun(WalkthroughControl):
                 client.layout.focus(shown)
             return shown
         side = self.api.settings.get(OUTLINE_PLACEMENT)
-        size = Cells(SIDE_CELLS if side in (Direction.LEFT, Direction.RIGHT) else STACK_CELLS)
+        size = Initial(SIDE_CELLS if side in (Direction.LEFT, Direction.RIGHT) else STACK_CELLS)
         with self.ui.acting():
             return client.layout.open(self.outline, beside=self.store.render.work_view(client), side=side, size=size, focus=focus)
 

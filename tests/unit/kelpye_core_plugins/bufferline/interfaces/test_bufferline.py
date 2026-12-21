@@ -66,7 +66,7 @@ from kelpye.interfaces.ui.agent import TextContent, ToolResult
 from kelpye.interfaces.ui.client import Mouse, MouseKind
 from kelpye.interfaces.ui.keymap import Bound, parse_keys
 from kelpye.interfaces.ui.style import Style
-from kelpye.interfaces.ui.view import Cells, Container, Direction, Leaf, Mode, View, ViewDedicated
+from kelpye.interfaces.ui.view import Container, Direction, Flex, Leaf, Mode, View, ViewDedicated
 from tests.unit.interfaces.harness import (
     HELLO,
     Driver,
@@ -325,7 +325,7 @@ async def test_enabling_opens_a_one_row_bar_at_the_top_that_never_takes_focus() 
         bar = await drawn(d, api, lambda _: True)
         root = layout.root
         assert isinstance(root, Container) and root.mode == Mode.SPLIT_V
-        assert root.children[0] == Leaf(bar.id) and root.sizes[0] == Cells(1)
+        assert root.children[0] == Leaf(bar.id) and root.flex[0] == Flex.fixed(1)
         assert layout.active.id != bar.id and layout.active.buffer.type != BUFFERLINE
         assert bar.buffer not in api.buffers.all()  # unlisted
         await until(lambda: (vf := d.view_frame(bar.id)) is not None and vf.mode_line is None)

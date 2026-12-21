@@ -24,6 +24,8 @@ View that comes to show a Buffer of that type.
 
 from __future__ import annotations
 
+import builtins
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -266,21 +268,65 @@ class Direction(StrEnum):
     DOWN = "down"
 
 
+class Axis(StrEnum):
+    WIDTH = "width"  # along a SPLIT_H Container
+    HEIGHT = "height"  # along a SPLIT_V Container
+
+
 @dataclass(frozen=True, slots=True)
 class Cells:
-    """A fixed size in Cells along the Container's axis."""
+    """A length in Cells along the Container's axis. ValueError if negative."""
 
     n: int
 
+    def __post_init__(self) -> None:
+        if isinstance(self.n, bool) or not isinstance(self.n, int) or self.n < 0:
+            raise ValueError(f"Cells must be an int >= 0, not {self.n!r}")
+
+
+type Basis = Cells
+
 
 @dataclass(frozen=True, slots=True)
-class Share:
-    """A share of the space left after fixed sizes, by weight."""
+class Flex:
+    """A child's size along its Container's axis: CSS ``flex: grow shrink
+    basis``, with no minimum size, so any child can shrink to 0.
 
-    weight: float = 1.0
+    Within a Container the Layout keeps the grows of the children with
+    grow > 0 summing to 1, so each is that child's fraction of the
+    flexible space: what is left after the bases and the gaps. Raises
+    ValueError for a grow or shrink that is not finite or is negative.
+    """
+
+    grow: float = 1.0
+    shrink: float = 1.0
+    basis: Basis = Cells(0)
+
+    def __post_init__(self) -> None:
+        for name in ("grow", "shrink"):
+            v = getattr(self, name)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
+                raise ValueError(f"Flex.{name} must be a finite number >= 0, not {v!r}")
+        if not isinstance(self.basis, Cells):
+            raise ValueError(f"Flex.basis must be Cells, not {self.basis!r}")
+
+    @classmethod
+    def fixed(cls, cells: int) -> Flex:
+        """Exactly ``cells``, never growing or shrinking while space allows: a bar."""
+        return cls(0.0, 0.0, Cells(cells))
 
 
-type Size = Cells | Share
+@dataclass(frozen=True, slots=True)
+class Initial:
+    """A size for ``Layout.open``: about ``cells`` along the axis now, kept
+    as a ratio after (a ``Flex`` with basis 0). Never stored in the tree.
+    ValueError if below 1."""
+
+    cells: int
+
+    def __post_init__(self) -> None:
+        if isinstance(self.cells, bool) or not isinstance(self.cells, int) or self.cells < 1:
+            raise ValueError(f"Initial.cells must be an int >= 1, not {self.cells!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,7 +336,7 @@ class Leaf:
 
 @dataclass(frozen=True, slots=True)
 class Container:
-    """Has at least one child. ``sizes`` has one entry per child and is
+    """Has at least one child. ``flex`` has one entry per child and is
     ignored in TABBED and STACKED modes. ``focused`` is the index of the
     child that was focused last, which is the one shown in those modes.
     A ``zoomed`` Container lays out only its focused child (and dedicated
@@ -299,7 +345,7 @@ class Container:
 
     mode: Mode
     children: tuple[LayoutNode, ...]
-    sizes: tuple[Size, ...]
+    flex: tuple[Flex, ...]
     focused: int = 0
     zoomed: bool = False
 
@@ -377,7 +423,7 @@ class Layout(Protocol):
     """One Client's arrangement of Views, modelled on a tiling window
     manager: a tree of Containers whose leaves are Views, plus Floating
     Views drawn over it. Every UI element is a View placed in one of the
-    two: a side panel is a fixed-size child of the root, a set of tabs is a
+    two: a side panel is a child of the root, a set of tabs is a
     TABBED Container, a popup is a float.
 
     Methods take a View and act on it or on its parent Container, so
@@ -388,8 +434,10 @@ class Layout(Protocol):
     tree, floating or the prompt) is active: a focusable one whenever one
     exists.
 
-    When the screen is too small, ``Share`` children shrink first, then
-    ``Cells`` children. Tab and title rows are drawn by the core from
+    Children of a split are sized by their ``Flex``; a View with
+    ``Flex.fixed`` keeps its Cells as the window resizes, and the others
+    keep their ratios. A child's grow is set only by ``open``'s ``size``:
+    no other method makes it 0 or makes it more than 0. Tab and title rows are drawn by the core from
     ``core_settings.VIEW_TITLE``.
     """
 
@@ -425,7 +473,7 @@ class Layout(Protocol):
         *,
         beside: View | None = None,
         side: Direction = Direction.RIGHT,
-        size: Size | None = None,
+        size: Flex | Initial | None = None,
         focus: bool = True,
     ) -> View:
         """Open a new View of ``buffer`` in the tree, on ``side`` of ``beside``.
@@ -438,7 +486,10 @@ class Layout(Protocol):
         - ``beside=None`` places it at that edge of the whole tree, which is
           how a docked panel is made.
 
-        ``size`` defaults to an equal ``Share``. With ``focus`` the new
+        ``size`` is taken from ``beside`` (the whole tree when None), so
+        its siblings keep their sizes: None takes half of its share,
+        ``Initial(n)`` up to ``n`` Cells of it (leaving it at least one),
+        and a ``Flex`` is stored as given. With ``focus`` the new
         View becomes active, unless it isn't focusable (``ui.focusable``,
         read once it shows ``buffer``). Raises ValueError if ``beside`` is a
         float or isn't in this Layout.
@@ -509,10 +560,29 @@ class Layout(Protocol):
         """Clear zoom on every Container holding ``view``; returns whether any was zoomed."""
         ...
 
-    def resize(self, view: View, size: Size) -> None:
-        """Set ``view``'s size within its parent Container. Raises
-        ValueError for a float, or when the parent is TABBED or STACKED.
+    def resize(self, view: View, axis: Axis, cells: int) -> None:
+        """Grow ``view`` by ``cells`` along ``axis`` (shrink when negative).
+
+        It acts in the nearest Container holding ``view`` that splits along
+        ``axis`` (SPLIT_H for WIDTH), isn't zoomed, and where the child
+        holding ``view`` and another child have grow > 0. The space comes
+        from the next such sibling, else the previous one, and is clamped so
+        neither goes below 1 Cell. Children with grow 0 are untouched; the
+        Container's flexible children keep ratios after. Raises ValueError
+        for a float, or when no Container qualifies.
         """
+        ...
+
+    def resize_to(self, view: View, axis: Axis, fraction: builtins.float) -> None:
+        """Make the child holding ``view`` ``fraction`` (between 0 and 1,
+        exclusive) of the flexible space of the Container ``resize`` would
+        act in; its other flexible children keep their ratios to each other.
+        Raises like ``resize``, and ValueError for any other fraction.
+        """
+        ...
+
+    def balance(self) -> None:
+        """Give the children with grow > 0 of every split an equal share."""
         ...
 
     def neighbor(self, view: View, direction: Direction) -> View | None:

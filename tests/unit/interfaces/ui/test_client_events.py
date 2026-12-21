@@ -17,7 +17,7 @@ from kelpye.interfaces.runtime.events import (
     ViewFocused,
 )
 from kelpye.interfaces.runtime.plugin import UserApi
-from kelpye.interfaces.ui.view import Cells, Direction
+from kelpye.interfaces.ui.view import Direction, Flex
 from tests.unit.interfaces.harness import HELLO, agent, async_test, clients_core, core, logged, tooled
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
@@ -47,7 +47,7 @@ async def test_a_client_attached_subscriber_shapes_the_layout_before_the_first_f
             [c] = [c for c in api.clients() if c.client_id == rec.event.client]
             seen.append((len(c.layout.views()), c.frame is None))
             bar = api.buffers.create("t-bar", listed=False)
-            opened.append(c.layout.open(bar, side=Direction.UP, size=Cells(1), focus=False).id)
+            opened.append(c.layout.open(bar, side=Direction.UP, size=Flex.fixed(1), focus=False).id)
 
         api.subscribe(ClientAttached, on_attached)
 
