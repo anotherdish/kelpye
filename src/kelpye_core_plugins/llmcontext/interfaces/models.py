@@ -123,10 +123,12 @@ class Lines:
 
     @classmethod
     def visible(cls, view: View) -> Lines:
-        """The lines ``view`` shows now."""
-        count = view.buffer.text.line_count
-        first = min(view.top_line, count - 1)
-        return cls(first + 1, max(first + 1, min(count, view.top_line + max(view.height, 1))))
+        """The lines ``view`` shows now (at least ``top_line``)."""
+        shown = view.visible_rows()
+        if not shown:
+            line = min(view.top_line, view.buffer.text.line_count - 1) + 1
+            return cls(line, line)
+        return cls(shown[0].start.line + 1, shown[-1].end.line + 1)
 
 
 @dataclass(frozen=True, slots=True)

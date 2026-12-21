@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position, Range, Text
 from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.editing.implementations import search as _search
@@ -102,6 +102,46 @@ class EditingService(Editing):
             span.set("search.matches", result.count)
             span.set("search.timed_out", result.timed_out)
         return result
+
+    def move_rows(self, view: View, pos: Position, count: int, *, goal: int | None = None) -> Position:
+        text = view.buffer.text
+        pos = text.clamp(pos)
+        laid = view.line_layout(pos.line)
+        row, x = laid.x_of(pos.col)
+        line, last = pos.line, text.line_count - 1
+        while count > 0:
+            step = min(count, laid.rows - 1 - row)
+            row, count = row + step, count - step
+            if count == 0 or line == last:
+                break
+            line, row, count = line + 1, 0, count - 1
+            laid = view.line_layout(line)
+        while count < 0:
+            step = min(-count, row)
+            row, count = row - step, count + step
+            if count == 0 or line == 0:
+                break
+            line, count = line - 1, count + 1
+            laid = view.line_layout(line)
+            row = laid.rows - 1
+        return Position(line, laid.col_at(row, x if goal is None else goal))
+
+    def keep_visible(self, view: View) -> None:
+        shown = view.visible_rows()
+        if not shown:
+            return
+        first, last = shown[0], shown[-1]
+        new = []
+        for s in view.selections.selections:
+            if first.start <= s.head <= last.end:
+                new.append(s)
+                continue
+            row = first if s.head < first.start else last
+            x = view.line_layout(s.head.line).x_of(s.head.col)[1]
+            laid = view.line_layout(row.start.line)
+            p = Position(row.start.line, laid.col_at(laid.x_of(row.start.col)[0], x))
+            new.append(Selection(p, p))
+        view.select(SelectionSet.of(new, view.selections.primary))
 
     def goals(self, view: View) -> tuple[int, ...] | None:
         kept = self._goals.get(view.id)

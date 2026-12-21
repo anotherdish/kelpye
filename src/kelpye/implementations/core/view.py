@@ -3,7 +3,8 @@
 Scrolling counts rows: a line's text rows (``geometry.layout_line``) and
 then the rows its EmbedBlocks reserve (``geometry.walk``), so ``top_row``
 is clamped to ``top_line``'s rows. Horizontal positions are in cells, after
-tab expansion and unsafe-character rendering.
+tab expansion and unsafe-character rendering; a wrapping View doesn't
+scroll horizontally (``left_col`` keeps its value for when it stops).
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from kelpye.interfaces.text.selection import Selection, SelectionSet, map_positi
 from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.text.undo import Batch
 from kelpye.interfaces.ui.keymap import KeyState
-from kelpye.interfaces.ui.view import Anchor, AtPosition, Extent, ViewDedicated, ViewId
+from kelpye.interfaces.ui.view import Anchor, AtPosition, Extent, ViewDedicated, ViewId, Wrap
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
@@ -58,18 +59,6 @@ def _map_typed(sels: SelectionSet, batch: Batch) -> SelectionSet:
         return _after(map_position(p, batch), inserted)
 
     return SelectionSet.of([Selection(move(s.anchor), move(s.head)) for s in sels.selections], sels.primary)
-
-
-def _rows_to(blocks: dict[int, Any], top: int, row: int, line: int) -> int:
-    """Rows from (``top``, ``row``) down to and including ``line``'s text row."""
-    from kelpye.implementations.core.geometry import reserved
-
-    if line == top:
-        return 1
-    n = 1 + reserved(blocks, top) - row
-    for l in range(top + 1, line):
-        n += 1 + reserved(blocks, l)
-    return n + 1
 
 
 class ViewImpl:
@@ -112,7 +101,7 @@ class ViewImpl:
         self.gutter_width = 0  # what its GutterMarks want, from the latest Frame (see geometry)
         # Each line's inline Virtual Text as ``(col, cells)``, from the latest Frame (see ``geometry.layouter``).
         self.inline_cells: dict[int, tuple[tuple[int, int], ...]] = {}
-        self.laid_width: int | None = None  # the text width the latest Frame laid lines out at
+        self.laid: tuple[Wrap, int] | None = None  # the ``ui.wrap`` and text width the latest Frame laid lines out at
         self.focused_at = 0  # when it was last made active, on a clock shared by all Clients (0: never)
         self._unlisten = buffer.add_listener(self._edited)
         self._key_state: KeyState | None = None if prompt else self._initial_state()
@@ -203,7 +192,12 @@ class ViewImpl:
 
     @property
     def left_col(self) -> int:
-        return self._left_col
+        return 0 if self._wraps() else self._left_col
+
+    def _wraps(self) -> bool:
+        from kelpye.implementations.core.geometry import wrap_of
+
+        return wrap_of(self) is not Wrap.OFF
 
     def _box(self) -> Any:
         from kelpye.implementations.core.geometry import compute
@@ -238,7 +232,7 @@ class ViewImpl:
     def scroll_to(self, line: int, left_col: int | None = None, *, row: int = 0) -> None:
         self._top_line = min(max(line, 0), self._buffer.text.line_count - 1)
         self._top_row = min(max(row, 0), self._rows_of()(self._top_line) - 1)
-        if left_col is not None:
+        if left_col is not None and not self._wraps():
             self._left_col = max(left_col, 0)
         self.core.invalidate()
 
@@ -273,33 +267,63 @@ class ViewImpl:
         return tuple(Range(Position(line, a), Position(line, b)) for line, (a, b) in spans)
 
     def reveal(self, pos: Position) -> None:
-        from kelpye.implementations.core.geometry import display_col, joins_emoji, reserved, tab_width
+        self._reveal(pos, max(self.height, 1), max(self.width, 1))
+
+    def _reveal(self, pos: Position, height: int, width: int) -> None:
+        """``reveal`` in a text area ``height`` rows by ``width`` cells."""
+        from kelpye.implementations.core.geometry import layouter, reserved
 
         pos = self._buffer.text.clamp(pos)
-        height, width = max(self.height, 1), max(self.width, 1)
-        top, row, left = self._top_line, self._top_row, self._left_col
-        blocks = self.core.decorations.blocks(self)
-        if (pos.line, 0) < (top, row):
-            top, row = pos.line, 0
-        elif pos.line - top >= height or _rows_to(blocks, top, row, pos.line) > height:
-            # make pos's line the last row: walk back from it
-            need, line, row = height - 1, pos.line, 0
-            while need > 0 and line > 0:
-                above = 1 + reserved(blocks, line - 1)
-                if above > need:
-                    line, row = line - 1, above - need
-                    break
-                need -= above
-                line -= 1
-            top = line
-        col = display_col(self._buffer.text.line(pos.line), pos.col, tab_width(self), joins_emoji(self))
-        if col < left:
-            left = col
-        elif col >= left + width:
-            left = col - width + 1
-        if (top, row, left) != (self._top_line, self._top_row, self._left_col):
-            self._top_line, self._top_row, self._left_col = top, row, left
+        lay, blocks = layouter(self, width), self.core.decorations.blocks(self)
+        laid = lay(pos.line)
+        row, x = laid.x_of(pos.col)
+        top = (self._top_line, min(self._top_row, lay(self._top_line).rows + reserved(blocks, self._top_line) - 1))
+        if (pos.line, row) < top:
+            top = (pos.line, row)
+        elif pos.line - top[0] >= height or self._rows_between(lay, blocks, top, pos.line, row, height) > height:
+            top = self._back(lay, blocks, pos.line, row, height - 1)
+        left = self._left_col
+        if not laid.wraps:
+            if x < left:
+                left = x
+            elif x >= left + width:
+                left = x - width + 1
+        if (*top, left) != (self._top_line, self._top_row, self._left_col):
+            (self._top_line, self._top_row), self._left_col = top, left
             self.core.invalidate()
+
+    @staticmethod
+    def _rows_between(lay: Callable[[int], LaidLine], blocks: dict[int, Any], top: tuple[int, int], line: int,
+                      row: int, cap: int) -> int:
+        """Rows from ``top`` down to and including ``line``'s text row
+        ``row``, counting no further than past ``cap``."""
+        from kelpye.implementations.core.geometry import reserved
+
+        if line == top[0]:
+            return row - top[1] + 1
+        n = lay(top[0]).rows + reserved(blocks, top[0]) - top[1]
+        for l in range(top[0] + 1, line):
+            if n > cap:
+                return n
+            n += lay(l).rows + reserved(blocks, l)
+        return n + row + 1
+
+    @staticmethod
+    def _back(lay: Callable[[int], LaidLine], blocks: dict[int, Any], line: int, row: int,
+              rows: int) -> tuple[int, int]:
+        """The ``(line, row)`` ``rows`` rows above ``line``'s ``row``, or the first."""
+        from kelpye.implementations.core.geometry import reserved
+
+        if row >= rows:
+            return line, row - rows
+        rows -= row
+        while rows > 0 and line > 0:
+            line -= 1
+            total = lay(line).rows + reserved(blocks, line)
+            if total >= rows:
+                return line, total - rows
+            rows -= total
+        return line, 0
 
     # --- Buffer and Embed ----------------------------------------------------------------
 

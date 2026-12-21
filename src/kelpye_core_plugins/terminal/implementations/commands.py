@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from kelpye.interfaces.hosts.location import LOCAL, HostId, host_id
+from kelpye_core_plugins.editing.interfaces import Editing
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.interfaces import (
     OPEN_FILE_IN,
@@ -43,7 +44,7 @@ from kelpye_core_plugins.terminal.implementations.terminals import Terminals
 from kelpye_core_plugins.terminal.interfaces.links import FileLink, UrlLink
 from kelpye.interfaces.ui.notification import Ack, Level
 
-WHEEL_LINES = 3
+WHEEL_ROWS = 3
 _MOUSE = re.compile(r"(double-|triple-)?mouse-([0-9]+)(-release|-drag)?|wheel-(up|down|left|right)")
 _WORD = re.compile(r"\S+")
 
@@ -62,6 +63,10 @@ def register(api: PluginApi, terms: Terminals) -> None:
         if s is None:
             raise ValueError(f"{ctx.view.buffer.name} isn't a terminal")
         return s
+
+    def scroll(view: View, rows: int) -> None:
+        view.scroll_rows(rows)
+        api.service(Editing).keep_visible(view)
 
     def of_view(view: View) -> Session:
         s = terms.of(view.buffer)
@@ -293,14 +298,15 @@ def register(api: PluginApi, terms: Terminals) -> None:
                     return
             if wheel == "up":
                 s.enter_copy(view)
-                _scroll(view, -WHEEL_LINES)
+                scroll(view, -WHEEL_ROWS)
             return
         if wheel in ("up", "down"):
             text = view.buffer.text
-            if wheel == "down" and view.top_line + view.height >= text.line_count and s.alive:
+            shown = view.visible_rows()
+            if wheel == "down" and s.alive and (not shown or shown[-1].end == text.clamp(Position(text.line_count, 0))):
                 s.leave_copy(view)
                 return
-            _scroll(view, WHEEL_LINES if wheel == "down" else -WHEEL_LINES)
+            scroll(view, WHEEL_ROWS if wheel == "down" else -WHEEL_ROWS)
             return
         if button != "1" or m.pos is None:
             return
@@ -352,16 +358,6 @@ def _shown(target: str) -> str:
 
 def _plain_host(netloc: str) -> bool:
     return bool(netloc) and "@" not in netloc and netloc.isascii() and netloc.isprintable() and " " not in netloc
-
-
-def _scroll(view: View, lines: int) -> None:
-    top = min(max(view.top_line + lines, 0), max(view.buffer.text.line_count - 1, 0))
-    view.scroll_to(top)
-    head = view.selections.main.head
-    bottom = top + max(view.height, 1) - 1
-    if not top <= head.line <= bottom:
-        line = top if head.line < top else min(bottom, view.buffer.text.line_count - 1)
-        view.select(SelectionSet.cursor(view.buffer.text.clamp(Position(line, head.col))))
 
 
 async def _cwd(api: PluginApi, host: HostId, cwd: str) -> PurePosixPath:

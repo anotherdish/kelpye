@@ -134,11 +134,13 @@ def register(api: PluginApi, ev: EvilState) -> None:
                         pass
                 return m.basic_motion(ev.ed, text, pos, name, count, char=ch, operator=operator)
             case "view-top" | "view-middle" | "view-bottom":
-                top = view.top_line
-                bottom = min(top + max(view.height, 1) - 1, text.line_count - 1)
-                line = {"view-top": min(top + n - 1, bottom), "view-bottom": max(bottom - n + 1, top),
-                        "view-middle": (top + bottom) // 2}[motion]
-                return m.first_non_blank(text, line)
+                shown = view.visible_rows()
+                if not shown:
+                    return m.first_non_blank(text, view.top_line)
+                k = {"view-top": min(n - 1, len(shown) - 1), "view-bottom": max(len(shown) - n, 0),
+                     "view-middle": (len(shown) - 1) // 2}[motion]
+                start = shown[k].start
+                return m.first_non_blank(text, start.line) if start.col == 0 else start
             case "half-page-down" | "half-page-up" | "page-down" | "page-up":
                 rows = max(view.height // (2 if motion.startswith("half") else 1), 1)
                 line = pos.line + rows * n * (1 if motion.endswith("down") else -1)
@@ -866,15 +868,10 @@ def register(api: PluginApi, ev: EvilState) -> None:
             return
         view = target_.view
         if action in ("wheel-up", "wheel-down"):
-            text = view.buffer.text
-            top = min(max(view.top_line + (3 if action == "wheel-down" else -3), 0), text.line_count - 1)
-            view.scroll_to(top)
-            bottom = top + max(view.height, 1) - 1
-            head = view.selections.main.head
-            if not top <= head.line <= bottom:
-                line = top if head.line < top else min(bottom, text.line_count - 1)
-                p = Position(line, min(head.col, len(text.line(line))))
-                ev.cursors(view, [m.clamp_normal(text, p) if view.key_state == NORMAL else p], 0)
+            view.scroll_rows(3 if action == "wheel-down" else -3)
+            ev.ed.keep_visible(view)
+            if view.key_state == NORMAL:
+                ev.clamp(view)
             return
         if target_.region is not Region.TEXT or target_.pos is None:
             return

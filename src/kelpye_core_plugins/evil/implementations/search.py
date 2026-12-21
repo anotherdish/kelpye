@@ -111,7 +111,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
     async def read_pattern(ctx: CommandContext, view: View, backward: bool) -> str:
         """Read a pattern, moving the cursor to the first match as it's typed;
         ESC or C-g puts the cursor and scroll back."""
-        origin, top = view.selections, view.top_line
+        origin, scrolled = view.selections, (view.top_line, view.left_col, view.top_row)
         generation = [0]
 
         async def preview(prompt_text: str) -> None:
@@ -140,7 +140,8 @@ def register(api: PluginApi, ev: EvilState) -> None:
             return await ctx.prompt.read_text("?" if backward else "/")
         except PromptCancelled:
             view.select(origin)
-            view.scroll_to(top)
+            top, left, row = scrolled
+            view.scroll_to(top, left, row=row)
             await highlight(ev, view, ev.last_search[0] if ev.last_search else None)
             raise
         finally:

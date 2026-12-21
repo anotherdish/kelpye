@@ -1,15 +1,20 @@
 """editing's View and help commands with the View Settings and Command
 availability: ``view-others-close`` leaves dedicated Views, M-x offers
 only available Commands, and ``command-describe`` says why one is
-unavailable.
+unavailable; ``scroll``, ``page-scroll`` and ``recenter`` count rows.
 """
 
 from __future__ import annotations
 
-from kelpye.interfaces.core_settings import COMMANDS_DISABLED, DEDICATED
+from kelpye.interfaces.core_settings import COMMANDS_DISABLED, DEDICATED, WRAP
 from kelpye.interfaces.runtime.plugin import UserApi
-from kelpye.interfaces.ui.view import Cells, Container, Direction
+from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.decoration import EmbedBlock
+from kelpye.interfaces.ui.embed import Image
+from kelpye.interfaces.ui.view import Cells, Container, Direction, Wrap
 from kelpye_core_plugins import EditingPlugin
+from tests.unit.implementations.core.presentation_helpers import client as client_with_embeds, png
 from tests.unit.interfaces.harness import async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import client
 
@@ -63,3 +68,67 @@ async def test_toggle_zoom_view_count_zooms_that_many_levels() -> None:
         root = layout.root
         assert isinstance(root, Container) and isinstance(inner := root.children[1], Container)
         assert inner.zoomed and not root.zoomed
+
+
+# --- scrolling by rows -----------------------------------------------------------------------
+
+
+def wrapping(api: UserApi):  # type: ignore[no-untyped-def]
+    """The active View, ``ui.wrap`` char, showing 100 lines of three rows each."""
+    v = view(api)
+    api.at(v).values.set(WRAP, Wrap.CHAR)
+    v.show(api.buffers.create("rows", text="\n".join("x" * (v.width * 3) for _ in range(100))))
+    return v
+
+
+@async_test
+async def test_scroll_counts_wrapped_rows_and_keeps_the_cursor_on_its_row_cell() -> None:
+    async with core(setup) as (api, _):
+        v = wrapping(api)
+        v.select(SelectionSet.cursor(Position(0, 5)))
+        await api.commands.run("scroll", view=v, rows=4)
+        assert (v.top_line, v.top_row) == (1, 1)
+        assert v.selections.main.head == Position(1, v.width + 5)  # its first row now, same cell
+
+
+@async_test
+async def test_page_scroll_moves_page_and_cursor_by_rows() -> None:
+    async with core(setup) as (api, _):
+        v = wrapping(api)
+        v.select(SelectionSet.cursor(Position(0, 5)))
+        await api.commands.run("page-scroll", view=v, halves=1)
+        half = v.height // 2
+        assert (v.top_line, v.top_row) == divmod(half, 3)
+        assert v.selections.main.head == Position(half // 3, half % 3 * v.width + 5)
+
+
+@async_test
+async def test_recenter_puts_the_cursors_row_at_top_center_or_bottom() -> None:
+    async with core(setup) as (api, _):
+        v = wrapping(api)
+        v.select(SelectionSet.cursor(Position(50, v.width + 1)))  # row 151
+        await api.commands.run("recenter", view=v, where="top")
+        assert (v.top_line, v.top_row) == (50, 1)
+        await api.commands.run("recenter", view=v, where="center")
+        assert (v.top_line, v.top_row) == divmod(151 - v.height // 2, 3)
+        await api.commands.run("recenter", view=v, where="bottom")
+        assert (v.top_line, v.top_row) == divmod(151 - v.height + 1, 3)
+
+
+@async_test
+async def test_scrolling_counts_embed_block_rows() -> None:
+    async with client_with_embeds(setup) as (api, d):
+        v = view(api)
+        b = api.buffers.create("b", text="\n".join(f"l{n}" for n in range(40)))
+        v.show(b)
+        api.decoration_layer(b, "plots").replace([EmbedBlock(1, api.embed(Image(png(), "image/png", "a dot")).id, 3)], version=b.version)
+        await d.refresh()
+        await api.commands.run("scroll", view=v, rows=2)
+        assert (v.top_line, v.top_row) == (1, 1)
+        assert v.selections.main.head == Position(2, 0)  # line 1's text row is scrolled out
+        api.decoration_layer(b, "plots").replace([EmbedBlock(25, api.embed(Image(png(), "image/png", "a dot")).id, 3)], version=b.version)
+        await d.refresh()
+        v.select(SelectionSet.cursor(Position(30, 0)))
+        await api.commands.run("recenter", view=v, where="bottom")
+        assert (v.top_line, v.top_row) == (30 - (v.height - 1) + 3, 0)  # line 25's block takes 3 rows
+        assert v.visible_rows()[-1].start == Position(30, 0)

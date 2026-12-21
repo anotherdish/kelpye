@@ -225,6 +225,41 @@ async def test_scroll_to_clamps_row_to_the_lines_rows():
 
 
 @async_test
+async def test_reveal_shows_a_continuation_row_without_scrolling_horizontally():
+    async with core() as (api, _):
+        v = wrapped(api)
+        v.scroll_to(1, row=2)
+        col = v.line_layout(1).span(1)[0] + 3
+        v.reveal(P(1, col))
+        assert (v.top_line, v.top_row, v.left_col) == (1, 1, 0)
+
+
+@async_test
+async def test_reveal_walks_back_so_the_row_is_the_last_shown():
+    async with core() as (api, _):
+        v = view(api)
+        api.at(v).values.set(WRAP, Wrap.CHAR)
+        edit(v.buffer, P(0, 0), "\n".join("x" * (v.width * 3) for _ in range(v.height)))
+        v.reveal(P(10, v.width + 1))  # line 10's second row, row 31 from the start
+        assert (v.top_line, v.top_row) == divmod(31 - (v.height - 1), 3)
+        assert v.visible_rows()[-1].start == P(10, v.width)
+
+
+@async_test
+async def test_left_col_is_pinned_to_zero_while_wrapping():
+    async with core() as (api, _):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "x" * 300)
+        v.scroll_to(0, 50)
+        api.at(v).values.set(WRAP, Wrap.WORD)
+        assert v.left_col == 0
+        v.scroll_to(0, 99)
+        v.reveal(P(0, 299))
+        api.at(v).values.set(WRAP, Wrap.OFF)
+        assert v.left_col == 50
+
+
+@async_test
 async def test_position_at_reads_a_continuation_row():
     from kelpye.implementations.core.geometry import layouter, position_at, walk
 

@@ -145,21 +145,6 @@ def _plain(s: str) -> bool:
     return s.isascii() and s.isprintable()
 
 
-def display_col(line: str, col: int, tab: int, join_emoji: bool = True) -> int:
-    """The cell column at which code point ``col`` of ``line`` is drawn,
-    ignoring Virtual Text. A code point inside a grapheme cluster is drawn
-    where its cluster starts.
-    """
-    if _plain(line[:col]):
-        return col
-    x = 0
-    for u in units(line, join_emoji):
-        if u.end > col:
-            break
-        x += tab - x % tab if u.text == TAB else u.width
-    return x
-
-
 def display_width(line: str, tab: int, cap: int, join_emoji: bool = True) -> int:
     """Cells ``line`` takes, counting no further than ``cap``."""
     if _plain(line):

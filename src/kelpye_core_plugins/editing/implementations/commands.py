@@ -368,40 +368,31 @@ def register(api: PluginApi, service: EditingService) -> None:
         view.reveal(pos)
 
     @command("scroll", label="scroll")
-    def scroll(view: View, lines: int) -> None:
-        """Scroll ``lines`` (negative: up); cursors move only to stay visible."""
-        text = view.buffer.text
-        top = min(max(view.top_line + lines, 0), text.line_count - 1)
-        view.scroll_to(top)
-        _keep_visible(view)
+    def scroll(view: View, rows: int) -> None:
+        """Scroll ``rows`` rows (negative: up); cursors move only to stay visible."""
+        view.scroll_rows(rows)
+        service.keep_visible(view)
 
     @command("page-scroll", label="scroll page")
     def scroll_page(view: View, halves: int = 2) -> None:
         """Scroll by ``halves`` half screens (vim C-f/C-b are ±2, C-d/C-u ±1), moving the cursors with the page."""
-        text = view.buffer.text
         if halves == 0:
             return
         rows = max(max(view.height, 2) * abs(halves) // 2 - (2 if abs(halves) >= 2 else 0), 1)
         delta = rows if halves > 0 else -rows
-        top = min(max(view.top_line + delta, 0), text.line_count - 1)
-        moved = top - view.top_line
-        view.scroll_to(top)
-        tab = tab_width(api, view)
-        new = []
-        for s in view.selections.selections:
-            l = min(max(s.head.line + (moved or delta), 0), text.line_count - 1)
-            col = _text.col_at(text.line(l), service.column(text, s.head, tab), tab)
-            new.append(Selection(Position(l, col), Position(l, col)))
-        view.select(SelectionSet.of(new, view.selections.primary))
-        _keep_visible(view)
+        moved = view.scroll_rows(delta) or delta
+        heads = [service.move_rows(view, s.head, moved) for s in view.selections.selections]
+        view.select(SelectionSet.of([Selection(p, p) for p in heads], view.selections.primary))
+        service.keep_visible(view)
 
     @command("recenter", label="recenter")
     def recenter(view: View, where: Literal["top", "center", "bottom"] = "center") -> None:
-        """Scroll so the cursor's line is at the top, center or bottom of the View."""
-        line = view.selections.main.head.line
+        """Scroll so the cursor's row is at the top, center or bottom of the View."""
+        head = view.selections.main.head
+        view.scroll_to(head.line, row=view.line_layout(head.line).x_of(head.col)[0])
         height = max(view.height, 1)
-        top = {"top": line, "center": line - height // 2, "bottom": line - height + 1}[where]
-        view.scroll_to(max(top, 0))
+        if where != "top":
+            view.scroll_rows(-(height // 2) if where == "center" else -(height - 1))
 
     # --- undo --------------------------------------------------------------------------------
 
@@ -678,20 +669,6 @@ def register(api: PluginApi, service: EditingService) -> None:
     @command("ignore", label="ignore")
     def ignore() -> None:
         """Do nothing. Bound to shadow keys where they don't belong, such as the leader in a prompt."""
-
-    def _keep_visible(view: View) -> None:
-        text = view.buffer.text
-        top = view.top_line
-        bottom = min(top + max(view.height, 1) - 1, text.line_count - 1)
-        new = []
-        for s in view.selections.selections:
-            if top <= s.head.line <= bottom:
-                new.append(s)
-                continue
-            l = top if s.head.line < top else bottom
-            col = min(s.head.col, len(text.line(l)))
-            new.append(Selection(Position(l, col), Position(l, col)))
-        view.select(SelectionSet.of(new, view.selections.primary))
 
     for fn in (insert_text, insert_newline, insert_tab, open_line, delete, delete_range, replace_range, apply_edits,
                change_case, shift_lines, join_lines, transpose_chars, move, select_object, select_ranges, select_all,

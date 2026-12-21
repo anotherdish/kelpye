@@ -288,19 +288,25 @@ class _Build:
             return _Prepared(height, box.text.width, view.top_line, view.top_line - 1, [], layouter(view, 1),
                              False, {}, {}, {}, [], 0)
         decorations = self.core.decorations
+        mode = wrap_of(view)
+        wrap = mode is not Wrap.OFF
+        width = max(box.text.width - box.gutter_width, 0)
+        laid = view.laid
+        if laid is not None and laid != (mode, width) and (laid[0], mode) != (Wrap.OFF, Wrap.OFF):
+            view._reveal(view.selections.main.head, max(height, 1), max(width, 1))  # rewrapped: keep the cursor shown
         lo = view.top_line
         hi = min(lo + height, view.buffer.text.line_count) - 1
         sources = decorations.collect(view, lo, hi)
         spans, inline, eol = _by_line(sources, lo, hi, view.selections.main.head.line)
         view.inline_cells = {line: tuple((c, self._vt_cells(runs)) for c, runs in items)
                              for line, items in inline.items()}
-        wrap = wrap_of(view) is not Wrap.OFF
         columns = self._gutter_columns(sources, lo, hi)
         gutter = sum(w for w, _ in columns) + int(wrap)  # the wrap column, next to the text
         blocks = decorations.blocks(view)
         if any(b.label is not None for line in range(lo, hi + 1) for b in blocks.get(line, ())):
             gutter = max(gutter, 1)
         width = max(box.text.width - clamp_gutter(gutter, box.text.width), 0)
+        view.laid = (mode, width)
         lay = layouter(view, max(width, 1))
         with self.core.tracer.span("frame.layout", owner="core") as span:
             rows = walk(view, blocks, height, lay)

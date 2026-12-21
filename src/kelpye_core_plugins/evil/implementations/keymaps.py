@@ -94,7 +94,7 @@ def normal() -> Table:
         "/": ("evil-search", {"backward": False}), "?": ("evil-search", {"backward": True}),
         ":": ("evil-ex", {}),
         "C-o": ("evil-jump", {"steps": -1}), "TAB": ("evil-jump", {"steps": 1}),
-        "C-e": ("scroll", {"lines": 1}), "C-y": ("scroll", {"lines": -1}),
+        "C-e": ("scroll", {"rows": 1}), "C-y": ("scroll", {"rows": -1}),
         "C-d": ("page-scroll", {"halves": 1}), "C-u": ("page-scroll", {"halves": -1}),
         "C-f": ("page-scroll", {"halves": 2}), "C-b": ("page-scroll", {"halves": -2}),
         "<page-down>": ("page-scroll", {"halves": 2}), "<page-up>": ("page-scroll", {"halves": -2}),

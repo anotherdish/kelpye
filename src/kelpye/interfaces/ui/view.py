@@ -162,7 +162,7 @@ class View(Protocol):
     def scroll_to(self, line: int, left_col: int | None = None, *, row: int = 0) -> None:
         """Clamp ``line`` into the Buffer and make it the top line, with
         ``row`` (clamped to the line's rows) as ``top_row``. If ``left_col``
-        is given, scroll horizontally to it too.
+        is given and the View doesn't wrap, scroll horizontally to it too.
         """
         ...
 
@@ -182,7 +182,8 @@ class View(Protocol):
         ...
 
     def reveal(self, pos: Position) -> None:
-        """Scroll as little as possible, vertically and horizontally, to make ``pos`` visible."""
+        """Scroll as little as possible to show ``pos``'s row; and, unless
+        the View wraps, its column."""
         ...
 
     def show(self, buffer: Buffer) -> None:

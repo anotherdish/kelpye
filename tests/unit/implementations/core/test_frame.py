@@ -693,3 +693,16 @@ async def test_a_floats_height_counts_its_wrapped_rows() -> None:
         vf = view_frame(await d.refresh(), f.id)
         assert (vf.area.width, vf.area.height, vf.gutter_width) == (20, 3, 1)
         assert rows_of(vf, 0) == ["x" * 19, "x" * 19, "x" * 2]
+
+
+@async_test
+async def test_narrowing_a_wrapping_view_keeps_the_cursor_on_screen() -> None:
+    async with client() as (api, d):
+        v, _ = await wrapping(api, d, "\n".join("x" * 70 for _ in range(100)), Wrap.CHAR)
+        v.select(SelectionSet.cursor(P(v.height - 1, 0)))
+        await d.refresh()
+        assert v.top_line == 0
+        d_layout(api).split(v, Direction.RIGHT, focus=False)  # each line now takes two rows
+        frame = await d.refresh()
+        assert v.top_line > 0 and frame.cursor is not None
+        assert view_frame(frame, v.id).lines[-1].number == v.selections.main.head.line

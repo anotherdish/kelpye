@@ -158,6 +158,21 @@ class Editing(ABC):
         ...
 
     @abstractmethod
+    def move_rows(self, view: View, pos: Position, count: int, *, goal: int | None = None) -> Position:
+        """Where ``count`` of ``view``'s text rows down (up if negative)
+        from ``pos`` lead, as ``View.line_layout`` breaks lines, stopping at
+        the Buffer's first and last rows. ``goal`` is the cell from the
+        row's start to land on (default: ``pos``'s own).
+        """
+        ...
+
+    @abstractmethod
+    def keep_visible(self, view: View) -> None:
+        """Move each Selection whose head ``view`` doesn't show to a cursor
+        on its first or last shown row, at the same cell of the row."""
+        ...
+
+    @abstractmethod
     def goals(self, view: View) -> tuple[int, ...] | None:
         """The goal columns of ``view``'s Selections, kept from the last
         vertical move while its Selections are still the ones it made.
