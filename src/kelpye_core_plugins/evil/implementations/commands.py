@@ -141,6 +141,13 @@ def register(api: PluginApi, ev: EvilState) -> None:
                      "view-middle": (len(shown) - 1) // 2}[motion]
                 start = shown[k].start
                 return m.first_non_blank(text, start.line) if start.col == 0 else start
+            case "row-start" | "row-end":
+                laid = view.line_layout(pos.line)
+                row = laid.x_of(pos.col)[0]
+                if motion == "row-start":
+                    return Position(pos.line, laid.span(row)[0])
+                col = laid.col_at(row, 1 << 30)
+                return Position(pos.line, col if row + 1 < laid.rows else max(col - 1, laid.span(row)[0]))
             case "half-page-down" | "half-page-up" | "page-down" | "page-up":
                 rows = max(view.height // (2 if motion.startswith("half") else 1), 1)
                 line = pos.line + rows * n * (1 if motion.endswith("down") else -1)
@@ -177,8 +184,9 @@ def register(api: PluginApi, ev: EvilState) -> None:
         info = m.MOTIONS[motion]
         if info.jump:
             ev.push_jump(view)
-        vertical = motion in ("down", "up")
-        goals = ev.ed.goals(view) if vertical else None
+        vertical = motion in ("down", "up", "line-down", "line-up")
+        screen = motion in ("down", "up") and count is None and view.wraps
+        goals = ev.ed.goals(view, rows=screen) if vertical else None
         tab = ev.tab(view)
         visual = view.key_state == VISUAL
         kind, vims = ev.vim_selections(view) if visual else ("char", [])
@@ -187,9 +195,15 @@ def register(api: PluginApi, ev: EvilState) -> None:
         kept: list[int] = []
         moved = False
         for i, head in enumerate(heads):
-            goal = goals[i] if goals is not None and i < len(goals) else ev.ed.column(text, head, tab)
+            if goals is not None and i < len(goals):
+                goal = goals[i]
+            else:
+                goal = view.line_layout(head.line).x_of(head.col)[1] if screen else ev.ed.column(text, head, tab)
             try:
-                p = await target(ctx, view, head, motion, count, char, goal, operator=False)
+                if screen:
+                    p = screen_row(view, head, 1 if motion == "down" else -1, goal)
+                else:
+                    p = await target(ctx, view, head, motion, count, char, goal, operator=False)
                 moved = True
             except CannotMove:
                 if len(heads) == 1:
@@ -208,9 +222,19 @@ def register(api: PluginApi, ev: EvilState) -> None:
             view.select(SelectionSet.of(sels, view.selections.primary))
         else:
             ev.cursors(view, new)
-        if vertical or motion == "line-end":
-            ev.ed.keep_goals(view, kept)
+        if vertical:
+            ev.ed.keep_goals(view, kept, rows=screen)
+        elif motion == "line-end":
+            ev.ed.keep_goals(view, kept, rows=view.wraps)  # the goal past any end sticks for j/k either way
         view.reveal(view.selections.main.head)
+
+    def screen_row(view: View, pos: Position, step: int, goal: int) -> Position:
+        """``pos`` moved ``step`` (±1) screen rows, to cell ``goal`` of the row."""
+        p = ev.ed.move_rows(view, pos, step, goal=goal)
+        laid = view.line_layout(pos.line)
+        if p.line == pos.line and laid.x_of(p.col)[0] == laid.x_of(pos.col)[0]:
+            raise CannotMove("last row" if step > 0 else "first row")
+        return p
 
     @command("evil-move", label="motion")
     async def evil_move(ctx: CommandContext, view: View, motion: str, count: Count = None, char: str | None = None,

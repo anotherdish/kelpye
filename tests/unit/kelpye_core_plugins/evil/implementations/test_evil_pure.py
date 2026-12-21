@@ -10,6 +10,7 @@ import pytest
 from kelpye._native import RopeStorage
 from kelpye_core_plugins.evil.implementations import ex, keymaps
 from kelpye_core_plugins.evil.implementations import motions as m
+from kelpye_core_plugins.editing.interfaces import Editing
 from kelpye_core_plugins.evil.implementations.registers import Registers
 from kelpye_core_plugins.evil.interfaces import MotionKind, RegisterValue
 from kelpye.interfaces.text.selection import Selection
@@ -52,6 +53,17 @@ def test_visual_selection_round_trip() -> None:
     assert m.to_selection(text, m.VimSel(P(0, 1), P(0, 1)), "char") == Selection(P(0, 1), P(0, 2))
     assert m.to_selection(text, m.VimSel(P(0, 1), P(2, 0)), "line") == Selection(P(0, 0), P(2, 3))
     assert m.to_selection(text, m.VimSel(P(2, 1), P(0, 0)), "line") == Selection(P(2, 3), P(0, 0))
+
+
+@async_test
+async def test_line_down_and_up_move_by_buffer_line_like_down_and_up() -> None:
+    async with core(starter.activate, attach=False) as (api, _):
+        ed, text = api.service(Editing), t("abcd\nx\nabcd")
+        assert m.MOTIONS["line-down"].kind is m.MOTIONS["line-up"].kind is MotionKind.LINEWISE
+        for name, start, count in (("line-down", P(0, 3), 2), ("line-up", P(2, 3), 2), ("line-down", P(0, 3), 1)):
+            want = m.basic_motion(ed, text, start, name.removeprefix("line-"), count, goal=3)
+            assert m.basic_motion(ed, text, start, name, count, goal=3) == want
+        assert m.basic_motion(ed, text, P(0, 3), "line-down", 2, goal=3) == P(2, 3)
 
 
 def test_clamp_normal() -> None:

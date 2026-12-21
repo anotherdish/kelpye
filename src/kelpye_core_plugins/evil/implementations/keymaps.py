@@ -24,6 +24,7 @@ def binds(table: Table) -> list[KeyBind]:
 MOTION_KEYS: dict[str, str] = {
     "h": "left", "<left>": "left", "DEL": "left", "l": "right", "<right>": "right",
     "j": "down", "<down>": "down", "C-n": "down", "k": "up", "<up>": "up", "C-p": "up",
+    "g j": "line-down", "g k": "line-up", "g 0": "row-start", "g $": "row-end",
     "w": "word", "W": "big-word", "b": "back-word", "B": "back-big-word",
     "e": "word-end", "E": "big-word-end", "g e": "back-word-end", "g E": "back-big-word-end",
     "^": "line-indent", "$": "line-end", "<home>": "line-start", "<end>": "line-end", "g _": "last-non-blank",
@@ -38,7 +39,9 @@ MOTION_KEYS: dict[str, str] = {
 }
 """Motions, bound in normal, visual and operator-pending state (``g`` ones
 in normal and visual state through ``GOTO``). ``0`` is a digit when a count
-is pending, else ``line-start``."""
+is pending, else ``line-start``. While the View wraps, uncounted ``j``/``k``
+outside operators move by screen row and ``g j``/``g k`` by line; ``g 0``/``g $``
+go to the screen row's start/end."""
 
 OBJECT_KEYS: dict[str, tuple[str, str | None]] = {
     "w": ("word", None), "W": ("big-word", None), "s": ("sentence", None), "p": ("paragraph", None),

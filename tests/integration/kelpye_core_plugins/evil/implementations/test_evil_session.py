@@ -24,7 +24,8 @@ from kelpye_core_plugins import EvilPlugin, WhichKeyPlugin
 from kelpye.interfaces.ui.prompt import USER
 from kelpye.interfaces.ui.keymap import KeyBind, KeyState
 from kelpye.interfaces.runtime.command import command
-from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.core_settings import WRAP
+from kelpye.interfaces.ui.view import View, Wrap
 from tests.unit.interfaces.harness import Driver, async_test, core, file, logged, run, view
 from tests.unit.interfaces.ui.ui_helpers import until
 
@@ -286,6 +287,8 @@ async def keys_give(text: str, keys: str, *, typed: str | None = None) -> tuple[
         ("abc", "v l y $ p", None, "abcab"),
         ("one two", "d e", None, " two"),
         ("one two", "w d b", None, "two"),
+        ("a\nb\nc", "g j d d", None, "a\nc"),  # unwrapped, g j is j and g $ is $
+        ("abc", "g $ x g 0 x", None, "b"),
     ],
 )
 def test_vim_keys(text: str, keys: str | None, typed: str | None, want: str) -> None:
@@ -774,3 +777,91 @@ def test_ex_quits_finish_or_abort_a_waiting_visit(tmp_path: Path, line: str, ok:
             assert not api.core.exit_requested.is_set()  # type: ignore[attr-defined]  # one View, yet kelpye stays
 
     run(go())
+
+
+# --- wrapping (ui.wrap) --------------------------------------------------------------------------
+
+
+@asynccontextmanager
+async def wrapped(lines: list[str] | None = None) -> AsyncIterator[tuple[UserApi, Driver, View, int]]:
+    """evil in a View wrapping by char; ``lines`` default to 50 lines of three rows each. Yields the text width too."""
+    async with evil() as (api, d, v):
+        api.at(v).values.set(WRAP, Wrap.CHAR)
+        await idle(d)
+        w = v.width  # beside the wrap column
+        body = "\n".join(lines) if lines is not None else "\n".join("x" * (w * 3) for _ in range(50))
+        v.buffer.apply([TextEdit(Range(Position(0, 0), Position(0, 0)), body.replace("W", "x" * w))])
+        v.select(SelectionSet.cursor(Position(0, 3)))
+        yield api, d, v, w
+
+
+@async_test
+async def test_jk_move_by_screen_row_keeping_the_rows_cell() -> None:
+    async with wrapped(["WWxxxxx", "ab"]) as (api, d, v, w):
+        for keys, want in (("j", (0, w + 3)), ("j", (0, 2 * w + 3)), ("j", (1, 1)), ("k", (0, 2 * w + 3)), ("k", (0, w + 3))):
+            await d.press(keys)
+            assert head(v) == want, keys
+        await d.press("k k")  # k on the first row stays
+        assert head(v) == (0, 3)
+
+
+@async_test
+async def test_counted_jk_operators_and_gj_go_by_line() -> None:
+    async with wrapped() as (api, d, v, w):
+        await d.press("2 j")
+        assert head(v) == (2, 3)
+        await d.press("g j")
+        assert head(v) == (3, 3)
+        await d.press("g k g k")
+        assert head(v) == (1, 3)
+        await d.press("d j")
+        assert v.buffer.text.line_count == 48 and head(v) == (1, 0)
+
+
+@async_test
+async def test_g0_and_g_dollar_go_to_the_screen_rows_ends() -> None:
+    async with wrapped(["WWxxxxx"]) as (api, d, v, w):
+        await d.press("j g 0")
+        assert head(v) == (0, w)
+        await d.press("g $")
+        assert head(v) == (0, 2 * w - 1)
+        await d.press("j g $")
+        assert head(v) == (0, 2 * w + 4)
+        await d.press("0")
+        assert head(v) == (0, 0)
+
+
+@async_test
+async def test_visual_j_extends_by_screen_row() -> None:
+    async with wrapped(["WWxxxxx"]) as (api, d, v, w):
+        await d.press("v j")
+        assert v.selections.main.anchor == Position(0, 3) and head(v) == (0, w + 4)  # the char under the head is in
+
+
+@async_test
+async def test_dollar_then_j_sticks_to_row_ends() -> None:
+    async with wrapped(["Wxxxxx", "WW"]) as (api, d, v, w):
+        for keys, want in (("$", (0, w + 4)), ("j", (1, w - 1)), ("j", (1, 2 * w - 1))):
+            await d.press(keys)
+            assert head(v) == want, keys
+
+
+@async_test
+async def test_hml_go_to_screen_rows() -> None:
+    async with wrapped() as (api, d, v, w):
+        h = v.height
+        for keys, row in (("L", h - 1), ("M", (h - 1) // 2), ("H", 0), ("2 H", 1)):
+            await d.press(keys)
+            line, k = divmod(row, 3)
+            assert head(v) == (line, k * w), keys
+
+
+@async_test
+async def test_wheel_scrolls_rows_and_keeps_the_cursor_on_screen() -> None:
+    async with wrapped() as (api, d, v, w):
+        await until(lambda: d.frame is not None and d.view_frame(v.id) is not None)
+        vf = d.view_frame(v.id)
+        assert vf is not None
+        await d.send(Mouse(MouseKind.WHEEL_DOWN, vf.area.top, vf.area.left))
+        await until(lambda: v.top_row == 0 and v.top_line == 1)
+        assert head(v) == (1, 3)  # its row scrolled out: the same cell of the first row shown

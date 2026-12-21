@@ -192,9 +192,10 @@ class ViewImpl:
 
     @property
     def left_col(self) -> int:
-        return 0 if self._wraps() else self._left_col
+        return 0 if self.wraps else self._left_col
 
-    def _wraps(self) -> bool:
+    @property
+    def wraps(self) -> bool:
         from kelpye.implementations.core.geometry import wrap_of
 
         return wrap_of(self) is not Wrap.OFF
@@ -232,7 +233,7 @@ class ViewImpl:
     def scroll_to(self, line: int, left_col: int | None = None, *, row: int = 0) -> None:
         self._top_line = min(max(line, 0), self._buffer.text.line_count - 1)
         self._top_row = min(max(row, 0), self._rows_of()(self._top_line) - 1)
-        if left_col is not None and not self._wraps():
+        if left_col is not None and not self.wraps:
             self._left_col = max(left_col, 0)
         self.core.invalidate()
 

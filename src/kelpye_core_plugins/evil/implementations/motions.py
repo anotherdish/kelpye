@@ -29,6 +29,7 @@ class Motion:
 
 MOTIONS: dict[str, Motion] = {
     "left": Motion(EXCL), "right": Motion(EXCL), "down": Motion(LINE), "up": Motion(LINE),
+    "line-down": Motion(LINE), "line-up": Motion(LINE), "row-start": Motion(EXCL), "row-end": Motion(INCL),
     "word": Motion(EXCL), "big-word": Motion(EXCL), "back-word": Motion(EXCL), "back-big-word": Motion(EXCL),
     "word-end": Motion(INCL), "big-word-end": Motion(INCL),
     "back-word-end": Motion(INCL), "back-big-word-end": Motion(INCL),
@@ -134,8 +135,8 @@ def basic_motion(ed: Editing, text: Text, pos: Position, name: str, count: int |
             if pos.col >= end:
                 raise CannotMove("end of line")
             return Position(pos.line, min(pos.col + n, end))
-        case "down" | "up":
-            return ed.move(text, pos, Unit.LINE, n if name == "down" else -n, goal=goal, tab=tab)
+        case "down" | "up" | "line-down" | "line-up":
+            return ed.move(text, pos, Unit.LINE, -n if name.endswith("up") else n, goal=goal, tab=tab)
         case "word" | "big-word":
             unit = Unit.WORD_START if name == "word" else Unit.BIG_WORD_START
             return ed.move(text, pos, unit, n)

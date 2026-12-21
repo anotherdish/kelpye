@@ -173,12 +173,14 @@ class Editing(ABC):
         ...
 
     @abstractmethod
-    def goals(self, view: View) -> tuple[int, ...] | None:
-        """The goal columns of ``view``'s Selections, kept from the last
-        vertical move while its Selections are still the ones it made.
+    def goals(self, view: View, *, rows: bool = False) -> tuple[int, ...] | None:
+        """The goals of ``view``'s Selections, kept from the last vertical
+        move while its Selections are still the ones it made: columns, or
+        with ``rows`` cells from the row's start (``move_rows``). Goals kept
+        for the other kind are None.
         """
         ...
 
     @abstractmethod
-    def keep_goals(self, view: View, goals: Sequence[int]) -> None: ...
+    def keep_goals(self, view: View, goals: Sequence[int], *, rows: bool = False) -> None: ...
 

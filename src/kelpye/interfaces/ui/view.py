@@ -159,6 +159,11 @@ class View(Protocol):
         """The number of visible text columns, excluding the gutter."""
         ...
 
+    @property
+    def wraps(self) -> bool:
+        """True while ``ui.wrap`` breaks long lines into rows (never in the prompt View)."""
+        ...
+
     def scroll_to(self, line: int, left_col: int | None = None, *, row: int = 0) -> None:
         """Clamp ``line`` into the Buffer and make it the top line, with
         ``row`` (clamped to the line's rows) as ``top_row``. If ``left_col``

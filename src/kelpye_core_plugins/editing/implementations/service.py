@@ -54,7 +54,7 @@ class EditingService(Editing):
 
     def __init__(self, api: PluginApi) -> None:
         self._api = api
-        self._goals: dict[ViewId, tuple[SelectionSet, tuple[int, ...]]] = {}
+        self._goals: dict[ViewId, tuple[SelectionSet, bool, tuple[int, ...]]] = {}
 
     def _limits(self) -> tuple[float, int]:
         s = self._api.settings
@@ -143,13 +143,13 @@ class EditingService(Editing):
             new.append(Selection(p, p))
         view.select(SelectionSet.of(new, view.selections.primary))
 
-    def goals(self, view: View) -> tuple[int, ...] | None:
+    def goals(self, view: View, *, rows: bool = False) -> tuple[int, ...] | None:
         kept = self._goals.get(view.id)
-        if kept is None or kept[0] != view.selections:
+        if kept is None or kept[0] != view.selections or kept[1] != rows:
             return None
-        return kept[1]
+        return kept[2]
 
-    def keep_goals(self, view: View, goals: Sequence[int]) -> None:
+    def keep_goals(self, view: View, goals: Sequence[int], *, rows: bool = False) -> None:
         if len(self._goals) > 256:
             self._goals.clear()
-        self._goals[view.id] = (view.selections, tuple(goals))
+        self._goals[view.id] = (view.selections, rows, tuple(goals))
