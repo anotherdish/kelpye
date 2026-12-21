@@ -54,3 +54,15 @@ async def test_path_inside_an_untrusted_workspace_is_skipped_even_through_a_link
 async def test_a_program_linked_into_the_workspace_is_reported_inside() -> None:
     host = FakeHost({**BASE, "/ws/a": b"elf", "/usr/bin/agent": Link("/ws/a")})
     assert await resolve_program(host, ("agent",), PATH, WS) == ResolvedProgram(("/usr/bin/agent",), P("/ws/a"), True)
+
+
+@pytest.mark.security
+@async_test
+async def test_a_workspace_opened_at_home_excludes_nothing_from_path() -> None:
+    """Home can't be trusted, and what lies on PATH there (~/.local/bin) is
+    the user's own install, not a repository's choice."""
+    home = P("/home/u")
+    host = FakeHost({**BASE, "/home": None, "/home/u": None, "/home/u/.local": None, "/home/u/.local/bin": None,
+                     "/home/u/.local/bin/agent": b"elf"})  # FakeHost.home is /home/u
+    found = await resolve_program(host, ("agent",), {"PATH": "/home/u/.local/bin:/usr/bin"}, home)
+    assert found == ResolvedProgram(("/home/u/.local/bin/agent",), P("/home/u/.local/bin/agent"), False)

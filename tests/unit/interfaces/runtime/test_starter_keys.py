@@ -123,3 +123,25 @@ async def test_c_h_after_a_prefix_lists_the_keys_under_it() -> None:
         assert keys is not None
         text = str(keys.text)
         assert text.startswith("Keys after SPC f") and "SPC f f" in text and "findandpick -> FILE" in text
+
+
+@async_test
+async def test_project_keys_are_spc_p_and_c_x_p_and_keys_show_lists_them() -> None:
+    from kelpye.interfaces.core_defaults import PROJECT, SHOW_KEYS
+    from kelpye_core_plugins.evil.interfaces import EMACS
+    from tests.unit.interfaces.harness import view
+
+    project = {"p": "workspace-list", "f": "workspace-favorite-list", "o": "workspace-open",
+               ".": "workspace-current-from-buffer", "t": "workspace-trust", "T": "workspace-untrust",
+               "i": "workspaces-show", "w": "buffer-workspace-set", "d": "buffer-workspace-describe"}
+    async with core(starter.activate) as (api, _):
+        for key, name in project.items():
+            assert command(api, f"SPC p {key}") == command(api, f"C-x p {key}", None, EMACS) == name, key
+        got = api.keys.resolve(parse_keys("SPC p o"), None, NORMAL)
+        assert isinstance(got, Bound) and got.keyspace == PROJECT
+        listing = await api.commands.run(SHOW_KEYS, view=view(api), prefix="SPC p")
+        for key, name in project.items():  # each key with its command's label and the mounts it crossed
+            spec = api.commands.get(name)
+            assert spec is not None and f"SPC p {key:<6} {spec.label}  " in listing, key
+        assert "-> PROJECT" in listing and "<- p in LEADER" in listing
+        assert "+project (project Keyspace)" in await api.commands.run(SHOW_KEYS, view=view(api), prefix="SPC")

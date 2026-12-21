@@ -31,7 +31,10 @@ async def resolve_program(
     ``argv[0]`` as given if it is a file (the user's own choice, from
     code-only settings, so never ``inside``), else ``Host.which`` with
     ``env``, excluding the untrusted Workspace root ``untrusted``. None
-    when there is none.
+    when there is none. An ``untrusted`` that is ``too_broad`` (a Workspace
+    opened at home) excludes nothing: what lies there (``~/.local/bin``) is
+    the user's own install, and no repository's markers make a Workspace
+    of it; a project beneath it is its own root, and still excluded.
     """
     from kelpye.implementations.hosts.programs import resolve_program as _resolve
 

@@ -20,6 +20,7 @@ from kelpye_core_plugins.findandpick import (
     BuffersPicker,
     CommandsPicker,
     ExportKeys,
+    FavoriteWorkspacesPicker,
     FilesPicker,
     FindAndPickPlugin,
     GrepWordPicker,
@@ -29,6 +30,7 @@ from kelpye_core_plugins.findandpick import (
     MarksPicker,
     RegistersPicker,
     SettingsPicker,
+    WorkspacesPicker,
 )
 from kelpye_core_plugins.image import ImagePlugin
 from kelpye_core_plugins.lang import LangPlugin
@@ -55,6 +57,7 @@ __all__ = [
     "Entry",
     "EvilPlugin",
     "ExportKeys",
+    "FavoriteWorkspacesPicker",
     "FileSyncPlugin",
     "FilesPicker",
     "FindAndPickPlugin",
@@ -80,5 +83,6 @@ __all__ = [
     "TerminalPlugin",
     "ThemePlugin",
     "WhichKeyPlugin",
+    "WorkspacesPicker",
     "keys_field",
 ]

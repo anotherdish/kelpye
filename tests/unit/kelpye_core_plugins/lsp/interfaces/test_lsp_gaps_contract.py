@@ -101,9 +101,10 @@ async def test_an_adopted_buffer_running_with_its_referrers_server_has_no_gap() 
 
 
 @async_test
-async def test_an_adopted_buffer_declined_with_its_referrer_says_so_without_trusting_itself() -> None:
-    """workspace-trust without a root trusts this Buffer's own Workspace,
-    and it has none, so it isn't offered."""
+async def test_an_adopted_buffer_declined_with_its_referrer_offers_trusting_the_referrers_workspace() -> None:
+    """workspace-trust without a root trusts this Buffer's effective
+    Workspace, its referrer's, whose root the server runs at
+    (test_workspace_commands)."""
     host = LspHost(LIBS)
     async with core(lsp_setup(host, trusted=False)) as (api, d):
         assert d is not None
@@ -111,4 +112,5 @@ async def test_an_adopted_buffer_declined_with_its_referrer_says_so_without_trus
         x = await api.buffers.open(at("/lib/x.tl"), context=a)
         await until(lambda: bool(api.service(Clients).explain(x)))
         assert await gaps(api, x) == (Gap(
-            SERVER, "isn't running for fake:/ws: declined this session (adopted from fake:/ws/a.tl)", (LSP_START,)),)
+            SERVER, "isn't running for fake:/ws: declined this session (adopted from fake:/ws/a.tl)",
+            (TRUST_WORKSPACE, LSP_START)),)

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from kelpye._native import RopeStorage
-from kelpye.implementations.core import builtins
+from kelpye.implementations.core import builtins, workspace_commands
 from kelpye.implementations.core.activities import ActivitiesImpl
 from kelpye.implementations.core.agent_permissions import AgentPermissionsImpl
 from kelpye.implementations.core.agents import AgentManager, SessionChannel
@@ -142,6 +142,7 @@ class Core:
             self.settings.declare(setting, None)
         self.buffer_types.install_core_values()
         builtins.register(self)
+        workspace_commands.register(self)
 
     # --- the user Plugin -------------------------------------------------------
 

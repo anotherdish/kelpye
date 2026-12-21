@@ -30,6 +30,7 @@ from kelpye.interfaces.core_defaults import (
     OPEN,
     PLAIN,
     PREVIOUS,
+    PROJECT,
     QUIT,
     SEARCH,
     TOGGLE,
@@ -141,6 +142,7 @@ def activate(api: UserApi) -> None:
         )
     api.state_keymap(INSERT).bind(KeyMount((), TYPING))  # C-n completes
     api.state_keymap(EMACS).bind(KeyMount("C-x", CTL_X))
+    api.keyspace(CTL_X).bind(KeyMount("p", PROJECT))  # Emacs's C-x p project keys
     # In every state and Buffer, prompts aside: M-SPC is the leader too, C-h help, C-c this Buffer's actions.
     api.keymap.bind(KeyMount("M-SPC", LEADER), KeyMount("C-h", HELP), KeyMount("C-c", CTL_C))
     # api.keymap.bind(KeyMount("M-m", LEADER))  # a leader no terminal program wants, instead of M-SPC
@@ -163,6 +165,7 @@ def activate(api: UserApi) -> None:
         KeyMount("o", OPEN),
         KeyMount("m", LOCAL),
         KeyMount("t", TOGGLE),
+        KeyMount("p", PROJECT),
     )
     api.keyspace(AGENTS).bind(KeyMount("m", ANNOTATIONS), KeyMount("w", WALKTHROUGH_KEYS))
 

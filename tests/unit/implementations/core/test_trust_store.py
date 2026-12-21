@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from kelpye.implementations.core.trust_store import FILE, TrustStore, WorkspaceRecord
+from kelpye.implementations.core.trust_store import FILE, TrustStore
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.hosts.workspace import TrustRecord, TrustSource
+from kelpye.interfaces.hosts.workspace import TrustRecord, TrustSource, WorkspaceRecord
 
 pytestmark = pytest.mark.security
 

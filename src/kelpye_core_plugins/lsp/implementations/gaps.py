@@ -1,14 +1,17 @@
 """lsp's answer to lang's ``ProviderGaps``: why each of a Buffer's servers
-isn't answering a Request, and the commands that may help. Also how the
-lsp commands word a server that didn't start."""
+isn't answering a Request, and the commands that may help; and to the
+core's ``WorkspaceTooling``: its clients for a Workspace or a Buffer. Also
+how the lsp commands word a server that didn't start."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 
 from kelpye.interfaces.core_defaults import TRUST_WORKSPACE
+from kelpye.interfaces.hosts.host import HostUnavailable
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.hosts.workspace import WorkspaceReasonKind
+from kelpye.interfaces.hosts.workspace import WorkspaceReasonKind, too_broad
+from kelpye.interfaces.hosts.workspace_tooling import ToolStatus, WorkspaceTooling
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.provider import Handler
 from kelpye.interfaces.text.buffer import Buffer
@@ -58,11 +61,17 @@ def not_started(n: NotStarted) -> str:
     return f"isn't running{f' for {where(n.root)}' if n.root is not None else ''}: {why}"
 
 
-def _not_started(api: PluginApi, n: NotStarted, buffer: Buffer) -> Gap:
-    """Trust is the server root's: workspace-trust helps only when the
-    Workspace it trusts (this Buffer's own) is the root's."""
-    ws = api.workspaces.workspace_of
-    trustable = n.root is not None and (own := ws(buffer.directory)) is not None and ws(n.root) == own
+async def _not_started(api: PluginApi, n: NotStarted, buffer: Buffer) -> Gap:
+    """Trust is the server root's: workspace-trust, whose default is this
+    Buffer's effective Workspace (an adopted file's is the one it was reached
+    from), helps when that Workspace covers the root and may be trusted."""
+    trustable = False
+    binding = buffer.workspace_binding
+    if n.reason in _ASK_AGAIN and n.root is not None and binding is not None and n.root.is_within(binding.workspace.root):
+        try:
+            trustable = not too_broad(binding.workspace.root.path, (await api.host(n.root.host)).home)
+        except HostUnavailable:
+            pass
     hints = ((TRUST_WORKSPACE, LSP_START) if trustable else (LSP_START,)) if n.reason in _ASK_AGAIN else ()
     why = served(buffer, n.root) if n.root is not None else None
     return Gap(n.server, not_started(n) + (f" ({why})" if why else ""), hints)
@@ -100,7 +109,7 @@ def gaps(api: PluginApi, clients: Clients) -> Handler[tuple[Gap, ...]]:
                 case None:
                     out.append(Gap(server, "is waiting to start"))
                 case NotStarted() as n:
-                    out.append(_not_started(api, n, buffer))
+                    out.append(await _not_started(api, n, buffer))
                 case ClientKey() as key if (status := statuses.get(key)) is not None:
                     if (gap := _client(api, q, status)) is not None:
                         out.append(gap)
@@ -109,3 +118,26 @@ def gaps(api: PluginApi, clients: Clients) -> Handler[tuple[Gap, ...]]:
         return tuple(out) or None
 
     return ProviderGaps.answered_by(answer)
+
+
+def tooling(clients: Clients) -> Handler[tuple[ToolStatus, ...]]:
+    """``WorkspaceTooling``: the clients at or beneath the root, or, for a
+    Buffer, each of its servers' client or why it has none."""
+
+    async def answer(q: WorkspaceTooling) -> tuple[ToolStatus, ...] | None:
+        statuses = {s.key: s for s in clients.all()}
+        if q.buffer is None:
+            out = [ToolStatus(s.key.server, s.key.root, s.state.value + (f" ({s.reason})" if s.reason else ""))
+                   for s in statuses.values() if s.key.root.is_within(q.root)]
+            return tuple(out) or None
+        found: list[ToolStatus] = []
+        for e in clients.explain(q.buffer):
+            if isinstance(e, NotStarted):
+                found.append(ToolStatus(e.server, e.root, not_started(e)))
+            else:
+                status = statuses.get(e)
+                state = status.state.value if status is not None else "waiting to start"
+                found.append(ToolStatus(e.server, e.root, state, served(q.buffer, e.root)))
+        return tuple(found) or None
+
+    return WorkspaceTooling.answered_by(answer)

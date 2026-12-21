@@ -10,8 +10,9 @@ and read again when it changes. Whether its values count is decided by
 
 Trust lives in a ``TrustStore`` (``trust_store.py``) under the core's
 ``state_dir``, read at start and on ``config-reload``. Each walk is a
-``workspace.config_files`` span and each read or save of the store a
-``workspace.trust-store`` span (no paths).
+``workspace.config_files`` span, each read or save of the store a
+``workspace.trust-store`` span and each ``scan`` a ``workspace.scan`` span
+with its ``dirs`` listed and ``found`` counts (no paths).
 """
 
 from __future__ import annotations
@@ -19,25 +20,32 @@ from __future__ import annotations
 import asyncio
 import logging
 import tomllib
-from collections.abc import Callable, Generator, Iterator, Sequence
+from collections import deque
+from collections.abc import AsyncIterator, Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.scopes import location_of
-from kelpye.implementations.core.trust_store import FILE, Records, TrustStore, WorkspaceRecord
+from kelpye.implementations.core.trust_store import FILE, Records, TrustStore
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import ScopeRef, directory
 from kelpye.interfaces.hosts.host import FileKind, Host
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.programs import ResolvedProgram
 from kelpye.interfaces.hosts.workspace import (
+    MAX_SCAN_DIRS,
+    MAX_SCAN_FOUND,
+    SCAN_SKIPPED,
     TrustChoice,
+    TrustOffer,
     TrustRecord,
     TrustSource,
     WorkingRootReason,
     Workspace,
+    WorkspaceRecord,
     too_broad,
 )
 from kelpye.interfaces.runtime.command import ClientContext, Unattended
@@ -288,6 +296,8 @@ class WorkspacesImpl:
         label = f"Start {subject} ({program.argv[0]}) for {where}? It isn't trusted."
         if program.inside:
             label += f" Warning: the program is {program.real}, inside this untrusted Workspace."
+        if workspace is not None and too_broad(workspace.root.path, (await self.core.hosts.get(root.host)).home):
+            workspace = None  # it can't be trusted: offer only this once
         choices = [c for c in TrustChoice if c is not TrustChoice.TRUST or workspace is not None]
         async with self._asking:
             try:
@@ -304,6 +314,73 @@ class WorkspacesImpl:
                 self.core.notifications.notify(self.core.owner, f"Couldn't trust {workspace.root.uri()}: {e}",
                                                Level.ERROR)
         return choice
+
+    async def offer_trust(self, prompt: Prompt, workspace: Workspace) -> TrustOffer | None:
+        root = workspace.root
+        if self.trust_of(root) is not None or too_broad(root.path, (await self.core.hosts.get(root.host)).home):
+            return None
+        where = str(root.path) if root.host == LOCAL else f"{root.host}:{root.path}"
+        label = f"Trust {where}? Its config files and programs could then act for you."
+        async with self._asking:
+            try:
+                answer = await prompt.choose(label, [Candidate(c.value, c) for c in TrustOffer], answerer=USER)
+            except PromptCancelled:
+                return TrustOffer.NOT_NOW
+            except (Unattended, RuntimeError):
+                return None
+        if answer is TrustOffer.TRUST:
+            await self.trust(root, TrustSource.PROMPT)
+            return TrustOffer.TRUST
+        return TrustOffer.NOT_NOW
+
+    # --- favorites, visits and finding Workspaces ---------------------------------------------
+
+    def records(self) -> Mapping[Location, WorkspaceRecord]:
+        return dict(self.store.records)
+
+    @property
+    def records_file(self) -> Path | None:
+        return self.store.dir / FILE if self.store.dir is not None else None
+
+    async def set_favorite(self, root: Location, favorite: bool) -> WorkspaceRecord:
+        with self.core.tracer.span("workspace.trust-store", owner="core", op=Label("save")):
+            return self.store.update(root, lambda r: replace(r, favorite=favorite))
+
+    async def visited(self, root: Location) -> WorkspaceRecord:
+        now = datetime.now(UTC)
+        with self.core.tracer.span("workspace.trust-store", owner="core", op=Label("save")):
+            return self.store.update(root, lambda r: replace(r, last_visited=now))
+
+    async def scan(self, roots: Sequence[Location], depth: int) -> AsyncIterator[Location]:
+        markers = frozenset(self.core.settings.get(core_settings.WORKSPACE_MARKERS))
+        with self.core.tracer.span("workspace.scan", owner="core") as span:
+            dirs = found = 0
+            seen: set[Location] = set()
+            try:
+                for start in roots:
+                    host = await self.core.hosts.get(start.host)
+                    queue: deque[tuple[Location, int]] = deque([(start, 0)])
+                    while queue and dirs < MAX_SCAN_DIRS and found < MAX_SCAN_FOUND:
+                        d, level = queue.popleft()
+                        if d in seen:
+                            continue
+                        seen.add(d)
+                        try:
+                            entries = await host.list_dir(d.path)
+                        except (OSError, ValueError):
+                            continue
+                        dirs += 1
+                        if not too_broad(d.path, host.home) and any(e.name in markers for e in entries):
+                            found += 1
+                            yield d
+                            continue
+                        if level < depth:
+                            queue.extend((d.child(e.name), level + 1) for e in sorted(entries, key=lambda e: e.name)
+                                         if e.stat.kind is FileKind.DIRECTORY and not e.name.startswith(".")
+                                         and e.name not in SCAN_SKIPPED)
+            finally:
+                span.set("dirs", dirs)
+                span.set("found", found)
 
     # --- the trust store --------------------------------------------------------------------
 

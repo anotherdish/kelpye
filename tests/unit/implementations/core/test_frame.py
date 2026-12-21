@@ -388,6 +388,41 @@ async def test_default_mode_line_names_the_buffer() -> None:
 
 
 @async_test
+async def test_default_mode_line_names_the_effective_workspace_and_a_different_current_one(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from dataclasses import replace
+
+    from kelpye.interfaces.hosts.location import Location
+    from tests.unit.implementations.core.presentation_helpers import HELLO_EMBEDS
+    from tests.unit.interfaces.harness import file
+
+    for name in ("app", "lib"):
+        (tmp_path / name / ".git").mkdir(parents=True)
+    async with client(hello=replace(HELLO_EMBEDS, cwd=str(tmp_path / "app"))) as (api, d):
+        v = view(api)
+
+        async def mode_line() -> str:
+            ml = view_frame(await d.refresh(), v.id).mode_line
+            assert ml is not None
+            return "".join(r.text for r in ml).strip()
+
+        v.show(await api.buffers.open(file(tmp_path, "app/a.txt")))
+        assert await mode_line() == "a.txt  (Text)  [app]"
+        lib = await api.buffers.open(file(tmp_path, "lib/b.txt"))
+        v.show(lib)
+        assert await mode_line() == "b.txt  (Text)  [lib ‹app›]"
+        loose = await api.buffers.open(file(tmp_path, "loose/c.txt"), context=lib)
+        v.show(loose)
+        assert await mode_line() == "c.txt  (Text)  [~lib ‹app›]"  # adopted
+        api.active_client().set_workspace(await api.workspaces.open(Location.parse((tmp_path / "lib").as_uri())))
+
+        def drawn() -> bool:  # a Frame pushed for CurrentWorkspaceChanged, no input needed
+            ml = view_frame(d.frame, v.id).mode_line if d.frame is not None else None
+            return ml is not None and "".join(r.text for r in ml).strip() == "c.txt  (Text)  [~lib]"
+
+        await d.wait_for(drawn)
+
+
+@async_test
 async def test_mode_line_setting_draws_the_mode_line_without_the_owner_label_face() -> None:
     def mode_line(v):  # type: ignore[no-untyped-def]
         return (StyledRun("custom \x1b", ("owner-label",)),)

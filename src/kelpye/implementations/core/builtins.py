@@ -35,9 +35,8 @@ A Plugin can shadow any of them by name, as with any Command.
 - ``buffer-show``: goes to the Buffer with a given name: focuses a View of
   this Client's Layout already showing it, else shows it in this View
   (``Layout.show_buffer``).
-- ``workspace-trust`` and ``workspace-untrust``: save or remove the
-  trust of a Workspace root (``hosts/workspace.py``), by default this
-  Buffer's Workspace. Ordinary Agent Permissions: trusting prompts.
+- the Workspace Commands (``workspace-open``, ``workspace-trust`` ...):
+  ``workspace_commands.py``.
 - ``view-chrome-set``: sets ``ui/chrome.py``'s ``AGENT_SETTINGS`` at this
   View's own Scope, as the Agent Session running it (only at a View it is
   a sub-owner of: the agent exception) or else as the ``user`` Owner.
@@ -86,12 +85,9 @@ from kelpye.interfaces.core_defaults import (
     SHOW_KEYS,
     SHOW_NOTIFICATIONS,
     TOGGLE_VIEW_WRAP,
-    TRUST_WORKSPACE,
-    UNTRUST_WORKSPACE,
 )
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.agent import LOG_COMMAND, STOP_COMMAND, DetachReason
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied, Policy
 from kelpye.interfaces.runtime.command import CommandContext, command
@@ -333,41 +329,6 @@ def register(core: Core) -> None:
             raise ValueError(f"no buffer named {name!r:.80}")
         ctx.layout.show_buffer(buffer, view=ctx.view)
 
-    def workspace_root(ctx: CommandContext, root: str | None) -> Location:
-        if root is not None:
-            return Location.parse(root)
-        ws = core.workspaces.workspace_of(ctx.view.buffer.directory)
-        if ws is None:
-            raise ValueError("this Buffer isn't in a Workspace: name the root")
-        return ws.root
-
-    @command(TRUST_WORKSPACE, label="trust workspace",
-             consequence="lets a Workspace's config files and programs act for you")
-    async def trust_workspace(ctx: CommandContext, root: str | None = None) -> str:
-        """Trust the Workspace at ``root`` (a Location; default: this
-        Buffer's Workspace) and everything beneath it, across restarts: its
-        config files' values apply, and its programs run without asking.
-        Returns the trusted root."""
-        record = await core.workspaces.trust(workspace_root(ctx, root), TrustSource.COMMAND)
-        if ctx.has_client:
-            ctx.notify(f"Trusted {record.root.uri()}")
-        return record.root.uri()
-
-    @command(UNTRUST_WORKSPACE, label="untrust workspace")
-    async def untrust_workspace(ctx: CommandContext, root: str | None = None) -> str:
-        """Remove the saved trust of ``root`` (a Location; default: this
-        Buffer's Workspace). Language servers started under it stop. A root
-        trusted through an ancestor stays trusted: untrust that one."""
-        location = workspace_root(ctx, root)
-        covering = await core.workspaces.untrust(location)
-        if covering is not None:
-            message, level = f"{location.uri()} is trusted through {covering.root.uri()}; untrust that", Level.WARNING
-        else:
-            message, level = f"{location.uri()} isn't trusted", Level.INFO
-        if ctx.has_client:
-            ctx.notify(message, level)
-        return message
-
     @command(SET_VIEW_CHROME, consequence="changes the padding, Outline and rounding of this View")
     def set_view_chrome(ctx: CommandContext, padding_columns: int | None = None, padding_rows: int | None = None,
                         border: int | None = None, radius: int | None = None, clear: bool = False) -> None:
@@ -584,7 +545,7 @@ def register(core: Core) -> None:
         ctx.layout.show_buffer(buffer, view=ctx.view)
 
     for fn in (show_keys, recent_keys, open_config, close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, describe_providers,
-               reload_config, close_init_report, set_buffer_type, show_buffer, trust_workspace, untrust_workspace,
+               reload_config, close_init_report, set_buffer_type, show_buffer,
                set_view_chrome, toggle_view_wrap, agent_stop, show_agent_log,
                raise_notification, list_notifications, open_notification, acknowledge_notification,
                acknowledge_all_notifications, show_notifications):

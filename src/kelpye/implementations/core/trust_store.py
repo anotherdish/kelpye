@@ -18,30 +18,16 @@ import json
 import os
 import secrets
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from kelpye.interfaces.hosts.location import Location, host_id
-from kelpye.interfaces.hosts.workspace import TrustRecord, TrustSource
+from kelpye.interfaces.hosts.workspace import TrustRecord, TrustSource, WorkspaceRecord
 
 FILE = "workspaces.json"
 VERSION = 1
 MAX_BYTES = 4 * 1024 * 1024
-
-
-@dataclass(frozen=True, slots=True)
-class WorkspaceRecord:
-    """What is saved for one root; ``trust.root`` is that root."""
-
-    trust: TrustRecord | None = None
-    favorite: bool = False
-    last_visited: datetime | None = None
-
-    @property
-    def empty(self) -> bool:
-        return self.trust is None and not self.favorite and self.last_visited is None
 
 
 type Records = dict[Location, WorkspaceRecord]

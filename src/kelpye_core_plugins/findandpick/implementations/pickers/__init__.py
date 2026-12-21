@@ -10,10 +10,14 @@ from kelpye_core_plugins.findandpick.implementations.pickers.buffers import Buff
 from kelpye_core_plugins.findandpick.implementations.pickers.evil import MarksPicker, RegistersPicker
 from kelpye_core_plugins.findandpick.implementations.pickers.help import CommandsPicker, KeymapsPicker, SettingsPicker
 from kelpye_core_plugins.findandpick.implementations.pickers.search import FilesPicker, GrepWordPicker, LiveGrepPicker
+from kelpye_core_plugins.findandpick.implementations.pickers.workspaces import (
+    FavoriteWorkspacesPicker,
+    WorkspacesPicker,
+)
 
 PICKERS: tuple[type[Picker[Any]], ...] = (
     FilesPicker, LiveGrepPicker, GrepWordPicker, BuffersPicker, LinesPicker, CommandsPicker, KeymapsPicker,
-    SettingsPicker, MarksPicker, RegistersPicker, AgentPermissionsPicker,
+    SettingsPicker, MarksPicker, RegistersPicker, AgentPermissionsPicker, WorkspacesPicker, FavoriteWorkspacesPicker,
 )
 
 __all__ = [
@@ -21,6 +25,7 @@ __all__ = [
     "AgentPermissionsPicker",
     "BuffersPicker",
     "CommandsPicker",
+    "FavoriteWorkspacesPicker",
     "FilesPicker",
     "GrepWordPicker",
     "KeymapsPicker",
@@ -29,4 +34,5 @@ __all__ = [
     "MarksPicker",
     "RegistersPicker",
     "SettingsPicker",
+    "WorkspacesPicker",
 ]

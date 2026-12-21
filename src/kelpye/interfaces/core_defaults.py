@@ -32,8 +32,18 @@ RECENT_KEYS = "keys-recent"  # the last keys typed
 OPEN_CONFIG = "config-open"  # init.py in the config directory
 EXECUTE_COMMAND = "command-execute"  # M-x; registered by the editing Plugin
 TOGGLE_VIEW_WRAP = "view-wrap-toggle"  # (mode=None: the next of off, word, char) ui.wrap at this View
-TRUST_WORKSPACE = "workspace-trust"  # (root=None: this Buffer's Workspace) trusts it and everything beneath
-UNTRUST_WORKSPACE = "workspace-untrust"  # (root=None: this Buffer's Workspace) removes its saved trust
+
+# Workspaces (hosts/workspace.py; implementations/core/workspace_commands.py).
+TRUST_WORKSPACE = "workspace-trust"  # (root=None: this Buffer's effective Workspace) trusts it and everything beneath
+UNTRUST_WORKSPACE = "workspace-untrust"  # (root=None: this Buffer's effective Workspace) removes its saved trust
+OPEN_WORKSPACE = "workspace-open"  # (root) makes it Current, offers trust once, runs workspace.open_command
+CURRENT_FROM_BUFFER = "workspace-current-from-buffer"  # this Buffer's effective Workspace becomes Current
+TOGGLE_FAVORITE_WORKSPACE = "workspace-favorite-toggle"  # (root=None: the Current Workspace)
+SHOW_WORKSPACES = "workspaces-show"  # Current per Client, records, open Workspaces, their tools and Buffers
+SET_BUFFER_WORKSPACE = "buffer-workspace-set"  # (root; "" clears) this Buffer's CHOSEN effective Workspace
+DESCRIBE_BUFFER_WORKSPACE = "buffer-workspace-describe"  # (buffer=None) its binding, own Workspace, trust, tools
+LIST_WORKSPACES = "workspace-list"  # the findandpick Plugin's Workspace picker
+LIST_FAVORITE_WORKSPACES = "workspace-favorite-list"  # the same, favorites only
 
 # Notifications (ui/notification.py), each acting as the running actor.
 RAISE_NOTIFICATION = "notification-raise"  # (body, level="info", title=None, key=None, ack=None)
@@ -64,6 +74,7 @@ GOTO = Keyspace("goto", "go to", "vim's g keys: definitions, motions, case opera
 VIEW = Keyspace("view", "scroll", "vim's z keys: where the View scrolls to.")
 TYPING = Keyspace("typing", "typing", "Keys while typing text, such as C-n for completion: init.py includes it in "
                   "a typing Key State.")
+PROJECT = Keyspace("project", "project", "Workspaces: open, list, make Current, trust, describe.")
 PLAIN = Keyspace("plain", "plain", "Single keys with no prefix, such as K (hover) and M-1 (first tab).")
 
 CORE_KEYS: tuple[KeyOffer, ...] = (
@@ -73,6 +84,9 @@ CORE_KEYS: tuple[KeyOffer, ...] = (
     KeyOffer(HELP, KeyBind("p", DESCRIBE_PLUGINS), KeyBind("P", DESCRIBE_PROVIDERS), KeyBind("e", SHOW_NOTIFICATIONS),
              KeyBind("r", RELOAD_CONFIG), KeyBind("m", SHOW_KEYS), KeyBind("l", RECENT_KEYS)),
     KeyOffer(TOGGLE, KeyBind("w", TOGGLE_VIEW_WRAP)),
+    KeyOffer(PROJECT, KeyBind("o", OPEN_WORKSPACE), KeyBind(".", CURRENT_FROM_BUFFER),
+             KeyBind("t", TRUST_WORKSPACE), KeyBind("T", UNTRUST_WORKSPACE), KeyBind("i", SHOW_WORKSPACES),
+             KeyBind("w", SET_BUFFER_WORKSPACE), KeyBind("d", DESCRIBE_BUFFER_WORKSPACE)),
 )
 
 # Prompt (unlisted): config-reload (its ask lists the changed config files), kelpye-exit,
@@ -91,6 +105,12 @@ CORE_AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType({
     SHOW_BUFFER: "allow",
     TRUST_WORKSPACE: "prompt",      # lets the Workspace's config files and programs act for you
     UNTRUST_WORKSPACE: "allow",     # only takes trust away
+    OPEN_WORKSPACE: "prompt",       # moves your Current Workspace and opens its file picker
+    CURRENT_FROM_BUFFER: "prompt",  # moves your Current Workspace
+    SET_BUFFER_WORKSPACE: "prompt",  # changes which tooling serves a Buffer; an untrusted file's asks you itself
+    TOGGLE_FAVORITE_WORKSPACE: "allow",  # a mark that grants nothing
+    SHOW_WORKSPACES: "allow",
+    DESCRIBE_BUFFER_WORKSPACE: "allow",
     # Always labelled with the agent and capped per owner; an agent can only acknowledge its own.
     RAISE_NOTIFICATION: "allow",
     LIST_NOTIFICATIONS: "allow",

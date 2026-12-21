@@ -60,6 +60,8 @@ class ClientState:
         self.hello = hello
         self.current = current
         """The Current Workspace (``ClientContext.workspace``)."""
+        self.current_reason: CurrentReason | None = CurrentReason.INITIAL if current is not None else None
+        """Why ``current`` is what it is."""
         self.size = (hello.width, hello.height)
         self.dark = hello.dark
         self.previous_command: str | None = None
@@ -88,9 +90,10 @@ class ClientState:
         previous = self.current
         if workspace == previous:
             return
-        self.current = workspace
+        self.current, self.current_reason = workspace, reason
         self.core.publish(CurrentWorkspaceChanged(scope=GLOBAL_PATH, client=self.id, workspace=workspace,
                                                   previous=previous, reason=reason))
+        self.core.invalidate()  # the mode line names it
 
     def focused(self, buffer: BufferImpl) -> None:
         """``buffer`` is now in the focused View: it fills a missing Current

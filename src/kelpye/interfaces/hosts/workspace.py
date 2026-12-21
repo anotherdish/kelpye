@@ -9,7 +9,9 @@ are Workspaces only when opened explicitly, never by their markers.
 Workspace Trust is Runtime state, saved per ``(host, root)`` in the state
 directory (``start_core(state_dir=)``), and covers everything beneath the
 root: a directory is trusted when a saved root is it or one of its
-ancestors (``Workspaces.trust_of``), whatever Workspaces lie between.
+ancestors (``Workspaces.trust_of``), whatever Workspaces lie between. The
+same record holds whether the root is a favorite and when it was last
+visited (``WorkspaceRecord``); none of that grants anything.
 
 Directory config files. A directory's ``.kelpye/settings.toml`` holds
 values at that directory's Scope, read as untrusted data:
@@ -36,7 +38,7 @@ values at that directory's Scope, read as untrusted data:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -46,6 +48,8 @@ from typing import TYPE_CHECKING, Protocol
 from kelpye.interfaces.hosts.location import HostId, Location
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from kelpye.interfaces.hosts.programs import ResolvedProgram
     from kelpye.interfaces.runtime.command import ClientContext
     from kelpye.interfaces.ui.prompt import Prompt
@@ -120,7 +124,14 @@ class TrustChoice(StrEnum):
 
     DONT = "don't start"
     START = "start"  # this time only
-    TRUST = "trust workspace"  # offered only with a Workspace
+    TRUST = "trust workspace"  # offered only with a Workspace that may be trusted
+
+
+class TrustOffer(StrEnum):
+    """The answers to ``Workspaces.offer_trust``, in the order shown."""
+
+    NOT_NOW = "not now"  # programs still ask, each time they would start
+    TRUST = "trust"
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +141,26 @@ class TrustRecord:
     root: Location
     since: datetime
     source: TrustSource
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceRecord:
+    """What is saved for one root (``Workspaces.records``); ``trust.root``
+    is that root."""
+
+    trust: TrustRecord | None = None
+    favorite: bool = False
+    last_visited: datetime | None = None
+
+    @property
+    def empty(self) -> bool:
+        return self.trust is None and not self.favorite and self.last_visited is None
+
+
+MAX_SCAN_FOUND = 2000
+MAX_SCAN_DIRS = 20_000
+SCAN_SKIPPED = frozenset({"node_modules"})
+"""Directory names ``Workspaces.scan`` never descends into, besides hidden ones."""
 
 
 def too_broad(path: PurePosixPath, home: PurePosixPath) -> bool:
@@ -208,10 +239,52 @@ class Workspaces(Protocol):
         """Ask the user (only the user answers) whether to start ``subject``
         (such as "the language server pyright") running ``program`` for the
         untrusted ``root``, warning when ``program.inside``. TRUST, offered
-        only with a ``workspace``, saves ``trust(workspace.root, PROMPT)``
-        (if that fails, the user is told and it starts this time). C-g is
-        DONT; None when ``prompt`` can't ask (unattended). One trust question
-        is asked at a time.
+        only with a ``workspace`` that isn't ``too_broad``, saves
+        ``trust(workspace.root, PROMPT)`` (if that fails, the user is told
+        and it starts this time). C-g is DONT; None when ``prompt`` can't
+        ask (unattended). One trust question is asked at a time.
+        """
+        ...
+
+    async def offer_trust(self, prompt: Prompt, workspace: Workspace) -> TrustOffer | None:
+        """Ask the user (only the user answers), as a Workspace is opened,
+        whether to trust the untrusted ``workspace``; TRUST saves
+        ``trust(root, PROMPT)``. NOT_NOW (also C-g) leaves each program's
+        own ask (``ask_trust``) in place. None, asking nothing, when it is
+        trusted already, is ``too_broad``, or ``prompt`` can't ask.
+        Raises OSError when TRUST can't be saved.
+        """
+        ...
+
+    def records(self) -> Mapping[Location, WorkspaceRecord]:
+        """Every saved record, as read at start or ``config-reload`` and
+        changed by this core since; another kelpye process's changes show
+        after a restart or Reload."""
+        ...
+
+    @property
+    def records_file(self) -> Path | None:
+        """Where the records are saved; None when kept in memory only."""
+        ...
+
+    async def set_favorite(self, root: Location, favorite: bool) -> WorkspaceRecord:
+        """Save whether ``root`` is a favorite. Raises OSError when it can't be saved."""
+        ...
+
+    async def visited(self, root: Location) -> WorkspaceRecord:
+        """Save now as ``root``'s last visit (an explicit open). Raises
+        OSError when it can't be saved."""
+        ...
+
+    def scan(self, roots: Sequence[Location], depth: int) -> AsyncIterator[Location]:
+        """Stream the roots of Workspaces found by their markers
+        (``workspace.markers``) at or beneath each of ``roots``, at most
+        ``depth`` directories down. One listing per directory; it never
+        descends into a Workspace it found, a hidden directory,
+        ``node_modules`` or a symlink, skips ``too_broad`` directories as
+        Workspaces (still descending), and stops after ``MAX_SCAN_FOUND``
+        roots or ``MAX_SCAN_DIRS`` listings, or when closed. Unreadable
+        directories are skipped. Timed as the span ``workspace.scan``.
         """
         ...
 

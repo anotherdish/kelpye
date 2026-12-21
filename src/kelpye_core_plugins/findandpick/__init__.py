@@ -12,6 +12,8 @@ scroll the preview, and ``findandpick picker=resume`` reopens the last
 picker as it was. An agent running it unattended gets the ranked entries.
 ``findandpick picker=agent-permissions`` lists every Agent Permission with how
 ``agent.permissions`` decides it and which sessions hold it, and revokes.
+``workspace-list`` lists Workspaces, known ones first, then those found
+beneath ``workspace.search_roots``; picking one runs ``workspace-open``.
 
 Searching runs ``rg`` on the Buffer's Host (never through a shell), else
 ``git ls-files`` in a trusted Workspace, else a walk in Python; see
@@ -24,7 +26,16 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import ClassVar
 
-from kelpye.interfaces.core_defaults import BUFFER, FILE, HELP, LEADER, SEARCH
+from kelpye.interfaces.core_defaults import (
+    BUFFER,
+    FILE,
+    HELP,
+    LEADER,
+    LIST_FAVORITE_WORKSPACES,
+    LIST_WORKSPACES,
+    PROJECT,
+    SEARCH,
+)
 from kelpye.interfaces.core_defaults import NEXT as NEXT_KEYS
 from kelpye.interfaces.core_defaults import PREVIOUS as PREVIOUS_KEYS
 from kelpye.interfaces.runtime.agent_permissions import Policy
@@ -37,6 +48,7 @@ from kelpye_core_plugins.findandpick.implementations.pickers import (
     AgentPermissionsPicker,
     BuffersPicker,
     CommandsPicker,
+    FavoriteWorkspacesPicker,
     FilesPicker,
     GrepWordPicker,
     KeymapsPicker,
@@ -45,6 +57,7 @@ from kelpye_core_plugins.findandpick.implementations.pickers import (
     MarksPicker,
     RegistersPicker,
     SettingsPicker,
+    WorkspacesPicker,
 )
 from kelpye_core_plugins.findandpick.interfaces import RESULTS
 
@@ -59,6 +72,7 @@ class FindAndPickPlugin(Plugin):
         KeyOffer(BUFFER, KeyBind("b", "findandpick-buffers")),
         KeyOffer(HELP, KeyBind("b", "findandpick-keymaps"), KeyBind("a", "findandpick-commands")),
         KeyOffer(SEARCH, KeyBind("s", "findandpick-lines")),
+        KeyOffer(PROJECT, KeyBind("p", LIST_WORKSPACES), KeyBind("f", LIST_FAVORITE_WORKSPACES)),
         KeyOffer(NEXT_KEYS, KeyBind("q", "findandpick-result-next"), at=RESULTS),
         KeyOffer(PREVIOUS_KEYS, KeyBind("q", "findandpick-result-previous"), at=RESULTS),
     )
@@ -73,6 +87,7 @@ class FindAndPickPlugin(Plugin):
         "findandpick-keymaps",                   # the Command picked is checked itself
         "findandpick-lines", "findandpick-marks", "findandpick-result-next", "findandpick-result-previous",
         "findandpick-result-goto", "findandpick-resume", "findandpick-settings",
+        LIST_WORKSPACES, LIST_FAVORITE_WORKSPACES,  # each action runs a core Command, checked itself
     ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
@@ -96,6 +111,7 @@ __all__ = [
     "BuffersPicker",
     "CommandsPicker",
     "ExportKeys",
+    "FavoriteWorkspacesPicker",
     "FilesPicker",
     "FindAndPickPlugin",
     "GrepWordPicker",
@@ -105,4 +121,5 @@ __all__ = [
     "MarksPicker",
     "RegistersPicker",
     "SettingsPicker",
+    "WorkspacesPicker",
 ]

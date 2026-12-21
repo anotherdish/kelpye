@@ -617,6 +617,39 @@ FILES_MAX_SIZE: Setting[int] = Setting(
 WORKSPACE_MARKERS: Setting[tuple[str, ...]] = Setting(
     "workspace.markers", tuple, (".git", "pyproject.toml", ".kelpye"), "Files that mark a Workspace root.", read_at="global"
 )
+
+
+def _search_roots(value: Any) -> tuple[str, ...]:
+    if isinstance(value, str) or not isinstance(value, (list, tuple)) or len(value) > 64:
+        raise ValueError("expected a list of at most 64 directories")
+    for root in value:
+        if not isinstance(root, str) or not (root == "~" or root.startswith(("/", "~/"))) or "\0" in root:
+            raise ValueError(f"{root!r:.60} isn't an absolute directory or one under ~")
+    return tuple(value)
+
+
+def _open_command(value: Any) -> str:
+    from kelpye.interfaces.runtime.command import check_command_name
+
+    if value == "":
+        return value
+    return check_command_name(value)
+
+
+WORKSPACE_SEARCH_ROOTS: Setting[tuple[str, ...]] = Setting(
+    "workspace.search_roots", tuple, ("~",),
+    "Directories workspace-list looks beneath for Workspaces by their markers (workspace.markers), after the "
+    "known ones; ~ is the Host's home.", read_at="global", validate=_search_roots,
+)
+WORKSPACE_SEARCH_DEPTH: Setting[int] = Setting(
+    "workspace.search_depth", int, 3, "How many directories below each of workspace.search_roots it looks.",
+    read_at="global", validate=lambda v: _int_in(v, 0, 8),
+)
+WORKSPACE_OPEN_COMMAND: Setting[str] = Setting(
+    "workspace.open_command", str, "findandpick-files",
+    "The Command workspace-open runs once the Workspace is Current, such as a file picker rooted there; "
+    "empty for none.", read_at="global", validate=_open_command,
+)
 SCOPE_CONFIG_FILES: Setting[Literal["all", "nearest"]] = Setting(
     "scope.config_files", str, "all",
     "Which directories' .kelpye/settings.toml are read for a file Buffer (hosts/workspace.py): all, every "

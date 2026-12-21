@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 
 from kelpye.interfaces.hosts.host import FileKind, Host
 from kelpye.interfaces.hosts.programs import ResolvedProgram
+from kelpye.interfaces.hosts.workspace import too_broad
 
 
 async def resolve_program(
@@ -14,6 +15,8 @@ async def resolve_program(
 ) -> ResolvedProgram | None:
     program, *args = argv
     given = PurePosixPath(program)
+    if untrusted is not None and too_broad(untrusted, host.home):
+        untrusted = None  # the user's own PATH (~/.local/bin ...), not a repository's choice
     try:
         if given.is_absolute():
             path = given if (await host.stat(given)).kind is FileKind.FILE else None

@@ -101,6 +101,7 @@ from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import ScopePath
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.host import ChangeKind
+from kelpye.interfaces.hosts.workspace import WorkspaceReasonKind
 from kelpye.interfaces.text.selection import Selection
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.cells import cell_width, graphemes
@@ -1059,13 +1060,29 @@ def _disk_flag(buffer: Any) -> str:
     return " [changed on disk]" if buffer.disk_changed is not None else ""
 
 
+def _workspace_flag(view: ViewImpl) -> str:
+    """The Buffer's effective Workspace by name, ``~`` marking an adopted
+    one, and the Client's Current one (``ClientContext.workspace``, as a
+    user's ``ui.mode_line`` reads it through ``client_for(view)``) in ``‹›``
+    when it differs: ``  [lib ‹app›]``; just ``  [app]`` when they match."""
+    binding = view.buffer.workspace_binding
+    current = view.client.context.workspace
+    parts: list[str] = []
+    if binding is not None:
+        adopted = "~" if binding.kind is WorkspaceReasonKind.ADOPTED else ""
+        parts.append(adopted + (binding.workspace.root.path.name or "/"))
+    if current is not None and (binding is None or binding.workspace != current):
+        parts.append(f"‹{current.root.path.name or '/'}›")
+    return f"  [{' '.join(parts)}]" if parts else ""
+
+
 def _default_mode_line(view: ViewImpl) -> tuple[StyledRun, ...]:
     buffer = view.buffer
     flags = (" *" if buffer.modified else "") + (" [read-only]" if buffer.read_only else "") + _disk_flag(buffer)
     state = f" <{view.key_state.name}>" if view.key_state else ""
     if view.zoomed:
         state += " [Z]"
-    return (StyledRun(f"{state} {buffer.name}{flags}  ({buffer.type.label}) "),)
+    return (StyledRun(f"{state} {buffer.name}{flags}  ({buffer.type.label}){_workspace_flag(view)} "),)
 
 
 def _drawn_head(sel: Selection, text: Any) -> Position:

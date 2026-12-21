@@ -235,7 +235,8 @@ class Picker[T](Extension):
 
     ``name`` is the Extension name and its command's: ``findandpick-<what>``
     for findandpick's own, ``<plugin>-<what>-pick`` for another Plugin's
-    (``lang-references-pick``). ``short`` names it in ``findandpick
+    (``lang-references-pick``), or a core name it stands for
+    (``core_defaults.LIST_WORKSPACES``). ``short`` names it in ``findandpick
     picker=<short>`` and in prompts: ``[a-z0-9][a-z0-9-]*``, not ``resume``,
     unique among registered Pickers. ``description`` is listed when choosing a picker.
     ``live`` Pickers search again for each query (``find`` gets the query
