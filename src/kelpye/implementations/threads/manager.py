@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.agent_permissions import Use
 from kelpye.implementations.core.owners import actor
-from kelpye.implementations.core.python_shell import state_dir
 from kelpye.implementations.core.registrar import RegistrarImpl
 from kelpye.implementations.threads.backend import (
     BackendConnection,
@@ -44,8 +43,9 @@ from kelpye.implementations.threads.store import (
 )
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH
-from kelpye.interfaces.hosts.host import Host
+from kelpye.interfaces.hosts.host import Host, HostError
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
+from kelpye.interfaces.hosts.programs import ResolvedProgram
 from kelpye.interfaces.runtime.agent import AgentDetached, DetachReason, TurnEnded, TurnStarted
 from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, PermissionDenied
 from kelpye.interfaces.runtime.agent_threads import (
@@ -79,8 +79,9 @@ from kelpye.interfaces.runtime.agent_threads import (
     clean_title,
     permission_of,
 )
-from kelpye.interfaces.runtime.events import EventId, EventRecord
+from kelpye.interfaces.runtime.events import EventId, EventRecord, WorkspaceTrustChanged
 from kelpye.interfaces.runtime.trace import Label
+from kelpye.interfaces.ui.client import default_state_dir
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.agents import AgentSession
@@ -110,10 +111,10 @@ async def _acp_launch(host: Host, argv: Sequence[str], env: Mapping[str, str], c
 class _Conn:
     """One agent process and the Threads using it."""
 
-    def __init__(self, key: tuple[str, HostId], backend: BackendConnection, program: str) -> None:
+    def __init__(self, key: tuple[str, HostId], backend: BackendConnection, program: ResolvedProgram) -> None:
         self.key = key
         self.backend = backend
-        self.program = program  # its absolute program, checked against each Thread's Workspace
+        self.program = program  # revoking the trust of a root holding its real path stops it
         self.users: set[ThreadId] = set()
         self.idle: asyncio.TimerHandle | None = None
         self.stopping = False
@@ -208,7 +209,9 @@ class AgentThreadsImpl(AgentThreads):
         self._store: ThreadStore | None = None
         self._loaded = False
         self._flush_at: asyncio.TimerHandle | None = None
-        RegistrarImpl(core, core.owner, GLOBAL).subscribe(AgentDetached, self._detached)
+        registrar = RegistrarImpl(core, core.owner, GLOBAL)
+        registrar.subscribe(AgentDetached, self._detached)
+        registrar.subscribe(WorkspaceTrustChanged, self._trust_changed)
 
     # --- reading ---------------------------------------------------------------------------
 
@@ -462,16 +465,32 @@ class AgentThreadsImpl(AgentThreads):
         async with self._conn_locks.setdefault(key, asyncio.Lock()):
             conn = self._conns.get(key)
             if conn is not None and not conn.stopping:
-                await self.core.agents.check_program(host, conn.program, workspace)
                 if conn.idle is not None:
                     conn.idle.cancel()
                     conn.idle = None
                 return conn
-            argv, entry = await self.core.agents.resolve_server(server, host, workspace)
-            backend = await self.launch(host, argv, entry.env, cwd.path, "kelpye")
-            conn = self._conns[key] = _Conn(key, backend, argv[0])
+            program, entry = await self.core.agents.resolve_server(server, host, workspace)
+            backend = await self.launch(host, program.argv, entry.env, cwd.path, "kelpye")
+            conn = self._conns[key] = _Conn(key, backend, program)
             self.core.spawn_detached(self._follow(conn), name=f"agent {server} on {host.id}")
             return conn
+
+    async def _trust_changed(self, record: EventRecord[WorkspaceTrustChanged]) -> None:
+        """Trust revoked: stop each agent process whose program lies beneath the root."""
+        e = record.event
+        if e.trusted:
+            return
+        try:
+            host = await self.core.hosts.get(e.root.host)
+            roots = {e.root.path, await host.realpath(e.root.path)}
+        except (OSError, HostError):
+            return
+        for conn in list(self._conns.values()):
+            real = Location(conn.key[1], conn.program.real)
+            if (conn.key[1] == e.root.host and any(real.path.is_relative_to(r) for r in roots)
+                    and self.core.workspaces.trust_of(real) is None):
+                await self._stop(conn, f"{conn.key[0]} was stopped: its program {conn.program.real} is in "
+                                       f"{e.root.uri()}, no longer trusted.")
 
     async def _follow(self, conn: _Conn) -> None:
         reason = await conn.backend.closed()
@@ -680,7 +699,7 @@ class AgentThreadsImpl(AgentThreads):
 
     def _store_of(self) -> ThreadStore:
         if self._store is None:
-            self._store = ThreadStore(state_dir() / "threads")
+            self._store = ThreadStore(default_state_dir() / "threads")
         return self._store
 
     def _load(self) -> None:

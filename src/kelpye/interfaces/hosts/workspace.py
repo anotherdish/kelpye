@@ -2,9 +2,14 @@
 
 A directory's Workspace is its nearest ancestor (itself included) that
 holds a ``workspace.markers`` entry, as ``Workspaces.discover`` finds it,
-open or not, or that was opened explicitly as a Workspace; that
-Workspace's trust applies to the directory's ``.kelpye/settings.toml``
-(``WorkspacePolicy``). A directory with no such ancestor is untrusted.
+open or not, or that was opened explicitly as a Workspace. A Host's root
+and any directory holding the Host's home (a dotfiles ``.git`` in ``~``)
+are Workspaces only when opened explicitly, never by their markers.
+
+Workspace Trust is Runtime state, saved per ``(host, root)`` in the state
+directory (``start_core(state_dir=)``), and covers everything beneath the
+root: a directory is trusted when a saved root is it or one of its
+ancestors (``Workspaces.trust_of``), whatever Workspaces lie between.
 
 Directory config files. A directory's ``.kelpye/settings.toml`` holds
 values at that directory's Scope, read as untrusted data:
@@ -14,9 +19,8 @@ values at that directory's Scope, read as untrusted data:
   (the default), or only the nearest one holding a file under
   ``"nearest"``. Values at the Host's root directory never come from a
   file on the Host, only from the user's config (``api.at(directory(host))``).
-- Trust: because ``.kelpye`` is a ``workspace.markers`` entry by default,
-  a directory holding one is a Workspace root itself, so a nested
-  ``.kelpye`` is its own Workspace and needs its own trust.
+- Trust: the directory's own (``trust_of``) decides whether values whose
+  ``WorkspacePolicy`` needs it count.
 - When: only ``Buffers.open``, ``Buffers.save(to=)``, ``Workspaces.open``
   and ``config-reload`` look for files, never ``Buffers.create`` or
   ``Buffers.set_directory``, so a Buffer moved by its owner (a terminal
@@ -34,9 +38,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from datetime import datetime
+from enum import StrEnum
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Protocol
 
 from kelpye.interfaces.hosts.location import Location
+
+if TYPE_CHECKING:
+    from kelpye.interfaces.hosts.programs import ResolvedProgram
+    from kelpye.interfaces.ui.prompt import Prompt
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +60,37 @@ class Workspace:
     root: Location
 
 
+class TrustSource(StrEnum):
+    """How a trust decision was made."""
+
+    PROMPT = "prompt"  # answered in a prompt, such as the lsp trust ask
+    COMMAND = "command"  # workspace-trust, or code calling Workspaces.trust
+    FILE = "file"  # written into the state file by hand
+
+
+class TrustChoice(StrEnum):
+    """The answers to ``Workspaces.ask_trust``, in the order shown."""
+
+    DONT = "don't start"
+    START = "start"  # this time only
+    TRUST = "trust workspace"  # offered only with a Workspace
+
+
+@dataclass(frozen=True, slots=True)
+class TrustRecord:
+    """A saved decision trusting ``root`` and everything beneath it."""
+
+    root: Location
+    since: datetime
+    source: TrustSource
+
+
+def too_broad(path: PurePosixPath, home: PurePosixPath) -> bool:
+    """A Host's root, or a directory holding the Host's ``home``: never
+    trusted, and never a Workspace by its markers."""
+    return path == path.parent or home.is_relative_to(path)
+
+
 class Workspaces(Protocol):
     async def open(self, root: Location) -> Workspace:
         """Open the Workspace, read its root's ``.kelpye/settings.toml`` if
@@ -56,7 +98,7 @@ class Workspaces(Protocol):
         ``WorkspaceOpened``. The file's values land at ``directory(root)``.
 
         Values the file sets are subject to each Setting's ``WorkspacePolicy``:
-        most stay inactive until the Workspace is trusted
+        most stay inactive until the root is trusted
         (``ConfigFileLoaded.pending``), and it can't bind keys. Opening an
         open Workspace returns the existing one.
         """
@@ -65,7 +107,8 @@ class Workspaces(Protocol):
     async def discover(self, location: Location) -> Workspace | None:
         """Find the nearest directory, ``location`` itself or an ancestor,
         that contains a root marker (Setting ``workspace.markers``), and
-        open it. None if there is none.
+        open it. None if there is none. A Host's root and directories
+        holding its home never count.
         """
         ...
 
@@ -75,15 +118,40 @@ class Workspaces(Protocol):
 
     def all(self) -> Sequence[Workspace]: ...
 
-    def is_trusted(self, workspace: Workspace) -> bool:
-        """The saved decision for ``workspace``, open or not; False if
-        there is none."""
+    def trust_of(self, location: Location) -> TrustRecord | None:
+        """The saved trust covering ``location``: the nearest saved root
+        that is ``location`` or one of its ancestors. None when untrusted."""
         ...
 
-    def trust(self, workspace: Workspace, trusted: bool) -> None:
-        """Save the decision for the ``(host, root)`` pair, and re-resolve the
-        affected Settings (which may rebuild Extensions). With
-        ``config_dir=None`` the decision is kept in memory only (see
-        ``start_core``).
+    def is_trusted(self, workspace: Workspace) -> bool:
+        """Whether ``trust_of(workspace.root)`` holds a record."""
+        ...
+
+    async def trust(self, root: Location, source: TrustSource) -> TrustRecord:
+        """Trust ``root`` and everything beneath it, save the decision,
+        re-resolve the affected Settings (which may rebuild Extensions) and
+        publish ``WorkspaceTrustChanged``. A root already saved keeps its
+        record. Raises ValueError for a Host's root or a directory holding
+        its home, OSError when the decision can't be saved.
+        """
+        ...
+
+    async def ask_trust(self, prompt: Prompt, subject: str, root: Location, program: ResolvedProgram,
+                        workspace: Workspace | None) -> TrustChoice | None:
+        """Ask the user (only the user answers) whether to start ``subject``
+        (such as "the language server pyright") running ``program`` for the
+        untrusted ``root``, warning when ``program.inside``. TRUST, offered
+        only with a ``workspace``, saves ``trust(workspace.root, PROMPT)``
+        (if that fails, the user is told and it starts this time). C-g is
+        DONT; None when ``prompt`` can't ask (unattended). One trust question
+        is asked at a time.
+        """
+        ...
+
+    async def untrust(self, root: Location) -> TrustRecord | None:
+        """Remove ``root``'s own saved trust and re-resolve as ``trust``
+        does; ``WorkspaceTrustChanged`` is published when ``root`` is no
+        longer trusted. Returns the ancestor's record that still covers it
+        (untrust that one instead), else None.
         """
         ...

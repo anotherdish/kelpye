@@ -288,12 +288,12 @@ async def test_closing_for_the_thread_ends_the_session_its_channels_and_what_it_
 
 @pytest.mark.security
 @async_test
-async def test_a_server_program_inside_an_untrusted_workspace_is_refused() -> None:
+async def test_a_server_program_on_path_inside_an_untrusted_workspace_is_skipped() -> None:
     host = FakeHost({"/": None, "/ws": None, "/ws/node_modules": None, "/ws/node_modules/.bin": None,
                      "/ws/node_modules/.bin/claude-acp": b"elf", "/usr": None, "/usr/bin": None,
                      "/usr/bin/claude-acp": b"elf"})
     servers = {"claude": AgentServer(("claude-acp",), {"PATH": "/ws/node_modules/.bin:/usr/bin"}),
-               "plain": AgentServer(("claude-acp",), {"PATH": "/usr/bin"})}
+               "inside": AgentServer(("claude-acp",), {"PATH": "/ws/node_modules/.bin"})}
 
     def init(api: UserApi) -> None:
         setup()(api)
@@ -301,11 +301,13 @@ async def test_a_server_program_inside_an_untrusted_workspace_is_refused() -> No
 
     async with core(init, attach=False) as (api, _):
         ws = Workspace(Location.parse("/ws"))
+        program, entry = await agents(api).resolve_server("claude", host, ws)
+        assert program.argv == ("/usr/bin/claude-acp",) and not program.inside and entry is servers["claude"]
+        program, _ = await agents(api).resolve_server("claude", host, None)
+        assert program.argv == ("/ws/node_modules/.bin/claude-acp",)
         with pytest.raises(LaunchRefused) as e:
-            await agents(api).resolve_server("claude", host, ws)
-        assert e.value.reason is LaunchRefusal.INSIDE_WORKSPACE
-        argv, entry = await agents(api).resolve_server("plain", host, ws)
-        assert argv == ("/usr/bin/claude-acp",) and entry is servers["plain"]
+            await agents(api).resolve_server("inside", host, ws)
+        assert e.value.reason is LaunchRefusal.NOT_FOUND
         with pytest.raises(LaunchRefused) as e:
             await agents(api).resolve_server("gemini", host, ws)
         assert e.value.reason is LaunchRefusal.UNKNOWN_SERVER

@@ -5,7 +5,7 @@ Answers stream in as they arrive and are kept in rank order, each headed
 ``[provider]``; the float opens with the first content. A once Transient
 Keymap is pushed meanwhile: the keys bound to ``lang-hover-show`` focus the
 float (``q`` closes it there), any other key, C-g or a focus change closes
-it, as does moving the cursor of the View it is about.
+it, as does moving the cursor of the View it is about. Nothing to show says why.
 """
 
 from __future__ import annotations
@@ -23,11 +23,12 @@ from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.keymap import EndReason, KeyBind, TransientKeymap
 from kelpye.interfaces.ui.view import AtPosition, Side, View
+from kelpye_core_plugins.lang.implementations.why import Asked, why
 from kelpye_core_plugins.lang.interfaces import HOVER, HOVER_BUFFER, HOVER_TYPE, provider_tag
 from kelpye_core_plugins.lang.interfaces.diagnostics import Shown, ShownDiagnostics
 from kelpye_core_plugins.lang.interfaces.requests import Hover, HoverDoc, Markup
 
-NO_HOVER = "No hover information here"
+WHAT = "hover information"
 MAX_WIDTH = 80
 MAX_HEIGHT = 20
 SEVERITY = {1: "error", 2: "warning", 3: "info", 4: "hint"}
@@ -80,11 +81,15 @@ class HoverUI:
             b = self._buffer = self._api.buffers.create(HOVER_BUFFER, type=HOVER_TYPE, listed=False, read_only=True)
         return b
 
-    async def unattended(self, view: View) -> list[dict[str, Any]]:
-        """For a run with nobody to show a float to: the answers, best first."""
+    async def unattended(self, view: View) -> Any:
+        """For a run with nobody to show a float to: the answers, best first,
+        or ``Why.row`` when there are none."""
         pos = view.selections.main.head
         async with self._api.ask(Hover(buffer=view.buffer, position=pos)) as asking:
             answers = await asking.collect()
+            asked = Asked.of(asking)
+        if not answers:
+            return (await why(self._api, view.buffer, Hover, asked, WHAT)).row()
         return [{"provider": a.provider.name, "label": a.provider.label, "text": a.value.doc.text} for a in answers]
 
     async def hover(self, ctx: CommandContext) -> Any:
@@ -122,9 +127,10 @@ class HoverUI:
                 s.answers.append(answer)
                 s.answers.sort(key=lambda a: a.rank)
                 self._render(s)
+            asked = Asked.of(asking)
         if not s.closed and not s.answers and not s.diagnostics:
             self.close(s)
-            s.client.notify(NO_HOVER)
+            s.client.notify((await why(self._api, s.origin.buffer, Hover, asked, WHAT)).message())
 
     def _render(self, s: _Session) -> None:
         lines: list[str] = []

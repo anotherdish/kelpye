@@ -17,10 +17,10 @@ import pytest
 from kelpye.interfaces.config.scope import GLOBAL, ScopeKind
 from kelpye.interfaces.config.settings import ConfigurationRefused, Setting
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, COMMANDS_DISABLED
+from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.keymap import Bound, Hidden, KeyBind, KeyState, Prefix, Unbound, parse_keys
 from tests.unit.interfaces.harness import async_test, core, file, view, workspace
-
 
 NORMAL = KeyState("normal")
 
@@ -87,7 +87,7 @@ async def test_provenance_names_the_layer_of_each_value_in_the_stack(tmp_path: P
         workspace(tmp_path, '"t.size" = 5\n')
         b = await api.buffers.open(file(tmp_path, "ws/a.txt"))
         assert b.workspace is not None
-        api.workspaces.trust(b.workspace, True)
+        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
         assert api.settings.resolve(SIZE, b).provenance.layer == "workspace"
 
 
@@ -284,7 +284,7 @@ async def test_a_trusted_workspace_cannot_re_enable_a_command_the_user_disabled(
     async with core(lambda api: api.values.set(COMMANDS_DISABLED, frozenset({"t-mark"})), attach=False) as (api, _):
         b = await api.buffers.open(file(tmp_path, "ws/a.txt"))
         assert b.workspace is not None
-        api.workspaces.trust(b.workspace, True)
+        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
         r = api.settings.resolve(COMMANDS_DISABLED, b)
         assert [e.provenance.scope.kind for e in r.stack if e.provenance.scope] == [ScopeKind.DIRECTORY, ScopeKind.GLOBAL]
         assert "t-mark" in r.value

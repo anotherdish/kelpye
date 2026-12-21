@@ -3,26 +3,25 @@ is restarted."""
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from typing import ClassVar
 
 from kelpye.interfaces.hosts.host import Host
-from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.programs import ResolvedProgram
 from kelpye_core_plugins.lsp.interfaces import ServerSpec
 from kelpye_core_plugins.lsp.interfaces.client import NotStarted
 
 
 async def resolve_command(
-    host: Host, server: str, spec: ServerSpec, workspace: Location | None, trusted: bool
-) -> tuple[str, ...] | NotStarted:
-    """``spec.command`` with its program made an absolute path: an absolute
-    ``command[0]`` as given, else ``Host.which`` with ``spec.env``. NOT_FOUND
-    when there is none. In an untrusted ``workspace``, a program whose real
-    path (``Host.realpath``) lies inside the Workspace's is INSIDE_WORKSPACE:
-    a repository can't supply the program that runs.
+    host: Host, server: str, spec: ServerSpec, untrusted: PurePosixPath | None
+) -> ResolvedProgram | NotStarted:
+    """``spec.command`` resolved as ``hosts/programs.resolve_program`` does,
+    ``PATH`` entries within the untrusted Workspace root ``untrusted``
+    skipped; NOT_FOUND when there is no program.
     """
     from kelpye_core_plugins.lsp.implementations.policy import resolve_command
 
-    return await resolve_command(host, server, spec, workspace, trusted)
+    return await resolve_command(host, server, spec, untrusted)
 
 
 class RestartPolicy:

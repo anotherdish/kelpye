@@ -14,6 +14,7 @@ from acp import schema
 
 from kelpye.interfaces.core_settings import AGENT_KEEP_THREADS, AGENT_SERVERS
 from kelpye.interfaces.hosts.location import HostId, Location
+from kelpye.interfaces.hosts.workspace import TrustChoice, TrustSource
 from kelpye.interfaces.runtime.agent import (
     STOP_COMMAND,
     AgentAttached,
@@ -49,6 +50,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import TOKEN_ENV, AgentHello, AgentRefused, JsonObject, Peer, ToolResult
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION
 from tests.unit.fakes.acp_agent import Ask, CallKelpye, Crash, Hang, Plan, Say, Script, Think, Title, Tool
+from tests.unit.fakes.hosts import Link
 from tests.unit.interfaces.harness import APPROVAL_DELAY, Driver, async_test, logged, no_installed_plugins
 from tests.unit.interfaces.runtime.threads_harness import CWD, SERVER, SOCKET, Threads, threads_core
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -116,23 +118,94 @@ async def test_an_unknown_server_is_refused_without_a_thread(monkeypatch: pytest
 
 @pytest.mark.security
 @async_test
-async def test_a_program_inside_an_untrusted_workspace_is_refused_and_the_thread_says_why(
-        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    def inside(api: UserApi) -> None:
+async def test_path_inside_an_untrusted_workspace_is_skipped(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def inside_first(api: UserApi) -> None:
         api.values.set(AGENT_SERVERS, {SERVER: AgentServer(("fake-acp",), {"PATH": "/ws/bin:/usr/bin"})})
 
-    async with threads_core(monkeypatch, tmp_path, setup=inside) as t:
-        t.host.tree[PurePosixPath("/ws/bin")] = None
-        t.host.tree[PurePosixPath("/ws/bin/fake-acp")] = b"elf"
+    async with threads_core(monkeypatch, tmp_path, setup=inside_first) as t:
+        t.install("/ws/bin/fake-acp")
         await t.api.core.workspaces.open(CWD)
+        info = await t.threads.start(SERVER, cwd=CWD)
+        assert info.state is ThreadState.IDLE and t.host.spawned[-1][0][0] == "/usr/bin/fake-acp"
+        assert not any(isinstance(b, Notice) and "inside" in b.text for b in entries_of(t, info.id))
+
+
+async def linked_inside(t: Threads) -> None:
+    """``fake-acp`` on PATH is a link to a program inside the untrusted Workspace ``CWD``."""
+    t.install("/ws/bin/fake-acp")
+    t.host.tree[PurePosixPath("/usr/bin/fake-acp")] = Link("/ws/bin/fake-acp")
+    await t.api.core.workspaces.open(CWD)
+
+
+async def answer_trust(t: Threads, choice: TrustChoice) -> str:
+    """Answer the trust question as the user; its label."""
+    prompt = client(t.api).prompt
+    await until(lambda: prompt.active is not None)
+    active = prompt.active
+    assert active is not None and t.driver is not None
+    prompt.select([c.value for c in active.candidates].index(choice))
+    await t.driver.press("RET")
+    return active.label
+
+
+@pytest.mark.security
+@async_test
+async def test_a_program_inside_an_untrusted_workspace_asks_naming_it(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path) as t:
+        await linked_inside(t)
+        start = asyncio.ensure_future(t.threads.start(SERVER, cwd=CWD))
+        label = await answer_trust(t, TrustChoice.START)
+        assert SERVER in label and "/ws" in label and "/ws/bin/fake-acp" in label and "inside" in label
+        info = await asyncio.wait_for(start, 2)
+        assert info.state is ThreadState.IDLE and len(t.agents) == 1
+        assert t.api.workspaces.trust_of(CWD) is None  # this time only
+
+
+@pytest.mark.security
+@async_test
+async def test_declining_refuses_the_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path) as t:
+        await linked_inside(t)
+        start = asyncio.ensure_future(t.threads.start(SERVER, cwd=CWD))
+        await answer_trust(t, TrustChoice.DONT)
+        with pytest.raises(LaunchRefused) as e:
+            await asyncio.wait_for(start, 2)
+        assert e.value.reason is LaunchRefusal.UNTRUSTED_DECLINED and "/ws/bin/fake-acp" in e.value.detail
+        assert not t.agents and t.host.spawned == []
+
+
+@pytest.mark.security
+@async_test
+async def test_with_no_client_to_ask_the_launch_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path, attach=False) as t:
+        await linked_inside(t)
         with pytest.raises(LaunchRefused) as e:
             await t.threads.start(SERVER, cwd=CWD)
-        assert e.value.reason is LaunchRefusal.INSIDE_WORKSPACE and not t.agents
-        assert "/ws/bin/fake-acp" in e.value.detail and "untrusted Workspace /ws" in e.value.detail
-        [info] = t.threads.threads()
-        assert info.state is ThreadState.FAILED and info.session is None
-        assert any(isinstance(b, Notice) and "inside" in b.text for b in entries_of(t, info.id))
-        assert not t.api.agent_sessions()
+        assert e.value.reason is LaunchRefusal.NO_CLIENT_TO_ASK and not t.agents
+
+
+@pytest.mark.security
+@async_test
+async def test_trusting_saves_the_workspace_and_launches(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path) as t:
+        await linked_inside(t)
+        start = asyncio.ensure_future(t.threads.start(SERVER, cwd=CWD))
+        await answer_trust(t, TrustChoice.TRUST)
+        assert (await asyncio.wait_for(start, 2)).state is ThreadState.IDLE
+        record = t.api.workspaces.trust_of(CWD)
+        assert record is not None and (record.root, record.source) == (CWD, TrustSource.PROMPT)
+
+
+@pytest.mark.security
+@async_test
+async def test_in_a_trusted_workspace_it_launches_without_asking(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path) as t:
+        await linked_inside(t)
+        await t.api.workspaces.trust(CWD, TrustSource.COMMAND)
+        info = await t.threads.start(SERVER, cwd=CWD)
+        assert info.state is ThreadState.IDLE and client(t.api).prompt.active is None
 
 
 @pytest.mark.security
@@ -150,20 +223,20 @@ async def test_outside_any_workspace_a_program_under_the_cwd_launches(
 
 @pytest.mark.security
 @async_test
-async def test_a_thread_reusing_the_agent_is_refused_when_its_program_is_inside_the_threads_untrusted_workspace(
+async def test_revoking_trust_stops_an_agent_whose_program_is_beneath_the_root(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     def inside(api: UserApi) -> None:
         api.values.set(AGENT_SERVERS, {SERVER: AgentServer(("fake-acp",), {"PATH": "/ws/bin"})})
 
     async with threads_core(monkeypatch, tmp_path, setup=inside) as t:
         t.install("/ws/bin/fake-acp")
-        first = await t.threads.start(SERVER, cwd=Location.parse("/ws/bin"))  # unmarked: launched unchecked
         await t.api.core.workspaces.open(CWD)
-        with pytest.raises(LaunchRefused) as e:
-            await t.threads.start(SERVER, cwd=CWD)
-        assert e.value.reason is LaunchRefusal.INSIDE_WORKSPACE and len(t.agents) == 1
-        got = t.threads.get(first.id)
-        assert got is not None and got.info.state is ThreadState.IDLE
+        await t.api.workspaces.trust(CWD, TrustSource.COMMAND)
+        info = await t.threads.start(SERVER, cwd=CWD)
+        assert info.state is ThreadState.IDLE
+        await t.api.workspaces.untrust(CWD)
+        await until(lambda: any(isinstance(b, Notice) and "no longer trusted" in b.text
+                                for b in entries_of(t, info.id)))
 
 
 @async_test

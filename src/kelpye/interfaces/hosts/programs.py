@@ -1,42 +1,41 @@
 """Which program runs for a command line kelpye starts on a Host, such as a
-language server or an Agent Server: a repository must never choose the
-program kelpye runs for it unless its Workspace is trusted."""
+language server or an Agent Server. In an untrusted Workspace a repository
+mustn't choose it quietly: ``PATH`` entries inside the Workspace are skipped,
+and a program that still resolves inside it is reported so the user can be
+warned."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
+from pathlib import PurePosixPath
 
 from kelpye.interfaces.hosts.host import Host
-from kelpye.interfaces.hosts.location import Location
-
-
-class ProgramRefusal(StrEnum):
-    NOT_FOUND = "not-found"  # the program isn't on the Host
-    INSIDE_WORKSPACE = "inside-workspace"  # the program resolves inside an untrusted Workspace
 
 
 @dataclass(frozen=True, slots=True)
-class ProgramRefused:
-    """``detail`` is the program as given (NOT_FOUND) or its real path (INSIDE_WORKSPACE)."""
+class ResolvedProgram:
+    """``argv`` with an absolute program; ``real`` is its real path on the
+    Host, and ``inside`` whether a program found on ``PATH`` still lies
+    within the untrusted Workspace."""
 
-    reason: ProgramRefusal
-    detail: str
+    argv: tuple[str, ...]
+    real: PurePosixPath
+    inside: bool
 
 
 async def resolve_program(
-    host: Host, argv: Sequence[str], env: Mapping[str, str] | None, workspace: Location | None, trusted: bool
-) -> tuple[str, ...] | ProgramRefused:
+    host: Host, argv: Sequence[str], env: Mapping[str, str] | None, untrusted: PurePosixPath | None
+) -> ResolvedProgram | None:
     """``argv`` with its program made an absolute path: an absolute
-    ``argv[0]`` as given if it is a file, else ``Host.which`` with ``env``.
-    NOT_FOUND when there is none. In an untrusted ``workspace``, a program
-    whose real path (``Host.realpath``) lies inside the Workspace's is
-    INSIDE_WORKSPACE.
+    ``argv[0]`` as given if it is a file (the user's own choice, from
+    code-only settings, so never ``inside``), else ``Host.which`` with
+    ``env``, excluding the untrusted Workspace root ``untrusted``. None
+    when there is none.
     """
     from kelpye.implementations.hosts.programs import resolve_program as _resolve
 
-    return await _resolve(host, argv, env, workspace, trusted)
+    return await _resolve(host, argv, env, untrusted)
 
 
-__all__ = ["ProgramRefusal", "ProgramRefused", "resolve_program"]
+__all__ = ["ResolvedProgram", "resolve_program"]

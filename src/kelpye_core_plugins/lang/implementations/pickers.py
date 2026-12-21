@@ -1,6 +1,7 @@
 """lang's findandpick Pickers: locations (definitions ... references),
 symbols, workspace symbols (live) and diagnostics. Every Entry names its
-Provider in ``detail``.
+Provider in ``detail``. A Buffer's locations, symbols or diagnostics
+finding none raise NothingFound, which says why.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from kelpye_core_plugins.findandpick.interfaces import OPEN_ACTIONS, Entry, Find
 from kelpye_core_plugins.lang.implementations import navigation
 from kelpye_core_plugins.lang.implementations.diagnostics import SEVERITY_NAME, first_line
 from kelpye_core_plugins.lang.implementations.navigation import Target, shown_path
+from kelpye_core_plugins.lang.implementations.why import Asked, NothingFound, why
 from kelpye_core_plugins.lang.interfaces import (
     DECLARATIONS_PICKER,
     DEFINITIONS_PICKER,
@@ -32,6 +34,7 @@ from kelpye_core_plugins.lang.interfaces.requests import (
     Declaration,
     Definition,
     Diagnostic,
+    Diagnostics,
     Implementation,
     Navigation,
     References,
@@ -137,6 +140,9 @@ class SymbolsPicker(_InBuffer[Here]):
         buffer = ctx.need_view().buffer
         async with ctx.api.ask(Symbols(buffer=buffer)) as asking:
             answers = await asking.collect()
+            asked = Asked.of(asking)
+        if not any(a.value for a in answers):
+            raise NothingFound(await why(ctx.api, buffer, Symbols, asked))
         for answer in answers:
             for path, s in flatten(answer.value):
                 at = s.name_range.start
@@ -186,7 +192,11 @@ class DiagnosticsPicker(_InBuffer[Here]):
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[Here]]:
         buffer = ctx.need_view().buffer
-        for entry in shown_entries(ctx.api.service(ShownDiagnostics).current(buffer), buffer):
+        shown = ctx.api.service(ShownDiagnostics).current(buffer)
+        if not shown:
+            reporters = tuple(i.provider for i in ctx.api.describe_providers(Diagnostics, buffer) if i.rank is not None)
+            raise NothingFound(await why(ctx.api, buffer, Diagnostics, Asked(reporters)))
+        for entry in shown_entries(shown, buffer):
             yield entry
 
 

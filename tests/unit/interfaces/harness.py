@@ -170,9 +170,11 @@ async def core(
     *,
     attach: bool = True,
     hello: Hello = HELLO,
+    state_dir: Path | None = None,
 ) -> AsyncIterator[tuple[UserApi, Driver | None]]:
     """A core whose ``user`` Plugin is ``setup``, with one Client attached
-    unless ``attach`` is False. The core is closed on exit.
+    unless ``attach`` is False, saving Runtime state in ``state_dir`` (None:
+    in memory). The core is closed on exit.
     """
     holder: dict[str, UserApi] = {}
 
@@ -183,7 +185,7 @@ async def core(
             if inspect.isawaitable(result):
                 await result
 
-    c = await start_core(config_dir=None, init=init)
+    c = await start_core(config_dir=None, state_dir=state_dir, init=init)
     try:
         async with _clients_core(c) as clients:
             api = holder["api"]

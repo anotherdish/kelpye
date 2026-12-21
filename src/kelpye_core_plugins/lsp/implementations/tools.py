@@ -7,6 +7,7 @@ from typing import ClassVar
 from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
+from kelpye_core_plugins.lsp.implementations.gaps import not_started
 from kelpye_core_plugins.lsp.interfaces import AGENT_LSP_SERVERS
 from kelpye_core_plugins.lsp.interfaces.client import ClientKey, Clients, ClientStatus
 
@@ -18,7 +19,8 @@ def listing(clients: Clients, buffer: Buffer | None) -> dict[str, Json]:
         if isinstance(entry, ClientKey):
             servers.append({"server": entry.server, "client": _key(entry)})
         else:
-            servers.append({"server": entry.server, "not_started": entry.reason.value, "detail": entry.detail})
+            servers.append({"server": entry.server, "not_started": entry.reason.value, "detail": entry.detail,
+                            "why": not_started(entry)})
     return {"buffer": buffer.name if buffer is not None else None, "servers": servers,
             "clients": [_status(s) for s in clients.all()]}
 

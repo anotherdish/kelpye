@@ -94,6 +94,7 @@ clusters on its own, starting at the Cell after the previous Run.
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -1146,6 +1147,7 @@ class Core(Protocol):
 async def start_core(
     *,
     config_dir: Path | None,
+    state_dir: Path | None = None,
     init: Callable[[UserApi], None | Awaitable[None]] | None = None,
 ) -> Core:
     """Start a core in this process. It loads ``config_dir/init.py`` as the
@@ -1167,14 +1169,17 @@ async def start_core(
     starter (``--no-init``).
 
     With ``config_dir=None``, nothing is read from or written to disk for
-    configuration: no plugin directory, no user config files, and Workspace
-    Trust decisions are kept in memory for this core only.
+    configuration: no plugin directory and no user config files.
+
+    ``state_dir`` is where Runtime state is saved across restarts, such as
+    Workspace Trust (``workspaces.json``); ``kelpye-core serve`` passes
+    ``default_state_dir()``. With None it is kept in memory for this core only.
     """
     # Like ``serve`` and ``connect``, an entry point from an interface
     # module into its implementation, imported when called.
     from kelpye.implementations.core.core import start_core as _start_core
 
-    return await _start_core(config_dir=config_dir, init=init)
+    return await _start_core(config_dir=config_dir, state_dir=state_dir, init=init)
 
 
 def safe_text(text: str, *, buffer_text: bool = False) -> str:
@@ -1190,6 +1195,13 @@ def safe_text(text: str, *, buffer_text: bool = False) -> str:
 
 
 # --- the wire ------------------------------------------------------------------
+
+
+def default_state_dir() -> Path:
+    """``$XDG_STATE_HOME/kelpye``, by default ``~/.local/state/kelpye``:
+    what the core keeps across restarts. Nothing is created."""
+    base = os.environ.get("XDG_STATE_HOME", "")
+    return (Path(base) if os.path.isabs(base) else Path.home() / ".local" / "state") / "kelpye"
 
 
 def default_socket() -> Path:

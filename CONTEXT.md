@@ -162,11 +162,11 @@ _Avoid_: priority, level, precedence class
 A Setting whose value can only come from Python code, such as a function that draws the mode line. Config files can't set it.
 
 **Directory Config**:
-A directory's `.kelpye/settings.toml`: Setting values at that directory's Scope, in the `workspace` Layer, read as untrusted data when a file beneath it is opened or saved, and again when it changes. By default every ancestor's is read, but never a Host root's; `scope.config_files` can limit it to the nearest one. Since `.kelpye` marks a Workspace, a directory holding one is its own Workspace, trusted on its own. It only adds values: it can't remove a key or element of a merged Setting, so it can't re-enable a Command the user disabled. Only code removes.
+A directory's `.kelpye/settings.toml`: Setting values at that directory's Scope, in the `workspace` Layer, read as untrusted data when a file beneath it is opened or saved, and again when it changes. By default every ancestor's is read, but never a Host root's; `scope.config_files` can limit it to the nearest one. It only adds values: it can't remove a key or element of a merged Setting, so it can't re-enable a Command the user disabled. Only code removes.
 _Avoid_: project settings, dir-locals, workspace config
 
 **Workspace Policy**:
-A Setting's rule for whether a directory's `.kelpye/settings.toml` may set it: never, only once the directory's Workspace is trusted, or always. Unless declared otherwise, it is "only once trusted". A directory's Workspace is its nearest ancestor (itself included) holding a `workspace.markers` entry (open or not) or opened explicitly as a Workspace; a directory with no such ancestor is untrusted. A Setting read only globally is never set by a directory's file.
+A Setting's rule for whether a directory's `.kelpye/settings.toml` may set it: never, only once the directory is trusted (Workspace Trust covers it), or always. Unless declared otherwise, it is "only once trusted". A Setting read only globally is never set by a directory's file.
 _Avoid_: dangerous setting, safe setting
 
 **Plugin**:
@@ -213,12 +213,16 @@ _Avoid_: result, response
 Why an asked Provider gave no Answer: nothing to say, a timeout, an error, a stale Buffer, or the ask closed first. An asker can report misses, so a silent Provider can be told from a broken one.
 _Avoid_: failure, empty answer
 
+**Gap**:
+Why a Provider that might answer a Request isn't there to ask, such as a language server that isn't running for this root because the user declined it, with the commands that may help. When an explicit `lang` command finds nothing it asks for Gaps (`ProviderGaps`) and says who was asked, who missed, and every Gap, to the user and to an agent alike.
+_Avoid_: error, status
+
 **Workspace Edit**:
 Text edits and file creates, renames and deletes across many files, such as a rename's Answer, applied in order by the `lang` Plugin's `WorkspaceEdits` Service. It is refused whole if any operation leaves its root or Host, edits a stale Buffer, or deletes or overwrites a modified one; deletes and overwrites need one yes from the user, never an agent. Files that weren't open are opened, edited and saved; each Buffer gets one Edit Group.
 _Avoid_: refactoring, changeset, patch
 
 **Language Client**:
-The `lsp` Plugin's connection to one running language server, one per Host, server and root. `lsp.language_servers`, set per Buffer Type, names the servers a Buffer is opened with. The server is a program the user installed; in an untrusted Workspace the user is asked before it starts, and one found inside that Workspace is refused. What it shows carries the Owner Label `lsp:<server>`, and an edit it sends unasked is applied only after the user confirms it.
+The `lsp` Plugin's connection to one running language server, one per Host, server and root. `lsp.language_servers`, set per Buffer Type, names the servers a Buffer is opened with. The server is a program the user installed; unless its root is trusted the user is asked before it starts. In an untrusted Workspace its program is looked up skipping `PATH` entries inside the Workspace, and the ask warns when the program still lies inside it. Revoking trust stops the clients beneath the root. What it shows carries the Owner Label `lsp:<server>`, and an edit it sends unasked is applied only after the user confirms it.
 _Avoid_: LSP session, server instance, language server (that is the program)
 
 **Feature**:
@@ -321,11 +325,11 @@ _Avoid_: highlights file, query (alone)
 ### Configuration and Runtime
 
 **Configuration**:
-What decides which code loads and how it behaves: Setting values, Keymaps, Workspace Trust, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions never change the running Configuration, not even from the Python Shell; config files they edit take effect only through a Reload, checked as the `config-reload` Agent Permission.
+What decides which code loads and how it behaves: Setting values, Keymaps, enabled Plugins, `init.py` and the config files that hold them. Agent Sessions never change the running Configuration, not even from the Python Shell; config files they edit take effect only through a Reload, checked as the `config-reload` Agent Permission.
 _Avoid_: settings layer, preferences
 
 **Runtime**:
-Everything a running core does with its Configuration: Buffers, edits and saves, Views, Commands, Services, prompts, Embeds, the Browser, processes on Hosts and profiling. Agent Sessions can do everything here that the user can.
+Everything a running core does with its Configuration: Buffers, edits and saves, Views, Commands, Services, prompts, Embeds, the Browser, processes on Hosts, Workspace Trust and profiling. Agent Sessions can do everything here that the user can.
 _Avoid_: session state, live layer
 
 ### Agents
@@ -453,11 +457,11 @@ A Host together with an absolute path on that Host.
 _Avoid_: path, filename, URI (a URI is only how a Location is written)
 
 **Workspace**:
-A project: a root directory on a Host, found by its markers (`workspace.markers`) or opened explicitly. It is the default root for searches and the starting directory of terminals, and the unit of Workspace Trust. Not a Scope: its Directory Config sets values at its root directory.
+A project: a root directory on a Host, found by its markers (`workspace.markers`) or opened explicitly. A Host's root, or a directory holding the Host's home, is one only when opened explicitly. It is the default root for searches and the starting directory of terminals. Not a Scope: its Directory Config sets values at its root directory.
 _Avoid_: folder, repo
 
 **Workspace Trust**:
-The user's per-Workspace decision about whether the config files of directories within the Workspace may set the Settings whose Workspace Policy requires trust.
+The user's decision to trust a root directory on a Host and everything beneath it, nested Workspaces included: there the config files may set the Settings whose Workspace Policy requires trust, and language servers start without asking. Runtime state, not Configuration: saved per Host and root in kelpye's state directory, kept across restarts, read at start and on Reload. Never given to a Host's root or a directory holding its home. Changed by `workspace-trust` and `workspace-untrust` (an agent's use of `workspace-trust` is checked as that Agent Permission, prompt by default); removing it from a root that an ancestor's trust still covers leaves it trusted.
 
 **Transport**:
 A way of opening a byte stream to a command on a Host, such as ssh or `docker exec`.

@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.runtime.provider import ProviderRef, Request
 from kelpye.interfaces.text.buffer import Buffer
@@ -103,12 +103,12 @@ async def test_gopls_features(tmp_path: Path) -> None:
     spec = dataclasses.replace(CATALOGUE["gopls"], command=(str(GOPLS),),
                                env={"PATH": f"{GO_BIN}:/usr/bin:/bin", "GOTOOLCHAIN": "local", "GOFLAGS": "-mod=mod"})
 
-    def setup(api: UserApi) -> None:
+    async def setup(api: UserApi) -> None:
         api.enable(LspPlugin)
         api.values.set(SERVERS, {"gopls": spec})
         api.at(GO).values.set(LANGUAGE_SERVERS, ("gopls",))
         api.at(GO).values.set(FORMAT_ON_SAVE, True)
-        api.workspaces.trust(Workspace(Location.parse(root.as_uri())), True)
+        await api.workspaces.trust(Location.parse(root.as_uri()), TrustSource.COMMAND)
 
     async with core(setup, attach=False) as (api, _):
         clients = api.service(Clients)

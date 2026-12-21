@@ -32,6 +32,8 @@ RECENT_KEYS = "keys-recent"  # the last keys typed
 OPEN_CONFIG = "config-open"  # init.py in the config directory
 EXECUTE_COMMAND = "command-execute"  # M-x; registered by the editing Plugin
 TOGGLE_VIEW_WRAP = "view-wrap-toggle"  # (mode=None: the next of off, word, char) ui.wrap at this View
+TRUST_WORKSPACE = "workspace-trust"  # (root=None: this Buffer's Workspace) trusts it and everything beneath
+UNTRUST_WORKSPACE = "workspace-untrust"  # (root=None: this Buffer's Workspace) removes its saved trust
 
 # Notifications (ui/notification.py), each acting as the running actor.
 RAISE_NOTIFICATION = "notification-raise"  # (body, level="info", title=None, key=None, ack=None)
@@ -87,6 +89,8 @@ CORE_AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType({
     SET_VIEW_CHROME: "allow",       # padding, Outline and rounding of its own Views only
     TOGGLE_VIEW_WRAP: "allow",      # wrapping of its own Views only
     SHOW_BUFFER: "allow",
+    TRUST_WORKSPACE: "prompt",      # lets the Workspace's config files and programs act for you
+    UNTRUST_WORKSPACE: "allow",     # only takes trust away
     # Always labelled with the agent and capped per owner; an agent can only acknowledge its own.
     RAISE_NOTIFICATION: "allow",
     LIST_NOTIFICATIONS: "allow",

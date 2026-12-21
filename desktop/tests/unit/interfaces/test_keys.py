@@ -45,6 +45,7 @@ def chord(spec: str) -> KeyChord:
         (KeyPress("ф", "\x01", C | S, latin="a"), Key(chord("C-A"))),
         (KeyPress("ч", "ч", M, latin="x"), Key(chord("M-x"))),
         (KeyPress("ф", "\x01", C), Key(chord("C-ф"))),  # no Latin place known
+        (KeyPress("ß", "", C | S), Key(chord("C-ß"))),  # upper-cases to "SS": stays ß
         (KeyPress("ф", "ф", latin="a"), Key(chord("ф"), "ф")),  # unmodified typing keeps the layout
         (KeyPress("x", "\x18", C, latin="b"), Key(chord("C-x"))),  # an ASCII key (e.g. Dvorak) stays as it is
         (KeyPress("", "", S), None),  # Shift alone

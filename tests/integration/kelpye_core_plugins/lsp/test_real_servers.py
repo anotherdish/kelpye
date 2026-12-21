@@ -15,7 +15,7 @@ from lsprotocol.types import Hover, HoverParams, HoverResponse, TextDocumentIden
 from lsprotocol.types import Position as LspPosition
 
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye_core_plugins.lang.interfaces.buffer_types import GO, PYTHON, C
@@ -57,15 +57,15 @@ async def test_real_server_smoke(tmp_path: Path, case: Case) -> None:
         pytest.skip(f"{CATALOGUE[case.server].command[0]} isn't installed")
     spec = dataclasses.replace(CATALOGUE[case.server], command=(program, *CATALOGUE[case.server].command[1:]))
     root = tmp_path / "ws"
-    (root / ".git").mkdir(parents=True)  # a Workspace root, so trusting it covers the Buffer
+    (root / ".git").mkdir(parents=True)  # a Workspace root
     for name, text in case.files.items():
         (root / name).write_text(text)
 
-    def setup(api: UserApi) -> None:
+    async def setup(api: UserApi) -> None:
         api.enable(LspPlugin)
         api.values.set(SERVERS, {case.server: spec})
         api.at(case.type).values.set(LANGUAGE_SERVERS, (case.server,))
-        api.workspaces.trust(Workspace(Location.parse(root.as_uri())), True)
+        await api.workspaces.trust(Location.parse(root.as_uri()), TrustSource.COMMAND)
 
     async with core(setup, attach=False) as (api, _):
         clients = api.service(Clients)

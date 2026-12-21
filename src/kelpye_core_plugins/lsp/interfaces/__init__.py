@@ -10,14 +10,15 @@ never downloads one.
 One Language Client runs per (Host, server, root) (``interfaces/client.py``);
 the root is the nearest directory holding one of the spec's
 ``root_markers``, else the Buffer's Workspace root, else, for a
-``single_file`` server, the Buffer's directory. In an untrusted Workspace the
-user is asked first (``TrustAnswer``), once per (Host, root, server) per
-session.
+``single_file`` server, the Buffer's directory. Unless the root is trusted
+(``Workspaces.trust_of``) the user is asked first (``Workspaces.ask_trust``), once
+per (Host, root, server) per session; the program is looked up skipping
+``PATH`` entries inside an untrusted Workspace, and the ask warns when it
+still lies inside one. Revoking trust stops the clients beneath it.
 
 What a server sends is untrusted: its log is sanitized and bounded
-(``MAX_LOG_BYTES``), its messages and prompts carry the Owner Label
-``lsp:<server>``, and a program resolving inside an untrusted Workspace is
-refused.
+(``MAX_LOG_BYTES``) and its messages and prompts carry the Owner Label
+``lsp:<server>``.
 
 Commands: ``lsp-servers-show`` lists the Buffer's servers and every client, with
 resolved commands; ``lsp-start``, ``lsp-stop`` and ``lsp-restart`` act on
@@ -60,14 +61,6 @@ LABEL_PREFIX = "lsp:"
 class Trace(StrEnum):
     OFF = "off"  # stderr and lifecycle only
     MESSAGES = "messages"  # plus every JSON-RPC message
-
-
-class TrustAnswer(StrEnum):
-    """The choices asked in an untrusted Workspace, in the order shown."""
-
-    DONT = "don't start"
-    START = "start"
-    TRUST = "trust workspace"
 
 
 def _no_nul(value: str) -> bool:

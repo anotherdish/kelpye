@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.hosts import host as host_api
-from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye.interfaces.hosts.workspace import TrustChoice, TrustSource, Workspace
 from kelpye.interfaces.runtime.events import CommandInvoked, Event, EventRecord, HostConnected, HostDisconnected
 from kelpye.interfaces.runtime.extension import Registrar
 from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
@@ -29,7 +29,6 @@ from kelpye_core_plugins.lsp.interfaces import (
     LANGUAGE_SERVERS,
     LSP_STOP,
     ServerSpec,
-    TrustAnswer,
 )
 from kelpye_core_plugins.lsp.interfaces.client import (
     ClientKey,
@@ -41,6 +40,7 @@ from kelpye_core_plugins.lsp.interfaces.client import (
     NotStartedReason,
 )
 from kelpye_core_plugins.lsp.interfaces.policy import RestartPolicy
+from tests.unit.fakes.hosts import Link
 from tests.unit.fakes.lsp import (
     LANG,
     PROGRAM,
@@ -75,7 +75,7 @@ async def asked(api: PluginApi) -> ActivePrompt:
     return active
 
 
-async def answer(api: PluginApi, d: Driver, choice: TrustAnswer) -> None:
+async def answer(api: PluginApi, d: Driver, choice: TrustChoice) -> None:
     """Answer the trust prompt as the user: select ``choice`` and press RET."""
     active = await asked(api)
     client(api).prompt.select([c.value for c in active.candidates].index(choice))
@@ -112,8 +112,8 @@ def fast_restarts(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_one_client_per_host_server_root() -> None:
     host = LspHost(TREE)
 
-    def trust_other(api: UserApi) -> None:
-        api.workspaces.trust(Workspace(at("/other")), True)
+    async def trust_other(api: UserApi) -> None:
+        await api.workspaces.trust(at("/other"), TrustSource.COMMAND)
 
     async with core(lsp_setup(host, extra=trust_other), attach=False) as (api, _):
         a, first = await opened(api, host, "/ws/a.tl")
@@ -147,7 +147,7 @@ async def test_root_marker_then_workspace_then_single_file_else_no_root(case: st
             assert reasons(api, b) == [NotStartedReason.NO_ROOT] and host.servers == []
             return
         if case == "single-file":  # outside any Workspace, so untrusted
-            await answer(api, d, TrustAnswer.START)
+            await answer(api, d, TrustChoice.START)
         c = await running(api, b)
         expected = {"marker": "/ws/sub", "workspace": "/ws", "single-file": "/loose"}[case]
         assert c.key.root == at(expected)  # a marker above the Workspace (/proj.toml) is never the root
@@ -191,17 +191,17 @@ async def test_untrusted_asks_once_per_session_user_only() -> None:
         active = await asked(api)
         assert active.answerer == USER
         assert SERVER in active.label and PROGRAM in active.label and "/ws" in active.label
-        assert [c.value for c in active.candidates] == list(TrustAnswer) and active.selected == 0
+        assert [c.value for c in active.candidates] == list(TrustChoice) and active.selected == 0
         assert host.spawned == []
 
         session = api.child("session-1", label="Agent", agent_session=True)
         with session.acting():
-            client(api).prompt.select(list(TrustAnswer).index(TrustAnswer.START))
+            client(api).prompt.select(list(TrustChoice).index(TrustChoice.START))
             client(api).prompt.accept()
         await asyncio.sleep(0.05)
         assert client(api).prompt.active is not None and host.spawned == []
 
-        await answer(api, d, TrustAnswer.START)
+        await answer(api, d, TrustChoice.START)
         await running(api, a)
         b = await shown(api, "/ws/b.tl")
         await no_prompt(api)
@@ -217,7 +217,7 @@ async def test_trust_answer_trusts_workspace() -> None:
     async with core(lsp_setup(host, trusted=False)) as (api, d):
         assert d is not None
         a = await shown(api, "/ws/a.tl")
-        await answer(api, d, TrustAnswer.TRUST)
+        await answer(api, d, TrustChoice.TRUST)
         await running(api, a)
         assert api.workspaces.is_trusted(Workspace(ROOT))
 
@@ -234,14 +234,14 @@ async def test_cancel_means_dont_this_session(how: str) -> None:
             await asked(api)
             await d.press("C-g")
         else:
-            await answer(api, d, TrustAnswer.DONT)
+            await answer(api, d, TrustChoice.DONT)
         await until(lambda: reasons(api, a) == [NotStartedReason.UNTRUSTED_DECLINED])
         b = await shown(api, "/ws/b.tl")
         await no_prompt(api)
         assert reasons(api, b) == [NotStartedReason.UNTRUSTED_DECLINED] and host.spawned == []
 
         start = asyncio.ensure_future(clients(api).start(SERVER, b, view(api)))  # lsp-start asks again
-        await answer(api, d, TrustAnswer.START)
+        await answer(api, d, TrustChoice.START)
         key = await asyncio.wait_for(start, 2)
         assert isinstance(key, ClientKey) and (await running(api, b)).key == key
 
@@ -254,7 +254,7 @@ async def test_concurrent_opens_share_one_ask() -> None:
         assert d is not None
         a, b = await api.buffers.open(at("/ws/a.tl")), await api.buffers.open(at("/ws/b.tl"))
         both = asyncio.gather(clients(api).start(SERVER, a, view(api)), clients(api).start(SERVER, b, view(api)))
-        await answer(api, d, TrustAnswer.START)
+        await answer(api, d, TrustChoice.START)
         ka, kb = await asyncio.wait_for(both, 2)
         await no_prompt(api)
         assert ka == kb and len(host.servers) == 1
@@ -275,14 +275,71 @@ async def test_no_client_to_ask(attached: bool) -> None:
 
 @pytest.mark.security
 @async_test
-async def test_program_inside_untrusted_workspace_refused_without_asking() -> None:
+async def test_path_inside_an_untrusted_workspace_is_skipped() -> None:
     host = LspHost({**TREE, "/ws/bin": None, "/ws/bin/fake-ls": b"evil"})
     spec = ServerSpec(("fake-ls",), (".git",), env={"PATH": "/ws/bin:/usr/bin"})
     async with core(lsp_setup(host, spec, trusted=False)) as (api, _):
-        b = await shown(api, "/ws/a.tl")
+        await shown(api, "/ws/a.tl")
+        active = await asked(api)
+        assert PROGRAM in active.label and "/ws/bin" not in active.label and "inside" not in active.label
+
+
+@pytest.mark.security
+@async_test
+async def test_asks_naming_a_program_that_resolves_inside_the_workspace() -> None:
+    host = LspHost({**TREE, "/ws/bin": None, "/ws/bin/fake-ls": b"evil", "/usr": None, "/usr/bin": None,
+                    PROGRAM: Link("/ws/bin/fake-ls")})
+    async with core(lsp_setup(host, trusted=False)) as (api, d):
+        assert d is not None
+        a = await shown(api, "/ws/a.tl")
+        active = await asked(api)
+        assert "/ws/bin/fake-ls" in active.label and "inside" in active.label and host.spawned == []
+        await answer(api, d, TrustChoice.START)
+        await running(api, a)
+
+
+@pytest.mark.security
+@async_test
+async def test_without_a_workspace_trusting_isnt_offered() -> None:
+    host = LspHost({**TREE, "/loose": None, "/loose/x.tl": b"x"})
+    spec = ServerSpec(("fake-ls",), (".git",), single_file=True, env={"PATH": "/usr/bin"})
+    async with core(lsp_setup(host, spec, trusted=False)) as (api, _):
+        b = await shown(api, "/loose/x.tl")
+        assert b.workspace is None
+        active = await asked(api)
+        assert [c.value for c in active.candidates] == [TrustChoice.DONT, TrustChoice.START]
+
+
+@pytest.mark.security
+@async_test
+async def test_revoking_trust_stops_declines_and_forgets_starts() -> None:
+    host = LspHost(TREE)
+    async with core(lsp_setup(host, trusted=False)) as (api, d):
+        assert d is not None
+        a = await shown(api, "/ws/a.tl")
+        await answer(api, d, TrustChoice.START)  # allowed this session
+        await running(api, a)
+        await api.workspaces.trust(ROOT, TrustSource.COMMAND)
+        await api.workspaces.untrust(ROOT)
+        await until(lambda: [s.state for s in clients(api).all()] == [ClientState.STOPPED])
+        assert reasons(api, a) == [NotStartedReason.UNTRUSTED_DECLINED]
+        b = await shown(api, "/ws/b.tl")
         await until(lambda: bool(clients(api).explain(b)))
         await no_prompt(api)
-        assert reasons(api, b) == [NotStartedReason.INSIDE_WORKSPACE] and host.spawned == []
+        assert reasons(api, b) == [NotStartedReason.UNTRUSTED_DECLINED] and len(host.servers) == 1
+
+
+@pytest.mark.security
+@async_test
+async def test_trusting_opens_the_buffers_that_were_declined() -> None:
+    host = LspHost(TREE)
+    async with core(lsp_setup(host, trusted=False)) as (api, d):
+        assert d is not None
+        a = await shown(api, "/ws/a.tl")
+        await answer(api, d, TrustChoice.DONT)
+        await until(lambda: reasons(api, a) == [NotStartedReason.UNTRUSTED_DECLINED])
+        await api.workspaces.trust(ROOT, TrustSource.COMMAND)
+        assert (await running(api, a)).key == ClientKey(host.id, SERVER, ROOT)
 
 
 # --- which Buffers ---------------------------------------------------------------------------------

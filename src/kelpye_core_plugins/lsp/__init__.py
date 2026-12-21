@@ -1,5 +1,6 @@
 """The ``lsp`` Plugin: language servers as Providers of the ``lang``
-Requests (``lsp/interfaces/__init__.py``)."""
+Requests (``lsp/interfaces/__init__.py``), and, as the Provider ``lsp``,
+of ``ProviderGaps``: why a Buffer's servers aren't answering."""
 
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ class LspPlugin(Plugin):
             symbols,
         )
         from kelpye_core_plugins.lsp.implementations.features.base import family_feature
+        from kelpye_core_plugins.lsp.implementations.gaps import gaps
         from kelpye_core_plugins.lsp.implementations.tools import ServersTool
         from kelpye_core_plugins.lsp.interfaces import ALL_SETTINGS
         from kelpye_core_plugins.lsp.interfaces.client import Clients
@@ -53,3 +55,4 @@ class LspPlugin(Plugin):
         clients.add_feature(diagnostics.feature(api))
         clients.add_feature(apply_edit.feature(api))
         api.register_extension(ServersTool)
+        api.add_provider(PLUGIN, gaps(api, clients))

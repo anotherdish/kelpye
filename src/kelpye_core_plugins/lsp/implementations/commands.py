@@ -8,6 +8,7 @@ from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.notification import Level
+from kelpye_core_plugins.lsp.implementations.gaps import not_started
 from kelpye_core_plugins.lsp.implementations.log import clean
 from kelpye_core_plugins.lsp.interfaces import LANGUAGE_SERVERS, LSP_RESTART, LSP_SERVERS, LSP_START, LSP_STOP
 from kelpye_core_plugins.lsp.interfaces.client import ClientKey, Clients, NotStarted
@@ -49,9 +50,8 @@ def register(api: PluginApi, clients: Clients) -> None:
         refused = [r for name in servers(buffer, server)
                    if isinstance(r := await clients.start(name, buffer, ctx.view), NotStarted)]
         if refused:
-            api.notifications.notify(clean("; ".join(
-                f"{r.server}: {r.reason.value}" + (f" ({r.detail})" if r.detail else "") for r in refused)),
-                Level.WARNING, title="Language servers not started")
+            api.notifications.notify(clean("; ".join(f"{r.server} {not_started(r)}" for r in refused)),
+                                     Level.WARNING, title="Language servers not started")
 
     @command(LSP_STOP)
     async def lsp_stop(ctx: CommandContext, server: str | None = None) -> None:
@@ -80,7 +80,7 @@ def _render(clients: Clients, buffer: Buffer | None) -> str:
         if isinstance(e, ClientKey):
             lines.append(f"  {e.server}: open with the client at {e.root.path}")
         else:
-            lines.append(f"  {e.server}: not started: {e.reason.value}" + (f" ({e.detail})" if e.detail else ""))
+            lines.append(f"  {e.server} {not_started(e)}")
     statuses = clients.all()
     lines += ["", "Clients:" if statuses else "No clients."]
     for s in statuses:

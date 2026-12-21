@@ -11,7 +11,9 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.core_settings import PROVIDERS_DISABLED
+from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.content import Capabilities, LinkPart, ResourcePart, TextPart
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.runtime.provider import DisabledProvider, Excluded, Miss
 from kelpye.interfaces.runtime.trace import LABEL
@@ -29,7 +31,6 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     TextOrigin,
     Why,
 )
-from kelpye.interfaces.runtime.content import Capabilities, LinkPart, ResourcePart, TextPart
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder, LLMContextBuilt
 from tests.unit.fakes.providers import FakeProvider
 from tests.unit.interfaces.harness import async_test, logged, register
@@ -74,7 +75,7 @@ async def test_preamble_from_a_trusted_workspace_comes_first(tmp_path: Path) -> 
     async with env(tmp_path, settings_toml='"llmcontext.preamble" = "We use tabs."\n') as e:
         assert e.buffer.workspace is not None
         assert not entries(await e.build(), Reason.PREAMBLE)  # untrusted: not read
-        e.api.workspaces.trust(e.buffer.workspace, True)
+        await e.api.workspaces.trust(e.buffer.workspace.root, TrustSource.COMMAND)
         await asyncio.sleep(0.05)
         assert e.api.settings.get(PREAMBLE, e.buffer) == "We use tabs."
         c = await e.build()

@@ -22,8 +22,8 @@ def translate(press: KeyPress) -> Key | TextInput | None:
     if mods & _COMMANDS and press.latin and not (len(key) == 1 and key.isascii()):
         key = press.latin  # the key's place on a Latin layout: C-x under a Russian layout
     if mods & _COMMANDS and len(key) == 1 and _printable(key):
-        if mods & Mod.SHIFT and key.isalpha():
-            key = key.upper()
+        if mods & Mod.SHIFT and key.isalpha() and len(upper := key.upper()) == 1:
+            key = upper  # ß upper-cases to "SS", not a key: it stays ß
         return Key(KeyChord(key, mods & ~Mod.SHIFT))
     if not _printable(text):
         return None

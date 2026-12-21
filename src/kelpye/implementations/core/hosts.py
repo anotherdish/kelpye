@@ -350,13 +350,16 @@ def _remove(path: str, recursive: bool) -> None:
     shutil.rmtree(path)  # fd-based: never follows a symlink, and refuses a root swapped for one
 
 
-def _which(name: str, env: Mapping[str, str] | None) -> PurePosixPath | None:
+def _which(name: str, env: Mapping[str, str] | None, exclude: PurePosixPath | None) -> PurePosixPath | None:
     if not name or "/" in name or "\0" in name:
         raise ValueError("a program name must be non-empty, without '/' or NUL")
     search = (env or {}).get("PATH", os.environ.get("PATH", os.defpath))
+    skip = PurePosixPath(os.path.realpath(exclude)) if exclude is not None else None
     for directory in search.split(os.pathsep):
         if not os.path.isabs(directory):
             continue  # "", "." and relative entries would depend on the working directory
+        if skip is not None and PurePosixPath(os.path.realpath(directory)).is_relative_to(skip):
+            continue
         candidate = os.path.join(directory, name)
         try:
             st = os.stat(candidate)
@@ -546,9 +549,11 @@ class LocalHost:
         with self._span("remove"):
             await asyncio.to_thread(_remove, str(path), recursive)
 
-    async def which(self, name: str, *, env: Mapping[str, str] | None = None) -> PurePosixPath | None:
+    async def which(
+        self, name: str, *, env: Mapping[str, str] | None = None, exclude: PurePosixPath | None = None
+    ) -> PurePosixPath | None:
         with self._span("which"):
-            return await asyncio.to_thread(_which, name, env)
+            return await asyncio.to_thread(_which, name, env, exclude)
 
     async def watch(self, path: PurePosixPath) -> AsyncIterator[FsChange]:
         if self._closed.done():

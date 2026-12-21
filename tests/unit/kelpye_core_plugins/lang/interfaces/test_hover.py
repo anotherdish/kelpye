@@ -159,8 +159,9 @@ async def test_no_answer_message(tmp_path: Path) -> None:
         await shown_file(api, tmp_path, TEXT)
         p = provider(api, "py", {Hover: None})
         await api.commands.run(HOVER)
-        await until(lambda: any("No hover" in t for t in notified(api)))
+        await until(lambda: "No hover information found (asked py)" in notified(api))
         assert float_of(api) is None and len(p.asked) == 1
+        assert (await api.commands.run(HOVER, unattended=True))["why"] == "No hover information found (asked py)"
 
 
 @async_test

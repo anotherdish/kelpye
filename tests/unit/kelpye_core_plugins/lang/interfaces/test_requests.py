@@ -44,7 +44,7 @@ def request_types() -> list[type[Request[Any]]]:
 
 def test_request_names_unique_and_valid() -> None:
     names = [c.name for c in request_types()]
-    assert len(names) == len(set(names)) == 17
+    assert len(names) == len(set(names)) == 18
     assert all(REQUEST_NAME.fullmatch(n) for n in names)
 
 

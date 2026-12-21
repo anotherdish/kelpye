@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from kelpye.interfaces.core_settings import PROVIDERS_ORDER, PROVIDERS_TIMEOUT
+from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
@@ -107,7 +108,21 @@ async def test_untrusted_workspace_cannot_enable(tmp_path: Path) -> None:
         await api.buffers.save(b)
         assert p.asked == [] and (root / "m.py").read_text() == TEXT
         assert b.workspace is not None
-        api.workspaces.trust(b.workspace, True)  # trusted, its Directory Config applies
+        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)  # trusted, its Directory Config applies
         b.apply([TextEdit(Range(Position(0, 0), Position(0, 0)), "\n")])
         await api.buffers.save(b)
         assert (root / "m.py").read_text() == "\nx = 1\ny = 2\n" and len(p.asked) == 1
+
+
+@async_test
+async def test_nothing_formats_says_why(tmp_path: Path) -> None:
+    async with core(setup) as (api, _):
+        await shown_file(api, tmp_path, TEXT)
+        api.values.set(PROVIDERS_TIMEOUT, 0.01)
+        provider(api, "ruff", {Format: Raise()})
+        provider(api, "black", {Format: Slow(1.0)})
+        api.values.set(PROVIDERS_ORDER, ("ruff", "black"))
+        await api.commands.run(FORMAT)
+        assert notified(api, Level.WARNING)[-1] == "No formatting: ruff failed; black timed out"
+        row = await api.commands.run(FORMAT, unattended=True)
+        assert row["missed"] == [{"provider": "ruff", "miss": "error"}, {"provider": "black", "miss": "timeout"}]

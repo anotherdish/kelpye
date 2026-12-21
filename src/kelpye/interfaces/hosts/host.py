@@ -295,13 +295,16 @@ class Host(Protocol):
         """
         ...
 
-    async def which(self, name: str, *, env: Mapping[str, str] | None = None) -> PurePosixPath | None:
+    async def which(
+        self, name: str, *, env: Mapping[str, str] | None = None, exclude: PurePosixPath | None = None
+    ) -> PurePosixPath | None:
         """The program ``spawn([name], env=env)`` would run: the first regular,
         executable file called ``name`` on ``PATH``, or None.
 
         ``PATH`` is the Host's, overridden by ``env``. Relative entries,
-        including empty ones and ``.``, are ignored. Raises ValueError if
-        ``name`` contains ``/`` or NUL.
+        including empty ones and ``.``, are ignored, and so are entries
+        whose real path lies within ``exclude``'s, compared on the Host.
+        Raises ValueError if ``name`` contains ``/`` or NUL.
         """
         ...
 

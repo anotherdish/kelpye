@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.events import Event
@@ -460,3 +460,27 @@ class ResolveCompletion(Request[CompletionItem]):
     name: ClassVar[str] = "resolve-completion"
     edits: ClassVar[bool] = True
     item: CompletionItem
+
+
+# --- why nothing was found ------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Gap:
+    """Why ``provider`` can't answer: ``reason`` reads after its name
+    (``isn't running for /ws: declined this session``); ``hints`` are
+    commands that may close the gap."""
+
+    provider: str
+    reason: str
+    hints: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProviderGaps(BufferRequest[tuple[Gap, ...]]):
+    """Why Providers that might answer ``request`` about the Buffer aren't
+    there to: asked when an explicit command finds nothing. A Provider
+    answers for the ones it stands for (lsp: its servers)."""
+
+    name: ClassVar[str] = "provider-gaps"
+    request: type[Request[Any]]

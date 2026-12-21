@@ -78,7 +78,9 @@ _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 class AgentServer:
     """How to start one Agent Server. ``argv[0]`` is a program name looked
     up on the Host's PATH, or an absolute path; in an untrusted Workspace,
-    one resolving inside it is refused (``hosts/programs.py``). ``env`` is
+    PATH inside it is skipped and a program still resolving inside it
+    starts only once the user agrees (``Workspaces.ask_trust``). Revoking
+    the trust of a root holding the program stops its process. ``env`` is
     added to the process's environment; its values are never logged or
     shown (``repr`` hides them). Raises ValueError for an empty ``argv``, a
     NUL, or an invalid variable name.
@@ -104,7 +106,8 @@ class AgentServer:
 class LaunchRefusal(StrEnum):
     UNKNOWN_SERVER = "unknown-server"  # not in agent.servers
     NOT_FOUND = "not-found"  # its program isn't on the Host
-    INSIDE_WORKSPACE = "inside-workspace"  # its program resolves inside an untrusted Workspace
+    UNTRUSTED_DECLINED = "untrusted-declined"  # its program is inside an untrusted Workspace; the user said don't
+    NO_CLIENT_TO_ASK = "no-client-to-ask"  # its program is inside an untrusted Workspace, with no Client to ask
     ATTACH_DENIED = "attach-denied"  # agent.permissions denies agent-attach
     AGENT_ACTOR = "agent-actor"  # an Agent Session asked
     NO_SDK = "no-sdk"  # the ACP client library isn't installed

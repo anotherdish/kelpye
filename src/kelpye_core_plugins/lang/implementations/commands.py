@@ -19,6 +19,7 @@ from kelpye_core_plugins.lang.implementations.pickers import (
     WorkspaceDiagnosticsPicker,
     WorkspaceSymbolsPicker,
 )
+from kelpye_core_plugins.lang.implementations.why import NothingFound
 from kelpye_core_plugins.lang.interfaces import (
     ACTION,
     DECLARATION,
@@ -60,7 +61,7 @@ def register(api: PluginApi, shown: DiagnosticsController, hover: HoverUI) -> No
     async def lang_hover(ctx: CommandContext) -> Any:
         """Show every Provider's hover for what is at the cursor, and the diagnostics there, in a float.
         Again (K) focuses the float; q there, or any other key here, closes it. Unattended, returns
-        [{provider, label, text}]."""
+        [{provider, label, text}], or {found: [], why, asked, missed, gaps} when nothing answers."""
         return await hover.hover(ctx)
 
     @command(HOVER_CLOSE, label="close hover")
@@ -73,8 +74,9 @@ def register(api: PluginApi, shown: DiagnosticsController, hover: HoverUI) -> No
         picker = picker_for(kind)
 
         @command(name, applies_to=TEXT, jump=True, label=what[:32],
-                 doc=f"Go to the {what} of what is at the cursor: one is jumped to, several are picked from. "
-                     "Unattended, returns the locations as findandpick does, ``detail`` naming the Provider.")
+                 doc=f"Go to the {what} of what is at the cursor: one is jumped to, several are picked from; "
+                     "none says why. Unattended, returns the locations as findandpick does, ``detail`` naming "
+                     "the Provider, or {found: [], why, asked, missed, gaps} when there are none.")
         async def run(ctx: CommandContext) -> Any:
             return await navigation.go(api, ctx, kind, lambda c: api.service(Pickers).run(c, picker))
 
@@ -103,29 +105,35 @@ def register(api: PluginApi, shown: DiagnosticsController, hover: HoverUI) -> No
              consequence="Rename a symbol across files, saving files that weren't open")
     async def lang_rename(ctx: CommandContext, new_name: str = "") -> Any:
         """Rename what is at the cursor everywhere, as a Provider works it out; without ``new_name``,
-        asks for it, starting from the current name. Returns the edit's outcome."""
-        report = await edit_commands.rename(api, ctx, new_name)
-        return report.outcome.value if report is not None else None
+        asks for it, starting from the current name. Returns the edit's outcome; with no edit, says why
+        (unattended: {found: [], why, asked, missed, gaps})."""
+        return await edit_commands.rename(api, ctx, new_name)
 
     @command(ACTION, applies_to=TEXT, label="code action",
              consequence="Run a code action, which may edit files and run a command")
     async def lang_action(ctx: CommandContext, title: str = "", kind: str = "") -> Any:
         """Choose a code action for the selection and run it; ``title`` or ``kind`` (e.g.
-        quickfix, source.organizeImports) matching one action runs it without asking."""
+        quickfix, source.organizeImports) matching one action runs it without asking. None offered says why
+        (unattended: {found: [], why, asked, missed, gaps})."""
         return await edit_commands.code_action(api, ctx, title, kind)
 
     @command(FORMAT, applies_to=TEXT, label="format")
-    async def lang_format(ctx: CommandContext) -> None:
-        """Format the selection (visual), else the whole Buffer, with the first Format Provider."""
-        await edit_commands.format_command(api, ctx)
+    async def lang_format(ctx: CommandContext) -> Any:
+        """Format the selection (visual), else the whole Buffer, with the first Format Provider. None
+        formatting it says why (unattended: {found: [], why, asked, missed, gaps})."""
+        return await edit_commands.format_command(api, ctx)
 
     def picker_command(cls: type[Picker[Any]]) -> Any:
         in_buffer = cls not in _WORKSPACE
 
         @command(cls.name, label=f"find {cls.short}"[:32], jump=in_buffer, applies_to=TEXT if in_buffer else (),
-                 doc=f"{cls.description}.\n\nThe {cls.short} picker: see ``findandpick``.")
+                 doc=f"{cls.description}.\n\nThe {cls.short} picker: see ``findandpick``. Unattended and "
+                     "finding nothing, returns {found: [], why, asked, missed, gaps}.")
         async def run(ctx: CommandContext, query: str = "", cwd: str = "", limit: int = DEFAULT_LIMIT) -> Any:
-            return await api.service(Pickers).run(ctx, cls, query=query, cwd=cwd, limit=limit)
+            try:
+                return await api.service(Pickers).run(ctx, cls, query=query, cwd=cwd, limit=limit)
+            except NothingFound as e:  # unattended: the picker shows it itself
+                return e.why.row()
 
         return run
 

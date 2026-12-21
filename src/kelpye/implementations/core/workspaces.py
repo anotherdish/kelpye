@@ -1,4 +1,4 @@
-"""Workspaces, directory config files and the trust store.
+"""Workspaces, directory config files and Workspace Trust.
 
 A Workspace is found by its markers (``workspace.markers``) or opened
 explicitly; it isn't a Scope. Directory config files follow
@@ -6,13 +6,12 @@ explicitly; it isn't a Scope. Directory config files follow
 chain is walked (``scope.config_files``); a file found is read once as
 config values at its directory's Scope, then watched through its Host
 and read again when it changes. Whether its values count is decided by
-``settings`` through ``trusted_directory``: the trust of the directory's
-Workspace, its nearest ancestor (itself included) holding a marker or
-opened explicitly.
+``settings`` through ``trusted_directory``: ``trust_of`` the directory.
 
-Each walk is a ``workspace.config_files`` span (no paths). The on-disk
-``TrustStore`` (``config_dir``, mode 0600) isn't implemented: trust is
-kept in memory.
+Trust lives in a ``TrustStore`` (``trust_store.py``) under the core's
+``state_dir``, read at start and on ``config-reload``. Each walk is a
+``workspace.config_files`` span and each read or save of the store a
+``workspace.trust-store`` span (no paths).
 """
 
 from __future__ import annotations
@@ -20,17 +19,25 @@ from __future__ import annotations
 import asyncio
 import logging
 import tomllib
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
+from dataclasses import replace
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.scopes import location_of
+from kelpye.implementations.core.trust_store import FILE, Records, TrustStore, WorkspaceRecord
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import ScopeRef, directory
 from kelpye.interfaces.hosts.host import FileKind, Host
-from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.hosts.workspace import Workspace
-from kelpye.interfaces.runtime.events import ConfigFileLoaded, WorkspaceOpened
+from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.hosts.programs import ResolvedProgram
+from kelpye.interfaces.hosts.workspace import TrustChoice, TrustRecord, TrustSource, Workspace, too_broad
+from kelpye.interfaces.runtime.command import Unattended
+from kelpye.interfaces.runtime.events import ConfigFileLoaded, WorkspaceOpened, WorkspaceTrustChanged
+from kelpye.interfaces.runtime.trace import Label
+from kelpye.interfaces.ui.notification import Level
+from kelpye.interfaces.ui.prompt import USER, Candidate, Prompt, PromptCancelled
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
@@ -39,19 +46,6 @@ log = logging.getLogger("kelpye.workspaces")
 
 MAX_SETTINGS_BYTES = 1024 * 1024
 SETTINGS_FILE = (".kelpye", "settings.toml")
-
-
-class TrustStore:
-    """Trust decisions per (host, root). In memory when ``config_dir`` is None."""
-
-    def __init__(self) -> None:
-        self._trusted: set[str] = set()
-
-    def is_trusted(self, root: Location) -> bool:
-        return root.uri() in self._trusted
-
-    def set(self, root: Location, trusted: bool) -> None:
-        (self._trusted.add if trusted else self._trusted.discard)(root.uri())
 
 
 def _settings_file(dir: Location) -> Location:
@@ -69,10 +63,11 @@ class WorkspacesImpl:
 
     def __init__(self, core: Core) -> None:
         self.core = core
-        self.trust_store = TrustStore()
+        self.store = TrustStore(core.state_dir, self._report)
         self._open: dict[Location, Workspace] = {}
         self._files: dict[Location, asyncio.Task[None] | None] = {}  # directory with a loaded file -> its watch
         self._marked: dict[Location, bool] = {}  # directory -> holds one of ``_markers``
+        self._asking = asyncio.Lock()  # one trust question at a time
         self._markers: tuple[str, ...] = ()
 
     async def open(self, root: Location) -> Workspace:
@@ -80,8 +75,7 @@ class WorkspacesImpl:
         if existing is not None:
             return existing
         ws = Workspace(root)
-        with self._reresolving_within(root):  # its subtree may now take its trust
-            self._open[root] = ws
+        self._open[root] = ws
         await self.read_directories(root)
         ref = directory(root.host, root.path)
         self.core.publish(WorkspaceOpened(scope=self.core.scopes.path_of(ref), workspace=ws))
@@ -113,9 +107,11 @@ class WorkspacesImpl:
         await self._walk(dir, again=None)
 
     async def reread(self) -> None:
-        """``config-reload``: read every loaded file again, and the chains
-        of open file Buffers and Workspaces as ``scope.config_files`` now
-        allows; files it no longer allows lose their values."""
+        """``config-reload``: read the trust store again, then every loaded
+        file, and the chains of open file Buffers and Workspaces as
+        ``scope.config_files`` now allows; files it no longer allows lose
+        their values."""
+        self.load(publish=True)
         dirs = {b.location.parent for b in self.core.buffers.all(unlisted=True) if b.location is not None}
         dirs |= set(self._open)
         again: set[Location] = set()
@@ -207,7 +203,7 @@ class WorkspacesImpl:
             self._markers = markers
         for d in _chain(dir):
             if d not in self._marked:
-                self._marked[d] = await _holds_any(host, d, markers)
+                self._marked[d] = not too_broad(d.path, host.home) and await _holds_any(host, d, markers)
 
     def containing(self, location: Location) -> Workspace | None:
         best: Workspace | None = None
@@ -219,12 +215,20 @@ class WorkspacesImpl:
     def all(self) -> Sequence[Workspace]:
         return list(self._open.values())
 
+    def trust_of(self, location: Location) -> TrustRecord | None:
+        best: TrustRecord | None = None
+        for root, record in self.store.records.items():
+            if (record.trust is not None and location.is_within(root)
+                    and (best is None or len(root.path.parts) > len(best.root.path.parts))):
+                best = record.trust
+        return best
+
     def is_trusted(self, workspace: Workspace) -> bool:
-        return self.trust_store.is_trusted(workspace.root)
+        return self.trust_of(workspace.root) is not None
 
     def workspace_of(self, dir: Location) -> Workspace | None:
-        """The directory's Workspace for trust: its nearest ancestor (itself
-        included) that is open or holds a marker, open or not."""
+        """The directory's Workspace: its nearest ancestor (itself included)
+        that is open or holds a marker, open or not."""
         for d in _chain(dir):
             if d in self._open or self._marked.get(d):
                 return self._open.get(d) or Workspace(d)
@@ -232,15 +236,91 @@ class WorkspacesImpl:
 
     def trusted_directory(self, ref: ScopeRef) -> bool:
         """Whether the config file at the DIRECTORY Scope ``ref`` is trusted."""
-        ws = self.workspace_of(location_of(ref))
-        return ws is not None and self.is_trusted(ws)
+        return self.trust_of(location_of(ref)) is not None
 
-    def trust(self, workspace: Workspace, trusted: bool) -> None:
-        with self._reresolving_within(workspace.root):
-            self.trust_store.set(workspace.root, trusted)
+    async def trust(self, root: Location, source: TrustSource) -> TrustRecord:
+        host = await self.core.hosts.get(root.host)
+        if too_broad(root.path, host.home):
+            what = "the Host's root" if root.path == root.path.parent else "the Host's home directory"
+            raise ValueError(f"{root.uri()} isn't trusted as a Workspace: it holds {what}")
+        own = self.store.records.get(root)
+        if own is not None and own.trust is not None:
+            return own.trust
+        record = TrustRecord(root, datetime.now(UTC), source)
+        with self._reresolving_within(root):
+            self._save(root, lambda r: replace(r, trust=record))
+        self._publish(root, True, source)
+        return record
+
+    async def untrust(self, root: Location) -> TrustRecord | None:
+        own = self.store.records.get(root)
+        if own is not None and own.trust is not None:
+            with self._reresolving_within(root):
+                self._save(root, lambda r: replace(r, trust=None))
+            if (covering := self.trust_of(root)) is not None:
+                return covering
+            self._publish(root, False, None)
+            return None
+        return self.trust_of(root)
+
+    async def ask_trust(self, prompt: Prompt, subject: str, root: Location, program: ResolvedProgram,
+                        workspace: Workspace | None) -> TrustChoice | None:
+        where = str(root.path) if root.host == LOCAL else f"{root.host}:{root.path}"
+        label = f"Start {subject} ({program.argv[0]}) for {where}? It isn't trusted."
+        if program.inside:
+            label += f" Warning: the program is {program.real}, inside this untrusted Workspace."
+        choices = [c for c in TrustChoice if c is not TrustChoice.TRUST or workspace is not None]
+        async with self._asking:
+            try:
+                answer = await prompt.choose(label, [Candidate(c.value, c) for c in choices], answerer=USER)
+            except PromptCancelled:
+                return TrustChoice.DONT
+            except (Unattended, RuntimeError):
+                return None
+        choice = answer if isinstance(answer, TrustChoice) else TrustChoice.DONT
+        if choice is TrustChoice.TRUST and workspace is not None:
+            try:
+                await self.trust(workspace.root, TrustSource.PROMPT)
+            except (ValueError, OSError) as e:
+                self.core.notifications.notify(self.core.owner, f"Couldn't trust {workspace.root.uri()}: {e}",
+                                               Level.ERROR)
+        return choice
+
+    # --- the trust store --------------------------------------------------------------------
+
+    def load(self, *, publish: bool = False) -> None:
+        """Read the trust store. With ``publish``, roots whose trust changed
+        re-resolve and publish ``WorkspaceTrustChanged``."""
+        with self.core.tracer.span("workspace.trust-store", owner="core", op=Label("load")) as span:
+            after = self.store.read()
+            span.set("records", len(after))
+        if not publish:
+            self.store.records = after
+            return
+        roots = set(_trusts(self.store.records)) ^ set(_trusts(after))
+        with ExitStack() as stack:
+            for root in roots:
+                stack.enter_context(self._reresolving_within(root))
+            self.store.records = after
+        for root in sorted(roots, key=lambda r: r.uri()):
+            trust = self.trust_of(root)
+            self._publish(root, trust is not None, trust.source if trust is not None else None)
+
+    def _save(self, root: Location, change: Callable[[WorkspaceRecord], WorkspaceRecord]) -> None:
+        with self.core.tracer.span("workspace.trust-store", owner="core", op=Label("save")):
+            self.store.update(root, change)
+
+    def _publish(self, root: Location, trusted: bool, source: TrustSource | None) -> None:
+        scope = self.core.scopes.path_of(directory(root.host, root.path))
+        self.core.publish(WorkspaceTrustChanged(scope=scope, root=root, trusted=trusted, source=source))
+
+    def _report(self, problem: str) -> None:
+        log.warning("%s", problem)
+        self.core.notifications.notify(self.core.owner, f"Workspace Trust ({FILE}): {problem}", Level.WARNING,
+                                       key="workspace-trust-store")
 
     @contextmanager
-    def _reresolving_within(self, root: Location) -> Iterator[None]:
+    def _reresolving_within(self, root: Location) -> Generator[None]:
         """Around a change to the trust of config files under ``root``."""
         with ExitStack() as stack:
             for d in [d for d in self._files if d.is_within(root)]:
@@ -256,3 +336,7 @@ async def _holds_any(host: Host, dir: Location, markers: tuple[str, ...]) -> boo
             continue
         return True
     return False
+
+
+def _trusts(records: Records) -> dict[Location, TrustRecord]:
+    return {root: r.trust for root, r in records.items() if r.trust is not None}

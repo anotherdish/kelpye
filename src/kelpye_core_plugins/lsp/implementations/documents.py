@@ -48,6 +48,9 @@ class Documents:
         if self._live and buffer.id not in self._sent:
             self._open(buffer)
 
+    def ids(self) -> list[BufferId]:
+        return list(self._members)
+
     def remove(self, id: BufferId) -> bool:
         """Close the Buffer with the server; False if it wasn't open with it."""
         self._dirty.pop(id, None)

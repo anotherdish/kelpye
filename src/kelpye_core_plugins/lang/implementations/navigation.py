@@ -18,6 +18,7 @@ from kelpye.interfaces.runtime.trace import Label
 from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, entry_row, go_to
+from kelpye_core_plugins.lang.implementations.why import Asked, NothingFound, why
 from kelpye_core_plugins.lang.interfaces import provider_tag
 from kelpye_core_plugins.lang.interfaces.requests import Navigation
 
@@ -33,11 +34,13 @@ class Target:
     provider: ProviderRef
 
 
-async def targets(api: PluginApi, request: Navigation) -> list[Target]:
-    """Every Provider's locations in rank order, each (location, start) once."""
+async def targets(api: PluginApi, request: Navigation) -> tuple[list[Target], Asked]:
+    """Every Provider's locations in rank order, each (location, start)
+    once, and who was asked."""
     with api.span("lang.navigation", request=Label(request.name)) as span:
         async with api.ask(request) as asking:
             answers = await asking.collect()
+            asked = Asked.of(asking)
         seen: set[tuple[Location, Position]] = set()
         out: list[Target] = []
         for answer in answers:
@@ -47,7 +50,7 @@ async def targets(api: PluginApi, request: Navigation) -> list[Target]:
                     seen.add(key)
                     out.append(Target(loc.location, loc.range, answer.provider))
         span.set("targets", len(out))
-        return out
+        return out, asked
 
 
 def ask_at(kind: type[Navigation], view: View) -> Navigation:
@@ -124,14 +127,18 @@ async def entries(api: PluginApi, found: Sequence[Target], root: PurePosixPath |
 
 async def go(api: PluginApi, ctx: CommandContext, kind: type[Navigation], open_picker: Any) -> Any:
     """What ``lang-definition-goto`` and its kin do. ``open_picker(ctx)`` opens
-    the picker for ``kind``. Unattended, returns the entries' rows."""
+    the picker for ``kind``. Unattended, returns the entries' rows, or
+    ``Why.row`` when there are none."""
     view = ctx.view
-    found = await targets(api, ask_at(kind, view))
+    found, asked = await targets(api, ask_at(kind, view))
+    if not found:
+        explained = await why(api, view.buffer, kind, asked)
+        if ctx.unattended:
+            return explained.row()
+        ctx.notify(explained.message())
+        return None
     if ctx.unattended:
         return [entry_row(e) for e in await entries(api, found, None)]
-    if not found:
-        ctx.notify(f"No {kind.name.replace('-', ' ')} found")
-        return None
     if len(found) == 1:
         await jump(api, view, found[0])
         return None
@@ -140,10 +147,13 @@ async def go(api: PluginApi, ctx: CommandContext, kind: type[Navigation], open_p
 
 
 async def find(kind: type[Navigation], ctx: FindContext) -> list[Entry[Target]]:
-    """A locations picker's entries: those primed by its command, else asked."""
+    """A locations picker's entries: those primed by its command, else
+    asked; NothingFound when there are none."""
     view = ctx.need_view()
     found = take(view, kind)
     if found is None:
-        found = await targets(ctx.api, ask_at(kind, view))
+        found, asked = await targets(ctx.api, ask_at(kind, view))
+        if not found:
+            raise NothingFound(await why(ctx.api, view.buffer, kind, asked))
     return await entries(ctx.api, found, ctx.root)
 

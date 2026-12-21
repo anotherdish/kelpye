@@ -70,8 +70,11 @@ EVENT_LOG_SIZE = 10_000
 class Core:
     """Implements ``kelpye.interfaces.ui.client.Core``."""
 
-    def __init__(self, *, config_dir: Path | None, exit_with_last_client: bool = False) -> None:
+    def __init__(self, *, config_dir: Path | None, state_dir: Path | None = None,
+                 exit_with_last_client: bool = False) -> None:
         self.config_dir = config_dir
+        self.state_dir = state_dir
+        """Where Runtime state such as Workspace Trust is saved; None keeps it in memory."""
         self.exit_with_last_client = exit_with_last_client
         """Closing the last Client's window exits kelpye (``builtins.window-close``).
         Set by whoever serves the core (``kelpye-core serve --exit-with-last-client``)."""
@@ -301,13 +304,15 @@ def _core_settings() -> list[Any]:
 async def start_core(
     *,
     config_dir: Path | None,
+    state_dir: Path | None = None,
     init: Callable[[UserApi], None | Awaitable[None]] | None = None,
     exit_with_last_client: bool = False,
 ) -> Core:
     """See ``kelpye.interfaces.ui.client.start_core``. ``exit_with_last_client``
     is for whoever serves the core (``Core.exit_with_last_client``).
     """
-    core = Core(config_dir=config_dir, exit_with_last_client=exit_with_last_client)
+    core = Core(config_dir=config_dir, state_dir=state_dir, exit_with_last_client=exit_with_last_client)
+    core.workspaces.load()
     await core.plugins.run_init(init, config_dir)
     await core.bus.drain()
     return core

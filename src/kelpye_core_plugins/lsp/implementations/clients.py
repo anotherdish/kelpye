@@ -8,13 +8,15 @@ import itertools
 import logging
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import PurePosixPath
 
 from kelpye.interfaces.config.scope import GLOBAL, ScopePath, directory
 from kelpye.interfaces.hosts.host import Host, HostUnavailable
-from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.hosts.workspace import Workspace
-from kelpye.interfaces.runtime.command import ClientContext, Unattended
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.programs import ResolvedProgram
+from kelpye.interfaces.hosts.workspace import TrustChoice, Workspace, too_broad
+from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.events import (
     BufferChanged,
     BufferClosed,
@@ -28,12 +30,12 @@ from kelpye.interfaces.runtime.events import (
     Subscription,
     ViewCreated,
     ViewSwitched,
+    WorkspaceTrustChanged,
 )
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.notification import Level
-from kelpye.interfaces.ui.prompt import USER, Candidate, PromptCancelled
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.lsp.implementations import server_requests
 from kelpye_core_plugins.lsp.implementations.client import LspClient
@@ -47,7 +49,6 @@ from kelpye_core_plugins.lsp.interfaces import (
     SERVERS,
     SETTINGS,
     ServerSpec,
-    TrustAnswer,
 )
 from kelpye_core_plugins.lsp.interfaces.client import (
     ClientKey,
@@ -96,8 +97,7 @@ class LspClients(Clients):
         self._explained: dict[BufferId, dict[str, Gate]] = {}
         self._allowed: set[ClientKey] = set()
         self._declined: set[ClientKey] = set()
-        self._asking: dict[ClientKey, asyncio.Future[TrustAnswer | None]] = {}
-        self._ask_lock = asyncio.Lock()
+        self._asking: dict[ClientKey, asyncio.Future[TrustChoice | None]] = {}
         self._features: list[Feature] = []
         self._lone_cr: set[BufferId] = set()
         self._cr: dict[BufferId, tuple[int, bool]] = {}
@@ -113,6 +113,7 @@ class LspClients(Clients):
         api.subscribe(ViewCreated, self._on_view)
         api.subscribe(HostConnected, self._on_host)
         api.subscribe(SettingChanged, self._on_setting)
+        api.subscribe(WorkspaceTrustChanged, self._on_trust)
         api.spawn_task(self._open_all(), name="lsp: open Buffers")
 
     # --- Clients ------------------------------------------------------------------------------------
@@ -182,7 +183,7 @@ class LspClients(Clients):
                 spec = self._spec(server)
             except KeyError:
                 self._explained.setdefault(buffer.id, {})[server] = NotStarted(
-                    server, NotStartedReason.NOT_FOUND, "not in lsp.servers")
+                    server, NotStartedReason.UNKNOWN_SERVER)
                 continue
             await self._open_with(server, spec, buffer, None, manual=False)
 
@@ -203,32 +204,31 @@ class LspClients(Clients):
         assert location is not None
         host = await self.api.host(location.host)
         workspace = buffer.workspace
-        trusted = workspace is not None and self.api.workspaces.is_trusted(workspace)
         found = await _root(host, spec, buffer.directory, workspace)
         if found is None:
             return NotStarted(server, NotStartedReason.NO_ROOT)
         root, single_file = found
         key = ClientKey(location.host, server, root)
-        command = await resolve_command(host, server, spec, workspace.root if workspace else None, trusted)
-        if isinstance(command, NotStarted):
-            return command
+        trusted = self.api.workspaces.trust_of(root) is not None
+        untrusted = workspace.root.path if workspace is not None and not trusted else None
+        program = await resolve_command(host, server, spec, untrusted)
+        if isinstance(program, NotStarted):
+            return replace(program, root=root)
         if not trusted and key not in self._allowed:
             if key in self._declined and not manual:
-                return NotStarted(server, NotStartedReason.UNTRUSTED_DECLINED)
-            answer = await self._ask(key, command, buffer, view)
+                return NotStarted(server, NotStartedReason.UNTRUSTED_DECLINED, root=root)
+            answer = await self._ask(key, program, workspace, buffer, view)
             if answer is None:
-                return NotStarted(server, NotStartedReason.NO_CLIENT_TO_ASK)
-            if answer is TrustAnswer.DONT:
+                return NotStarted(server, NotStartedReason.NO_CLIENT_TO_ASK, root=root)
+            if answer is TrustChoice.DONT:
                 self._declined.add(key)
-                return NotStarted(server, NotStartedReason.UNTRUSTED_DECLINED)
-            if answer is TrustAnswer.TRUST:
-                self.api.workspaces.trust(workspace or Workspace(root), True)
+                return NotStarted(server, NotStartedReason.UNTRUSTED_DECLINED, root=root)
             self._allowed.add(key)
             self._declined.discard(key)
         if self.api.buffers.get(buffer.id) is not buffer or server not in self._servers(buffer):
             return key
         m = self._clients.get(key) or self._create(key, spec, single_file)
-        m.client.command = command
+        m.client.command = program.argv
         m.client.documents.add(buffer)
         m.idle += 1
         if not m.active and (manual or not m.held):
@@ -243,35 +243,23 @@ class LspClients(Clients):
 
     # --- the trust gate -----------------------------------------------------------------------------
 
-    async def _ask(self, key: ClientKey, command: tuple[str, ...], buffer: Buffer,
-                   view: View | None) -> TrustAnswer | None:
+    async def _ask(self, key: ClientKey, program: ResolvedProgram, workspace: Workspace | None, buffer: Buffer,
+                   view: View | None) -> TrustChoice | None:
         """Ask the user whether to start ``key``'s server; None when there
         is no Client to ask in. One question per key at a time."""
         if (pending := self._asking.get(key)) is not None:
             return await asyncio.shield(pending)
         future = self._asking[key] = asyncio.get_running_loop().create_future()
-        answer: TrustAnswer | None = None
+        answer: TrustChoice | None = None
         try:
             ctx = self.api.client_for(view) if view is not None else self._client_showing(buffer)
             if ctx is not None:
-                answer = await self._prompt(ctx, key, command)
+                answer = await self.api.workspaces.ask_trust(
+                    ctx.prompt, f"the language server {key.server}", key.root, program, workspace)
         finally:
             del self._asking[key]
             future.set_result(answer)
         return answer
-
-    async def _prompt(self, ctx: ClientContext, key: ClientKey, command: tuple[str, ...]) -> TrustAnswer | None:
-        where = str(key.root.path) if key.host == LOCAL else f"{key.host}:{key.root.path}"
-        label = (f"Start the language server {key.server} ({command[0]}) for {where}? "
-                 "Its Workspace isn't trusted.")
-        async with self._ask_lock:
-            try:
-                answer = await ctx.prompt.choose(label, [Candidate(a.value, a) for a in TrustAnswer], answerer=USER)
-            except PromptCancelled:
-                return TrustAnswer.DONT
-            except (Unattended, RuntimeError):
-                return None
-        return answer if isinstance(answer, TrustAnswer) else TrustAnswer.DONT
 
     def _client_showing(self, buffer: Buffer) -> ClientContext | None:
         """The most recently active Client with a View showing ``buffer``."""
@@ -488,6 +476,31 @@ class LspClients(Clients):
                     and len(m.client.documents)):
                 self._launch(m, manual=False)
 
+    async def _on_trust(self, record: EventRecord[WorkspaceTrustChanged]) -> None:
+        """Revoked: stop the clients beneath the root and ask again before
+        starting them. Trusted: open the Buffers beneath it that were
+        declined or had no Client to ask."""
+        root = record.event.root
+        if not record.event.trusted:
+            trust_of = self.api.workspaces.trust_of
+            for key in [k for k in {*self._clients, *self._allowed} if k.root.is_within(root) and trust_of(k.root) is None]:
+                self._allowed.discard(key)
+                self._declined.add(key)
+                if (m := self._clients.get(key)) is None:
+                    continue
+                await self._stop(m, "its root is no longer trusted", hold=False)
+                for id in m.client.documents.ids():
+                    m.client.documents.remove(id)
+                    self._explained.setdefault(id, {})[key.server] = NotStarted(
+                        key.server, NotStartedReason.UNTRUSTED_DECLINED, root=key.root)
+            return
+        waiting = (NotStartedReason.UNTRUSTED_DECLINED, NotStartedReason.NO_CLIENT_TO_ASK)
+        for buffer in self.api.buffers.all(unlisted=True):
+            entries = self._explained.get(buffer.id, {}).values()
+            if (buffer.location is not None and buffer.location.is_within(root)
+                    and any(isinstance(e, NotStarted) and e.reason in waiting for e in entries)):
+                await self._evaluate(buffer)
+
     def _on_setting(self, record: EventRecord[SettingChanged]) -> None:
         if record.event.setting.name != SETTINGS.name:
             return
@@ -513,12 +526,13 @@ async def _root(host: Host, spec: ServerSpec, start: Location,
                 workspace: Workspace | None) -> tuple[Location, bool] | None:
     """The nearest directory from ``start`` up to ``workspace``'s root
     holding a marker, else the Workspace root, else ``start`` for a
-    single-file server (True). Markers outside the Workspace never count."""
+    single-file server (True). Markers outside the Workspace, at the Host's
+    root or at a directory holding its home never count."""
     if workspace is not None:
         top = workspace.root
         path: PurePosixPath = start.path
         while True:
-            for marker in spec.root_markers:
+            for marker in spec.root_markers if not too_broad(path, host.home) else ():
                 try:
                     await host.stat(path / marker)
                     return Location(start.host, path), False

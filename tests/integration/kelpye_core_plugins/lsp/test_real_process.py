@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
@@ -16,7 +16,7 @@ from lsprotocol.types import Hover, HoverParams, HoverResponse, TextDocumentIden
 from lsprotocol.types import Position as LspPosition
 
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye_core_plugins.lsp import LspPlugin
 from kelpye_core_plugins.lsp.interfaces import LANGUAGE_SERVERS, SERVERS, ServerSpec
@@ -43,16 +43,16 @@ def alive(pid: int) -> bool:
     return state != "Z"
 
 
-def setup(root: Path, *, stubborn: bool, child_pid: Path) -> Callable[[UserApi], None]:
+def setup(root: Path, *, stubborn: bool, child_pid: Path) -> Callable[[UserApi], Awaitable[None]]:
     env = {"FAKE_LS_CHILD_PID": str(child_pid), **({"FAKE_LS_STUBBORN": "1"} if stubborn else {})}
 
-    def init(api: UserApi) -> None:
+    async def init(api: UserApi) -> None:
         api.enable(LspPlugin)
         api.register_buffer_type(LANG)
         api.buffer_type_files(LANG, "*.tl")
         api.values.set(SERVERS, {"real": ServerSpec((sys.executable, str(FAKE_SERVER)), (".git",), env=env)})
         api.at(LANG).values.set(LANGUAGE_SERVERS, ("real",))
-        api.workspaces.trust(Workspace(Location.parse(root.as_uri())), True)
+        await api.workspaces.trust(Location.parse(root.as_uri()), TrustSource.COMMAND)
 
     return init
 

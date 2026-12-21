@@ -55,6 +55,7 @@ from kelpye.interfaces.runtime.python import (
     Status,
     Stream,
 )
+from kelpye.interfaces.ui.client import default_state_dir
 
 if TYPE_CHECKING:
     from IPython.core.interactiveshell import ExecutionResult
@@ -72,12 +73,6 @@ OUTPUT_INTERVAL = 0.05
 """Seconds between ``watch`` updates for output alone; status changes go at once."""
 WATCH_BACKLOG = 10_000
 RELOAD_NOTE = "kelpye reloaded its configuration (see *init*); core, api, view, buffer and client were bound again\n"
-
-
-def state_dir() -> Path:
-    """``$XDG_STATE_HOME/kelpye``, by default ``~/.local/state/kelpye``."""
-    base = os.environ.get("XDG_STATE_HOME", "")
-    return (Path(base) if os.path.isabs(base) else Path.home() / ".local" / "state") / "kelpye"
 
 
 # --- one Evaluation ---------------------------------------------------------------------
@@ -415,7 +410,7 @@ class PythonShellImpl(PythonShell):
 
     def history_file(self) -> History:
         if self._history is None:
-            self._history = History(state_dir() / "python-history")
+            self._history = History(default_state_dir() / "python-history")
         return self._history
 
     def reloaded(self) -> None:
@@ -481,7 +476,7 @@ class PythonShellImpl(PythonShell):
         if self._ip is None:
             from kelpye.implementations.core import ipython
 
-            self._ip = ipython.create(state_dir() / "ipython", self._namespace(), _live)
+            self._ip = ipython.create(default_state_dir() / "ipython", self._namespace(), _live)
             install_streams()
         return self._ip
 

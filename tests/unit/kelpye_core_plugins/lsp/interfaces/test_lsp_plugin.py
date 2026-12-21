@@ -34,7 +34,7 @@ from kelpye_core_plugins.lsp.interfaces import (
     ServerSpec,
     Trace,
 )
-from kelpye_core_plugins.lsp.interfaces.client import Clients, ClientState, NotStartedReason
+from kelpye_core_plugins.lsp.interfaces.client import Clients, ClientState
 from tests.unit.fakes.lsp import LANG, PROGRAM, SERVER, LspHost, at, lsp_setup
 from tests.unit.interfaces.harness import async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import until
@@ -170,7 +170,7 @@ async def test_lsp_servers_lists_resolved_command_and_reasons() -> None:
         scratch = api.buffers.create("scratch", text="x")
         api.at(scratch).values.set(LANGUAGE_SERVERS, (SERVER,))
         view(api).show(scratch)
-        assert NotStartedReason.NO_LOCATION.value in await listing(api)
+        assert f"{SERVER} isn't running: the Buffer isn't a file's" in await listing(api)
 
 
 @async_test

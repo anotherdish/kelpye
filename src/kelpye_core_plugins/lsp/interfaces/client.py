@@ -201,8 +201,8 @@ class NotStartedReason(StrEnum):
     NO_ROOT = "no-root"  # no marker, no Workspace, not single_file
     UNTRUSTED_DECLINED = "untrusted-declined"  # the user said don't (or cancelled) this session
     NO_CLIENT_TO_ASK = "no-client-to-ask"  # untrusted, and no Client shows the Buffer to ask in
+    UNKNOWN_SERVER = "unknown-server"  # not in lsp.servers
     NOT_FOUND = "not-found"  # the program isn't on the Host
-    INSIDE_WORKSPACE = "inside-workspace"  # the program resolves inside an untrusted Workspace
     EXCLUDED_TYPE = "excluded-type"  # not a file Buffer Type (an owned type)
     MASKED = "masked"  # a secret's Buffer
     NO_LOCATION = "no-location"  # not a file's Buffer
@@ -211,9 +211,12 @@ class NotStartedReason(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class NotStarted:
+    """``root``: the client's root, once it was found."""
+
     server: str
     reason: NotStartedReason
     detail: str | None = None
+    root: Location | None = None
 
 
 type Feature = Callable[[LanguageClient, Registrar], None]

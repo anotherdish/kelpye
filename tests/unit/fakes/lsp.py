@@ -24,7 +24,7 @@ from typing import Any
 from kelpye.interfaces.core_settings import HOSTS
 from kelpye.interfaces.hosts.host import ChangeKind, FsChange, Host, HostUnavailable
 from kelpye.interfaces.hosts.location import HostId, Location
-from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
@@ -452,7 +452,8 @@ class LspHost(FakeHost):
 
 
 def lsp_setup(host: Host, spec: ServerSpec | None = None, *, trusted: bool = True,
-              extra: Callable[[UserApi], None] | None = None) -> Callable[[UserApi], None]:
+              extra: Callable[[UserApi], None | Awaitable[None]] | None = None
+              ) -> Callable[[UserApi], Awaitable[None]]:
     """A core with editing keys, the lsp Plugin, ``host`` as ``fake``, ``spec``
     (default: ``PROGRAM`` found on PATH, ``.git`` markers) as ``SERVER`` for
     ``LANG`` Buffers (``*.tl``), and ``/ws`` trusted or not."""
@@ -463,7 +464,7 @@ def lsp_setup(host: Host, spec: ServerSpec | None = None, *, trusted: bool = Tru
                 raise HostUnavailable(f"{id} is unreachable")
             return host
 
-    def setup(api: UserApi) -> None:
+    async def setup(api: UserApi) -> None:
         editing(api)
         api.enable(LspPlugin)
         api.register_buffer_type(LANG)
@@ -472,9 +473,10 @@ def lsp_setup(host: Host, spec: ServerSpec | None = None, *, trusted: bool = Tru
         api.values.set(HOSTS, {HOST: {"type": "t-lsp"}})
         api.values.set(SERVERS, {SERVER: spec or ServerSpec(("fake-ls",), (".git",), env={"PATH": "/usr/bin"})})
         api.at(LANG).values.set(LANGUAGE_SERVERS, (SERVER,))
-        api.workspaces.trust(Workspace(ROOT), trusted)
-        if extra is not None:
-            extra(api)
+        if trusted:
+            await api.workspaces.trust(ROOT, TrustSource.COMMAND)
+        if extra is not None and inspect.isawaitable(result := extra(api)):
+            await result
 
     return setup
 

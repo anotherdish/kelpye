@@ -2,20 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
+
 from kelpye.interfaces.hosts.host import Host
-from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.hosts.programs import ProgramRefusal, ProgramRefused, resolve_program
+from kelpye.interfaces.hosts.programs import ResolvedProgram, resolve_program
 from kelpye_core_plugins.lsp.interfaces import ServerSpec
 from kelpye_core_plugins.lsp.interfaces.client import NotStarted, NotStartedReason
 
-_REASONS = {ProgramRefusal.NOT_FOUND: NotStartedReason.NOT_FOUND,
-            ProgramRefusal.INSIDE_WORKSPACE: NotStartedReason.INSIDE_WORKSPACE}
-
 
 async def resolve_command(
-    host: Host, server: str, spec: ServerSpec, workspace: Location | None, trusted: bool
-) -> tuple[str, ...] | NotStarted:
-    found = await resolve_program(host, spec.command, spec.env, workspace, trusted)
-    if isinstance(found, ProgramRefused):
-        return NotStarted(server, _REASONS[found.reason], found.detail)
-    return found
+    host: Host, server: str, spec: ServerSpec, untrusted: PurePosixPath | None
+) -> ResolvedProgram | NotStarted:
+    found = await resolve_program(host, spec.command, spec.env, untrusted)
+    return found if found is not None else NotStarted(server, NotStartedReason.NOT_FOUND, spec.command[0])

@@ -142,7 +142,7 @@ async def test_refused_warns(tmp_path: Path) -> None:
         assert any("refused" in t for t in notified(api, Level.WARNING))
         p.set(Rename, None)
         assert await api.commands.run(RENAME, new_name="aid") is None
-        assert any("Nothing renames" in t for t in notified(api, Level.WARNING))
+        assert "No rename of def found (asked py)" in notified(api, Level.WARNING)
 
 
 @async_test

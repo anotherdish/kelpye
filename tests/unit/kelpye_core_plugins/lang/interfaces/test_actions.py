@@ -137,3 +137,12 @@ async def test_diagnostic_data_given_back(tmp_path: Path) -> None:
         await api.commands.run(ACTION, title=FIX.title, unattended=True)
         [asked] = ruff.asked_of(CodeActions)
         assert [d.data for d in asked.diagnostics] == [{"fix": 1}]
+
+
+@async_test
+async def test_none_offered_says_why(tmp_path: Path) -> None:
+    async with core(setup) as (api, _):
+        await shown_file(api, tmp_path, TEXT)
+        provider(api, "ruff", {CodeActions: (SORT,)})
+        row = await api.commands.run(ACTION, kind="quickfix", unattended=True)
+        assert row["found"] == [] and row["why"] == "No quickfix code action found (asked ruff)"

@@ -14,7 +14,7 @@ import pytest
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.core_settings import AGENT_IDLE_SECONDS, AGENT_KEEP_THREADS, AGENT_SERVERS
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.agent_threads import AgentServer, bridge_server
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.agent import TOKEN_BYTES, TOKEN_ENV
@@ -94,7 +94,7 @@ async def test_a_workspace_file_cant_name_agent_servers(tmp_path: Path) -> None:
         api.enable(EditingPlugin)
 
     async with core(init, attach=False) as (api, _):
-        api.workspaces.trust(Workspace(Location.parse(str(root))), True)
+        await api.workspaces.trust(Location.parse(str(root)), TrustSource.COMMAND)
         await api.buffers.open(Location.parse(str(root / "f.txt")))
         assert dict(api.settings.get(AGENT_SERVERS)) == {}
 

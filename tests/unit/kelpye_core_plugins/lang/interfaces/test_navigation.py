@@ -1,13 +1,17 @@
 """Go to definition and its kin, and the locations and symbols pickers:
 answers from every Provider, deduplicated, one jumped to, several picked
-from, each naming its Provider."""
+from, each naming its Provider. Finding none says why: who was asked, who
+timed out or failed, and the gaps Providers report (``ProviderGaps``)."""
 
 from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Any
 
-from kelpye.interfaces.core_settings import PROVIDERS_ORDER
+import pytest
+
+from kelpye.interfaces.core_settings import PROVIDERS_ORDER, PROVIDERS_TIMEOUT
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.text.text import Position
 from kelpye_core_plugins import starter
@@ -20,6 +24,8 @@ from kelpye_core_plugins.lang.interfaces import (
 from kelpye_core_plugins.lang.interfaces.requests import (
     CodeLocation,
     Definition,
+    Gap,
+    ProviderGaps,
     References,
     Symbol,
     SymbolKind,
@@ -27,6 +33,7 @@ from kelpye_core_plugins.lang.interfaces.requests import (
     WorkspaceSymbol,
     WorkspaceSymbols,
 )
+from tests.unit.fakes.providers import Raise, Reply, Slow
 from tests.unit.interfaces.harness import async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import client, until
 from tests.unit.kelpye_core_plugins.lang.interfaces.lang_harness import (
@@ -34,6 +41,7 @@ from tests.unit.kelpye_core_plugins.lang.interfaces.lang_harness import (
     cursor,
     here,
     loc,
+    notified,
     provider,
     rng,
     setup,
@@ -137,3 +145,79 @@ async def test_symbols_flattened(tmp_path: Path) -> None:
         rows = await api.commands.run(SYMBOLS_PICKER, unattended=True)
         assert [(r["label"], r["line"], r["col"]) for r in rows] == [("Main", 3, 5), ("Main.run", 6, 5)]
         assert rows[1]["detail"] == "method [py]"
+
+
+# --- finding none ---------------------------------------------------------------------
+
+DECLINED = Gap("pyrefly", "isn't running for /ws: declined this session", ("workspace-trust", "lsp-start"))
+
+
+@pytest.mark.parametrize(("reply", "gaps", "message"), [
+    (None, None, "No definition found (asked py)"),
+    (Raise(), None, "No definition: py failed"),
+    (Slow(1.0), None, "No definition: py timed out"),
+    (None, (DECLINED, Gap("py", "is stopped")),  # a gap of one that was asked isn't repeated
+     ("No definition found (asked py); pyrefly isn't running for /ws: declined this session "
+      "(try workspace-trust or lsp-start)")),
+], ids=["asked", "failed", "timed-out", "gap"])
+@async_test
+async def test_none_found_says_why(tmp_path: Path, reply: Reply[Any], gaps: tuple[Gap, ...] | None,
+                                   message: str) -> None:
+    async with core(setup) as (api, _):
+        await shown_file(api, tmp_path, TEXT)
+        api.values.set(PROVIDERS_TIMEOUT, 0.05)
+        provider(api, "py", {Definition: reply})
+        reporter = provider(api, "lsp", {ProviderGaps: gaps})
+        await api.commands.run(DEFINITION)
+        assert notified(api)[-1] == message
+        [asked] = reporter.asked_of(ProviderGaps)
+        assert asked.request is Definition
+
+
+@async_test
+async def test_none_found_with_no_provider(tmp_path: Path) -> None:
+    async with core(setup) as (api, _):
+        await shown_file(api, tmp_path, TEXT)
+        await api.commands.run(DEFINITION)
+        assert notified(api)[-1] == "No definition: no Provider answers definition here"
+
+
+@async_test
+async def test_found_asks_no_gaps(tmp_path: Path) -> None:
+    async with core(setup) as (api, _):
+        b, _v = await shown_file(api, tmp_path, TEXT)
+        provider(api, "py", {Definition: (loc(at(b), 5, 4),)})
+        reporter = provider(api, "lsp", {ProviderGaps: (DECLINED,)})
+        await api.commands.run(DEFINITION)
+        assert reporter.asked == []
+
+
+@async_test
+async def test_unattended_none_found_returns_why(tmp_path: Path) -> None:
+    async with core(setup) as (api, _):
+        await shown_file(api, tmp_path, TEXT)
+        api.values.set(PROVIDERS_TIMEOUT, 0.05)
+        provider(api, "py", {Definition: Slow(1.0)})
+        provider(api, "lsp", {ProviderGaps: (DECLINED,)})
+        assert await api.commands.run(DEFINITION, unattended=True) == {
+            "found": [],
+            "why": "No definition: py timed out; pyrefly isn't running for /ws: declined this session "
+                   "(try workspace-trust or lsp-start)",
+            "asked": [], "missed": [{"provider": "py", "miss": "timeout"}],
+            "gaps": [{"provider": "pyrefly", "reason": DECLINED.reason, "hints": ["workspace-trust", "lsp-start"]}],
+        }
+
+
+@pytest.mark.parametrize("picker", [REFERENCES_PICKER, SYMBOLS_PICKER])
+@async_test
+async def test_empty_picker_says_why(tmp_path: Path, picker: str) -> None:
+    async with core(setup) as (api, _):
+        await shown_file(api, tmp_path, TEXT)
+        provider(api, "py", {References: None, Symbols: ()})
+        what = "references" if picker == REFERENCES_PICKER else "symbols"
+        row = await api.commands.run(picker, unattended=True)
+        assert row["found"] == [] and row["why"] == f"No {what} found (asked py)"
+        run = asyncio.create_task(api.commands.run(picker))
+        await until(lambda: any(f"No {what} found (asked py)" in t for t in notified(api)))
+        client(api).prompt.cancel()
+        await run

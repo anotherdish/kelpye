@@ -15,6 +15,7 @@ import pytest
 from kelpye.interfaces.config.scope import GLOBAL, ScopeKind
 from kelpye.interfaces.config.settings import ConfigurationRefused, Setting
 from kelpye.interfaces.core_settings import INITIAL_KEY_STATE, TYPE_FILES
+from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.events import BufferChanged, BufferTypeChanged
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
@@ -303,7 +304,7 @@ async def test_only_a_trusted_workspace_sets_type_files(tmp_path: Path) -> None:
         b = await api.buffers.open(file(tmp_path, "ws/a.txt"))
         assert b.workspace is not None and b.type == TEXT
         assert api.buffer_types.for_location(file(tmp_path, "ws/b.txt"))[0] == TEXT
-        api.workspaces.trust(b.workspace, True)
+        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
         assert b.type == MARKDOWN
         chosen = api.buffer_types.chosen(b)
         assert chosen is not None and chosen.scope.kind == ScopeKind.DIRECTORY
@@ -316,7 +317,7 @@ async def test_type_files_tables_merge_along_the_path(tmp_path: Path) -> None:
         workspace(tmp_path, '"buffers.type_files" = { "*.md" = "markdown" }\n')
         md = await api.buffers.open(file(tmp_path, "ws/a.md"))
         assert md.workspace is not None
-        api.workspaces.trust(md.workspace, True)
+        await api.workspaces.trust(md.workspace.root, TrustSource.COMMAND)
         py = await api.buffers.open(file(tmp_path, "ws/a.py"))
         assert (md.type, py.type) == (MARKDOWN, PYTHON)
 

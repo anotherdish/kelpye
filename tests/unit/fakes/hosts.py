@@ -310,13 +310,17 @@ class FakeHost:
             del self.tree[p]
             self.modes.pop(p, None)
 
-    async def which(self, name: str, *, env: Mapping[str, str] | None = None) -> PurePosixPath | None:
+    async def which(self, name: str, *, env: Mapping[str, str] | None = None,
+                    exclude: PurePosixPath | None = None) -> PurePosixPath | None:
         """Files on ``PATH`` (``env``'s, else ``/usr/bin:/bin``) count as
         executable unless ``modes`` says otherwise."""
         if not name or "/" in name or "\0" in name:
             raise ValueError("a program name must be non-empty, without '/' or NUL")
+        skip = self._resolve(exclude) if exclude is not None else None
         for directory in (env or {}).get("PATH", "/usr/bin:/bin").split(":"):
             if not directory.startswith("/"):
+                continue
+            if skip is not None and self._resolve(P(directory)).is_relative_to(skip):
                 continue
             candidate = P(directory) / name
             real = self._resolve(candidate)

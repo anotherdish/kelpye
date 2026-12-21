@@ -97,12 +97,13 @@ def main(argv: list[str] | None = None) -> int:
 
 async def _serve(args: argparse.Namespace) -> int:
     from kelpye.implementations.core.core import start_core
-    from kelpye.interfaces.ui.client import default_socket, serve
+    from kelpye.interfaces.ui.client import default_socket, default_state_dir, serve
     from kelpye.interfaces.ui.visit import SOCKET_ENV, TERMINAL_ENV
 
     config_dir = None if args.no_init else (args.config_dir or default_config_dir())
     socket = (args.socket or default_socket()).absolute()
-    core = await start_core(config_dir=config_dir, exit_with_last_client=args.exit_with_last_client)
+    core = await start_core(config_dir=config_dir, state_dir=default_state_dir(),
+                            exit_with_last_client=args.exit_with_last_client)
     try:
         server = await serve(core, socket)
         # Like tmux's $TMUX: every local process the core starts, terminals

@@ -75,6 +75,25 @@ async def test_which_uses_env_path_over_the_hosts(tmp_path: Path) -> None:
 
 @pytest.mark.security
 @async_test
+async def test_which_skips_entries_whose_real_path_is_within_exclude(tmp_path: Path) -> None:
+    ws, outside = tmp_path / "ws", tmp_path / "outside"
+    (ws / "bin").mkdir(parents=True)
+    outside.mkdir()
+    _program(ws / "bin" / "tool")
+    found = _program(outside / "tool")
+    (tmp_path / "linked").symlink_to(ws / "bin")
+    async with core() as (api, _):
+        host = await api.host(LOCAL)
+        path = f"{tmp_path / 'linked'}:{ws / 'bin'}:{outside}"
+        assert await host.which("tool", env={"PATH": path}, exclude=P(ws)) == P(found)
+        via_link = tmp_path / "ws-link"
+        via_link.symlink_to(ws)
+        assert await host.which("tool", env={"PATH": path}, exclude=P(via_link)) == P(found)
+        assert await host.which("tool", env={"PATH": path}) == P(tmp_path / "linked" / "tool")
+
+
+@pytest.mark.security
+@async_test
 async def test_which_name_with_slash_or_nul_raises(tmp_path: Path) -> None:
     async with core() as (api, _):
         host = await api.host(LOCAL)

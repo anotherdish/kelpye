@@ -14,12 +14,12 @@ from kelpye.interfaces.config.scope import GLOBAL, ScopeKind, directory
 from kelpye.interfaces.config.settings import ReadAt, Setting
 from kelpye.interfaces.core_settings import FONT_SIZE
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
+from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.events import SettingChanged
 from kelpye.interfaces.runtime.extension import Registrar
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from tests.unit.interfaces.harness import async_test, core, file, logged, register, view, workspace
-
 
 SIZE = Setting("t.size", int, 1, "A test Setting.", read_at="view")
 MODE = Setting(
@@ -695,7 +695,7 @@ async def test_a_workspace_config_value_for_a_user_only_setting_is_ignored(tmp_p
         workspace(tmp_path, '"t.mine" = 2\n')
         b = await api.buffers.open(file(tmp_path, "ws/a.txt"))
         assert b.workspace is not None
-        api.workspaces.trust(b.workspace, True)
+        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
         r = api.settings.resolve(MINE, b)
         assert r.value == 1
         assert [i.value for i in r.ignored] == [2]

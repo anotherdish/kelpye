@@ -55,18 +55,18 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, NewType, Protocol
 
+from kelpye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
+from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.hosts.host import FsChange
+from kelpye.interfaces.hosts.location import HostId, Location
+from kelpye.interfaces.hosts.workspace import TrustSource, Workspace
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.buffer_type import BufferType
-from kelpye.interfaces.hosts.host import FsChange
-from kelpye.interfaces.ui.keymap import ArgValue, Bound, KeyChord, KeyState
-from kelpye.interfaces.hosts.location import HostId, Location
-from kelpye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
 from kelpye.interfaces.text.selection import SelectionSet
-from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.text.undo import Batch
 from kelpye.interfaces.ui.client import ClientId
+from kelpye.interfaces.ui.keymap import ArgValue, Bound, KeyChord, KeyState
 from kelpye.interfaces.ui.view import ViewId
-from kelpye.interfaces.hosts.workspace import Workspace
 
 if TYPE_CHECKING:  # provider.py imports trace.py, and activity.py extension.py, which import this module
     from kelpye.interfaces.runtime.activity import Activity, EndReason
@@ -409,16 +409,25 @@ class WorkspaceOpened(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
+class WorkspaceTrustChanged(Event):
+    """``root`` and what is beneath it became trusted (with ``source``) or,
+    ``trusted`` False, no longer are. ``scope`` is the root directory's path."""
+
+    root: Location
+    trusted: bool
+    source: TrustSource | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class ConfigFileLoaded(Event):
     """A directory's ``.kelpye/settings.toml`` (``file``) was read, or read
     again after it changed (``hosts/workspace.py``). Its values are at its
     directory's Scope (``file.parent.parent``); ``scope`` is that
     directory's path.
 
-    - ``workspace``: the directory's Workspace, whose trust decides
-      ``pending``; None if it has none (``WorkspacePolicy``).
-    - ``pending``: Settings it sets that are inactive until ``workspace``
-      is trusted, or while there is none.
+    - ``workspace``: the directory's Workspace; None if it has none.
+    - ``pending``: Settings it sets that are inactive until the directory
+      is trusted (``Workspaces.trust_of``, ``WorkspacePolicy``).
     - ``ignored``: declared Settings it sets that never apply from a
       directory file: values that fail validation, and Settings that are
       ``workspace="never"``, read only globally, ``code_only`` or
