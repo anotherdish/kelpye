@@ -297,9 +297,9 @@ async def test_disabled_from_untrusted_directory_ignored(tmp_path: Path) -> None
     async with core(attach=False) as (api, _):
         api.add_provider("a", Hover.answered_by(says("a")))
         b = await api.buffers.open(file(tmp_path, "ws/x.txt"))
-        assert b.workspace is not None
+        assert b.containing_workspace is not None
         assert await asked(api, Hover(buffer=b)) == ["a"]
-        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
+        await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
         assert await asked(api, Hover(buffer=b)) == []
 
 

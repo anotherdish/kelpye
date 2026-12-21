@@ -107,8 +107,8 @@ async def test_untrusted_workspace_cannot_enable(tmp_path: Path) -> None:
         p = provider(api, "ruff", {Format: spaced})
         await api.buffers.save(b)
         assert p.asked == [] and (root / "m.py").read_text() == TEXT
-        assert b.workspace is not None
-        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)  # trusted, its Directory Config applies
+        assert b.containing_workspace is not None
+        await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)  # trusted, its Directory Config applies
         b.apply([TextEdit(Range(Position(0, 0), Position(0, 0)), "\n")])
         await api.buffers.save(b)
         assert (root / "m.py").read_text() == "\nx = 1\ny = 2\n" and len(p.asked) == 1

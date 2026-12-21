@@ -43,7 +43,7 @@ async def test_falls_back_to_workspace_then_directory(tmp_path: Path) -> None:
         scratch = api.buffers.create("scratch")
         ref = api.add_provider("lsp", Symbols.answered_by(nothing))
         per_buffer = api.at(inside).add_provider("near", Symbols.answered_by(nothing))
-        assert inside.workspace is not None and outside.workspace is None
+        assert inside.containing_workspace is not None and outside.containing_workspace is None
         assert provider_root(ref, inside) == at(ws)
         assert provider_root(per_buffer, inside) == at(ws)
         assert provider_root(ref, outside) == at(tmp_path / "loose")

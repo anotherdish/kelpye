@@ -203,13 +203,13 @@ class LspClients(Clients):
         location = buffer.location
         assert location is not None
         host = await self.api.host(location.host)
-        workspace = buffer.workspace
-        found = await _root(host, spec, buffer.directory, workspace)
+        found = await _root(host, spec, buffer.directory, buffer.containing_workspace)
         if found is None:
             return NotStarted(server, NotStartedReason.NO_ROOT)
         root, single_file = found
         key = ClientKey(location.host, server, root)
         trusted = self.api.workspaces.trust_of(root) is not None
+        workspace = self.api.workspaces.workspace_of(location)
         untrusted = workspace.root.path if workspace is not None and not trusted else None
         program = await resolve_command(host, server, spec, untrusted)
         if isinstance(program, NotStarted):

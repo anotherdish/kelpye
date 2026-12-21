@@ -334,7 +334,7 @@ def register(core: Core) -> None:
     def workspace_root(ctx: CommandContext, root: str | None) -> Location:
         if root is not None:
             return Location.parse(root)
-        ws = ctx.view.buffer.workspace
+        ws = core.workspaces.workspace_of(ctx.view.buffer.directory)
         if ws is None:
             raise ValueError("this Buffer isn't in a Workspace: name the root")
         return ws.root

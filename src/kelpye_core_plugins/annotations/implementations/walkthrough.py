@@ -223,7 +223,7 @@ class WalkthroughsService(Walkthroughs):
             run = self.api.begin(WALKTHROUGH)
             self.store.live.add(run.info.id)
             placed = self.store.place(origin, items, walkthrough=run.info.id)
-            workspace = view.buffer.workspace if view is not None else None
+            workspace = view.buffer.containing_workspace if view is not None else None
             w = WalkthroughRun(self, run, run.child("ui", label=origin.label), origin, walkthrough,
                                tuple(p.id for p in placed), file, workspace.root.path if workspace else None)
             self.runs[w.id] = w

@@ -694,8 +694,8 @@ async def test_a_workspace_config_value_for_a_user_only_setting_is_ignored(tmp_p
     async with core(declare_tables, attach=False) as (api, _):
         workspace(tmp_path, '"t.mine" = 2\n')
         b = await api.buffers.open(file(tmp_path, "ws/a.txt"))
-        assert b.workspace is not None
-        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
+        assert b.containing_workspace is not None
+        await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
         r = api.settings.resolve(MINE, b)
         assert r.value == 1
         assert [i.value for i in r.ignored] == [2]

@@ -110,10 +110,12 @@ class Buffer(Protocol):
         ...
 
     @property
-    def workspace(self) -> Workspace | None:
+    def containing_workspace(self) -> Workspace | None:
         """The open Workspace with the deepest root containing ``directory``.
         Only Workspaces already open count: ``Buffers.open`` discovers one,
-        ``Buffers.create`` and ``Buffers.set_directory`` don't.
+        ``Buffers.create`` and ``Buffers.set_directory`` don't. Not for
+        trust decisions: those ask ``Workspaces.trust_of`` and
+        ``Workspaces.workspace_of`` about the file's own Location.
         """
         ...
 
@@ -298,7 +300,7 @@ class Buffers(Protocol):
         """Create a Buffer of ``type`` with no Location, belonging to
         ``directory`` (default: the local Host's ``home``; see
         ``Buffer.directory``). No Workspace is discovered and no directory
-        config file is read for it (see ``Buffer.workspace`` and
+        config file is read for it (see ``Buffer.containing_workspace`` and
         ``hosts/workspace.py``); values already loaded for its directories
         apply. If the name is taken, a suffix like ``<2>`` is added. Raises
         ValueError if ``type`` isn't registered, and PermissionError for an owned type
@@ -444,7 +446,7 @@ class Buffers(Protocol):
     def set_directory(self, buffer: Buffer, directory: Location) -> None:
         """Move a Buffer without a Location to ``directory``, e.g. a
         terminal following its shell's cwd. Its Scope path, Workspace (an
-        open one only; see ``Buffer.workspace``) and resolved Settings
+        open one only; see ``Buffer.containing_workspace``) and resolved Settings
         change, but no config file is read (``hosts/workspace.py``); values
         already loaded for its directories apply. Activation Rules are
         checked again, Extensions whose Config changed are rebuilt, and

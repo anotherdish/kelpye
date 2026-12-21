@@ -63,10 +63,10 @@ async def test_trust_covers_everything_beneath_nested_workspaces_included(tmp_pa
     outer, inner = nested(tmp_path)
     async with core(git_markers, attach=False) as (api, _):
         b = await api.buffers.open(file(tmp_path, "outer/inner/deep/a.txt"))
-        assert b.workspace == Workspace(at(inner))
+        assert b.containing_workspace == Workspace(at(inner))
         record = await api.workspaces.trust(at(outer), TrustSource.COMMAND)
         assert api.workspaces.trust_of(at(inner / "deep")) == record
-        assert api.workspaces.is_trusted(b.workspace)
+        assert api.workspaces.is_trusted(b.containing_workspace)
         assert api.workspaces.trust_of(at(tmp_path)) is None
         own = await api.workspaces.trust(at(inner), TrustSource.PROMPT)
         assert api.workspaces.trust_of(at(inner / "deep")) == own  # the nearest saved root
@@ -96,7 +96,7 @@ async def test_a_hosts_root_and_home_are_never_trusted_or_found_by_markers(
                 await api.workspaces.trust(root, TrustSource.COMMAND)
             assert api.workspaces.trust_of(root) is None
         b = await api.buffers.open(file(home, "notes.txt"))
-        assert b.workspace is None
+        assert b.containing_workspace is None
         assert await api.workspaces.discover(at(home / "notes.txt")) is None
         ws = await api.workspaces.open(at(home))  # only explicitly
         assert api.workspaces.containing(at(home / "notes.txt")) == ws

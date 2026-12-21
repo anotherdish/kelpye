@@ -38,6 +38,7 @@ from kelpye_core_plugins.findandpick.interfaces import (
     SOURCE,
     Entry,
     FindContext,
+    FindOptions,
     Picker,
     Preview,
     ResultMove,
@@ -372,21 +373,21 @@ class FindAndPick:
         buffer = view.buffer
         host_id = buffer.directory.host
         host = await self.api.host(host_id)
-        root = resolve_root(host.home, directory=buffer.directory.path, workspace=buffer.workspace, cwd=cwd or None)
-        ws = self.api.workspaces.containing(Location(host_id, root)) if cwd else buffer.workspace
-        trusted = ws is not None and self.api.workspaces.is_trusted(ws)
-        options = S.options(self.api.settings, Location(host_id, root), trusted=trusted)
-        return FindContext(self.api, view, host, root, options)
+        root = resolve_root(host.home, directory=buffer.directory.path, workspace=buffer.containing_workspace,
+                            cwd=cwd or None)
+        return FindContext(self.api, view, host, root, self._options(Location(host_id, root)))
 
     async def _headless(self, cwd: str | None) -> FindContext:
         host = await self.api.host(LOCAL)
         local = [w for w in self.api.workspaces.all() if w.root.host == LOCAL]
         only = local[0] if len(local) == 1 and not cwd else None
         root = resolve_root(host.home, workspace=only, cwd=cwd or None)
-        ws = self.api.workspaces.containing(Location(LOCAL, root))
-        trusted = ws is not None and self.api.workspaces.is_trusted(ws)
-        return FindContext(self.api, None, host, root, S.options(self.api.settings, Location(LOCAL, root),
-                                                                       trusted=trusted))
+        return FindContext(self.api, None, host, root, self._options(Location(LOCAL, root)))
+
+    def _options(self, root: Location) -> FindOptions:
+        """The search Settings at ``root``, trusted (``git`` may run there)
+        only under saved trust covering ``root``."""
+        return S.options(self.api.settings, root, trusted=self.api.workspaces.trust_of(root) is not None)
 
     def report(self, ctx: CommandContext | None, text: str) -> None:
         """Show ``text`` and append it to ``*Messages*``."""

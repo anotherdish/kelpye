@@ -70,7 +70,7 @@ class SearchOptions:
     rg_args: tuple[str, ...] = ()
     """Already checked with ``check_rg_args``."""
     trusted: bool = False
-    """The root's Workspace is trusted, which allows the ``git`` fallback."""
+    """Saved trust covers the root (``Workspaces.trust_of``), which allows the ``git`` fallback."""
     regex_timeout: float = 5.0
     """Total matching time for the ``regex`` fallback of one ``grep``."""
     max_file_bytes: int = 1 << 20

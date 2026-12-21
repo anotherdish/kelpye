@@ -86,8 +86,8 @@ async def test_provenance_names_the_layer_of_each_value_in_the_stack(tmp_path: P
             ("user", "user"), ("user:c", "plugin"), ("p", "plugin")]
         workspace(tmp_path, '"t.size" = 5\n')
         b = await api.buffers.open(file(tmp_path, "ws/a.txt"))
-        assert b.workspace is not None
-        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
+        assert b.containing_workspace is not None
+        await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
         assert api.settings.resolve(SIZE, b).provenance.layer == "workspace"
 
 
@@ -283,8 +283,8 @@ async def test_a_trusted_workspace_cannot_re_enable_a_command_the_user_disabled(
 
     async with core(lambda api: api.values.set(COMMANDS_DISABLED, frozenset({"t-mark"})), attach=False) as (api, _):
         b = await api.buffers.open(file(tmp_path, "ws/a.txt"))
-        assert b.workspace is not None
-        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
+        assert b.containing_workspace is not None
+        await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
         r = api.settings.resolve(COMMANDS_DISABLED, b)
         assert [e.provenance.scope.kind for e in r.stack if e.provenance.scope] == [ScopeKind.DIRECTORY, ScopeKind.GLOBAL]
         assert "t-mark" in r.value

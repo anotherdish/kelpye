@@ -34,7 +34,7 @@ def check_name(name: str) -> str:
 
 
 def root_of(view: View) -> Location:
-    workspace = view.buffer.workspace
+    workspace = view.buffer.containing_workspace
     if workspace is None:
         raise ValueError("this View's Buffer has no Workspace")
     return workspace.root
@@ -64,7 +64,7 @@ def location_of(view: View, text: str) -> Location:
     if ".." in path.parts:
         raise ValueError("paths may not contain '..'")
     if path.is_absolute():
-        workspace = view.buffer.workspace
+        workspace = view.buffer.containing_workspace
         return Location(workspace.root.host if workspace is not None else view.buffer.directory.host, path)
     root = root_of(view)
     return Location(root.host, root.path / path)

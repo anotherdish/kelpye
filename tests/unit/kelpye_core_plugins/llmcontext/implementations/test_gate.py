@@ -83,15 +83,14 @@ def test_another_sessions_text_is_only_linked_and_its_own_is_gated_normally() ->
 
 
 @pytest.mark.parametrize(("origin", "trusted", "expected"), [
-    (TextOrigin.EDITOR, None, False),
+    (TextOrigin.EDITOR, False, False),
     (TextOrigin.FILE, True, False),
     (TextOrigin.FILE, False, True),
-    (TextOrigin.FILE, None, True),
     (TextOrigin.PROGRAM, True, True),
     (TextOrigin.WEB, True, True),
     (TextOrigin.AGENT, True, True),
 ])
-def test_untrusted_by_origin_and_workspace(origin: TextOrigin, trusted: bool | None, expected: bool) -> None:
+def test_untrusted_by_origin_and_workspace(origin: TextOrigin, trusted: bool, expected: bool) -> None:
     assert untrusted(origin, trusted) is expected
 
 

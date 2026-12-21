@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.core_settings import PROVIDERS_DISABLED
+from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.content import Capabilities, LinkPart, ResourcePart, TextPart
@@ -24,20 +25,26 @@ from kelpye_core_plugins.llmcontext.interfaces import MAX_KEPT, PREAMBLE
 from kelpye_core_plugins.llmcontext.interfaces.models import (
     Inclusion,
     Lines,
+    LLMContextItem,
     LLMContextRequest,
     Priority,
     Question,
     Reason,
+    Target,
     TextOrigin,
     Why,
 )
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder, LLMContextBuilt
 from tests.unit.fakes.providers import FakeProvider
-from tests.unit.interfaces.harness import async_test, logged, register
+from tests.unit.interfaces.harness import async_test, file, logged, register
 from tests.unit.interfaces.runtime.trace_harness import records
 from tests.unit.kelpye_core_plugins.llmcontext.helpers import OTHER_SESSION, SESSION, entries, env, granted, item
 
 SECRET = "ghp_" + "Xk2mP9qR7tL4vWn8bZc3HjF6gQe1Ys0Ua5Dd"
+
+
+def local(path: Path) -> Location:
+    return Location.parse(path.as_uri())
 
 
 # --- the bundled sources ------------------------------------------------------------------
@@ -73,9 +80,9 @@ async def test_selection_is_required_and_kept_over_budget(tmp_path: Path) -> Non
 @async_test
 async def test_preamble_from_a_trusted_workspace_comes_first(tmp_path: Path) -> None:
     async with env(tmp_path, settings_toml='"llmcontext.preamble" = "We use tabs."\n') as e:
-        assert e.buffer.workspace is not None
+        assert e.buffer.containing_workspace is not None
         assert not entries(await e.build(), Reason.PREAMBLE)  # untrusted: not read
-        await e.api.workspaces.trust(e.buffer.workspace.root, TrustSource.COMMAND)
+        await e.api.workspaces.trust(e.buffer.containing_workspace.root, TrustSource.COMMAND)
         await asyncio.sleep(0.05)
         assert e.api.settings.get(PREAMBLE, e.buffer) == "We use tabs."
         c = await e.build()
@@ -117,6 +124,36 @@ async def test_denied_titles_send_nothing(tmp_path: Path) -> None:
         c = await e.build()
         assert c.entries and all(x.why is Why.TITLE_DENIED for x in c.entries)
         assert c.parts == (TextPart("why?"),)
+
+
+@pytest.mark.security
+@async_test
+async def test_where_a_file_lives_and_its_trust_records_gate_it(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        loose = await e.api.buffers.open(file(tmp_path, "loose.txt", "secret"))
+        inner = await e.api.buffers.open(file(e.root, "sub/a.py", "x = 1\n"))
+        unopened = Target(location=file(tmp_path, "far/b.txt", "b"))
+        offered = (item("loose", buffer=loose, permission=READ_BUFFER, text_origin=TextOrigin.FILE),
+                   item("inner", buffer=inner, permission=READ_BUFFER, text_origin=TextOrigin.FILE),
+                   LLMContextItem(reason=Reason.OTHER, priority=Priority.NORMAL, title="unopened", target=unopened,
+                                  permission=READ_BUFFER, body="b", text_origin=TextOrigin.FILE))
+        FakeProvider(e.api, "offers", {LLMContextRequest: offered})
+
+        async def gated() -> dict[str, tuple[Why, bool]]:
+            return {x.title: (x.why, x.untrusted) for x in (await e.build()).entries if x.provider == "offers"}
+
+        assert loose.containing_workspace is None
+        assert await gated() == {"loose": (Why.OUTSIDE_WORKSPACE, True), "inner": (Why.ALLOWED, True),
+                                 "unopened": (Why.OUTSIDE_WORKSPACE, True)}
+        # A record covering the file, not its Workspace's root, makes its text trusted.
+        await e.api.workspaces.trust(local(e.root / "sub"), TrustSource.COMMAND)
+        assert inner.containing_workspace is not None
+        assert not e.api.workspaces.is_trusted(inner.containing_workspace)
+        assert (await gated())["inner"] == (Why.ALLOWED, False)
+        # Trust doesn't put a file in a Workspace: outside stays outside.
+        await e.api.workspaces.trust(local(tmp_path), TrustSource.COMMAND)
+        assert await gated() == {"loose": (Why.OUTSIDE_WORKSPACE, False), "inner": (Why.ALLOWED, False),
+                                 "unopened": (Why.OUTSIDE_WORKSPACE, False)}
 
 
 @pytest.mark.security

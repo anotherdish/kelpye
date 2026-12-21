@@ -166,17 +166,17 @@ class Builder(LLMContextBuilder):
                 buffer = api.buffers.get(t.buffer) if t.buffer is not None else None
                 if buffer is None and t.location is not None:
                     buffer = api.buffers.find(t.location)
-                workspace = buffer.workspace if buffer is not None else (
-                    api.workspaces.containing(t.location) if t.location is not None else None)
+                where = t.location if t.location is not None else buffer.directory if buffer is not None else None
+                outside = where is None or api.workspaces.workspace_of(where) is None
+                trusted = where is not None and api.workspaces.trust_of(where) is not None
                 decision = permissions.decide(it.permission) if it.permission is not None else None
                 facts = Facts(
                     session=session.owner, grants=grants, title=title, decision=decision,
                     prompt_buffer=buffer is not None and buffer.type.is_a(PROMPT),
                     secret_prompt=secret and it.reason in VIEW_REASONS,
-                    outside_workspace=it.permission is not None and workspace is None
+                    outside_workspace=it.permission is not None and outside
                     and (buffer is None or buffer.id != view.buffer.id))
                 inclusion, why = gate(it, facts)
-                trusted = api.workspaces.is_trusted(workspace) if workspace is not None else None
                 out.append(_Gated(answer.provider, it, inclusion, why,
                                   title if why is Why.TITLE_DENIED else decision, untrusted(it.text_origin, trusted)))
         return out, misses

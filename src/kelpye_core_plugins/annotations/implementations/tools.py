@@ -75,7 +75,7 @@ def parse[M: BaseModel](model: type[M], args: JsonObject) -> M:
 
 
 def _root(ctx: ToolContext) -> PurePosixPath | None:
-    workspace = ctx.view.buffer.workspace if ctx.view is not None else None
+    workspace = ctx.view.buffer.containing_workspace if ctx.view is not None else None
     return workspace.root.path if workspace is not None else None
 
 

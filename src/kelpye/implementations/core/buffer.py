@@ -206,7 +206,7 @@ class BufferImpl:
         return ScopeRef(ScopeKind.BUFFER, self._id)
 
     @property
-    def workspace(self) -> Workspace | None:
+    def containing_workspace(self) -> Workspace | None:
         return self.core.workspaces.containing(self.directory)
 
     @property

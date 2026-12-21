@@ -186,8 +186,8 @@ class Terminals:
         if view is None:
             return None
         b = view.buffer
-        if b.workspace is not None and b.workspace.root.host == host:
-            return b.workspace.root.path
+        if b.containing_workspace is not None and b.containing_workspace.root.host == host:
+            return b.containing_workspace.root.path
         d = b.directory
         if d.host != host or (b.location is None and d.path == d.path.parent):
             return None

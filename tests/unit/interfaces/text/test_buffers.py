@@ -237,8 +237,8 @@ async def test_scope_holds_the_directory_chain_innermost_first(tmp_path: Path) -
         assert dirs[-1] == directory(loc.host)  # the Host root is outermost
         paths = [Location.parse(ref.key).path for ref in dirs]
         assert all(outer in inner.parents for inner, outer in zip(paths, paths[1:]))
-        assert b.workspace is not None
-        assert path_of(b.workspace.root) == root
+        assert b.containing_workspace is not None
+        assert path_of(b.containing_workspace.root) == root
 
 
 @async_test
@@ -268,7 +268,7 @@ async def test_created_buffer_takes_given_directory(tmp_path: Path) -> None:
         b = api.buffers.create("b", directory=at)
         assert b.directory == at
         assert next(ref for ref in b.scope if ref.kind is ScopeKind.DIRECTORY) == directory(LOCAL, str(root))
-        assert b.workspace is not None and path_of(b.workspace.root) == root
+        assert b.containing_workspace is not None and path_of(b.containing_workspace.root) == root
 
 
 @async_test
@@ -276,7 +276,7 @@ async def test_create_doesnt_discover_a_workspace(tmp_path: Path) -> None:
     root = workspace(tmp_path)
     async with core() as (api, _):
         b = api.buffers.create("b", directory=Location(LOCAL, PurePosixPath(str(root))))
-        assert b.workspace is None and api.workspaces.all() == []
+        assert b.containing_workspace is None and api.workspaces.all() == []
 
 
 @async_test
@@ -642,7 +642,7 @@ async def test_relocate_rechooses_type_and_rules(tmp_path: Path) -> None:
         assert b.type == PYTHON
         assert Marker.attached == [b.name]
         assert b.directory == to.parent
-        assert b.workspace is not None and path_of(b.workspace.root) == root
+        assert b.containing_workspace is not None and path_of(b.containing_workspace.root) == root
 
 
 @async_test

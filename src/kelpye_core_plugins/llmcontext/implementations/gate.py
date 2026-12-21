@@ -49,11 +49,11 @@ def gate(item: LLMContextItem, facts: Facts) -> tuple[Inclusion, Why]:
     return (Inclusion.LINKED if item.body is None else Inclusion.INCLUDED), why
 
 
-def untrusted(origin: TextOrigin, workspace_trusted: bool | None) -> bool:
+def untrusted(origin: TextOrigin, trusted: bool) -> bool:
     """Whether text from ``origin`` is sent fenced as untrusted data;
-    ``workspace_trusted`` is None outside every Workspace."""
+    ``trusted``: saved trust covers where it lives (``Workspaces.trust_of``)."""
     if origin is TextOrigin.EDITOR:
         return False
     if origin is TextOrigin.FILE:
-        return not workspace_trusted
+        return not trusted
     return True

@@ -46,9 +46,9 @@ def not_started(n: NotStarted) -> str:
     return f"isn't running{f' for {where(n.root)}' if n.root is not None else ''}: {why}"
 
 
-def _not_started(n: NotStarted, buffer: Buffer) -> Gap:
-    hints = ((TRUST_WORKSPACE, LSP_START) if buffer.workspace is not None else (LSP_START,)) \
-        if n.reason in _ASK_AGAIN else ()
+def _not_started(api: PluginApi, n: NotStarted, buffer: Buffer) -> Gap:
+    trustable = api.workspaces.workspace_of(buffer.directory) is not None  # what workspace-trust trusts
+    hints = ((TRUST_WORKSPACE, LSP_START) if trustable else (LSP_START,)) if n.reason in _ASK_AGAIN else ()
     return Gap(n.server, not_started(n), hints)
 
 
@@ -84,7 +84,7 @@ def gaps(api: PluginApi, clients: Clients) -> Handler[tuple[Gap, ...]]:
                 case None:
                     out.append(Gap(server, "is waiting to start"))
                 case NotStarted() as n:
-                    out.append(_not_started(n, buffer))
+                    out.append(_not_started(api, n, buffer))
                 case ClientKey() as key if (status := statuses.get(key)) is not None:
                     if (gap := _client(api, q, status)) is not None:
                         out.append(gap)

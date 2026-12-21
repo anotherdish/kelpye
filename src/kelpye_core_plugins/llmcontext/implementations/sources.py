@@ -52,7 +52,7 @@ def register(api: PluginApi, trail: Trail) -> None:
                                target=Target(buffer.directory), permission=None, body=text),)
 
     async def workspace(request: LLMContextRequest) -> Items:
-        ws = request.view.buffer.workspace
+        ws = request.view.buffer.containing_workspace
         if ws is None:
             return None
         root = ws.root

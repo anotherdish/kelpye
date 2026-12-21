@@ -1,17 +1,24 @@
-"""findandpick's pure pieces: the results pane, export lines and span names."""
+"""findandpick's pieces: the results pane, export lines, span names, and the
+trust a search root runs under."""
 
 from __future__ import annotations
 
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
+import pytest
+
 from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.hosts.workspace import TrustSource
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye_core_plugins import starter
 from kelpye_core_plugins.findandpick.interfaces import Entry
 from kelpye.interfaces.ui.prompt import ActivePrompt, Candidate
 from kelpye_core_plugins.findandpick.implementations.export import export_line
 from kelpye_core_plugins.findandpick.implementations.pickers import FilesPicker, LiveGrepPicker
-from kelpye_core_plugins.findandpick.implementations.session import span_name
+from kelpye_core_plugins.findandpick.implementations.session import FindAndPick, span_name
 from kelpye_core_plugins.findandpick.implementations.ui import render, runs
+from tests.unit.interfaces.harness import async_test, core, file, register, view, workspace
 
 ROOT = PurePosixPath("/w")
 
@@ -55,3 +62,36 @@ def test_export_lines() -> None:
 def test_span_names_carry_the_picker() -> None:
     assert span_name("find", FilesPicker) == "findandpick.find.files"
     assert span_name("rank", LiveGrepPicker) == "findandpick.rank.live-grep"
+
+
+def local(path: Path) -> Location:
+    return Location.parse(path.as_uri())
+
+
+@pytest.mark.security
+@async_test
+async def test_git_may_run_only_where_saved_trust_covers_the_root(tmp_path: Path) -> None:
+    root = workspace(tmp_path)
+    (tmp_path / "other").mkdir()
+    (root / "sub").mkdir()
+    async with core(starter.activate) as (api, _):
+        view(api).show(await api.buffers.open(file(root, "a.py", "x = 1\n")))
+        fap = FindAndPick(api)
+        got: list[tuple[PurePosixPath, bool]] = []
+
+        async def t_context(ctx: CommandContext, cwd: str | None = None) -> None:
+            fctx = await fap.context(ctx, cwd)
+            got.append((fctx.root, fctx.options.trusted))
+
+        name = register(api, t_context, "t-context")
+
+        async def trusted(cwd: str | None = None) -> bool:
+            await api.commands.run(name, cwd=cwd)
+            return got[-1][1]
+
+        assert not await trusted() and got[-1][0] == PurePosixPath(root)
+        await api.workspaces.trust(local(tmp_path), TrustSource.COMMAND)  # an ancestor of the root
+        assert await trusted() and await trusted(str(tmp_path / "other"))
+        await api.workspaces.untrust(local(tmp_path))
+        await api.workspaces.trust(local(root / "sub"), TrustSource.COMMAND)  # beneath the root only
+        assert not await trusted() and await trusted(str(root / "sub"))

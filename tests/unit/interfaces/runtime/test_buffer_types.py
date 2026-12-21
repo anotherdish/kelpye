@@ -302,9 +302,9 @@ async def test_only_a_trusted_workspace_sets_type_files(tmp_path: Path) -> None:
     async with core(with_types(MARKDOWN), attach=False) as (api, _):
         workspace(tmp_path, '"buffers.type_files" = { "*.txt" = "markdown" }\n')
         b = await api.buffers.open(file(tmp_path, "ws/a.txt"))
-        assert b.workspace is not None and b.type == TEXT
+        assert b.containing_workspace is not None and b.type == TEXT
         assert api.buffer_types.for_location(file(tmp_path, "ws/b.txt"))[0] == TEXT
-        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
+        await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
         assert b.type == MARKDOWN
         chosen = api.buffer_types.chosen(b)
         assert chosen is not None and chosen.scope.kind == ScopeKind.DIRECTORY
@@ -316,8 +316,8 @@ async def test_type_files_tables_merge_along_the_path(tmp_path: Path) -> None:
         api.values.set(TYPE_FILES, {"*.py": "python"})
         workspace(tmp_path, '"buffers.type_files" = { "*.md" = "markdown" }\n')
         md = await api.buffers.open(file(tmp_path, "ws/a.md"))
-        assert md.workspace is not None
-        await api.workspaces.trust(md.workspace.root, TrustSource.COMMAND)
+        assert md.containing_workspace is not None
+        await api.workspaces.trust(md.containing_workspace.root, TrustSource.COMMAND)
         py = await api.buffers.open(file(tmp_path, "ws/a.py"))
         assert (md.type, py.type) == (MARKDOWN, PYTHON)
 

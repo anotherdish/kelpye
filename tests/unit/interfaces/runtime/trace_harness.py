@@ -54,4 +54,5 @@ def ancestors(api: UserApi, record: SpanRecord) -> list[SpanRecord]:
 
 
 def named(api: UserApi, name: str) -> list[SpanRecord]:
-    return [r for r in records(api) if r.name == name]
+    """The records named ``name``, oldest first (``turns`` orders by duration)."""
+    return sorted((r for r in records(api) if r.name == name), key=lambda r: r.start_ns)

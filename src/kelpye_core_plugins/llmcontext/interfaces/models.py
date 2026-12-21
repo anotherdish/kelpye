@@ -57,8 +57,8 @@ class Priority(IntEnum):
 
 class TextOrigin(StrEnum):
     """Who wrote an Item's text. PROGRAM, WEB and AGENT text is always sent
-    fenced as untrusted data; FILE text too when its Workspace is untrusted or
-    it has none."""
+    fenced as untrusted data; FILE text too unless saved trust covers its
+    Location (``Workspaces.trust_of``)."""
 
     EDITOR = "editor"
     FILE = "file"
@@ -103,7 +103,7 @@ def place(buffer: Buffer) -> str:
     location = buffer.location
     if location is None:
         return buffer.name
-    workspace = buffer.workspace
+    workspace = buffer.containing_workspace
     root = workspace.root if workspace is not None else None
     if root is not None and root.host == location.host and location.path.is_relative_to(root.path):
         return str(location.path.relative_to(root.path))

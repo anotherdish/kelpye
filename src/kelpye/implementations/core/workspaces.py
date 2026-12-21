@@ -226,10 +226,8 @@ class WorkspacesImpl:
     def is_trusted(self, workspace: Workspace) -> bool:
         return self.trust_of(workspace.root) is not None
 
-    def workspace_of(self, dir: Location) -> Workspace | None:
-        """The directory's Workspace: its nearest ancestor (itself included)
-        that is open or holds a marker, open or not."""
-        for d in _chain(dir):
+    def workspace_of(self, location: Location) -> Workspace | None:
+        for d in _chain(location):
             if d in self._open or self._marked.get(d):
                 return self._open.get(d) or Workspace(d)
         return None

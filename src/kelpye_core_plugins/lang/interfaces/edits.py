@@ -156,4 +156,4 @@ def provider_root(provider: ProviderRef, buffer: Buffer) -> Location:
     scope = provider.provenance.scope
     if scope is not None and scope.kind is ScopeKind.DIRECTORY:
         return Location.parse(scope.key)
-    return buffer.workspace.root if buffer.workspace is not None else buffer.directory
+    return buffer.containing_workspace.root if buffer.containing_workspace is not None else buffer.directory

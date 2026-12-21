@@ -184,8 +184,8 @@ class Preview:
 class FindOptions:
     """findandpick's search Settings (``read_at="directory"``), read at the
     search root: ``at=Location(ctx.host.id, ctx.root)``. ``rg_args`` are
-    already checked; ``trusted`` says whether the root's Workspace is
-    trusted (which allows running ``git``)."""
+    already checked; ``trusted`` says whether saved trust covers the
+    root (``Workspaces.trust_of``), which allows running ``git``."""
 
     hidden: bool = False
     follow_symlinks: bool = False

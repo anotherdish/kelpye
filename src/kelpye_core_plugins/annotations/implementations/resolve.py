@@ -126,7 +126,7 @@ class Resolver:
         path = PurePosixPath(text)
         if ".." in path.parts:
             return Stale(StaleReason.REFUSED, "paths may not contain '..'")
-        workspace = view.buffer.workspace if view is not None else None
+        workspace = view.buffer.containing_workspace if view is not None else None
         if path.is_absolute():
             host = workspace.root.host if workspace is not None else view.buffer.directory.host if view else LOCAL
             location = Location(host, path)

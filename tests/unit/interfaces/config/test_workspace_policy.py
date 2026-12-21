@@ -55,7 +55,7 @@ def declare(api: UserApi) -> None:
 async def open_in_workspace(api: UserApi, tmp_path: Path, toml: str = TOML) -> Buffer:
     workspace(tmp_path, toml)
     buffer = await api.buffers.open(file(tmp_path, "ws/a.txt"))
-    assert buffer.workspace is not None
+    assert buffer.containing_workspace is not None
     return buffer
 
 
@@ -69,11 +69,11 @@ def enabled(api: UserApi) -> Setting[bool]:
 async def test_untrusted_workspace_values_are_ignored_and_pending(tmp_path: Path) -> None:
     async with core(declare, attach=False) as (api, _):
         b = await open_in_workspace(api, tmp_path)
-        assert not api.workspaces.is_trusted(b.workspace)  # type: ignore[arg-type]
+        assert not api.workspaces.is_trusted(b.containing_workspace)  # type: ignore[arg-type]
         r = api.settings.resolve(TRUSTED, b)
         assert r.value == 1
         assert [i.value for i in r.ignored] == [2]
-        [loaded] = [rec.event for rec in logged(api, ConfigFileLoaded) if rec.event.workspace == b.workspace]
+        [loaded] = [rec.event for rec in logged(api, ConfigFileLoaded) if rec.event.workspace == b.containing_workspace]
         assert "t.trusted" in loaded.pending
         assert "t.always" not in loaded.pending
 
@@ -89,9 +89,9 @@ async def test_always_policy_applies_untrusted(tmp_path: Path) -> None:
 async def test_trust_activates_pending_values_and_publishes_setting_changed(tmp_path: Path) -> None:
     async with core(declare, attach=False) as (api, _):
         b = await open_in_workspace(api, tmp_path)
-        assert b.workspace is not None
-        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
-        assert api.workspaces.is_trusted(b.workspace)
+        assert b.containing_workspace is not None
+        await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
+        assert api.workspaces.is_trusted(b.containing_workspace)
         assert api.settings.get(TRUSTED, b) == 2
         assert any(r.event.setting == TRUSTED for r in logged(api, SettingChanged))
 
@@ -100,9 +100,9 @@ async def test_trust_activates_pending_values_and_publishes_setting_changed(tmp_
 async def test_revoking_trust_deactivates_values(tmp_path: Path) -> None:
     async with core(declare, attach=False) as (api, _):
         b = await open_in_workspace(api, tmp_path)
-        assert b.workspace is not None
-        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
-        await api.workspaces.untrust(b.workspace.root)
+        assert b.containing_workspace is not None
+        await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
+        await api.workspaces.untrust(b.containing_workspace.root)
         assert api.settings.get(TRUSTED, b) == 1
 
 
@@ -110,8 +110,8 @@ async def test_revoking_trust_deactivates_values(tmp_path: Path) -> None:
 async def test_never_policy_ignored_even_when_trusted(tmp_path: Path) -> None:
     async with core(declare, attach=False) as (api, _):
         b = await open_in_workspace(api, tmp_path)
-        assert b.workspace is not None
-        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
+        assert b.containing_workspace is not None
+        await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
         r = api.settings.resolve(NEVER, b)
         assert r.value == 1
         assert [i.value for i in r.ignored] == [2]
@@ -121,8 +121,8 @@ async def test_never_policy_ignored_even_when_trusted(tmp_path: Path) -> None:
 async def test_code_only_never_taken_from_config(tmp_path: Path) -> None:
     async with core(declare, attach=False) as (api, _):
         b = await open_in_workspace(api, tmp_path)
-        assert b.workspace is not None
-        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
+        assert b.containing_workspace is not None
+        await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
         r = api.settings.resolve(CODE, b)
         assert r.value == 1
         assert [i.value for i in r.ignored] == [2]
@@ -132,8 +132,8 @@ async def test_code_only_never_taken_from_config(tmp_path: Path) -> None:
 async def test_globally_read_setting_never_taken_from_a_directory_file(tmp_path: Path) -> None:
     async with core(declare, attach=False) as (api, _):
         b = await open_in_workspace(api, tmp_path)
-        assert b.workspace is not None
-        await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
+        assert b.containing_workspace is not None
+        await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
         r = api.settings.resolve(GLOBAL_ONLY, b)
         assert r.value == 1
         assert [i.value for i in r.ignored] == [2]
@@ -191,10 +191,10 @@ async def test_trust_covers_nested_workspaces_and_their_files(tmp_path: Path) ->
     config_file(root / "sub", '"t.trusted" = 3\n')
     async with core(git_markers, attach=False) as (api, _):
         b = await api.buffers.open(file(tmp_path, "ws/sub/a.txt"))
-        assert b.workspace is not None and Path(b.workspace.root.path) == root / "sub"
+        assert b.containing_workspace is not None and Path(b.containing_workspace.root.path) == root / "sub"
         assert api.settings.get(TRUSTED, b) == 1
         await api.workspaces.trust(Location.parse(root.as_uri()), TrustSource.COMMAND)
-        assert api.workspaces.is_trusted(b.workspace)
+        assert api.workspaces.is_trusted(b.containing_workspace)
         r = api.settings.resolve(TRUSTED, b)
         assert (r.value, r.provenance.scope) == (3, directory(LOCAL, str(root / "sub")))
 
@@ -204,7 +204,7 @@ async def test_a_directory_file_outside_any_workspace_is_untrusted(tmp_path: Pat
     config_file(tmp_path / "loose", '"t.trusted" = 3\n"t.always" = 4\n')
     async with core(git_markers, attach=False) as (api, _):
         b = await api.buffers.open(file(tmp_path, "loose/a.txt"))
-        assert b.workspace is None
+        assert b.containing_workspace is None
         r = api.settings.resolve(TRUSTED, b)
         assert r.value == 1 and [i.value for i in r.ignored] == [3]
         assert api.settings.get(ALWAYS, b) == 4
@@ -219,7 +219,7 @@ async def test_an_explicitly_opened_workspace_without_markers_can_be_trusted(tmp
     async with core(git_markers, attach=False) as (api, _):
         ws = await api.workspaces.open(Location.parse(plain.as_uri()))
         b = await api.buffers.open(file(tmp_path, "plain/a.txt"))
-        assert b.workspace == ws
+        assert b.containing_workspace == ws
         assert api.settings.get(TRUSTED, b) == 1
         await api.workspaces.trust(ws.root, TrustSource.COMMAND)
         r = api.settings.resolve(TRUSTED, b)
@@ -232,8 +232,8 @@ async def test_trust_applies_after_a_restart_only_with_a_state_dir(tmp_path: Pat
     for saved in (None, state):
         async with core(declare, attach=False, state_dir=saved) as (api, _):
             b = await open_in_workspace(api, tmp_path)
-            assert b.workspace is not None
-            await api.workspaces.trust(b.workspace.root, TrustSource.COMMAND)
+            assert b.containing_workspace is not None
+            await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
         async with core(declare, attach=False, state_dir=saved) as (api, _):
             b = await open_in_workspace(api, tmp_path)
             assert api.settings.get(TRUSTED, b) == (2 if saved else 1)

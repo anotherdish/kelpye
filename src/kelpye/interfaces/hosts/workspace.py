@@ -116,6 +116,13 @@ class Workspaces(Protocol):
         """The open Workspace with the deepest root that contains ``location``."""
         ...
 
+    def workspace_of(self, location: Location) -> Workspace | None:
+        """The Workspace ``location`` lies in on disk: its nearest ancestor
+        (itself included) that is open or was found holding a marker, open
+        or not. Ask this, not a Buffer, which Workspace a file belongs to
+        for a trust decision."""
+        ...
+
     def all(self) -> Sequence[Workspace]: ...
 
     def trust_of(self, location: Location) -> TrustRecord | None:

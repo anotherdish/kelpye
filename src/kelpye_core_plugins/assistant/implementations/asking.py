@@ -41,7 +41,7 @@ def refusal(server: str, e: LaunchRefused) -> str:
 def cwd_of(view: View) -> Location:
     """Where a Thread asked for from ``view`` runs: its Buffer's Workspace root, else its directory."""
     b = view.buffer
-    return b.workspace.root if b.workspace is not None else b.directory
+    return b.containing_workspace.root if b.containing_workspace is not None else b.directory
 
 
 def show(api: PluginApi, assistant: Assistant, client: ClientContext, id: ThreadId, *, focus: bool = True) -> View:

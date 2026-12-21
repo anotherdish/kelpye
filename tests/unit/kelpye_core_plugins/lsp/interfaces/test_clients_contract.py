@@ -305,7 +305,7 @@ async def test_without_a_workspace_trusting_isnt_offered() -> None:
     spec = ServerSpec(("fake-ls",), (".git",), single_file=True, env={"PATH": "/usr/bin"})
     async with core(lsp_setup(host, spec, trusted=False)) as (api, _):
         b = await shown(api, "/loose/x.tl")
-        assert b.workspace is None
+        assert b.containing_workspace is None
         active = await asked(api)
         assert [c.value for c in active.candidates] == [TrustChoice.DONT, TrustChoice.START]
 

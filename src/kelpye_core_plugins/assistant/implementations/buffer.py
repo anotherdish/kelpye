@@ -233,7 +233,7 @@ class Assistant(AssistantThreads):
         if tv is not None:
             return tv.id
         b = view.buffer
-        root = b.workspace.root if b.workspace is not None else b.directory
+        root = b.containing_workspace.root if b.containing_workspace is not None else b.directory
         return next((i.id for i in self.api.agent_threads.threads() if i.cwd == root), None)
 
     def buffer_of(self, thread: ThreadId) -> Buffer | None:
