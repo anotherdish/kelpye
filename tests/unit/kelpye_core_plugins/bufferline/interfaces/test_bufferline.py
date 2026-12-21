@@ -64,7 +64,7 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import TextContent, ToolResult
 from kelpye.interfaces.ui.client import Mouse, MouseKind
-from kelpye.interfaces.ui.keymap import Bound, KeyBind, key_prefix, parse_keys
+from kelpye.interfaces.ui.keymap import Bound, parse_keys
 from kelpye.interfaces.ui.style import Style
 from kelpye.interfaces.ui.view import Cells, Container, Direction, Leaf, Mode, View, ViewDedicated
 from tests.unit.interfaces.harness import (
@@ -115,6 +115,7 @@ def with_bufferline(
     def init(api: UserApi) -> None:
         starter.activate(api)
         api.enable(cls, **config)
+        api.bind_keys(cls)
         if agents:
             allow_agents(api)
         if then is not None:
@@ -823,17 +824,15 @@ async def test_agent_bufferline_list_returns_tabs_in_order_with_states() -> None
 
 
 @async_test
-async def test_the_starter_binds_its_offered_keys_in_normal_state() -> None:
-    cls = bufferline_plugin()
-    offered = [*key_prefix("SPC", cls.leader_keybinds), *cls.keybinds]
-    assert any(isinstance(e, KeyBind) and e.keys == parse_keys("SPC b j") for e in offered)
+async def test_the_starter_places_its_offered_keys_in_normal_state() -> None:
     async with core(with_bufferline()) as (api, d):
         assert d is not None
         v = main(api)
-        for e in offered:
-            if isinstance(e, KeyBind):
-                got = api.keys.resolve(e.keys, v, NORMAL)
-                assert isinstance(got, Bound) and (got.command, got.args) == (e.command, e.args), e
+        for keys, command, args in (("SPC b j", PICK, ()), ("SPC b o", CLOSE_OTHERS, ()),
+                                    ("SPC b >", MOVE, (("direction", "right"),)), ("] b", NEXT, ()),
+                                    ("[ b", PREVIOUS, ()), ("M-3", GOTO, (("n", 3),))):
+            got = api.keys.resolve(parse_keys(keys), v, NORMAL)
+            assert isinstance(got, Bound) and (got.command, got.args) == (command, args), keys
 
 
 @pytest.mark.security

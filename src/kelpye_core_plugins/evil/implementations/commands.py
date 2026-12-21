@@ -5,12 +5,10 @@ Arguments (``count``, ``register``, ``operator``, ``operator_count``).
 
 from __future__ import annotations
 
-import time
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from kelpye_core_plugins.evil.implementations import motions as m
 from kelpye_core_plugins.evil.implementations.state import (
-    ESCAPE_DELAY,
     EvilState,
     Spot,
     Visual,
@@ -221,11 +219,15 @@ def register(api: PluginApi, ev: EvilState) -> None:
     # --- operators ---------------------------------------------------------------------------
 
     @command("evil-operator-start", label="operator")
-    def evil_operator_start(ctx: CommandContext, view: View, operator: str, count: Count = None,
-                            register: Register = None) -> None:
-        """Wait for a motion or text object for ``operator`` (d, c, y ...)."""
+    async def evil_operator_start(ctx: CommandContext, view: View, operator: str, count: Count = None,
+                                  register: Register = None) -> None:
+        """Wait for a motion or text object for ``operator`` (d, c, y ...); in visual state, apply it to the
+        selection."""
         if operator not in OPERATORS:
             raise ValueError(f"unknown operator {operator!r}")
+        if view.key_state == VISUAL:
+            await run_operator(ctx, view, operator, motion="selection", count=count, register=register)
+            return
         args: dict[str, Any] = {"operator": operator}
         if count is not None:
             args["operator_count"] = count
@@ -566,23 +568,6 @@ def register(api: PluginApi, ev: EvilState) -> None:
         rec = ev.record(view, "evil-line-open", {"above": above, "count": count})
         ev.start_session(view, count or 1, rec)
         await api.commands.run("line-open", view=view, above=above)
-
-    @command("evil--escape-key", label="escape key", internal=True)
-    async def evil_escape_key(ctx: CommandContext, view: View, key: str) -> None:
-        """The second key of ``evil.escape_keys``: leave insert state if the first
-        was typed just before, taking it back; otherwise insert ``key``."""
-        session = ev.sessions.get(view.id)
-        if session is not None and session.escape_at is not None and session.runs \
-                and time.monotonic() - session.escape_at < ev.setting(ESCAPE_DELAY, view) \
-                and session.hold.retract():
-            session.runs.pop()
-            session.escape_at = None
-            await ev.finish_insert(view)
-            return
-        await api.commands.run("text-insert", view=view, text=key)
-        if session is not None:
-            session.runs.append(("text-insert", {"text": key}))
-            session.escape_at = None
 
     @command("evil-normal-once", label="one normal command")
     def evil_insert_one_command(ctx: CommandContext, view: View) -> None:
@@ -930,7 +915,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     for fn in (evil_set_state, evil_normal_state, evil_normal_escape, evil_digit_argument, evil_use_register,
                evil_move, evil_operator_start, evil_operator, evil_visual, evil_visual_restore, evil_visual_exchange,
-               evil_visual_object, evil_visual_insert, evil_insert, evil_open_line, evil_escape_key,
+               evil_visual_object, evil_visual_insert, evil_insert, evil_open_line,
                evil_insert_one_command, evil_insert_register, evil_delete_to_indent, evil_replace_char,
                evil_toggle_case_char, evil_join, evil_paste, evil_repeat, evil_undo_boundary, evil_set_mark,
                evil_marks, evil_jump, evil_kill_line, evil_set_anchor, evil_kill_region, evil_mouse):

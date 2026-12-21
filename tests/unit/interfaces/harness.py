@@ -32,7 +32,7 @@ from kelpye.interfaces.runtime.agent import AgentAttached, AgentTool, ToolContex
 from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.command import CommandContext, command, mark_of
 from kelpye.interfaces.runtime.events import Event, EventRecord
-from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
+from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.agent import AgentChannel, AgentHello, JsonObject, Peer, ToolResult
@@ -52,7 +52,7 @@ from kelpye.interfaces.ui.client import (
     serve,
     start_core,
 )
-from kelpye.interfaces.ui.keymap import Key, KeyBind, parse_keys
+from kelpye.interfaces.ui.keymap import Key, KeyBind, KeyMount, parse_keys
 from kelpye.interfaces.ui.view import View, ViewId
 
 HELLO = Hello(
@@ -237,6 +237,18 @@ def register(api: PluginApi, fn: Callable[..., Any], name: str | None = None) ->
     mark = mark_of(fn)
     assert mark is not None
     return mark.name
+
+
+def bind_offered(api: UserApi, *plugins: type[Plugin]) -> None:
+    """``api.bind_keys(*plugins)``, with each Keyspace they or the core offer keys in
+    mounted under ``<f12>`` (in order: ``<f12> a``, ``<f12> b`` ...), so none
+    is reported unplaced. A test mounts any it types through itself."""
+    api.bind_keys(*plugins)
+    from kelpye.interfaces.core_defaults import CORE_KEYS
+
+    offers = (*CORE_KEYS, *(o for p in plugins for o in p.keys))
+    spaces = list(dict.fromkeys(o.keyspace for o in offers if o.keyspace is not None))
+    api.keymap.bind(*(KeyMount(f"<f12> {chr(ord('a') + i)}", k) for i, k in enumerate(spaces)))
 
 
 def editing(api: PluginApi) -> None:

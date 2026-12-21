@@ -1,4 +1,7 @@
-"""evil's default Keymaps, as data: one table per Key State.
+"""evil's default keys, as data: one table per Key State, and its ``g``,
+``z`` and ``C-x`` keys for the ``GOTO``, ``VIEW`` and ``CTL_X`` Keyspaces
+(``init.py`` mounts them; normal and visual state share ``GOTO`` and
+``VIEW``).
 
 Each entry is ``keys: (command, args)``. ``count``, ``register``,
 ``operator`` and ``operator_count`` come from Pending Arguments.
@@ -19,7 +22,7 @@ def binds(table: Table) -> list[KeyBind]:
     return [KeyBind(keys, cmd, args) for keys, (cmd, args) in table.items()]
 
 MOTION_KEYS: dict[str, str] = {
-    "h": "left", "<left>": "left", "DEL": "left", "l": "right", "<right>": "right", "SPC": "right",
+    "h": "left", "<left>": "left", "DEL": "left", "l": "right", "<right>": "right",
     "j": "down", "<down>": "down", "C-n": "down", "k": "up", "<up>": "up", "C-p": "up",
     "w": "word", "W": "big-word", "b": "back-word", "B": "back-big-word",
     "e": "word-end", "E": "big-word-end", "g e": "back-word-end", "g E": "back-big-word-end",
@@ -33,8 +36,9 @@ MOTION_KEYS: dict[str, str] = {
     "n": "search-next", "N": "search-prev", "*": "search-word", "#": "back-search-word",
     "g *": "search-word-part", "g #": "back-search-word-part",
 }
-"""Motions, bound in normal, visual and operator-pending state. ``0`` is a
-digit when a count is pending, else ``line-start``."""
+"""Motions, bound in normal, visual and operator-pending state (``g`` ones
+in normal and visual state through ``GOTO``). ``0`` is a digit when a count
+is pending, else ``line-start``."""
 
 OBJECT_KEYS: dict[str, tuple[str, str | None]] = {
     "w": ("word", None), "W": ("big-word", None), "s": ("sentence", None), "p": ("paragraph", None),
@@ -78,15 +82,12 @@ def normal() -> Table:
         "r": ("evil-char-replace", {}),
         "i": ("evil-insert", {"at": "here"}), "a": ("evil-insert", {"at": "after"}),
         "I": ("evil-insert", {"at": "indent"}), "A": ("evil-insert", {"at": "line-end"}),
-        "g I": ("evil-insert", {"at": "line-start"}), "g i": ("evil-insert", {"at": "last-insert"}),
         "<insert>": ("evil-insert", {"at": "here"}),
         "o": ("evil-line-open", {"above": False}), "O": ("evil-line-open", {"above": True}),
         "v": ("evil-visual", {"kind": "char"}), "V": ("evil-visual", {"kind": "line"}),
-        "g v": ("evil-visual-restore", {}),
         "p": ("evil-paste", {"after": True}), "P": ("evil-paste", {"after": False}),
-        "J": ("evil-lines-join", {"spaces": True}), "g J": ("evil-lines-join", {"spaces": False}),
+        "J": ("evil-lines-join", {"spaces": True}),
         "u": ("undo", {}), "C-r": ("redo", {}),
-        "g -": ("undo-travel", {"steps": -1}), "g +": ("undo-travel", {"steps": 1}),
         ".": ("evil-repeat", {}),
         "q": ("evil-macro-toggle", {}), "@": ("evil-macro-execute", {}),
         "m": ("evil-mark-set", {}),
@@ -97,18 +98,43 @@ def normal() -> Table:
         "C-d": ("page-scroll", {"halves": 1}), "C-u": ("page-scroll", {"halves": -1}),
         "C-f": ("page-scroll", {"halves": 2}), "C-b": ("page-scroll", {"halves": -2}),
         "<page-down>": ("page-scroll", {"halves": 2}), "<page-up>": ("page-scroll", {"halves": -2}),
-        "z z": ("recenter", {"where": "center"}), "z t": ("recenter", {"where": "top"}),
-        "z b": ("recenter", {"where": "bottom"}),
         "Z Z": ("evil-ex", {"line": "x"}), "Z Q": ("evil-ex", {"line": "q!"}),
         "ESC": ("evil--normal-escape", {}),
         "C-z": ("evil-state-set", {"state": EMACS.name}),
-        "C-w v": ("view-split", {"side": "right"}), "C-w s": ("view-split", {"side": "down"}),
-        "C-w c": ("view-close", {}), "C-w q": ("view-close", {}), "C-w o": ("view-others-close", {}),
-        "C-w h": ("view-focus", {"direction": "left"}), "C-w j": ("view-focus", {"direction": "down"}),
-        "C-w k": ("view-focus", {"direction": "up"}), "C-w l": ("view-focus", {"direction": "right"}),
     })
     t.update(MOUSE_NORMAL)
+    return _without_prefix(t, "g")
+
+
+def _without_prefix(t: Table, prefix: str) -> Table:
+    """``t`` without the keys under ``prefix``: they are a Keyspace's."""
+    return {k: v for k, v in t.items() if not k.startswith(prefix + " ")}
+
+
+def goto() -> Table:
+    """The ``g`` keys of normal state, for the ``GOTO`` Keyspace that normal
+    and visual state share: motions, case operators (on the selection in
+    visual state), inserts, joins, undo travel."""
+    t: Table = {}
+    for keys, motion in MOTION_KEYS.items():
+        if keys.startswith("g "):
+            t[keys[2:]] = ("evil-move", {"motion": motion})
+    for keys, op in OPERATOR_KEYS.items():
+        if keys.startswith("g "):
+            t[keys[2:]] = ("evil-operator-start", {"operator": op})
+    t.update({
+        "I": ("evil-insert", {"at": "line-start"}), "i": ("evil-insert", {"at": "last-insert"}),
+        "v": ("evil-visual-restore", {}),
+        "J": ("evil-lines-join", {"spaces": False}),
+        "-": ("undo-travel", {"steps": -1}), "+": ("undo-travel", {"steps": 1}),
+    })
     return t
+
+
+def view() -> Table:
+    """The ``z`` keys, for the ``VIEW`` Keyspace: where the View scrolls to."""
+    return {"z": ("recenter", {"where": "center"}), "t": ("recenter", {"where": "top"}),
+            "b": ("recenter", {"where": "bottom"})}
 
 
 def visual() -> Table:
@@ -143,7 +169,7 @@ def visual() -> Table:
         "C-z": ("evil-state-set", {"state": EMACS.name}),
     })
     t.update(MOUSE_NORMAL)
-    return t
+    return _without_prefix(t, "g")
 
 
 def operator_pending() -> Table:
@@ -164,11 +190,13 @@ def operator_pending() -> Table:
     return t
 
 
-def insert(escape_keys: str) -> Table:
+def insert() -> Table:
+    """Insert state; typing inserts (the Keymap's default), and
+    ``evil.escape_keys`` are caught as they are typed (``EvilState.middleware``)."""
     t: Table = {
         "ESC": ("evil-normal", {}), "C-[": ("evil-normal", {}),
         "RET": ("newline-insert", {}), "TAB": ("indent-insert", {}),
-        "DEL": ("delete", {"unit": "char", "count": -1}), "C-h": ("delete", {"unit": "char", "count": -1}),
+        "DEL": ("delete", {"unit": "char", "count": -1}),
         "<delete>": ("delete", {"unit": "char"}),
         "C-w": ("delete", {"unit": "word-start", "count": -1}),
         "C-u": ("evil-to-indent-delete", {}),
@@ -178,11 +206,8 @@ def insert(escape_keys: str) -> Table:
         "<left>": ("move", {"unit": "column", "count": -1}), "<right>": ("move", {"unit": "column", "count": 1}),
         "<up>": ("move", {"unit": "line", "count": -1}), "<down>": ("move", {"unit": "line", "count": 1}),
         "<home>": ("move", {"unit": "line-start"}), "<end>": ("move", {"unit": "line-end"}),
-        "C-n": ("move", {"unit": "line", "count": 1}), "C-p": ("move", {"unit": "line", "count": -1}),
         "C-z": ("evil-state-set", {"state": EMACS.name}),
     }
-    if len(escape_keys) == 2:
-        t[escape_keys[1]] = ("evil--escape-key", {"key": escape_keys[1]})
     t.update(MOUSE_INSERT)
     return t
 
@@ -206,11 +231,6 @@ def emacs() -> Table:
         "C-y": ("evil-paste", {"after": False, "register": '"'}),
         "C-/": ("undo", {}), "C-_": ("undo", {}),
         "RET": ("newline-insert", {}), "TAB": ("indent-insert", {}),
-        "C-x C-s": ("buffer-save", {}), "C-x C-w": ("buffer-write", {}), "C-x C-f": ("file-open", {}),
-        "C-x b": ("buffer-switch", {}), "C-x k": ("buffer-kill", {}),
-        "C-x 2": ("view-split", {"side": "down"}), "C-x 3": ("view-split", {"side": "right"}),
-        "C-x 0": ("view-close", {}), "C-x 1": ("view-others-close", {}),
-        "C-x o": ("view-focus", {"direction": "right"}),
         "C-u": ("argument-universal", {}),
         "C-z": ("evil-state-set", {"state": NORMAL.name}),
     }
@@ -219,6 +239,17 @@ def emacs() -> Table:
     t["M--"] = ("argument-negative", {})
     t.update(MOUSE_INSERT)
     return t
+
+
+def ctl_x() -> Table:
+    """Emacs's ``C-x`` keys, for the ``CTL_X`` Keyspace (mounted at ``C-x`` in emacs state)."""
+    return {
+        "C-s": ("buffer-save", {}), "C-w": ("buffer-write", {}), "C-f": ("file-open", {}),
+        "b": ("buffer-switch", {}), "k": ("buffer-kill", {}),
+        "2": ("view-split", {"side": "down"}), "3": ("view-split", {"side": "right"}),
+        "0": ("view-close", {}), "1": ("view-others-close", {}),
+        "o": ("view-focus", {"direction": "right"}),
+    }
 
 
 PROMPT_BLOCKED = ("SPC", ":", "/", "?", "@", "o", "O", "v", "V", "g v", "C-w", "C-z", "C-o", "Z", "m",
@@ -243,7 +274,7 @@ def prompt() -> Table:
     t = _prompt_common()
     t.update({
         "ESC": ("evil-normal", {}), "C-[": ("evil-normal", {}),
-        "DEL": ("delete", {"unit": "char", "count": -1}), "C-h": ("delete", {"unit": "char", "count": -1}),
+        "DEL": ("delete", {"unit": "char", "count": -1}),
         "<delete>": ("delete", {"unit": "char"}),
         "C-w": ("delete", {"unit": "word-start", "count": -1}),
         "C-u": ("evil-to-indent-delete", {}),

@@ -14,13 +14,14 @@ from kelpye.interfaces.ui.notification import Ack, AckReason, Level, Notificatio
 from kelpye.interfaces.ui.view import Corner
 from kelpye_core_plugins.notify import NotifyPlugin
 from kelpye_core_plugins.notify.interfaces import CORNER, TOASTS
-from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, editing
+from tests.unit.interfaces.harness import HELLO, Driver, async_test, bind_offered, core, editing
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 
 def setup(api: UserApi) -> None:
     editing(api)
     api.enable(NotifyPlugin)
+    bind_offered(api, NotifyPlugin)
 
 
 def toasts(api: PluginApi, d: Driver) -> ViewFrame | None:

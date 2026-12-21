@@ -30,7 +30,7 @@ from kelpye.interfaces.runtime import python as _python
 from kelpye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
 from kelpye.interfaces.runtime.events import Callback, Event, EventId, EventRecord, Subscription
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension, ScopeTarget
-from kelpye.interfaces.runtime.plugin import Patch, Plugin
+from kelpye.interfaces.runtime.plugin import KeyConflict, Patch, Plugin
 from kelpye.interfaces.runtime.provider import Asking, BufferRequest, Handler, ProviderInfo, ProviderRef, Request
 from kelpye.interfaces.runtime.service import interface_name
 from kelpye.interfaces.runtime.trace import Cost, Span, SpanId, SpanRecord, SpanValue
@@ -39,7 +39,7 @@ from kelpye.interfaces.text.buffer_type import BufferTypes
 from kelpye.interfaces.ui.decoration import DecorationLayer, ViewDecorator
 from kelpye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
 from kelpye.interfaces.text.buffer_type import BufferType
-from kelpye.interfaces.ui.keymap import Keymap, KeyResolver, KeyState
+from kelpye.interfaces.ui.keymap import Keymap, KeyResolver, Keyspace, KeyState
 from kelpye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
@@ -103,6 +103,11 @@ class RegistrarImpl:
         if not isinstance(state, KeyState):
             raise TypeError(f"state_keymap takes a KeyState, not {type(state).__name__}")
         return self._core.keys.keymap(self._owner, self._scope, state)
+
+    def keyspace(self, keyspace: Keyspace) -> Keymap:
+        if not isinstance(keyspace, Keyspace):
+            raise TypeError(f"keyspace takes a Keyspace, not {type(keyspace).__name__}")
+        return self._core.keys.keymap(self._owner, self._scope, None, keyspace)
 
     @property
     def settings(self) -> Settings:
@@ -413,6 +418,9 @@ class UserApiImpl(PluginApiImpl):
 
     def disable(self, plugin: type[Plugin]) -> None:
         self._core.plugins.disable(plugin)
+
+    def bind_keys(self, *plugins: type[Plugin]) -> Sequence[KeyConflict]:
+        return self._core.plugins.bind_keys(plugins, self._owner)
 
     def configure(self, extension: type[Extension], **fields: Any) -> None:
         from kelpye.implementations.core.settings import validate

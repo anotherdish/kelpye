@@ -22,6 +22,7 @@ from kelpye_core_plugins.terminal.interfaces import (
     TERMINAL_PASTE,
     TERMINAL_READ_ONLY,
     TERMINAL_RESTART,
+    TERMINAL_QUOTE,
     TERMINAL_SEND_KEY,
 )
 from kelpye.interfaces.runtime.command import CommandContext, Invocation, Region, command
@@ -48,7 +49,7 @@ _WORD = re.compile(r"\S+")
 
 # Commands that start a terminal or send its program input: run for an Agent Session, they set
 # ``session.AGENT`` to its label.
-_DRIVING = frozenset({TERMINAL_NEW, TERMINAL_INPUT, TERMINAL_SEND_KEY, TERMINAL_PASTE, TERMINAL_MOUSE})
+_DRIVING = frozenset({TERMINAL_NEW, TERMINAL_INPUT, TERMINAL_SEND_KEY, TERMINAL_QUOTE, TERMINAL_PASTE, TERMINAL_MOUSE})
 
 
 def register(api: PluginApi, terms: Terminals) -> None:
@@ -135,6 +136,16 @@ def register(api: PluginApi, terms: Terminals) -> None:
                 raise ValueError(f"a terminal can't send {keys!r}")
             out += data
         s.send(out)
+
+    @command(TERMINAL_QUOTE, label="send next key")
+    async def terminal_quote(ctx: CommandContext, terminal: str | None = None) -> None:
+        """Send the next key typed to the terminal's program as it is, even one kelpye binds
+        (C-h, M-SPC); C-g still quits."""
+        s = session(ctx, terminal)
+        key = await ctx.keyboard.read_key()
+        data = s.engine.encode_key(key) if s.engine is not None else None
+        if data:
+            s.send(data)
 
     @command(TERMINAL_PASTE, label="paste to the program")
     async def terminal_paste(ctx: CommandContext, terminal: str | None = None) -> None:
@@ -318,7 +329,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
 
     api.add_middleware(which_agent)
     api.subscribe(ViewClosed, on_closed)
-    for fn in (terminal_new, terminal_input, terminal_send_key, terminal_paste, terminal_copy_mode, terminal_mode,
+    for fn in (terminal_new, terminal_input, terminal_send_key, terminal_quote, terminal_paste, terminal_copy_mode, terminal_mode,
                terminal_restart, terminal_read_only, terminal_open_link, terminal_mouse):
         api.register_command(fn)
 

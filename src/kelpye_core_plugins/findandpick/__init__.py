@@ -24,10 +24,12 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import ClassVar
 
-from kelpye.interfaces.runtime.activity import Activity
+from kelpye.interfaces.core_defaults import BUFFER, FILE, HELP, LEADER, SEARCH
+from kelpye.interfaces.core_defaults import NEXT as NEXT_KEYS
+from kelpye.interfaces.core_defaults import PREVIOUS as PREVIOUS_KEYS
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
-from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
+from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
+from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.completion import CompletionPlugin
 from kelpye_core_plugins.findandpick.implementations.export import ExportKeys
 from kelpye_core_plugins.findandpick.implementations.pickers import (
@@ -50,30 +52,16 @@ from kelpye_core_plugins.findandpick.interfaces import RESULTS
 class FindAndPickPlugin(Plugin):
     name: ClassVar[str] = "findandpick"
     requires: ClassVar[tuple[type[Plugin], ...]] = (CompletionPlugin,)
-    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
-        KeyPrefix("f", "file"),
-        KeyBind("f f", "findandpick-files"),
-        KeyBind("f p", "findandpick"),  # choose a picker
-        KeyPrefix("b", "buffer"),
-        KeyBind("b b", "findandpick-buffers"),
-        KeyPrefix("h", "help"),
-        KeyBind("h c", "findandpick-commands"),
-        KeyBind("h k", "findandpick-keymaps"),
-        KeyBind("h s", "findandpick-settings"),
-        KeyPrefix("s", "search"),
-        KeyBind("s s", "findandpick-lines"),
-        KeyBind("/", "findandpick-live-grep"),
-        KeyBind("*", "findandpick-grep-word"),
-        KeyBind("'", "findandpick-resume"),
+    keys: ClassVar[tuple[KeyOffer, ...]] = (
+        KeyOffer(LEADER, KeyBind("SPC", "findandpick"), KeyBind("/", "findandpick-live-grep"),
+                 KeyBind("*", "findandpick-grep-word"), KeyBind("'", "findandpick-resume")),
+        KeyOffer(FILE, KeyBind("f", "findandpick-files")),
+        KeyOffer(BUFFER, KeyBind("b", "findandpick-buffers")),
+        KeyOffer(HELP, KeyBind("b", "findandpick-keymaps"), KeyBind("a", "findandpick-commands")),
+        KeyOffer(SEARCH, KeyBind("s", "findandpick-lines")),
+        KeyOffer(NEXT_KEYS, KeyBind("q", "findandpick-result-next"), at=RESULTS),
+        KeyOffer(PREVIOUS_KEYS, KeyBind("q", "findandpick-result-previous"), at=RESULTS),
     )
-    activity_keybinds: ClassVar[Mapping[Activity, tuple[KeyEntry, ...]]] = MappingProxyType({
-        RESULTS: (
-            KeyPrefix("]", "next"),
-            KeyPrefix("[", "previous"),
-            KeyBind("] q", "findandpick-result-next"),
-            KeyBind("[ q", "findandpick-result-previous"),
-        ),
-    })
     # files, live-grep and grep-word read files under the project root, and registers can show
     # your clipboard, so they are left to prompt; findandpick picker=<name> runs the picker's own
     # command, so the same policy applies.

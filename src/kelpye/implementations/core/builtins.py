@@ -60,8 +60,10 @@ from kelpye.implementations.core.settings import validate
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.core_defaults import (
     CORE_AGENT_PERMISSIONS,
-    CORE_KEYBINDS,
-    CORE_LEADER_KEYBINDS,
+    CORE_KEYS,
+    OPEN_CONFIG,
+    RECENT_KEYS,
+    SHOW_KEYS,
     CLOSE_INIT_REPORT,
     CLOSE_WINDOW,
     DESCRIBE_PLUGINS,
@@ -77,16 +79,16 @@ from kelpye.interfaces.core_defaults import (
     RAISE_NOTIFICATION,
     SHOW_NOTIFICATIONS,
 )
-from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, ScopeRef
-from kelpye.interfaces.runtime.activity import Activity
+from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied, Policy
-from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, format_keys
+from kelpye.interfaces.runtime.plugin import KeyOffer
+from kelpye.interfaces.ui.keymap import KeyBind, KeyDescription, format_keys, mount_trail, parse_keys
 from kelpye.interfaces.ui.chrome import SET_VIEW_CHROME
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.agent import LOG_COMMAND, STOP_COMMAND, DetachReason
 from kelpye.interfaces.runtime.command import CommandContext, command
-from kelpye.interfaces.runtime.events import CommandInvoked
+from kelpye.interfaces.runtime.events import CommandInvoked, KeyInput
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.notification import Ack, Level, Notification, NotificationId
 from kelpye.interfaces.ui.prompt import Candidate
@@ -99,6 +101,8 @@ if TYPE_CHECKING:
 PLUGINS_BUFFER = "*plugins*"
 PROVIDERS_BUFFER = "*providers*"
 NOTIFICATIONS_BUFFER = "*notifications*"
+KEYS_BUFFER = "*keys*"
+RECENT_KEYS_BUFFER = "*recent-keys*"
 AUTO_TYPE = "auto"
 
 _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
@@ -213,11 +217,10 @@ def register(core: Core) -> None:
         rows = [f"{'enabled ' if n in enabled else 'disabled'}  {n:16}  {manager.describe(n)}"
                 for n in sorted({*manager.installed(), *enabled})]
         init = "init.py" if manager.starter is None else f"the starter configuration: {manager.starter}"
-        offers = [_offers("core", CORE_LEADER_KEYBINDS, CORE_KEYBINDS, CORE_AGENT_PERMISSIONS)]
+        offers = [_offers("core", CORE_KEYS, CORE_AGENT_PERMISSIONS)]
         for name in manager.enabled():
             cls = manager.plugin_class(name)
-            offers.append(_offers(name, cls.leader_keybinds, cls.keybinds, cls.agent_permissions, cls.insert_keybinds,
-                                  cls.activity_keybinds))
+            offers.append(_offers(name, cls.keys, cls.agent_permissions))
         body = (f"Plugins (running {init})\n\n" + "\n".join(rows) + "\n\n"
                 "What each offers for init.py to bind or allow, and what is bound or set now:\n"
                 + "".join(o for o in offers if o))
@@ -228,32 +231,23 @@ def register(core: Core) -> None:
         ctx.view.show(buffer)
         return body
 
-    def _offers(name: str, leader: Sequence[KeyEntry], absolute: Sequence[KeyEntry],
-                permissions: Mapping[str, Policy], insert: Sequence[KeyEntry] = (),
-                activities: Mapping[Activity, Sequence[KeyEntry]] | None = None) -> str:
+    def _offers(name: str, keys: Sequence[KeyOffer], permissions: Mapping[str, Policy]) -> str:
         """``name``'s offered keys and Agent Permission rules, each with what holds now."""
         lines: list[str] = []
-        at_global = [(info, kb, file) for info in core.keys.keymaps(GLOBAL) for kb, file in info.bindings]
-        offered = [(leader, True, "leader ", at_global), (absolute, False, "", at_global),
-                   (insert, False, "insert ", at_global)]
-        for activity, entries in (activities or {}).items():
-            at_activity = [(info, kb, file) for info in core.keys.keymaps(activity.scope) for kb, file in info.bindings]
-            offered.append((entries, False, f"{activity.name} ", at_activity))
-        for entries, relative, kind, bound in offered:
-            for e in entries:
+        for offer in keys:
+            where = offer.keyspace.name if offer.keyspace is not None else (
+                offer.state.name if offer.state is not None else "every state")
+            if offer.at is not None:
+                where += f" at {offer.at.name}"
+            infos = [i for i in core.keys.keymaps(offer.scope) if i.keyspace == offer.keyspace and i.state == offer.state]
+            for e in offer.entries:
                 if not isinstance(e, KeyBind):
+                    lines.append(f"  {where:24} {'default':8} {e.command}")
                     continue
-                n = len(e.keys)
-                states: dict[tuple[str, str], list[str]] = {}  # (keys, by whom) -> Key States
-                for info, kb, file in bound:
-                    if (kb.command, kb.args) == (e.command, e.args) and (
-                            kb.keys[-n:] == e.keys if relative else kb.keys == e.keys):
-                        by = f"{info.owner}{', ' + file if file else ''}"
-                        states.setdefault((format_keys(kb.keys), by), []).append(
-                            info.state.name if info.state else "every state")
-                at = [f"{keys} in {', '.join(names)} ({by})" for (keys, by), names in states.items()]
-                shown = f"{kind}{format_keys(e.keys)}"
-                lines.append(f"  {shown:16} {e.command:30} {'; '.join(at) if at else 'not bound'}")
+                now = [f"{i.owner}{', ' + file if file else ''}" for i in infos
+                       for kb, file in i.bindings if kb == e]
+                lines.append(f"  {where:24} {format_keys(e.keys):8} {e.command:30} "
+                             f"{'bound (' + '; '.join(now) + ')' if now else 'not bound'}")
         if permissions:
             resolved = core.settings.resolve(core_settings.AGENT_PERMISSIONS)
             for key, policy in permissions.items():
@@ -461,7 +455,67 @@ def register(core: Core) -> None:
                    for n in core.notifications.history()]
         _read_only(ctx, NOTIFICATIONS_BUFFER, "\n\n".join(entries) if entries else "No notifications")
 
-    for fn in (close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, describe_providers,
+    def _show_beside(ctx: CommandContext, name: str, text: str) -> None:
+        """``text`` in the read-only Buffer ``name``, shown beside this View unless a View shows it."""
+        existing = core.buffers.named(name)
+        if existing is not None:
+            core.buffers.close(existing)
+        buffer = core.buffers.create_unowned(name, text=text, read_only=True)
+        if not ctx.has_client or ctx.view.prompt:
+            return
+        from kelpye.interfaces.ui.view import Direction
+
+        ctx.layout.open(buffer, beside=ctx.view, side=Direction.DOWN, focus=False)
+
+    @command(SHOW_KEYS, label="keys here")
+    def show_keys(ctx: CommandContext, prefix: str = "") -> str:
+        """List the keys that can follow ``prefix`` (all keys when empty) in this View and its Key State,
+        and how each reached its binding: the Keyspaces and mounts it crossed, and where each was bound."""
+        seq = parse_keys(prefix) if prefix else ()
+        if ctx.has_client:
+            desc: KeyDescription | None = ctx.keyboard.describe(seq)
+            choices = desc.choices if desc is not None else ()
+        else:
+            choices = tuple(core.keys.describe(seq, ctx.view, ctx.view.key_state))
+            desc = None
+        state = ctx.view.key_state
+        head = f"Keys after {prefix}" if prefix else "Keys"
+        lines = [f"{head} in {ctx.view.buffer.name} ({ctx.view.buffer.type.name}"
+                 + (f", {state.name} state)" if state is not None else ")"), ""]
+        for c in sorted(choices, key=lambda c: format_keys((c.chord,))):
+            keys = (*seq, c.chord)
+            if c.bound is None:
+                what = f"+{c.label}" if c.label else f"+{c.under} keys"
+                if c.keyspace is not None:
+                    what += f" ({c.keyspace.name} Keyspace)"
+                lines.append(f"  {format_keys(keys):12} {what}")
+            else:
+                lines.append(f"  {format_keys(keys):12} {c.bound.label or c.bound.command}  "
+                             f"{mount_trail(c.bound, keys)}")
+        if desc is not None and desc.default is not None and not seq:
+            lines.append(f"  {'(typing)':12} {desc.default.command}")
+        body = "\n".join([*lines, ""])
+        _show_beside(ctx, KEYS_BUFFER, body)
+        return body
+
+    @command(RECENT_KEYS, label="recent keys")
+    def recent_keys(ctx: CommandContext) -> str:
+        """Show the last keys typed or fed, oldest first (keys typed in a secret prompt are never kept)."""
+        chords = [r.event.chord for r in core.bus.recent(1000) if isinstance(r.event, KeyInput)][-300:]
+        body = format_keys(tuple(chords)) + "\n" if chords else "No keys yet\n"
+        _show_beside(ctx, RECENT_KEYS_BUFFER, body)
+        return body
+
+    @command(OPEN_CONFIG, label="open init.py")
+    async def open_config(ctx: CommandContext) -> None:
+        """Open init.py, the configuration kelpye runs at startup, from the config directory."""
+        config_dir = core.config_dir
+        if config_dir is None:
+            raise ValueError("kelpye is running without a config directory (--no-init)")
+        buffer = await core.buffers.open(Location(LOCAL, PurePosixPath(config_dir / "init.py")))
+        ctx.layout.show_buffer(buffer, view=ctx.view)
+
+    for fn in (show_keys, recent_keys, open_config, close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, describe_providers,
                reload_config, close_init_report, set_buffer_type, show_buffer, set_view_chrome, agent_stop, show_agent_log,
                raise_notification, list_notifications, open_notification, acknowledge_notification,
                acknowledge_all_notifications, show_notifications):

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 from kelpye.implementations.core.keys import bound_to
 from kelpye.implementations.core.owners import Owner, actor, check_may_ask, run_as
 from kelpye.interfaces import core_settings
+from kelpye.interfaces.core_defaults import SHOW_KEYS
 from kelpye.interfaces.runtime.events import KeyInput, KeyPending
 from kelpye.interfaces.ui.embed import EmbedInstance
 from kelpye.interfaces.ui.keymap import (
@@ -476,9 +477,21 @@ class KeyboardImpl:
         if isinstance(r, Prefix):
             self._set_pending(view, seq, pending.args, who.name)
             return layer, "prefix", None, len(seq)
+        if pending.keys and r is not None and self._prefix_help(chord):
+            help = bound_to(self.core.commands.get, SHOW_KEYS, (("prefix", format_keys(pending.keys)),),
+                            owner="core", via="keymap")
+            self._run(help, view=view, key=key, keys=seq, text=text, mouse=None, who=who)
+            return "prefix-help", "run", help, len(seq)
         self.client.notify(f"{format_keys(seq)} is undefined", Level.WARNING, ack=Ack.TRANSIENT)
         self.clear_pending()
         return layer, "unbound", None, len(seq)
+
+    def _prefix_help(self, chord: KeyChord) -> bool:
+        """``chord`` is ``core_settings.PREFIX_HELP_KEY`` (C-h)."""
+        try:
+            return parse_keys(self.core.settings.get(core_settings.PREFIX_HELP_KEY)) == (chord,)
+        except ValueError:
+            return False
 
     def submit(self, command: str, args: Mapping[str, ArgValue], *, view: ViewImpl, who: Owner,
                outcome: asyncio.Future[Any]) -> tuple[str, asyncio.Task[bool] | None]:

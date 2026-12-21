@@ -14,9 +14,12 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import ClassVar
 
+from kelpye.interfaces.core_defaults import GOTO, HELP, LANG, PLAIN
+from kelpye.interfaces.core_defaults import NEXT as NEXT_KEYS
+from kelpye.interfaces.core_defaults import PREVIOUS as PREVIOUS_KEYS
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
-from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
+from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
+from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.findandpick import FindAndPickPlugin
 from kelpye_core_plugins.lang.interfaces import (
     ACTION,
@@ -28,6 +31,7 @@ from kelpye_core_plugins.lang.interfaces import (
     FORMAT,
     HOVER,
     HOVER_CLOSE,
+    HOVER_TYPE,
     IMPLEMENTATION,
     IMPLEMENTATIONS_PICKER,
     NEXT_DIAGNOSTIC,
@@ -46,25 +50,17 @@ from kelpye_core_plugins.lang.interfaces import (
 class LangPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     requires: ClassVar[tuple[type[Plugin], ...]] = (FindAndPickPlugin,)
-    keybinds: ClassVar[tuple[KeyEntry, ...]] = (
-        KeyBind("g d", DEFINITION),
-        KeyBind("g D", DECLARATION),
-        KeyBind("g r", REFERENCES_PICKER),
-        KeyBind("g y", TYPE_DEFINITION),
-        KeyBind("K", HOVER),
-        KeyBind("] d", NEXT_DIAGNOSTIC),
-        KeyBind("[ d", PREVIOUS_DIAGNOSTIC),
-    )
-    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
-        KeyPrefix("l", "lang"),
-        KeyBind("l r", RENAME),
-        KeyBind("l a", ACTION),
-        KeyBind("l f", FORMAT),
-        KeyBind("l s", SYMBOLS_PICKER),
-        KeyBind("l S", WORKSPACE_SYMBOLS_PICKER),
-        KeyBind("l d", DIAGNOSTICS_PICKER),
-        KeyBind("l D", WORKSPACE_DIAGNOSTICS_PICKER),
-        KeyBind("l i", IMPLEMENTATION),
+    keys: ClassVar[tuple[KeyOffer, ...]] = (
+        KeyOffer(GOTO, KeyBind("d", DEFINITION), KeyBind("D", DECLARATION), KeyBind("r", REFERENCES_PICKER),
+                 KeyBind("y", TYPE_DEFINITION)),
+        KeyOffer(PLAIN, KeyBind("K", HOVER)),
+        KeyOffer(HELP, KeyBind("o", HOVER)),  # Emacs's C-h o describes the symbol at point
+        KeyOffer(NEXT_KEYS, KeyBind("d", NEXT_DIAGNOSTIC)),
+        KeyOffer(PREVIOUS_KEYS, KeyBind("d", PREVIOUS_DIAGNOSTIC)),
+        KeyOffer(LANG, KeyBind("r", RENAME), KeyBind("a", ACTION), KeyBind("f", FORMAT), KeyBind("s", SYMBOLS_PICKER),
+                 KeyBind("S", WORKSPACE_SYMBOLS_PICKER), KeyBind("d", DIAGNOSTICS_PICKER),
+                 KeyBind("D", WORKSPACE_DIAGNOSTICS_PICKER), KeyBind("i", IMPLEMENTATION)),
+        KeyOffer(None, KeyBind("q", HOVER_CLOSE), at=HOVER_TYPE),
     )
     # Reading, moving and formatting the Buffer an agent works in are allowed; rename and code
     # actions can edit and save many files, and run a server's command, so they ask.
@@ -93,6 +89,7 @@ class LangPlugin(Plugin):
 
         for setting in (*SETTINGS, *FACES):
             api.declare_setting(setting)
+        api.register_buffer_type(HOVER_TYPE)
         api.provide(WorkspaceEdits, Edits(api))
         shown = DiagnosticsController(api)
         api.provide(ShownDiagnostics, shown)

@@ -86,15 +86,11 @@ DEFER = "file-sync-review-defer"
 
 REVIEW_KEYS: tuple[tuple[str, str], ...] = (
     ("a", ACCEPT),
-    ("t", ACCEPT),  # take theirs
     ("r", REJECT),
-    ("m", REJECT),  # keep mine
     ("A", ACCEPT_ALL),
     ("R", REJECT_ALL),
     ("n", NEXT_HUNK),
-    ("] c", NEXT_HUNK),
     ("p", PREVIOUS_HUNK),
-    ("[ c", PREVIOUS_HUNK),
     ("RET", GOTO),
     ("q", DEFER),
 )

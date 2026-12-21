@@ -178,7 +178,7 @@ A Plugin's child owner (`api.preset`) for values the user chose from that Plugin
 _Avoid_: profile, variant
 
 **Starter Configuration**:
-`kelpye_core_plugins/starter.py`, an `init.py` shipped with kelpye: it enables the bundled Plugins, binds the keys they offer (`Plugin.leader_keybinds` under `SPC`, `Plugin.keybinds`, and `Plugin.activity_keybinds` at each Activity's Scope) in evil's normal and visual states, and merges the Agent Permission rules they offer (`Plugin.agent_permissions`). Language servers stay off: it has one commented line per catalogued server to uncomment. A first run copies it as the user's `init.py`, which the user then owns; it also runs with `--no-init`, and in place of an `init.py` that fails with no earlier load to fall back to. Plugins never bind or permit their offers themselves, so `init.py` says everything that is bound and allowed.
+`kelpye_core_plugins/starter.py`, an `init.py` shipped with kelpye: it enables the bundled Plugins, binds the keys they offer (`bind_keys`, a later Plugin winning a conflict), places the Keyspaces those keys live in with Key Mounts (`SPC` and `M-SPC` to the leader, `C-h` to help, ...), and merges the Agent Permission rules they offer (`Plugin.agent_permissions`). Language servers stay off: it has one commented line per catalogued server to uncomment. A first run copies it as the user's `init.py`, which the user then owns; it also runs with `--no-init`, and in place of an `init.py` that fails with no earlier load to fall back to. Plugins never bind or permit their offers themselves, so `init.py` says everything that is bound and allowed.
 _Avoid_: system init, default plugins, built-in config
 
 **Reload**:
@@ -258,14 +258,21 @@ A named, ordered spot where plugins can change data before the core acts on it, 
 _Avoid_: before-hook, filter
 
 **Keymap**:
-One owner's set of Key Binds and Key Prefixes, attached to a Scope and optionally to one Key State, in the owner's Layer. Its default Command handles printable keys and typed text that it doesn't bind. It can also hide keys, which makes them unbound for everything below it in the stack, other owners' bindings included. Because Layer beats Key State within a Scope, a stateless Keymap in a higher Layer applies in every Key State; bind on a Key State's Keymap to limit a binding to that state.
+One owner's set of Key Binds and Key Mounts, attached to a Scope and either to one Keyspace or to the root (optionally for one Key State), in the owner's Layer. Its default Command handles printable keys and typed text that it doesn't bind. It can also hide keys, which makes them unbound for everything below it in the stack, other owners' bindings included. Because Layer beats Key State within a Scope, a stateless Keymap in a higher Layer applies in every Key State; bind on a Key State's Keymap to limit a binding to that state.
 _Avoid_: bindings table
 
 **Key Bind**:
 A key sequence that runs a Command by name, optionally with fixed arguments. It has no label of its own: displays show the Command's label, else the first line of its docstring.
 
-**Key Prefix**:
-A name for a key prefix in which-key displays, such as `SPC f` → `file`. It isn't a binding.
+**Keyspace**:
+A named set of keys reached only through Key Mounts, such as `file` (the keys after `SPC f`). Its Keymaps are stateless and have no default; the same Keyspace typed through two mounts reaches the same bindings, resolved along the Scopes and Layers the keys were typed in.
+_Avoid_: prefix map, leader map
+
+**Key Mount**:
+Keys in a Keymap that lead into a Keyspace, such as `SPC` → `leader` in evil's normal state; with no keys it includes the Keyspace's keys at the root. Mounts are `init.py`'s to place; key-describe shows the mounts a key crossed and where each was bound.
+
+**Key Offer**:
+Keys a Plugin offers (`Plugin.keys`), into a Keyspace or the root Keymap of its own Buffer Types, Key States and Activities. `init.py` binds them with `bind_keys`; Plugins bind no keys themselves.
 
 ### Finding and picking
 

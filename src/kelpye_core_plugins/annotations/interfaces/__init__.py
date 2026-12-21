@@ -15,7 +15,7 @@ is owned by a child carrying that Origin's Owner Label, so a note can never
 pass for the editor's own UI. Agents reach the Plugin through the
 ``agent-annotations-*`` Agent Tools; the user through the Commands below.
 Nothing is bound or permitted until ``init.py`` applies what the Plugin
-offers (``AnnotationsPlugin.leader_keybinds`` ...).
+offers (``AnnotationsPlugin.keys``).
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from kelpye.interfaces.core_settings import face
 from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
 from kelpye.interfaces.ui.style import Style, UnderlineStyle
+from kelpye.interfaces.ui.keymap import Keyspace
 from kelpye.interfaces.ui.view import Direction
 
 PLUGIN = "annotations"
@@ -41,6 +42,12 @@ OUTLINE = BufferType("walkthrough", "Walkthrough", parent=SPECIAL,
 
 POPUP_BUFFER = "*annotation*.md"
 """The name of a Client's annotation popup Buffer: Markdown by its name."""
+
+POPUP = BufferType("annotation", "Annotation", parent=SPECIAL, doc="A Client's popup showing one annotation.")
+"""The Buffer Type of an annotation popup."""
+
+ANNOTATIONS = Keyspace("annotations", "annotations", "The annotation at point: show, ask about it, hide, clear.")
+WALKTHROUGH_KEYS = Keyspace("walkthrough", "walkthrough", "The running Walkthrough: outline, go, save, load, stop.")
 
 # --- commands --------------------------------------------------------------------------
 

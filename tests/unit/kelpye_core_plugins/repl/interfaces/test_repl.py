@@ -40,9 +40,11 @@ from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import AgentChannel, ImageContent, TextContent, ToolResult
 from kelpye.interfaces.ui.embed import EmbedInstance, EmbedKind
-from kelpye.interfaces.ui.keymap import Bound, Key, KeyBind, format_keys, key_prefix, parse_keys
+from kelpye.interfaces.core_defaults import CTL_C
+from kelpye.interfaces.ui.keymap import Bound, Key, KeyMount, parse_keys
 from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import (
+    bind_offered,
     HELLO,
     Driver,
     agent,
@@ -94,6 +96,8 @@ def with_repl(cls: type[Plugin], *, grant: bool = False, **config: Any) -> Calla
     def init(api: UserApi) -> None:
         editing(api)
         api.enable(cls, **config)
+        bind_offered(api, cls)
+        api.keymap.bind(KeyMount("C-c", CTL_C))
         if grant:
             api.values.update(AGENT_PERMISSIONS, {"agent-repl-*": "allow"})
 
@@ -150,13 +154,12 @@ def payload(result: ToolResult) -> Any:
 
 
 @async_test
-async def test_the_starter_binds_its_leader_keys_under_spc(repl: type[Plugin]) -> None:
+async def test_the_starter_places_its_keys_under_the_leader(repl: type[Plugin]) -> None:
     async with core(starter.activate) as (api, _):
         v = view(api)
-        for e in key_prefix("SPC", repl.leader_keybinds):
-            if isinstance(e, KeyBind):
-                got = api.keys.resolve(e.keys, v, NORMAL)
-                assert isinstance(got, Bound) and got.command == e.command, e
+        for keys, command in (("SPC e e", EVAL_EXPRESSION), ("SPC e l", EVAL_LINE), ("SPC o r", OPEN_CONSOLE)):
+            got = api.keys.resolve(parse_keys(keys), v, NORMAL)
+            assert isinstance(got, Bound) and got.command == command, keys
 
 
 @async_test
@@ -188,11 +191,9 @@ async def test_the_console_binds_console_keys(repl: type[Plugin]) -> None:
 async def test_repl_binds_no_keys_outside_the_console(repl: type[Plugin]) -> None:
     async with core(with_repl(repl)) as (api, _):
         v = view(api)
-        leader = {format_keys(e.keys): e.command for e in key_prefix("SPC", repl.leader_keybinds)
-                  if isinstance(e, KeyBind)}
-        commands = {t if isinstance(t, str) else t[0] for t in CONSOLE_KEYS.values()} | set(leader.values())
-        ours = {c for c in commands if c.startswith(("console-", "eval-", "open-python"))}  # not editing's
-        for keys in (*CONSOLE_KEYS, *leader):
+        commands = {t if isinstance(t, str) else t[0] for t in CONSOLE_KEYS.values()}
+        ours = {c for c in commands if c.startswith("repl-")}  # not editing's
+        for keys in CONSOLE_KEYS:
             got = api.keys.resolve(parse_keys(keys), v, v.key_state)
             assert not (isinstance(got, Bound) and got.command in ours), keys
 
@@ -300,7 +301,7 @@ async def test_a_python_permission_change_appears_as_a_note(repl: type[Plugin]) 
 
 
 @async_test
-async def test_c_c_c_c_cancels_the_running_evaluation(repl: type[Plugin]) -> None:
+async def test_c_c_c_k_cancels_the_running_evaluation(repl: type[Plugin]) -> None:
     async with core(with_repl(repl)) as (api, d):
         assert d is not None
         await open_console(api)
@@ -310,7 +311,7 @@ async def test_c_c_c_c_cancels_the_running_evaluation(repl: type[Plugin]) -> Non
         for chord in parse_keys("RET"):
             await d.session.send(Key(chord, None))
         await until(lambda: len(logged(api, EvaluationStarted)) == 2)
-        await d.press("C-c C-c")
+        await d.press("C-c C-k")
         await until(lambda: [f.status for f in finished(api)] == ["ok", "cancelled"])
 
 

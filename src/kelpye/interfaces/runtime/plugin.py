@@ -26,9 +26,18 @@ from kelpye.interfaces.runtime.events import EventLog, Subscription
 from kelpye.interfaces.runtime.extension import ActivationRule, ChildRegistrar, Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.trace import Profile
 from kelpye.interfaces.hosts.host import Host, HostFactory
-from kelpye.interfaces.ui.keymap import KeyEntry, KeyResolver
+from kelpye.interfaces.ui.keymap import (
+    DefaultKeys,
+    KeyBind,
+    KeyMount,
+    KeyResolver,
+    KeySequence,
+    Keyspace,
+    KeyState,
+    command_name,
+)
 from kelpye.interfaces.hosts.location import HostId
-from kelpye.interfaces.config.scope import Provenance, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeRef
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.workspace import Workspaces
 from kelpye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
@@ -40,6 +49,100 @@ if TYPE_CHECKING:
     from kelpye.interfaces.runtime.agent_threads import AgentThreads
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class KeyDefault:
+    """In a root ``KeyOffer``: the Keymap's default (``Keymap.set_default``),
+    such as a terminal sending every key to its program. ``command`` is a
+    name or an ``@command`` function (``command_name``)."""
+
+    command: str
+    keys: DefaultKeys = "text"
+
+    def __init__(self, command: str | Callable[..., object], keys: DefaultKeys = "text") -> None:
+        if keys not in ("text", "all"):
+            raise ValueError(f"a default takes \"text\" or \"all\" keys, not {keys!r:.40}")
+        object.__setattr__(self, "command", command_name(command))
+        object.__setattr__(self, "keys", keys)
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class KeyOffer:
+    """Keys a Plugin offers (``Plugin.keys``) for ``UserApi.bind_keys``:
+    ``entries`` bound into ``keyspace``, or with ``keyspace`` None into the
+    root Keymap for ``state`` (None: stateless), at ``at``'s Scope (None:
+    GLOBAL). E.g. ``KeyOffer(FILE, KeyBind("s", "buffer-save"))``,
+    ``KeyOffer(NEXT, KeyBind("q", ...), at=RESULTS)``,
+    ``KeyOffer(None, KeyBind("RET", ...), at=REVIEW, state=NORMAL)``.
+    Root offers are for the Plugin's own Buffer Types, Key States and
+    Activities; mounts are ``init.py``'s to place.
+
+    Raises TypeError for an entry that isn't a ``KeyBind`` or
+    ``KeyDefault`` (a ``KeyMount`` included) or a wrong ``at``; ValueError
+    for a ``state`` or ``KeyDefault`` with a Keyspace, a ``KeyDefault``
+    taking ``"all"`` keys with no ``state``, more than one ``KeyDefault``, or
+    the same keys twice.
+    """
+
+    keyspace: Keyspace | None
+    entries: tuple[KeyBind | KeyDefault, ...]
+    at: BufferType | Activity | None = None
+    state: KeyState | None = None
+
+    def __init__(self, keyspace: Keyspace | None, *entries: KeyBind | KeyDefault,
+                 at: BufferType | Activity | None = None, state: KeyState | None = None) -> None:
+        if keyspace is not None and not isinstance(keyspace, Keyspace):
+            raise TypeError(f"an offer's keyspace is a Keyspace or None, not {type(keyspace).__name__}")
+        if at is not None and not isinstance(at, (BufferType, Activity)):
+            raise TypeError(f"an offer is at a BufferType or Activity, not {type(at).__name__}")
+        if state is not None and not isinstance(state, KeyState):
+            raise TypeError(f"an offer's state is a KeyState, not {type(state).__name__}")
+        if keyspace is not None and state is not None:
+            raise ValueError("a Keyspace is stateless: the Key State belongs to its mount")
+        seen: set[KeySequence] = set()
+        defaults = 0
+        for e in entries:
+            if isinstance(e, KeyMount):
+                raise TypeError("an offer can't place a Keyspace: KeyMounts are init.py's")
+            if isinstance(e, KeyDefault):
+                if keyspace is not None:
+                    raise ValueError("a Keyspace has no default")
+                if e.keys == "all" and state is None:
+                    raise ValueError("a default taking every key needs a Key State")
+                defaults += 1
+            elif isinstance(e, KeyBind):
+                if e.keys in seen:
+                    raise ValueError(f"{e.keys!r} is offered twice in one KeyOffer")
+                seen.add(e.keys)
+            else:
+                raise TypeError(f"an offer holds KeyBind and KeyDefault, not {type(e).__name__}")
+        if defaults > 1:
+            raise ValueError("an offer has at most one KeyDefault")
+        object.__setattr__(self, "keyspace", keyspace)
+        object.__setattr__(self, "entries", tuple(entries))
+        object.__setattr__(self, "at", at)
+        object.__setattr__(self, "state", state)
+
+    @property
+    def scope(self) -> ScopeRef:
+        """The Scope its Keymap is at."""
+        return self.at.scope if self.at is not None else GLOBAL
+
+
+@dataclass(frozen=True, slots=True)
+class KeyConflict:
+    """Two offers of the same ``keys`` (``()`` for a default), or of keys
+    one under the other, in one Keymap (``UserApi.bind_keys``): ``kept``
+    names who offered what is bound, ``dropped`` who offered what isn't
+    (Plugin names, or ``"core"``)."""
+
+    keys: KeySequence
+    keyspace: Keyspace | None
+    at: ScopeRef
+    state: KeyState | None
+    kept: str
+    dropped: str
 
 
 class PluginApi(Registrar, Protocol):
@@ -320,10 +423,26 @@ class UserApi(PluginApi, Protocol):
     describe commands say where they were set.
 
     Nothing is bound or permitted for a Plugin's commands until ``init.py``
-    says so: Plugins offer ``leader_keybinds``, ``keybinds``,
-    ``insert_keybinds``, ``activity_keybinds`` and ``agent_permissions`` for
-    it to bind and merge.
+    says so: Plugins offer ``keys`` and ``agent_permissions`` for it to
+    bind (``bind_keys``) and merge.
     """
+
+    def bind_keys(self, *plugins: type[Plugin]) -> Sequence[KeyConflict]:
+        """Bind what the core (``core_defaults.CORE_KEYS``) and each of
+        ``plugins`` offer (``Plugin.keys``) in this api's own Keymaps: each
+        offer into its Keyspace's Keymap, or its root Keymap for its
+        ``state``, at its ``at`` Scope. ``Bound.offered_by`` names who
+        offered each binding, and its file and line are this call's.
+
+        Two offers of the same keys in the same Keymap, or of keys one
+        under the other, conflict: the Plugin enabled later wins, and each
+        conflict is returned and reported in the Init Report as a warning,
+        never raised. What ``init.py`` binds after this call replaces an
+        offer at the same keys, as any later ``bind`` does.
+
+        Raises ValueError for a Plugin that isn't enabled.
+        """
+        ...
 
     def enable(self, plugin: type[Plugin], **config: Any) -> None:
         """Activate ``plugin`` (and first, its ``requires``), e.g.
@@ -417,14 +536,10 @@ class Plugin(ABC):
     A Plugin offers defaults that ``init.py`` applies, never the Plugin
     itself, so the user's file says what is bound and allowed:
 
-    - ``leader_keybinds``: keys relative to a leader, e.g. ``"b j"`` and
-      ``KeyPrefix("b", "buffer")``; bound with ``key_prefix("SPC", ...)``.
-    - ``keybinds``: absolute keys, e.g. ``"] b"`` or ``"M-1"``.
-    - ``insert_keybinds``: absolute keys for while text is typed (a modal
-      editor's insert state), e.g. ``"C-n"``.
-    - ``activity_keybinds``: absolute keys for while an Activity it
-      registers runs, e.g. ``{RESULTS: (KeyBind("] q", ...),)}``; bound at
-      that Activity's Scope (``api.at(activity)``).
+    - ``keys``: ``KeyOffer`` values: bindings into Keyspaces (``FILE``,
+      ``NEXT``, its own), and root bindings for its own Buffer Types, Key
+      States and Activities. ``UserApi.bind_keys`` binds them; where a
+      Keyspace is reached from (``SPC f``) is ``init.py``'s ``KeyMount``.
     - ``agent_permissions``: Agent Permission rules for its own commands and
       Agent Tools, merged with ``api.values.update(AGENT_PERMISSIONS, ...)``.
       Every key must be a Permission this Plugin registers, or a prefix
@@ -434,10 +549,7 @@ class Plugin(ABC):
     name: ClassVar[str]
     requires: ClassVar[tuple[type[Plugin], ...]] = ()
     capabilities: ClassVar[frozenset[str]] = frozenset()
-    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = ()
-    keybinds: ClassVar[tuple[KeyEntry, ...]] = ()
-    insert_keybinds: ClassVar[tuple[KeyEntry, ...]] = ()
-    activity_keybinds: ClassVar[Mapping[Activity, tuple[KeyEntry, ...]]] = MappingProxyType({})
+    keys: ClassVar[tuple[KeyOffer, ...]] = ()
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({})
 
     @abstractmethod

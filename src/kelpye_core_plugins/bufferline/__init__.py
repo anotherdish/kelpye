@@ -10,11 +10,17 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import ClassVar
 
+from kelpye.interfaces.core_defaults import BUFFER, PLAIN
+from kelpye.interfaces.core_defaults import NEXT as NEXT_KEYS
+from kelpye.interfaces.core_defaults import PREVIOUS as PREVIOUS_KEYS
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
-
+from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
+from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.notification import Level
 from kelpye_core_plugins.bufferline.interfaces import (
     AGENT_LIST,
+    BAR_KEYS,
+    BUFFERLINE,
     CLOSE_OTHERS,
     GOTO,
     MOVE,
@@ -24,28 +30,20 @@ from kelpye_core_plugins.bufferline.interfaces import (
     PREVIOUS,
     TOGGLE,
 )
-from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye_core_plugins.editing import EditingPlugin
-from kelpye.interfaces.ui.notification import Level
 
 
 class BufferlinePlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     # It shadows editing's buffer-next and buffer-previous, so editing must load first.
     requires: ClassVar[tuple[type[Plugin], ...]] = (EditingPlugin,)
-    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
-        KeyPrefix("b", "buffer"),
-        KeyBind("b j", PICK),  # b p stays buffer-previous
-        KeyBind("b <", MOVE, {"direction": "left"}),
-        KeyBind("b >", MOVE, {"direction": "right"}),
-        KeyBind("b o", CLOSE_OTHERS),
-    )
-    keybinds: ClassVar[tuple[KeyEntry, ...]] = (
-        *(KeyBind(f"M-{n}", GOTO, {"n": n}) for n in range(1, 10)),
-        KeyPrefix("]", "next"),
-        KeyPrefix("[", "previous"),
-        KeyBind("] b", NEXT),
-        KeyBind("[ b", PREVIOUS),
+    keys: ClassVar[tuple[KeyOffer, ...]] = (
+        KeyOffer(BUFFER, KeyBind("j", PICK), KeyBind("o", CLOSE_OTHERS), KeyBind("<", MOVE, {"direction": "left"}),
+                 KeyBind(">", MOVE, {"direction": "right"})),
+        KeyOffer(PLAIN, *(KeyBind(f"M-{n}", GOTO, {"n": n}) for n in range(1, 10))),
+        KeyOffer(NEXT_KEYS, KeyBind("b", NEXT)),
+        KeyOffer(PREVIOUS_KEYS, KeyBind("b", PREVIOUS)),
+        KeyOffer(None, *(KeyBind(keys, name) for keys, name in BAR_KEYS.items()), at=BUFFERLINE),
     )
     # Reading and moving between tabs and hiding the bar only change Views and the Plugin's
     # order. Left to prompt: the close commands (they can drop unsaved changes).
@@ -54,14 +52,7 @@ class BufferlinePlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces.core_settings import SHOW_MODE_LINE
-        from kelpye_core_plugins.bufferline.interfaces import (
-            AUTO_HIDE,
-            BAR_KEYS,
-            BUFFERLINE,
-            FACES,
-            FILTER,
-            SETTINGS,
-        )
+        from kelpye_core_plugins.bufferline.interfaces import AUTO_HIDE, FACES, FILTER, SETTINGS
         from kelpye.interfaces.runtime.events import (
             BufferClosed,
             BufferCreated,
@@ -73,7 +64,6 @@ class BufferlinePlugin(Plugin):
             ViewFocused,
             ViewSwitched,
         )
-        from kelpye.interfaces.ui.keymap import KeyBind
         from kelpye_core_plugins.bufferline.implementations import commands
         from kelpye_core_plugins.bufferline.implementations.bars import Bars
         from kelpye_core_plugins.bufferline.implementations.strip import Strip
@@ -83,7 +73,6 @@ class BufferlinePlugin(Plugin):
         api.register_buffer_type(BUFFERLINE)
         at = api.at(BUFFERLINE)
         at.values.set(SHOW_MODE_LINE, False)
-        at.keymap.bind(*(KeyBind(keys, name) for keys, name in BAR_KEYS.items()))
 
         def report(text: str) -> None:
             api.notifications.notify(text, Level.WARNING)

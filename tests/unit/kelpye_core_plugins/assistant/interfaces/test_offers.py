@@ -1,10 +1,10 @@
-"""What the assistant Plugin offers ``init.py``: its leader keys under the
-``SPC a`` prefix it owns, its Buffer's keys, and its Agent Permission rules."""
+"""What the assistant Plugin offers ``init.py``: its keys in the ``AGENTS``
+Keyspace (``SPC a``), its Buffer's keys, and its Agent Permission rules."""
 
 from __future__ import annotations
 
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.ui.keymap import Bound, KeyPrefix, parse_keys
+from kelpye.interfaces.ui.keymap import Bound, parse_keys
 from kelpye_core_plugins import AssistantPlugin, starter
 from kelpye_core_plugins.annotations.interfaces import ASK as ANNOTATIONS_ASK
 from kelpye_core_plugins.assistant.interfaces import (
@@ -34,17 +34,15 @@ def bound(api: object, keys: str, at: object = None, state: object = NORMAL) -> 
 async def test_the_starter_binds_the_assistant_keys_and_moves_annotations_ask() -> None:
     async with core(starter.activate, attach=False) as (api, _):
         for keys, command in (("SPC a n", NEW), ("SPC a s", THREADS), ("SPC a o", OPEN), ("SPC a k", CANCEL),
-                              ("SPC a q", ASK), ("SPC a e", EXPLAIN), ("SPC a f", ANNOTATIONS_ASK)):
+                              ("SPC a q", ASK), ("SPC a e", EXPLAIN), ("SPC a m f", ANNOTATIONS_ASK)):
             assert bound(api, keys) == command, keys
         for keys, command, state in (("C-c C-c", SUBMIT, NORMAL), ("C-c C-c", SUBMIT, INSERT),
+                                     ("C-c C-k", CANCEL, INSERT), ("SPC m c", SUBMIT, NORMAL),
                                      ("RET", RETURN, NORMAL), ("TAB", TOGGLE_ENTRY, NORMAL)):
             assert bound(api, keys, ASSISTANT, state) == command, keys
 
 
-def test_the_spc_a_prefix_is_named_once() -> None:
-    prefixes = [e for p in starter.PLUGINS for e in p.leader_keybinds
-                if isinstance(e, KeyPrefix) and e.keys == parse_keys("a")]
-    assert prefixes == [KeyPrefix("a", "assistant")]
+def test_it_comes_after_what_it_requires() -> None:
     assert starter.PLUGINS.index(AssistantPlugin) > max(starter.PLUGINS.index(p) for p in AssistantPlugin.requires)
 
 

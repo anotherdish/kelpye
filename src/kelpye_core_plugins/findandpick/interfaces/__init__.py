@@ -305,6 +305,12 @@ class Picker[T](Extension):
             go_to(view, entry.line, entry.col)
         return False
 
+    async def act_on_query(self, query: str, ctx: FindContext) -> bool:
+        """Accepting with no Entry to act on: do something with the query
+        itself and return True, or return False (the default) to keep the
+        picker open."""
+        return False
+
     def attach(self, at: Registrar, target: ScopeTarget) -> None:
         """Bind ``config.keys`` (see ``bind_keys``)."""
         bind_keys(at, self.config.keys)

@@ -1,7 +1,11 @@
-"""The core's own Commands' names and the defaults it offers for them, as a
-Plugin offers its own (``Plugin.leader_keybinds``, ``keybinds``,
-``agent_permissions``): nothing here is bound or permitted until the
-user's ``init.py`` applies it, as the starter does.
+"""The core's own Commands' names, the core Keyspaces, and the defaults
+the core offers, as a Plugin offers its own (``Plugin.keys``,
+``agent_permissions``): nothing here is bound or permitted until the user's
+``init.py`` applies it (``UserApi.bind_keys``), as the starter does.
+
+The Keyspaces are shared vocabulary: Plugins offer keys into them and
+``init.py`` places them with ``KeyMount`` (the starter: ``LEADER`` under
+``SPC`` and ``M-SPC``, ``FILE`` under ``f`` in ``LEADER``, ...).
 """
 
 from __future__ import annotations
@@ -12,7 +16,8 @@ from types import MappingProxyType
 from kelpye.interfaces.runtime.agent import LOG_COMMAND, STOP_COMMAND
 from kelpye.interfaces.runtime.agent_permissions import ATTACH, Policy
 from kelpye.interfaces.ui.chrome import SET_VIEW_CHROME
-from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
+from kelpye.interfaces.runtime.plugin import KeyOffer
+from kelpye.interfaces.ui.keymap import KeyBind, Keyspace
 
 CLOSE_WINDOW = "window-close"
 EXIT_KELPYE = "kelpye-exit"
@@ -22,6 +27,10 @@ RELOAD_CONFIG = "config-reload"
 CLOSE_INIT_REPORT = "init-report-close"
 SET_BUFFER_TYPE = "buffer-type-set"
 SHOW_BUFFER = "buffer-show"
+SHOW_KEYS = "keys-show"  # (prefix="") the keys under a prefix here, and where each came from
+RECENT_KEYS = "keys-recent"  # the last keys typed
+OPEN_CONFIG = "config-open"  # init.py in the config directory
+EXECUTE_COMMAND = "command-execute"  # M-x; registered by the editing Plugin
 
 # Notifications (ui/notification.py), each acting as the running actor.
 RAISE_NOTIFICATION = "notification-raise"  # (body, level="info", title=None, key=None, ack=None)
@@ -31,13 +40,35 @@ ACKNOWLEDGE_NOTIFICATION = "notification-acknowledge"  # (id=None: newest live)
 ACKNOWLEDGE_ALL_NOTIFICATIONS = "notifications-acknowledge"  # every live one the actor may acknowledge
 SHOW_NOTIFICATIONS = "notifications-show"  # history, with source and cause, in a read-only Buffer
 
-CORE_LEADER_KEYBINDS: tuple[KeyEntry, ...] = (
-    KeyPrefix("q", "quit"),
-    KeyBind("q q", EXIT_KELPYE),
-    KeyPrefix("h", "help"),
-    KeyBind("h p", DESCRIBE_PLUGINS),
+LEADER = Keyspace("leader", "leader", "Everything else, by topic: the keys init.py places under SPC and M-SPC.")
+FILE = Keyspace("file", "file", "Files: find, save, write, revert.")
+BUFFER = Keyspace("buffer", "buffer", "Buffers: pick, kill, arrange.")
+HELP = Keyspace("help", "help", "Describe keys, commands, Settings, faces and Plugins (Emacs's C-h).")
+SEARCH = Keyspace("search", "search", "Search within Buffers.")
+WINDOW = Keyspace("window", "window", "Views: split, focus, move, close (vim's C-w).")
+LANG = Keyspace("lang", "lang", "Language features: rename, actions, format, symbols, servers.")
+EVAL = Keyspace("eval", "eval", "Evaluate code.")
+OPEN = Keyspace("open", "open", "Open a tool: a terminal, the Python Console.")
+NOTIFY = Keyspace("notify", "notifications", "Notifications: open, acknowledge, history.")
+AGENTS = Keyspace("agents", "agents", "Agent Threads and annotations.")
+QUIT = Keyspace("quit", "quit", "Leave kelpye.")
+LOCAL = Keyspace("local", "local", "Keys for this kind of Buffer, bound at its Buffer Type.")
+CTL_C = Keyspace("ctl-c", "buffer actions", "C-c keys for this kind of Buffer: C-c C-c sends or commits, C-c C-k aborts.")
+NEXT = Keyspace("next", "next", "Go to the next one: buffer, diagnostic, annotation, result.")
+PREVIOUS = Keyspace("previous", "previous", "Go to the previous one: buffer, diagnostic, annotation, result.")
+GOTO = Keyspace("goto", "go to", "vim's g keys: definitions, motions, case operators.")
+VIEW = Keyspace("view", "scroll", "vim's z keys: where the View scrolls to.")
+TYPING = Keyspace("typing", "typing", "Keys while typing text, such as C-n for completion: init.py includes it in "
+                  "a typing Key State.")
+PLAIN = Keyspace("plain", "plain", "Single keys with no prefix, such as K (hover) and M-1 (first tab).")
+
+CORE_KEYS: tuple[KeyOffer, ...] = (
+    KeyOffer(None, KeyBind("M-x", EXECUTE_COMMAND)),
+    KeyOffer(QUIT, KeyBind("q", EXIT_KELPYE)),
+    KeyOffer(FILE, KeyBind("p", OPEN_CONFIG)),
+    KeyOffer(HELP, KeyBind("p", DESCRIBE_PLUGINS), KeyBind("P", DESCRIBE_PROVIDERS), KeyBind("e", SHOW_NOTIFICATIONS),
+             KeyBind("r", RELOAD_CONFIG), KeyBind("m", SHOW_KEYS), KeyBind("l", RECENT_KEYS)),
 )
-CORE_KEYBINDS: tuple[KeyEntry, ...] = ()
 
 # Prompt (unlisted): config-reload (its ask lists the changed config files), kelpye-exit,
 # window-close (detaches or exits), files-visit (opens files), visit-done and visit-cancel
@@ -48,6 +79,7 @@ CORE_AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType({
     LOG_COMMAND: "allow",
     DESCRIBE_PLUGINS: "allow",
     DESCRIBE_PROVIDERS: "allow",
+    SHOW_KEYS: "allow",
     CLOSE_INIT_REPORT: "allow",
     SET_VIEW_CHROME: "allow",       # padding, Outline and rounding of its own Views only
     SHOW_BUFFER: "allow",

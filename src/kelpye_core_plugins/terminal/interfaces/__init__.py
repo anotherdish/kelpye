@@ -45,8 +45,11 @@ Key States (``keys.initial_state`` at ``TERMINAL_TYPE`` is ``TERMINAL``):
 
 - ``TERMINAL``: every key goes to the program (``terminal--input``, the
   Keymap's default taking every key) except C-g, which stays kelpye's quit,
-  and ``TERMINAL_KEYS``. Those keep ``M-x`` for kelpye's command picker,
-  as in every other Buffer; ``C-\\ M-x`` sends it to the program.
+  ``TERMINAL_KEYS``, and what ``init.py`` mounts there (the starter:
+  ``M-SPC`` for the leader, ``C-\\`` for ``TERMINAL_ESCAPE``). ``M-x`` stays
+  kelpye's command picker, as in every other Buffer; ``ESCAPE_KEYS``, after
+  ``C-\\``, send such keys to the program (``C-\\ M-x``) or the next key
+  whatever it is (``C-\\ C-q``), and enter copy mode (``C-\\ C-n``).
 - evil's ``NORMAL``: copy mode, over the Buffer, read-only. Moving,
   searching and yanking work as anywhere; ``COPY_MODE_KEYS`` override the
   rest. The program keeps running and its screen keeps updating in other
@@ -151,7 +154,7 @@ from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.provider import BufferRequest
 from kelpye.interfaces.text.text import Range
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
-from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.keymap import Keyspace, KeyState
 from kelpye.interfaces.ui.view import PLACEMENTS, Placement
 
 PLUGIN = "terminal"
@@ -160,10 +163,13 @@ TERMINAL_TYPE = BufferType(
     doc="A terminal emulator; its text is the screen and scrollback as of the last copy mode.",
 )
 TERMINAL = KeyState("terminal")
+TERMINAL_ESCAPE = Keyspace("terminal-escape", "terminal escape",
+                           "Keys after C-\\ in a terminal: copy mode, and keys kelpye would take sent to the program.")
 
 TERMINAL_NEW = "terminal-new"  # (host: str | None, cwd: str | None, name: str | None) -> Buffer name
 TERMINAL_INPUT = "terminal--input"  # the TERMINAL Keymap's default: the key or text, to the program
 TERMINAL_SEND_KEY = "terminal-keys-send"  # (keys: str) Emacs notation, to the program
+TERMINAL_QUOTE = "terminal-key-quote"  # the next key typed, to the program as it is
 TERMINAL_PASTE = "terminal-paste"  # the clipboard, bracketed if the program asked; multi-line confirms otherwise
 TERMINAL_MOUSE = "terminal--mouse"  # to the program if it asked for the mouse, else select / scroll in copy mode
 TERMINAL_COPY_MODE = "terminal-copy-mode"
@@ -205,14 +211,19 @@ _MOUSE = (*(f"<mouse-{b}{s}>" for b in (1, 2, 3) for s in ("", "-release", "-dra
 _LINK_CLICKS = ("C-<mouse-1>", "s-<mouse-1>")  # Ctrl-click; Cmd-click (Qt on macOS swaps the two)
 
 TERMINAL_KEYS: Mapping[str, str | tuple[str, Mapping[str, str]]] = {  # for TERMINAL at TERMINAL_TYPE
-    "C-\\ C-n": TERMINAL_COPY_MODE,
-    "C-\\ C-\\": (TERMINAL_SEND_KEY, {"keys": "C-\\"}),
-    "C-\\ g": (TERMINAL_SEND_KEY, {"keys": "C-g"}),  # C-g itself can't be bound, even after a prefix
     "M-x": "command-execute",  # the command picker, as in every other Buffer
-    "C-\\ M-x": (TERMINAL_SEND_KEY, {"keys": "M-x"}),
     "s-v": TERMINAL_PASTE,
     **{k: TERMINAL_MOUSE for k in _MOUSE},
     **{k: TERMINAL_OPEN_LINK for k in _LINK_CLICKS},
+}
+
+ESCAPE_KEYS: Mapping[str, str | tuple[str, Mapping[str, str]]] = {  # TERMINAL_ESCAPE, mounted at C-\
+    "C-n": TERMINAL_COPY_MODE,
+    "C-\\": (TERMINAL_SEND_KEY, {"keys": "C-\\"}),
+    "g": (TERMINAL_SEND_KEY, {"keys": "C-g"}),  # C-g itself can't be bound, even after a prefix
+    "M-x": (TERMINAL_SEND_KEY, {"keys": "M-x"}),
+    "M-SPC": (TERMINAL_SEND_KEY, {"keys": "M-SPC"}),
+    "C-q": TERMINAL_QUOTE,
 }
 
 COPY_MODE_KEYS: Mapping[str, str] = {  # for evil's NORMAL at TERMINAL_TYPE

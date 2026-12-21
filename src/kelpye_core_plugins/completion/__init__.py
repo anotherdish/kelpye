@@ -12,15 +12,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import ClassVar
 
+from kelpye.interfaces.core_defaults import TYPING
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
-from kelpye.interfaces.ui.keymap import KeyEntry
-from kelpye_core_plugins.completion.interfaces import AGENT_PERMISSIONS, INSERT_KEYBINDS, PLUGIN
+from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
+from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye_core_plugins.completion.interfaces import AGENT_PERMISSIONS, AT_POINT, PLUGIN
 
 
 class CompletionPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
-    insert_keybinds: ClassVar[tuple[KeyEntry, ...]] = INSERT_KEYBINDS
+    keys: ClassVar[tuple[KeyOffer, ...]] = (KeyOffer(TYPING, KeyBind("C-n", AT_POINT)),)
     agent_permissions: ClassVar[Mapping[str, Policy]] = AGENT_PERMISSIONS
 
     def activate(self, api: PluginApi) -> None:

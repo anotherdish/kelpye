@@ -51,7 +51,8 @@ def grep_preview(entry: Entry[Any]) -> Preview | None:
 
 class FilesPicker(Picker[str]):
     """Files under the root, as ``rg --files`` lists them (honouring
-    ``.gitignore``), else ``git ls-files`` in a trusted Workspace, else a walk."""
+    ``.gitignore``), else ``git ls-files`` in a trusted Workspace, else a walk.
+    Accepting a query no file matches opens it as a new file."""
 
     name: ClassVar[str] = "findandpick-files"
     short: ClassVar[str] = "files"
@@ -63,6 +64,14 @@ class FilesPicker(Picker[str]):
             async for hit in it:
                 location = Location(ctx.host.id, hit.path) if hit.path is not None else None
                 yield Entry(hit.label, hit.label, location=location)
+
+    async def act_on_query(self, query: str, ctx: FindContext) -> bool:
+        """No file matches: open ``query`` as a new file under the root, created when saved."""
+        path = ctx.root / query.strip()
+        if not query.strip() or ".." in path.parts or not path.is_relative_to(ctx.root):
+            return False
+        ctx.need_view().show(await ctx.api.buffers.open(Location(ctx.host.id, path)))
+        return True
 
 
 class LiveGrepPicker(Picker[GrepKey]):

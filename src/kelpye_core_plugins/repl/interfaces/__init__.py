@@ -17,8 +17,9 @@ Console (``CONSOLE``, a Buffer the Plugin owns):
   in the ``repl-prompt`` face. The prompt isn't Buffer text. The Console is a
   ``REPL`` Buffer, and ``keys.initial_state`` at ``REPL`` is ``IPYTHON``,
   the Console's own input scheme, shown in the mode line; no other Plugin
-  binds it, so evil's Keymaps don't apply there. ``CONSOLE_KEYS`` are bound for ``IPYTHON`` at
-  ``REPL``; keys bound with no Key State at GLOBAL (``M-x``) still reach it. History recall replaces the region.
+  binds it, so evil's Keymaps don't apply there. ``CONSOLE_KEYS`` are offered for ``IPYTHON`` at
+  ``REPL``; keys bound with no Key State at GLOBAL (``M-x``, ``C-h``) still reach it, and
+  ``C-c C-k`` interrupts the running Evaluation. History recall replaces the region.
   ``repl-console-submit`` runs it with ``console=True`` when
   ``PythonShell.check`` says it is complete, else inserts a newline and
   the indent ``check`` gives; ``invalid`` runs it too, to show the error.
@@ -53,8 +54,8 @@ Agent Tools, each its own Agent Permission (``runtime/agent_permissions.py``):
 - ``agent-repl-complete`` (``code``, ``cursor``): ``start``, ``end`` and
   ``matches`` as ``[text, kind]`` pairs.
 
-``repl`` binds no keys outside the Console; it offers leader keys
-(``ReplPlugin.leader_keybinds``).
+``repl`` offers no keys outside the Console but those in the core ``EVAL``
+and ``OPEN`` Keyspaces (``ReplPlugin.keys``).
 """
 
 from __future__ import annotations
@@ -79,9 +80,8 @@ CONSOLE_CANCEL = "repl-eval-cancel"  # the running Evaluation, whoever started i
 CONSOLE_HISTORY = "repl-console-history-move"  # (delta: int) -1 older, +1 newer
 CONSOLE_COMPLETE = "repl-console-complete"
 
-CONSOLE_KEYS = {  # bound for IPYTHON at REPL; typed text inserts (the Keymap's default)
+CONSOLE_KEYS = {  # offered for IPYTHON at REPL; typed text inserts (the Keymap's default)
     "RET": CONSOLE_SUBMIT,
-    "C-c C-c": CONSOLE_CANCEL,
     "TAB": CONSOLE_COMPLETE,
     "<up>": (CONSOLE_HISTORY, {"delta": -1}), "C-p": (CONSOLE_HISTORY, {"delta": -1}),
     "M-p": (CONSOLE_HISTORY, {"delta": -1}),
@@ -93,7 +93,7 @@ CONSOLE_KEYS = {  # bound for IPYTHON at REPL; typed text inserts (the Keymap's 
     "M-b": ("move", {"unit": "word-start", "count": -1}), "M-f": ("move", {"unit": "word-end"}),
     "<home>": ("move", {"unit": "line-start"}), "C-a": ("move", {"unit": "line-start"}),
     "<end>": ("move", {"unit": "line-end"}), "C-e": ("move", {"unit": "line-end"}),
-    "DEL": ("delete", {"unit": "char", "count": -1}), "C-h": ("delete", {"unit": "char", "count": -1}),
+    "DEL": ("delete", {"unit": "char", "count": -1}),
     "<delete>": ("delete", {"unit": "char"}), "C-d": ("delete", {"unit": "char"}),
     "C-w": ("delete", {"unit": "word-start", "count": -1}), "M-DEL": ("delete", {"unit": "word-start", "count": -1}),
     "M-d": ("delete", {"unit": "word-end"}),

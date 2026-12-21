@@ -8,6 +8,9 @@ selection, RET accepts, and vim's motions and operators edit the input.
 Keys that would reach beyond the prompt (``keymaps.PROMPT_BLOCKED``) run
 ``ignore``. Owned types (``SPECIAL``) start with no Key State, so evil
 stays out of them unless config sets a state at the type.
+
+It offers each state's keys, its ``g`` and ``z`` keys in the core ``GOTO``
+and ``VIEW`` Keyspaces, and emacs state's ``C-x`` keys in its own ``CTL_X``.
 """
 
 from __future__ import annotations
@@ -16,24 +19,39 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, ClassVar
 
-from kelpye_core_plugins.editing import EditingPlugin
+from kelpye.interfaces.core_defaults import GOTO, SEARCH, VIEW
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
-from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
+from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
+from kelpye.interfaces.text.buffer_type import PROMPT
+from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye_core_plugins.editing import EditingPlugin
+from kelpye_core_plugins.evil.implementations import keymaps
+from kelpye_core_plugins.evil.interfaces import CTL_X, EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL
+
+_TYPING = KeyDefault("text-insert")
 
 
 class EvilPlugin(Plugin):
     name: ClassVar[str] = "evil"
     requires: ClassVar[tuple[type[Plugin], ...]] = (EditingPlugin,)
-    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
-        KeyPrefix("s", "search"),
-        KeyBind("s c", "evil-search-clear"),
+    keys: ClassVar[tuple[KeyOffer, ...]] = (
+        KeyOffer(None, *keymaps.binds(keymaps.normal()), state=NORMAL),
+        KeyOffer(None, *keymaps.binds(keymaps.visual()), state=VISUAL),
+        KeyOffer(None, *keymaps.binds(keymaps.operator_pending()), state=OPERATOR_PENDING),
+        KeyOffer(None, *keymaps.binds(keymaps.insert()), _TYPING, state=INSERT),
+        KeyOffer(None, *keymaps.binds(keymaps.emacs()), _TYPING, state=EMACS),
+        KeyOffer(None, *keymaps.binds(keymaps.prompt()), _TYPING, at=PROMPT, state=INSERT),
+        KeyOffer(None, *keymaps.binds(keymaps.prompt_normal()), at=PROMPT, state=NORMAL),
+        KeyOffer(GOTO, *keymaps.binds(keymaps.goto())),
+        KeyOffer(VIEW, *keymaps.binds(keymaps.view())),
+        KeyOffer(CTL_X, *keymaps.binds(keymaps.ctl_x())),
+        KeyOffer(SEARCH, KeyBind("c", "evil-search-clear")),
     )
     # Motions, operators, states, search, marks, macros. With clipboard="unnamedplus" yanks and
     # deletes also write your clipboard. Left to prompt: evil-paste, evil-register-insert (can
     # read your clipboard).
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys((
-        "evil-to-indent-delete", "evil-argument-digit", "evil--escape-key",
+        "evil-to-indent-delete", "evil-argument-digit",
         "evil-ex",                               # each Command a line runs is checked itself
         "evil-macro-execute",                    # replayed keys are checked as the agent's own
         "evil-insert", "evil-normal-once", "evil-lines-join", "evil-jump", "evil-line-cut",
@@ -46,21 +64,19 @@ class EvilPlugin(Plugin):
     ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
-        from kelpye_core_plugins.evil.implementations import commands, excmd, keymaps, search
+        from kelpye_core_plugins.evil.implementations import commands, excmd, search
         from kelpye_core_plugins.evil.implementations.service import EvilService
-        from kelpye_core_plugins.evil.implementations.state import CURSOR_SHAPES, ESCAPE_KEYS, SETTINGS, EvilState
+        from kelpye_core_plugins.evil.implementations.state import CURSOR_SHAPES, SETTINGS, EvilState
         from kelpye.interfaces import core_settings
-        from kelpye_core_plugins.evil.interfaces import EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL, Evil
+        from kelpye_core_plugins.evil.interfaces import Evil
         from kelpye.interfaces.runtime.events import (
             BufferChanged,
             CommandCompleted,
             CommandInvoked,
             KeyPending,
             KeyStateChanged,
-            SettingChanged,
             ViewClosed,
         )
-        from kelpye.interfaces.text.buffer_type import PROMPT
         from kelpye.interfaces.ui.style import Style
 
         for setting in SETTINGS:
@@ -72,33 +88,8 @@ class EvilPlugin(Plugin):
         commands.register(api, ev)
         search.register(api, ev)
         excmd.register(api, ev)
-
-        tables = {NORMAL: keymaps.normal(), VISUAL: keymaps.visual(),
-                  OPERATOR_PENDING: keymaps.operator_pending(), EMACS: keymaps.emacs()}
-        for state, table in tables.items():
-            api.state_keymap(state).bind(*keymaps.binds(table))
-        api.state_keymap(EMACS).set_default("text-insert")
-        insert = api.state_keymap(INSERT)
-        insert.set_default("text-insert")
-        bound_escape: list[str] = []
-
-        def bind_insert() -> None:
-            escape = api.settings.get(ESCAPE_KEYS)
-            for keys in bound_escape:
-                insert.unbind(keys)
-            bound_escape.clear()
-            table = keymaps.insert(escape)
-            insert.bind(*keymaps.binds(table))
-            bound_escape.extend(keys for keys, (cmd, _) in table.items() if cmd == "evil--escape-key")
-
-        bind_insert()
-        api.keymap.bind(KeyBind("M-x", "command-execute"))
         api.values.set(core_settings.INITIAL_KEY_STATE, NORMAL)
-        prompt = api.at(PROMPT)
-        prompt.values.set(core_settings.INITIAL_KEY_STATE, INSERT)
-        prompt.state_keymap(INSERT).bind(*keymaps.binds(keymaps.prompt()))
-        prompt.state_keymap(INSERT).set_default("text-insert")
-        prompt.state_keymap(NORMAL).bind(*keymaps.binds(keymaps.prompt_normal()))
+        api.at(PROMPT).values.set(core_settings.INITIAL_KEY_STATE, INSERT)
         api.values.update(core_settings.CURSOR_SHAPE_BY_STATE, CURSOR_SHAPES)
 
         def on_pending(r: Any) -> None:
@@ -125,10 +116,6 @@ class EvilPlugin(Plugin):
                     session.one_command = None
                     view.set_key_state(INSERT)
 
-        def on_setting(r: Any) -> None:
-            if r.event.setting is ESCAPE_KEYS:
-                bind_insert()
-
         def on_key_state(r: Any) -> None:
             view = api.view(r.event.view)
             if view is not None and view.id in ev.sessions:
@@ -139,4 +126,3 @@ class EvilPlugin(Plugin):
         api.subscribe(BufferChanged, lambda r: ev.on_change(r.event.buffer, r.event.batches, r.event.version))
         api.subscribe(KeyPending, on_pending)
         api.subscribe(CommandCompleted, on_completed)
-        api.subscribe(SettingChanged, on_setting)

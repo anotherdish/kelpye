@@ -9,11 +9,12 @@ import pytest
 
 from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.ui.client import Mouse, MouseKind, TextInput
-from kelpye.interfaces.ui.keymap import KeyBind, KeyPrefix, KeyState, parse_keys
+from kelpye.interfaces.ui.keymap import KeyBind, KeyMount, Keyspace, KeyState, parse_keys
 from tests.unit.interfaces.harness import async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import at_view, client, recorder
 
 TERM = KeyState("t-terminal")
+ESCAPE = Keyspace("escape", "terminal")
 
 
 @async_test
@@ -50,13 +51,14 @@ async def test_a_text_default_still_takes_only_printable_keys():
 
 
 @async_test
-async def test_explicit_bindings_and_prefixes_win_over_an_all_default():
+async def test_explicit_bindings_and_mounts_win_over_an_all_default():
     async with core() as (api, d):
         runs = recorder(api, "t-input")
         normal = recorder(api, "t-normal")
         km = api.state_keymap(TERM)
         km.set_default("t-input", keys="all")
-        km.bind(KeyPrefix("C-\\", "terminal"), KeyBind("C-\\ C-n", "t-normal"))
+        api.keyspace(ESCAPE).bind(KeyBind("C-n", "t-normal"))
+        km.bind(KeyMount("C-\\", ESCAPE))
         view(api).set_key_state(TERM)
         await d.press("C-\\ C-n")
         assert (len(normal), runs) == (1, [])
@@ -127,7 +129,8 @@ async def test_describe_hides_what_an_all_default_shadows():
         api.keymap.bind(KeyBind("M-x", "t-execute"), KeyBind("C-c a", "t-execute"))
         vk = at_view(api, v).state_keymap(TERM)
         vk.set_default("t-input", keys="all")
-        vk.bind(KeyPrefix("C-\\", "terminal"), KeyBind("C-\\ C-n", "t-normal"))
+        vk.bind(KeyMount("C-\\", ESCAPE))
+        api.keyspace(ESCAPE).bind(KeyBind("C-n", "t-normal"))
         v.set_key_state(TERM)
         desc = client(api).keyboard.describe()
         assert desc.default is not None and desc.default.command == "t-input"

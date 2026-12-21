@@ -1,7 +1,8 @@
 """The ``which-key`` Plugin: after a pause in the middle of a
 key sequence, a Floating View lists the keys that can follow and what each
 runs: the command's label, else the first line of its doc, else its name,
-and prefix names from ``KeyPrefix``. Works for every Plugin's keys.
+and for a prefix that mounts a Keyspace its label (``KeyChoice.label``).
+Works for every Plugin's keys.
 """
 
 from __future__ import annotations

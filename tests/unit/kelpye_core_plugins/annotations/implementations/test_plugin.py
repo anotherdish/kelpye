@@ -101,7 +101,7 @@ async def test_keys_as_declared(tmp_path: Path) -> None:
         await e.d.press("] a")
         assert e.view.selections.main.head == Position(1, 4)
         await e.d.press("<escape>")
-        await e.d.press("SPC a a")  # again: into the popup
+        await e.d.press("SPC a m m")  # again: into the popup
         assert client(e.api).view.buffer.name.startswith("*annotation*")
 
 

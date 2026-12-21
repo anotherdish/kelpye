@@ -22,7 +22,9 @@ mouse keys and committed text all go through its ``Keyboard``, in this order:
 5. Committed text of more than one code point goes to Keymap defaults.
    Text of one code point is handled exactly like the key that types it.
 6. The Scope chain of the active View in its Key State (``KeyResolver``);
-   an unbound key falls back through ``KEY_FALLBACKS`` and is otherwise
+   an unbound key falls back through ``KEY_FALLBACKS``. Unbound
+   ``core_settings.PREFIX_HELP_KEY`` (C-h) after a prefix runs
+   ``core_defaults.SHOW_KEYS`` for that prefix; any other unbound key is
    reported. A Key State's Keymap whose default takes every key
    (``set_default(..., keys="all")``) decides every chord, so nothing at a
    later stack position is reached: how a terminal sends keys to its program.
@@ -40,8 +42,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import Enum, IntFlag
 from typing import TYPE_CHECKING, Literal, Protocol
 
@@ -75,7 +77,7 @@ MAX_BINDING_ARGS = 8
 MAX_FEED = 1024
 """Keys per ``Keyboard.feed`` call."""
 MAX_LABEL = 32
-"""Characters in any label: a command's, a ``KeyPrefix``'s or a Transient Keymap's."""
+"""Characters in any label: a command's, a ``Keyspace``'s, a ``KeyMount``'s or a Transient Keymap's."""
 
 type ArgValue = str | int | bool
 """A binding argument or Pending Argument: scalars only."""
@@ -357,48 +359,73 @@ class KeyBind:
         object.__setattr__(self, "args", check_args(args, MAX_BINDING_ARGS))
 
 
-@dataclass(frozen=True, slots=True, init=False)
-class KeyPrefix:
-    """A name for a prefix in which-key displays, e.g.
-    ``KeyPrefix("SPC f", "file")``. It isn't a binding: it doesn't make
-    ``keys`` a prefix, and shows only while bindings sit under it.
-    ``KeyChoice.label`` reports it.
+@dataclass(frozen=True, slots=True)
+class Keyspace:
+    """A named table of keys with no keys of its own to reach it, such as
+    ``LEADER`` or ``FILE`` (CONTEXT.md). Plugins offer bindings into it
+    (``KeyOffer``) and ``init.py`` places it under keys with a ``KeyMount``,
+    as often as it likes: ``SPC`` and ``M-SPC`` can both reach ``LEADER``.
+    A module-level value, like ``KeyState``: not registered, identified by
+    ``name``. ``label`` is what which-key shows for a mount of it.
 
-    Raises ValueError for a label longer than ``MAX_LABEL``, with control
-    characters, or for ``keys`` with C-g or more than ``MAX_SEQUENCE``
-    chords.
+    Raises ValueError for a name that isn't ``[a-z0-9]+(-[a-z0-9]+)*`` or is
+    longer than ``MAX_KEY_STATE``, or a label ``check_text`` refuses (at
+    most ``MAX_LABEL``).
+    """
+
+    name: str
+    label: str = field(compare=False)
+    doc: str = field(default="", compare=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or len(self.name) > MAX_KEY_STATE or not _NAMED_KEY.fullmatch(self.name):
+            raise ValueError(f"invalid Keyspace name: {self.name!r:.40}")
+        check_text(self.label, MAX_LABEL)
+
+    def __repr__(self) -> str:
+        return f"Keyspace({self.name!r})"
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class KeyMount:
+    """Places ``keyspace`` under ``keys`` in a Keymap: typing ``keys`` then
+    a sequence the keyspace binds runs that binding, resolved along the
+    same View's Scope path (``KeyResolver.resolve``). Bound like a
+    ``KeyBind``, so a mount has the Keymap's Scope, Key State and Layer.
+
+    ``keys`` ``()`` includes the keyspace's keys as if bound in the Keymap
+    itself, after its own; only a root Keymap (not a keyspace's) takes one,
+    so mounts never form a cycle. ``label`` is shown by which-key in place
+    of ``keyspace.label``.
+
+    Raises ValueError like ``KeyBind`` for ``keys`` (no mouse chord), for a
+    label ``check_text`` refuses, and TypeError for a ``keyspace`` that
+    isn't a ``Keyspace``.
     """
 
     keys: KeySequence
-    label: str
+    keyspace: Keyspace
+    label: str | None = None
 
-    def __init__(self, keys: str | KeyChord | KeySequence, label: str) -> None:
-        seq = key_sequence(keys)
-        if C_G in seq or len(seq) > MAX_SEQUENCE:
-            raise ValueError(f"invalid prefix: {format_keys(seq)[:64]}")
-        check_text(label, MAX_LABEL)
+    def __init__(self, keys: str | KeyChord | KeySequence, keyspace: Keyspace, label: str | None = None) -> None:
+        seq: KeySequence = () if keys == () else key_sequence(keys)
+        if C_G in seq:
+            raise ValueError("C-g can't be bound")
+        if len(seq) > MAX_SEQUENCE - 1:
+            raise ValueError(f"a mount leaves room for a key: at most {MAX_SEQUENCE - 1} chords")
+        if any(c.is_mouse for c in seq):
+            raise ValueError("a mouse key can't be a mount")
+        if not isinstance(keyspace, Keyspace):
+            raise TypeError(f"a mount places a Keyspace, not {type(keyspace).__name__}")
+        if label is not None:
+            check_text(label, MAX_LABEL)
         object.__setattr__(self, "keys", seq)
+        object.__setattr__(self, "keyspace", keyspace)
         object.__setattr__(self, "label", label)
 
 
-type KeyEntry = KeyBind | KeyPrefix
-"""What ``Keymap.bind`` takes, and what Plugins offer as ``Plugin.keybinds``."""
-
-
-def key_prefix(prefix: str | KeyChord | KeySequence, entries: Iterable[KeyEntry]) -> tuple[KeyEntry, ...]:
-    """``entries`` with ``prefix`` put before their keys, e.g.
-    ``key_prefix("SPC", Plugin.leader_keybinds)``. Each entry is built again,
-    so the prefixed keys are checked as any binding's are."""
-    head = key_sequence(prefix)
-    out: list[KeyEntry] = []
-    for e in entries:
-        if isinstance(e, KeyBind):
-            out.append(KeyBind((*head, *e.keys), e.command, dict(e.args)))
-        elif isinstance(e, KeyPrefix):
-            out.append(KeyPrefix((*head, *e.keys), e.label))
-        else:
-            raise TypeError(f"expected KeyBind or KeyPrefix, not {type(e).__name__}")
-    return tuple(out)
+type KeyEntry = KeyBind | KeyMount
+"""What ``Keymap.bind`` takes."""
 
 
 def key_sequence(keys: str | KeyChord | KeySequence) -> KeySequence:
@@ -417,8 +444,10 @@ def key_sequence(keys: str | KeyChord | KeySequence) -> KeySequence:
 
 
 class Keymap(Protocol):
-    """One owner's bindings at one Scope, optionally for one Key State, in
-    the owner's ``Layer``. Removed with its owner.
+    """One owner's bindings at one Scope, either the root Keymap
+    (optionally for one Key State) or a Keyspace's (``Registrar.keyspace``,
+    always stateless: a Key State belongs to the mount), in the owner's
+    ``Layer``. Removed with its owner.
 
     Keymaps are Configuration: ``bind``, ``unbind``, ``hide`` and
     ``set_default`` raise ``ConfigurationRefused`` when the actor is an
@@ -430,27 +459,34 @@ class Keymap(Protocol):
         """The Key State this Keymap applies in, or None for every state."""
         ...
 
+    @property
+    def keyspace(self) -> Keyspace | None:
+        """The Keyspace this Keymap binds into, None for a root Keymap."""
+        ...
+
     def bind(self, *items: KeyEntry) -> None:
-        """Add bindings and prefix names, all or none: every item is checked
-        before any is applied. An item replaces whatever binding this Keymap
-        had at the same keys, so a later call overrides an earlier one.
-        Within one call, keys may be given twice only as equal items, and a
-        prefix name must agree with the one this Keymap already has there
-        (``unbind`` it first to rename it); else ValueError.
+        """Add bindings and mounts, all or none: every item is checked
+        before any is applied. An item replaces whatever this Keymap had at
+        the same keys, so a later call overrides an earlier one. Within one
+        call, keys may be given twice only as equal items; else ValueError.
         A binding's command is resolved by name when the key is pressed; a
         name with no command then is reported in the Echo Area and runs
         nothing.
 
-        Every proper prefix of a ``KeyBind``'s keys becomes a prefix key.
-        Raises ValueError if a proper prefix is already bound, or if the
-        keys are already a prefix of a binding, in this Keymap or among
-        ``items``.
+        Every proper prefix of an item's keys becomes a prefix key, and a
+        mount's keys are a prefix too. Raises ValueError if a proper prefix
+        is already bound or mounted, or if the keys are already a prefix of
+        a binding or mount, in this Keymap or among ``items``; and for a
+        ``KeyMount`` with ``()`` keys in a Keyspace's Keymap. A mount
+        shadowing another owner's binding at the same Scope and Key State
+        is reported as a warning, not refused.
         """
         ...
 
     def unbind(self, keys: str | KeySequence) -> None:
-        """Remove this Keymap's binding, prefix name or tombstone at
-        ``keys``, if any. Another owner's binding stays; ``hide`` it.
+        """Remove this Keymap's binding, mount or tombstone at ``keys``, if
+        any. Another owner's binding stays; ``hide`` it. ``()`` removes
+        every include (``KeyMount`` with ``()`` keys).
         """
         ...
 
@@ -483,6 +519,8 @@ class Keymap(Protocol):
           C-g never reaches it (it can't be bound). Only for a Keymap with
           a Key State; raises ValueError on a stateless one, so no Keymap
           can take every key in every state.
+
+        Raises ValueError on a Keyspace's Keymap: a keyspace has no default.
         """
         ...
 
@@ -496,6 +534,23 @@ binding, or a Keymap's default (``Keymap.set_default``)."""
 
 
 @dataclass(frozen=True, slots=True)
+class MountStep:
+    """One ``KeyMount`` a key sequence crossed on its way to a binding:
+    its keys (relative to the Keymap holding it, ``()`` for an include),
+    the Keyspace it placed, and that Keymap's owner, Scope, Key State,
+    Layer and where the user's config code bound it."""
+
+    keys: KeySequence
+    keyspace: Keyspace
+    owner: str
+    scope: ScopeRef
+    state: KeyState | None
+    layer: Layer
+    file: str | None = None
+    line: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Bound:
     """What a key sequence runs, and where the binding came from.
 
@@ -506,7 +561,10 @@ class Bound:
 
     ``layer`` is the Keymap owner's ``Layer``, None for a Transient Keymap.
     ``file`` and ``line`` say where the user's config code bound it, as
-    ``Provenance`` does.
+    ``Provenance`` does. ``path`` holds the mounts crossed to reach it,
+    outermost first; the binding is in ``keyspace`` (the last mount's), or
+    in a root Keymap when ``path`` is empty. ``offered_by`` names the
+    Plugin (or ``"core"``) whose ``KeyOffer`` ``UserApi.bind_keys`` bound.
     """
 
     command: str
@@ -520,6 +578,12 @@ class Bound:
     file: str | None = None
     layer: Layer | None = None
     line: int | None = None
+    path: tuple[MountStep, ...] = ()
+    offered_by: str | None = None
+
+    @property
+    def keyspace(self) -> Keyspace | None:
+        return self.path[-1].keyspace if self.path else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -555,31 +619,36 @@ type KeyResolution = Bound | Prefix | Unbound
 class KeyChoice:
     """One next chord after a prefix, as it would resolve now. ``bound`` is
     None for a prefix of longer bindings, ``under`` then being how many
-    bindings are under it and ``label`` its ``KeyPrefix`` name: the newest
-    at the stack position that decides it, if any. A bound chord's label is
-    ``bound.label``, its command's.
+    bindings are under it. A prefix that is a ``KeyMount`` names its
+    ``keyspace`` and has its ``label`` (the mount's, else the keyspace's);
+    a plain prefix has neither. A bound chord's label is ``bound.label``,
+    its command's.
     """
 
     chord: KeyChord
     bound: Bound | None
     under: int = 0
     label: str | None = None
+    keyspace: Keyspace | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class KeymapInfo:
     """One owner's Keymap at one Scope, as bound: what ``describe-*``
     commands list. ``file`` names the user config file of each binding,
-    as ``Bound.file`` does. ``hidden`` holds its tombstones
+    as ``Bound.file`` does, and ``offered`` the Plugin whose offer bound
+    it (``Bound.offered_by``). ``hidden`` holds its tombstones
     (``Keymap.hide``)."""
 
     owner: str
     state: KeyState | None
     bindings: tuple[tuple[KeyBind, str | None], ...]
-    prefixes: tuple[KeyPrefix, ...]
+    mounts: tuple[KeyMount, ...]
     default: str | None
     default_keys: DefaultKeys = "text"
     hidden: tuple[Hidden, ...] = ()
+    keyspace: Keyspace | None = None
+    offered: tuple[str | None, ...] = ()  # each binding's offering Plugin, in ``bindings`` order
 
 
 class KeyResolver(Protocol):
@@ -613,7 +682,13 @@ class KeyResolver(Protocol):
         At each stack position, the first Keymap in rank that has ``seq`` as an
         exact binding or as a proper prefix of one, or that has a tombstone
         (``Keymap.hide``) at ``seq`` or at a proper prefix of it, decides
-        it (Bound, Prefix or Unbound). Failing that, for a single chord, the first
+        it (Bound, Prefix or Unbound). A ``KeyMount`` at a proper prefix
+        ``p`` of ``seq`` resolves the rest of ``seq`` in its Keyspace, the
+        same way along the same Scope path (a narrower Scope's binding in
+        the Keyspace wins), and decides if that is Bound or Prefix; if the
+        Keyspace leaves it Unbound, the search goes on. A mount exactly at
+        ``seq`` makes it a Prefix. An include (``()`` keys) is checked
+        after its Keymap's own keys. Failing that, for a single chord, the first
         Keymap in rank with a default that takes it (any printable chord,
         or any non-mouse chord for ``keys="all"``) gives
         ``Bound(via="default")``. The first stack position that decides
@@ -648,14 +723,17 @@ class KeyResolver(Protocol):
         ...
 
     def where_is(self, command: str, at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
-        """Sequences that resolve to ``command`` here (for command-describe)."""
+        """Sequences that resolve to ``command`` here (for command-describe),
+        through mounts too: a binding in ``FILE`` mounted under ``SPC f``
+        and ``M-SPC f`` is found at both."""
         ...
 
     def keymaps(self, scope: ScopeRef | BufferType) -> Sequence[KeymapInfo]:
-        """Every Keymap at the one Scope ``scope`` that binds, names or
-        defaults or hides anything, for every Key State: stateless ones
-        first, then each state's by name, each group in stack order (Layer,
-        highest first, then rank; see the class docstring).
+        """Every Keymap at the one Scope ``scope`` that binds, mounts,
+        defaults or hides anything: root ones for every Key State
+        (stateless first, then each state's by name), then each Keyspace's
+        by name, each group in stack order (Layer, highest first, then
+        rank; see the class docstring).
         For a Buffer Type that includes what waits for it to be registered
         (``Registrar.at``). Takes time in proportion to what it lists.
         """
@@ -663,8 +741,9 @@ class KeyResolver(Protocol):
 
     def bindings(self, seq: KeySequence, at: At, state: KeyState | None = None) -> Sequence[Bound | Hidden]:
         """Every exact binding of ``seq`` and every tombstone at ``seq`` or
-        a proper prefix of it along ``at``'s path, Transient Keymaps left
-        out, in the order ``resolve`` checks them: the stack, top first.
+        a proper prefix of it along ``at``'s path, through mounts as
+        ``resolve`` crosses them, Transient Keymaps left out, in the order
+        ``resolve`` checks them: the stack, top first.
         The first Bound runs unless ``resolve`` decides earlier, as a
         prefix, by a default or by a Hidden; the rest are shadowed, and
         everything after a Hidden is hidden. For key-describe and which-key
@@ -872,3 +951,25 @@ class Keyboard(Protocol):
     def where_is(self, command: str) -> Sequence[KeySequence]:
         """Sequences that run ``command`` now, Transient Keymaps' chords included."""
         ...
+
+
+def mount_trail(bound: Bound, keys: KeySequence) -> str:
+    """How ``keys`` reached ``bound``, innermost first, e.g.
+    ``findandpick -> FILE (init.py:12) <- f in LEADER (init.py:20) <- SPC @NORMAL (init.py:15) = SPC f f``:
+    who offered (else bound) the binding and the Keymap holding it, then each mount crossed and where it
+    was bound."""
+
+    def site(file: str | None, line: int | None) -> str:
+        return f" ({file}{'' if line is None else f':{line}'})" if file else ""
+
+    path = bound.path
+    home = (bound.keyspace.name.upper() if bound.keyspace is not None
+            else f"@{bound.state.name.upper()}" if bound.state is not None else "root")
+    parts = [f"{bound.offered_by or bound.owner} -> {home}{site(bound.file, bound.line)}"]
+    for i in range(len(path) - 1, -1, -1):
+        step = path[i]
+        mounted = format_keys(step.keys) if step.keys else "(included)"
+        held = (f" in {path[i - 1].keyspace.name.upper()}" if i
+                else f" @{step.state.name.upper()}" if step.state is not None else "")
+        parts.append(f"<- {mounted}{held}{site(step.file, step.line)}")
+    return " ".join(parts) + f" = {format_keys(keys)}"

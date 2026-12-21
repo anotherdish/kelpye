@@ -302,11 +302,11 @@ async def test_buffers_dd_kills_and_keeps_the_picker_open(tmp_path: Path) -> Non
 @async_test
 async def test_keymaps_picker_shows_where_keys_come_from(tmp_path: Path) -> None:
     async with picker_core(tmp_path) as (api, d, client, root):
-        await d.press("SPC h k")
-        await settled(client, lambda: len(labels(client)) > 20)
+        await d.press("SPC h b")
+        await settled(client, lambda: any(c.label.startswith("SPC f f ") for c in active(client).candidates))
         [c] = [c for c in active(client).candidates if c.label.startswith("SPC f f ")]
         assert c.label == "SPC f f  findandpick-files"
-        assert "starter.py" in c.detail and "normal state" in c.detail
+        assert "starter.py" in c.detail and "findandpick -> FILE" in c.detail and "<- SPC @NORMAL" in c.detail
         await d.press("C-g")
 
 

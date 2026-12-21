@@ -44,7 +44,7 @@ def setup(api: UserApi) -> None:
     register(api, t_login, "t-login")
     register(api, t_quit, "t-quit")
     register(api, command("t--click", internal=True)(lambda: None))
-    api.keymap.bind(KeyBind("C-c a", "t-add"))
+    api.keymap.bind(KeyBind("<f5> a", "t-add"))
 
 
 def payload(result: ToolResult) -> Any:
@@ -157,12 +157,12 @@ async def test_list_and_describe_commands() -> None:
     async with core(setup) as (api, d):
         channel = await attached(api, d)
         listed = payload(await channel.call("agent-commands-list", {"query": "ADD TWO"}))["commands"]
-        assert listed == [{"name": "t-add", "doc": "Add two numbers.", "keys": ["C-c a"], "policy": "allow"}]
+        assert listed == [{"name": "t-add", "doc": "Add two numbers.", "keys": ["<f5> a"], "policy": "allow"}]
         got = payload(await channel.call("agent-command-describe", {"command": "t-add"}))
         spec = api.commands.get("t-add")
         assert spec is not None
         assert got["input_schema"] == command_schema(spec) and got["doc"].endswith("Second paragraph.")
-        assert got["keys"] == ["C-c a"] and got["provenance"]["source"] == "user"
+        assert got["keys"] == ["<f5> a"] and got["provenance"]["source"] == "user"
         assert got["permission"] == {"policy": "allow", "key": "t-*", "file": "init.py"}
         assert "no command" in error(await channel.call("agent-command-describe", {"command": "t-none"}))
 

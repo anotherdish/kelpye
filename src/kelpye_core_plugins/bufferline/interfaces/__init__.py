@@ -81,9 +81,9 @@ counts as before the first tab.
   the nearest tab left out on that side; elsewhere nothing. ValueError
   without a mouse key.
 
-Keys. The Plugin binds ``BAR_KEYS`` at ``BUFFERLINE``: every mouse key, so
-nothing else acts on the bar. It offers global and leader keys
-(``BufferlinePlugin.keybinds`` and ``leader_keybinds``).
+Keys. The Plugin offers ``BAR_KEYS`` at ``BUFFERLINE``: every mouse key, so
+nothing else acts on the bar; and keys in the core ``BUFFER``, ``PLAIN``,
+``NEXT`` and ``PREVIOUS`` Keyspaces (``BufferlinePlugin.keys``).
 
 Agent Tool ``agent-bufferline-list`` (read-only, targets a Client): the strip
 as JSON ``{"tabs": [Tab...], "shown": bool}`` (``shown``: the target
@@ -131,7 +131,7 @@ PICK_LETTERS = "asdfghjklqwertyuiopzxcvbnm"
 _MOUSE = (*(f"<mouse-{b}{s}>" for b in (1, 2, 3) for s in ("", "-release", "-drag")),
           "<double-mouse-1>", "<triple-mouse-1>", "<wheel-up>", "<wheel-down>", "<wheel-left>", "<wheel-right>")
 
-BAR_KEYS: Mapping[str, str] = {  # bound by the Plugin at BUFFERLINE, with no Key State
+BAR_KEYS: Mapping[str, str] = {  # offered at BUFFERLINE, with no Key State
     **dict.fromkeys(_MOUSE, "ignore"),
     "<mouse-1>": CLICK,
     "<mouse-2>": CLOSE_CLICK,

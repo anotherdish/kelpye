@@ -14,7 +14,7 @@ from kelpye.interfaces.runtime.activity import Activities, RunInfo
 from kelpye.interfaces.runtime.command import Ask, CommandContext, command
 from kelpye.interfaces.runtime.events import CommandInvoked
 from kelpye.interfaces.text.text import Position, Range, TextEdit
-from kelpye.interfaces.ui.keymap import Bound, Hidden, KeySequence, Prefix, format_keys, parse_keys
+from kelpye.interfaces.ui.keymap import Bound, Hidden, KeySequence, Prefix, format_keys, mount_trail, parse_keys
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import Direction, View
 
@@ -66,6 +66,10 @@ def origin(p: Provenance) -> str:
 def binding_origin(b: Bound | Hidden) -> str:
     """Where a binding or tombstone came from: owner and file:line, Scope, Key State, Layer."""
     parts = [who(b.owner or "?", b.file, b.line), scope_name(b.scope) if b.scope is not None else "transient keymap"]
+    if isinstance(b, Bound) and b.keyspace is not None:
+        parts.append(f"{b.keyspace.name} keyspace")
+    if isinstance(b, Bound) and b.offered_by is not None:
+        parts.append(f"offered by {b.offered_by}")
     if b.state is not None:
         parts.append(f"{b.state.name} state")
     if isinstance(b, Bound) and b.via == "default":
@@ -217,9 +221,11 @@ def register(api: PluginApi) -> None:
             line = f"{keys} runs {describe_bound(bound)}{activity_clause(api.activities, bound)}"
         ctx.notify(line)
         found = api.keys.bindings(seq, ctx.view, ctx.view.key_state)
-        if len(found) < 2:
+        trail = [f"Reached: {mount_trail(bound, seq)}"] if bound is not None and bound.path else []
+        if len(found) < 2 and not trail:
             return line
-        body = "\n".join([line, "", "Stack (top first):", *key_stack(found, bound), ""])
+        stack = ["", "Stack (top first):", *key_stack(found, bound)] if len(found) > 1 else []
+        body = "\n".join([line, *trail, *stack, ""])
         show_help(ctx, body)
         return body
 
@@ -329,11 +335,13 @@ def register(api: PluginApi) -> None:
         lines += ["", "Keys:"]
         infos = api.keys.keymaps(scope)
         for info in infos:
-            where = f"{info.state.name} state" if info.state is not None else "any state"
+            where = (f"{info.keyspace.name} keyspace" if info.keyspace is not None
+                     else f"{info.state.name} state" if info.state is not None else "any state")
             lines.append(f"  {where}, bound by {info.owner}:")
             lines += [f"    {format_keys(kb.keys)}  {kb.command}" + (f" {dict(kb.args)}" if kb.args else "")
                       + (f"  ({file})" if file else "") for kb, file in info.bindings]
-            lines += [f"    {format_keys(p.keys)}  +{p.label}" for p in info.prefixes]
+            lines += [f"    {format_keys(m.keys) if m.keys else '(included)'}  +{m.label or m.keyspace.label}"
+                      f" ({m.keyspace.name} keyspace)" for m in info.mounts]
             if info.default is not None:
                 lines.append(f"    other printable keys  {info.default}")
         if not infos:
@@ -363,7 +371,8 @@ def register(api: PluginApi) -> None:
             lines.append(f"  {activity.name} ({activity.label}), registered by "
                          f"{registered.source if registered else '?'}" + (f": {activity.doc}" if activity.doc else ""))
             for info in api.keys.keymaps(activity.scope):
-                where = f"{info.state.name} state" if info.state is not None else "any state"
+                where = (f"{info.keyspace.name} keyspace" if info.keyspace is not None
+                         else f"{info.state.name} state" if info.state is not None else "any state")
                 lines += [f"    {format_keys(kb.keys)}  {kb.command}  ({where}, {who(info.owner, file, None)})"
                           for kb, file in info.bindings]
         body = "\n".join([*lines, ""])

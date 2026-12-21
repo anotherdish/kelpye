@@ -126,13 +126,13 @@ async def test_commands_keymaps_and_settings_show_provenance(tmp_path: Path) -> 
         ctx.view.set_key_state(NORMAL)
         commands = {e.value: e for e in await found(make(CommandsPicker), ctx)}
         assert "findandpick" in commands
-        assert commands["file-open"].detail.endswith("[SPC f F]")
-        doc = make(CommandsPicker).preview(commands["file-open"], ctx)
+        assert commands["buffer-save"].detail.endswith("[SPC f s, M-SPC f s]")
+        doc = make(CommandsPicker).preview(commands["buffer-save"], ctx)
         assert doc is not None and doc.text is not None and "Provided by editing" in doc.text
-        assert "Defined at " in doc.text and "editing/implementations/commands.py:435" in doc.text
+        assert "Defined at " in doc.text and "editing/implementations/commands.py:" in doc.text
         keys = {e.value[0]: e for e in await found(make(KeymapsPicker), ctx)}
-        assert keys["SPC f F"].value[1] == "file-open"
-        assert "user" in keys["SPC f F"].detail and "starter.py" in keys["SPC f F"].detail
+        assert keys["SPC f s"].value[1] == "buffer-save"
+        assert "offered by editing" in keys["SPC f s"].detail and "starter.py" in keys["SPC f s"].detail
         settings = {e.value: e for e in await found(make(SettingsPicker), ctx)}
         assert settings["findandpick.layout"].detail.startswith("'horizontal'")
         text = make(SettingsPicker).preview(settings["findandpick.layout"], ctx)

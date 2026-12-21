@@ -13,7 +13,7 @@ still beat them. ``Buffer.scope`` never holds it.
 
 Anything may be contributed at an Activity's Scope before it is registered
 or running (``Registrar.at(activity)``): it waits until a run is live, so
-``init.py`` binds an Activity's keys ahead of time (``Plugin.activity_keybinds``).
+a Plugin's keys offered at an Activity (``KeyOffer(at=activity)``) are bound ahead of time.
 Settings aren't set at an Activity's Scope.
 
 A run is a sub-owner (``ChildRegistrar``) at the Activity's Scope: what it

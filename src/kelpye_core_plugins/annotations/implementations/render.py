@@ -26,15 +26,13 @@ from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
 from kelpye.interfaces.ui.cells import wrap
 from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.decoration import Decoration, GutterMark, Placement, Span, VirtualText
-from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.style import StyledRun
 from kelpye.interfaces.ui.view import AtCorner, AtPosition, Corner, Side, View, ViewId
 from kelpye_core_plugins.annotations.interfaces import (
-    ASK,
     LABEL_TEXT,
     OUTLINE,
     POPUP_BUFFER,
-    POPUP_CLOSE,
+    POPUP,
     POPUP_ON_CURSOR,
     LabelText,
 )
@@ -180,8 +178,8 @@ class Renderer:
         with self.api.span("annotations.popup", kind=Label(e.annotation.selector.kind)), child.acting():
             b = self._buffers.get(key)
             if b is None or self.api.buffers.get(b.id) is not b:
-                b = self._buffers[key] = self.api.buffers.create(POPUP_BUFFER, listed=False, read_only=True)
-                child.at(b).keymap.bind(KeyBind("q", POPUP_CLOSE), KeyBind("RET", ASK))
+                b = self._buffers[key] = self.api.buffers.create(POPUP_BUFFER, type=POPUP, listed=False,
+                                                                 read_only=True)
             t = b.text
             end = Position(t.line_count - 1, len(t.line(t.line_count - 1)))
             text, asks = self.popup_text(e, more)

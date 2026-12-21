@@ -23,7 +23,7 @@ from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.keymap import EndReason, KeyBind, TransientKeymap
 from kelpye.interfaces.ui.view import AtPosition, Side, View
-from kelpye_core_plugins.lang.interfaces import HOVER, HOVER_BUFFER, HOVER_CLOSE, provider_tag
+from kelpye_core_plugins.lang.interfaces import HOVER, HOVER_BUFFER, HOVER_TYPE, provider_tag
 from kelpye_core_plugins.lang.interfaces.diagnostics import Shown, ShownDiagnostics
 from kelpye_core_plugins.lang.interfaces.requests import Hover, HoverDoc, Markup
 
@@ -77,7 +77,7 @@ class HoverUI:
     def _hover_buffer(self) -> Buffer:
         b = self._buffer
         if b is None or self._api.buffers.get(b.id) is not b:
-            b = self._buffer = self._api.buffers.create(HOVER_BUFFER, listed=False, read_only=True)
+            b = self._buffer = self._api.buffers.create(HOVER_BUFFER, type=HOVER_TYPE, listed=False, read_only=True)
         return b
 
     async def unattended(self, view: View) -> list[dict[str, Any]]:
@@ -151,7 +151,6 @@ class HoverUI:
             return
         s.float = s.client.layout.float(b, AtPosition(s.origin.id, s.position, Side.ABOVE),
                                         max_width=MAX_WIDTH, max_height=MAX_HEIGHT, face="lang-hover")
-        self._api.at(s.float).keymap.bind(KeyBind("q", HOVER_CLOSE))
 
     # --- closing ------------------------------------------------------------------------
 

@@ -102,7 +102,7 @@ CURSOR_SHAPES = {NORMAL.name: "block", VISUAL.name: "block-within", OPERATOR_PEN
 MAX_JUMPS = 100
 CLIPBOARD_TIMEOUT = 1.0
 """Seconds a paste waits for the Client's clipboard before using the stored register."""
-SESSION_COMMANDS = frozenset({"evil-normal", "evil--escape-key", "evil-normal-once",
+SESSION_COMMANDS = frozenset({"evil-normal", "evil-normal-once",
                               "evil-register-insert"})
 """Commands that manage an insert session and record what they insert themselves."""
 
@@ -343,7 +343,8 @@ class EvilState:
         return rec
 
     async def middleware(self, inv: Invocation, nxt: Next) -> Any:
-        """Set the actor for evil's commands and record what is typed in an insert session."""
+        """Set the actor for evil's commands, record what is typed in an insert session, and catch
+        ``evil.escape_keys`` typed there (read at the View, so a per-View value applies)."""
         token = actor.set(inv.source)
         try:
             ctx = inv.ctx
@@ -360,9 +361,17 @@ class EvilState:
                 args = dict(inv.args)
                 if inv.spec.name == "text-insert" and "text" not in args:
                     args["text"] = ctx.text
-                session.runs.append((inv.spec.name, args))
                 escape = self.setting(ESCAPE_KEYS, view)
                 typed = args.get("text") if inv.spec.name == "text-insert" else None
+                if (len(escape) == 2 and typed == escape[1] and session.escape_at is not None and session.runs
+                        and time.monotonic() - session.escape_at < self.setting(ESCAPE_DELAY, view)
+                        and session.hold.retract()):
+                    # evil.escape_keys' second key just after its first: take the first back, leave insert state
+                    session.runs.pop()
+                    session.escape_at = None
+                    await self.finish_insert(view)
+                    return None
+                session.runs.append((inv.spec.name, args))
                 session.escape_at = time.monotonic() if escape and typed == escape[0] else None
                 if session.start is None:
                     session.start = self._spot(view)

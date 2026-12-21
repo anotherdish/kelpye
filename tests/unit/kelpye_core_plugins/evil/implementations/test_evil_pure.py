@@ -113,7 +113,7 @@ def test_clipboard_adoption() -> None:
 @async_test
 async def test_every_default_binding_names_a_registered_command_with_valid_args() -> None:
     async with core(starter.activate, attach=False) as (api, _):
-        tables = [keymaps.normal(), keymaps.visual(), keymaps.operator_pending(), keymaps.insert("jk"),
+        tables = [keymaps.normal(), keymaps.visual(), keymaps.operator_pending(), keymaps.insert(), keymaps.goto(), keymaps.view(), keymaps.ctl_x(),
                   keymaps.emacs(), keymaps.prompt()]
         for table in tables:
             for keys, (name, args) in table.items():

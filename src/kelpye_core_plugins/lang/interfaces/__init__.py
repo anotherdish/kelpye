@@ -13,6 +13,7 @@ from enum import StrEnum
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.core_settings import face
 from kelpye.interfaces.runtime.provider import ProviderRef
+from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
 from kelpye.interfaces.ui.style import Style, UnderlineStyle
 
 PLUGIN = "lang"
@@ -45,6 +46,9 @@ WORKSPACE_DIAGNOSTICS_PICKER = "lang-workspace-diagnostics-pick"
 
 HOVER_BUFFER = "*hover*.md"
 """The hover float's Buffer: Markdown by its name, so the syntax Plugin highlights it."""
+
+HOVER_TYPE = BufferType("hover", "Hover", parent=SPECIAL, doc="The float showing hover documentation for a symbol.")
+"""The hover float Buffer's Buffer Type."""
 
 # --- settings --------------------------------------------------------------------------
 

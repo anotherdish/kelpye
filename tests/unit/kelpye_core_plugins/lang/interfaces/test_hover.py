@@ -13,7 +13,7 @@ from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.lang.interfaces import HOVER, HOVER_BUFFER
+from kelpye_core_plugins.lang.interfaces import HOVER, HOVER_BUFFER, HOVER_CLOSE, HOVER_TYPE
 from kelpye_core_plugins.lang.interfaces.requests import Doc, Hover, HoverDoc, Markup
 from tests.unit.fakes.providers import Gated
 from tests.unit.interfaces.harness import Driver, async_test, core, view
@@ -42,6 +42,7 @@ def keyed(api: UserApi) -> None:
 
     api.register_command(right)
     api.keymap.bind(KeyBind("K", HOVER), KeyBind("C-f", "t-right"))
+    api.at(HOVER_TYPE).keymap.bind(KeyBind("q", HOVER_CLOSE))  # what LangPlugin offers there
 
 
 def says(text: str, markup: Markup = Markup.MARKDOWN) -> HoverDoc:

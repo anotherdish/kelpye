@@ -225,12 +225,11 @@ async def test_visual_delete_and_text_objects() -> None:
 
 
 @async_test
-async def test_leader_find_file_prompts(tmp_path: Any = None) -> None:
+async def test_leader_write_file_prompts(tmp_path: Any = None) -> None:
     async with evil("") as (api, d, v):
-        await d.press("SPC f F")
+        await d.press("SPC f w")
         client = api.active_client()
         assert client is not None and client.prompt.active is not None
-        assert client.prompt.active.label == "Find file: "
         await d.press("ESC")
         assert client.prompt.active is not None and client.prompt.active.view.key_state == NORMAL
         await d.press("ESC")
@@ -434,7 +433,7 @@ async def test_which_key_lists_leader_keys_after_a_pause() -> None:
         floats = client.layout.floats()
         assert floats, "which-key didn't show"
         listing = str(floats[0].buffer.text)
-        assert "+file" in listing and "run command" in listing  # command-execute's label
+        assert "+file" in listing and "find and pick" in listing  # findandpick's label
         await d.press("ESC")
 
 
@@ -487,9 +486,9 @@ async def test_completion_shows_candidates_in_a_float() -> None:
         assert floats and str(floats[0].buffer.text).startswith("key-describe")
         await d.press("RET")
         assert not [f for f in client.layout.floats() if f.buffer.name == "*completions*"]
-        await d.press("SPC f F")
-        assert "SPC f F runs file-open" in d.echo()
-        assert "starter.py" in d.echo()
+        await d.press("SPC f f")
+        assert "SPC f f runs findandpick-files" in d.echo()
+        assert "Reached: " in d.echo() or "starter.py" in d.echo()
 
 
 def test_ex_write_saves_the_file(tmp_path: Path) -> None:

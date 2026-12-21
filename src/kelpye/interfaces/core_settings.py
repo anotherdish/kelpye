@@ -569,6 +569,21 @@ VISIT_KEYS: Setting[dict[str, str]] = Setting(
 CLOSE_COMMAND: Setting[str] = Setting(
     "input.close_command", str, "window-close", "Command run when the user closes a Client's window.", read_at="global"
 )
+def _chord(value: Any) -> str:
+    if not isinstance(value, str) or len(parse_keys(value)) != 1:
+        raise ValueError("must be one key chord in parse_keys notation, e.g. 'C-h'")
+    return value
+
+
+PREFIX_HELP_KEY: Setting[str] = Setting(
+    "input.prefix_help_key",
+    str,
+    "C-h",
+    "The chord that, typed after a prefix it doesn't continue (SPC f C-h), lists the keys under that prefix.",
+    read_at="global",
+    validate=_chord,
+)
+
 PASS_THROUGH_ESCAPE: Setting[tuple[str, ...]] = Setting(
     "input.pass_through_escape",
     tuple,

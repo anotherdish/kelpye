@@ -1,22 +1,46 @@
 """Your kelpye configuration: kelpye runs activate(api) when it starts, and
 again on M-x config-reload.
 
-It enables the bundled Plugins, binds the keys each one offers (under the
-SPC leader, in evil's normal and visual states; keys for typing in its
-insert state; keys for while one of its Activities runs) and allows agents what each one offers. Everything is here: change a line, or delete one to leave that
-part out. Each Plugin's Settings have their defaults until set here, e.g.
-api.enable(EvilPlugin, escape_keys="jj"); SPC h s lists them, and
-setting-describe, key-describe and plugins-show say where a value or
-key came from.
+It enables the bundled Plugins, binds the keys each one offers, places the
+Keyspaces those keys live in (SPC and M-SPC reach the leader, C-h help, g
+and z vim's g and z keys ...) and allows agents what each Plugin offers.
+Change a line, or delete one to leave that part out. Each Plugin's Settings
+have their defaults until set here, e.g. api.enable(EvilPlugin,
+escape_keys="jj"). SPC h v describes a Setting, SPC h k a key (with every
+mount it crossed and where each was bound), SPC h b lists the keys here, and
+C-h after any prefix lists the keys under it.
 """
 
 from __future__ import annotations
 
-from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYBINDS, CORE_LEADER_KEYBINDS
+from kelpye.interfaces.core_defaults import (
+    AGENTS,
+    BUFFER,
+    CORE_AGENT_PERMISSIONS,
+    CTL_C,
+    EVAL,
+    FILE,
+    GOTO,
+    HELP,
+    LANG,
+    LEADER,
+    LOCAL,
+    NEXT,
+    NOTIFY,
+    OPEN,
+    PLAIN,
+    PREVIOUS,
+    QUIT,
+    SEARCH,
+    TYPING,
+    VIEW,
+    WINDOW,
+)
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, AGENT_SERVERS  # noqa: F401
 from kelpye.interfaces.runtime.agent_threads import AgentServer  # noqa: F401
 from kelpye.interfaces.runtime.plugin import UserApi
-from kelpye.interfaces.ui.keymap import key_prefix
+from kelpye.interfaces.text.buffer_type import PROMPT
+from kelpye.interfaces.ui.keymap import KeyMount
 from kelpye_core_plugins import (
     AgentPlugin,
     AnnotationsPlugin,
@@ -39,7 +63,9 @@ from kelpye_core_plugins import (
     ThemePlugin,
     WhichKeyPlugin,
 )
-from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL, VISUAL
+from kelpye_core_plugins.annotations.interfaces import ANNOTATIONS, WALKTHROUGH_KEYS
+from kelpye_core_plugins.evil.interfaces import CTL_X, EMACS, INSERT, NORMAL, VISUAL
+from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_ESCAPE, TERMINAL_TYPE
 
 # For the language-server lines in activate:
 from kelpye_core_plugins.lang.interfaces.buffer_types import CPP, GO, JAVASCRIPT, PYTHON, RUST, TYPESCRIPT, C  # noqa: F401
@@ -98,21 +124,45 @@ def activate(api: UserApi) -> None:
     #     "copilot": AgentServer(("copilot", "--acp")),  # GitHub Copilot CLI
     # })
 
-    # Keys: each Plugin's leader keys under SPC, and its other keys as they are.
-    binds = (
-        *key_prefix("SPC", (*CORE_LEADER_KEYBINDS, *(b for p in PLUGINS for b in p.leader_keybinds))),
-        *CORE_KEYBINDS,
-        *(b for p in PLUGINS for b in p.keybinds),
-    )
+    # Keys: what the core and each Plugin offer, a later Plugin's winning where two offer the same
+    # keys (the Init Report lists each such conflict). Then where each Keyspace is reached from.
+    api.bind_keys(*PLUGINS)
+    leader = KeyMount("SPC", LEADER)
     for state in (NORMAL, VISUAL):
-        api.state_keymap(state).bind(*binds)
-    api.state_keymap(INSERT).bind(*(b for p in PLUGINS for b in p.insert_keybinds))
-    # Keys for while an Activity runs, such as ] q while exported picker results are live,
-    # bound at the Activity's Scope so they work from any View and go when it ends.
-    for plugin in PLUGINS:
-        for activity, activity_binds in plugin.activity_keybinds.items():
-            for state in (NORMAL, VISUAL):
-                api.at(activity).state_keymap(state).bind(*activity_binds)
+        api.state_keymap(state).bind(
+            leader,
+            KeyMount("C-w", WINDOW),
+            KeyMount("]", NEXT),
+            KeyMount("[", PREVIOUS),
+            KeyMount("g", GOTO),
+            KeyMount("z", VIEW),
+            KeyMount((), PLAIN),  # K, M-1 ... as they are
+        )
+    api.state_keymap(INSERT).bind(KeyMount((), TYPING))  # C-n completes
+    api.state_keymap(EMACS).bind(KeyMount("C-x", CTL_X))
+    # In every state and Buffer, prompts aside: M-SPC is the leader too, C-h help, C-c this Buffer's actions.
+    api.keymap.bind(KeyMount("M-SPC", LEADER), KeyMount("C-h", HELP), KeyMount("C-c", CTL_C))
+    # api.keymap.bind(KeyMount("M-m", LEADER))  # a leader no terminal program wants, instead of M-SPC
+    api.at(PROMPT).keymap.hide("M-SPC")  # a prompt takes typing, not the leader (evil blocks SPC there)
+    # A terminal sends every key to its program but M-SPC (the leader) and C-\ (its escape: C-\ M-SPC
+    # sends M-SPC, C-\ C-q any next key, C-\ C-n copy mode); C-h goes to the program.
+    api.at(TERMINAL_TYPE).state_keymap(TERMINAL).bind(KeyMount("M-SPC", LEADER),
+                                                      KeyMount("C-\\", TERMINAL_ESCAPE))
+    api.keyspace(LEADER).bind(
+        KeyMount("f", FILE),
+        KeyMount("b", BUFFER),
+        KeyMount("h", HELP),
+        KeyMount("s", SEARCH),
+        KeyMount("w", WINDOW),
+        KeyMount("l", LANG),
+        KeyMount("e", EVAL),
+        KeyMount("n", NOTIFY),
+        KeyMount("a", AGENTS),
+        KeyMount("q", QUIT),
+        KeyMount("o", OPEN),
+        KeyMount("m", LOCAL),
+    )
+    api.keyspace(AGENTS).bind(KeyMount("m", ANNOTATIONS), KeyMount("w", WALKTHROUGH_KEYS))
 
     # What Agent Sessions may do (findandpick picker=agent-permissions lists it). Each Plugin
     # offers rules for its own Commands and Agent Tools; anything no rule names asks you.

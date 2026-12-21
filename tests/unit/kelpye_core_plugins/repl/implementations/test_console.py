@@ -17,6 +17,7 @@ from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins import AgentPlugin, ReplPlugin
 from tests.unit.interfaces.harness import (
+    bind_offered,
     agent,
     allow_agents,
     async_test,
@@ -48,6 +49,7 @@ def setup(api: UserApi) -> None:
     register(api, t_backspace, "t-backspace")
     api.keymap.bind(KeyBind("C-h", "t-backspace"))
     api.enable(ReplPlugin)
+    bind_offered(api, ReplPlugin)
 
 
 async def opened(api: PluginApi) -> View:

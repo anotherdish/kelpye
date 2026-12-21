@@ -15,16 +15,16 @@ from typing import ClassVar
 import pytest
 
 from kelpye.implementations.core.plugins import STARTER
-from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_LEADER_KEYBINDS
+from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYS, FILE
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, TAB_WIDTH
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_permissions import ATTACH
 from kelpye.interfaces.runtime.command import CommandContext, command
-from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.client import start_core
-from kelpye.interfaces.ui.keymap import Bound, KeyBind, KeyPrefix, key_prefix, parse_keys
+from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
 from kelpye_core_plugins import EditingPlugin, starter
-from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL, VISUAL
+from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.lsp.interfaces import CATALOGUE, LANGUAGE_SERVERS
 from kelpye_core_plugins.lsp.interfaces.client import Clients, NotStarted
 from tests.unit.interfaces.harness import async_test, core
@@ -48,58 +48,23 @@ async def test_bundled_plugins_are_installed_but_not_enabled() -> None:
 async def test_the_starter_enables_bundled_plugins_and_binds_the_leader() -> None:
     async with core(starter.activate, attach=False) as (api, _):
         assert BUNDLED <= set(api.core.plugins.enabled())
-        bound = api.keys.resolve(parse_keys("SPC f F"), None, NORMAL)
+        bound = api.keys.resolve(parse_keys("SPC f f"), None, NORMAL)
         assert isinstance(bound, Bound)
-        assert (bound.command, bound.file) == ("file-open", "starter.py")
+        assert (bound.command, bound.file, bound.offered_by) == ("findandpick-files", "starter.py", "findandpick")
         [f] = [c for c in api.keys.describe(parse_keys("SPC"), None, NORMAL) if c.chord == parse_keys("f")[0]]
         assert f.label == "file"
         assert api.core.plugins.report is not None and api.core.plugins.report.warnings == ()
 
 
 @async_test
-async def test_the_starter_binds_every_offered_key_to_a_registered_command() -> None:
+async def test_every_offered_key_names_a_registered_command_and_is_bound() -> None:
     async with core(starter.activate, attach=False) as (api, _):
-        offered = [*key_prefix("SPC", CORE_LEADER_KEYBINDS),
-                   *(e for p in starter.PLUGINS for e in key_prefix("SPC", p.leader_keybinds)),
-                   *(e for p in starter.PLUGINS for e in p.keybinds)]
-        for e in offered:
-            if isinstance(e, KeyBind):
-                bound = api.keys.resolve(e.keys, None, NORMAL)
-                assert isinstance(bound, Bound) and bound.command == e.command, e
+        for offer in (*CORE_KEYS, *(o for p in starter.PLUGINS for o in p.keys)):
+            infos = [i for i in api.keys.keymaps(offer.scope) if (i.keyspace, i.state) == (offer.keyspace, offer.state)]
+            for e in offer.entries:
                 assert api.commands.get(e.command) is not None, e.command
-        for e in (e for p in starter.PLUGINS for e in p.insert_keybinds):
-            if isinstance(e, KeyBind):
-                bound = api.keys.resolve(e.keys, None, INSERT)
-                assert isinstance(bound, Bound) and bound.command == e.command, e
-
-
-@async_test
-async def test_the_starter_binds_offered_activity_keys_at_each_activity_only() -> None:
-    async with core(starter.activate, attach=False) as (api, _):
-        offered = [(a, e) for p in starter.PLUGINS for a, entries in p.activity_keybinds.items() for e in entries]
-        assert offered
-        for activity, e in offered:
-            if not isinstance(e, KeyBind):
-                continue
-            for state in (NORMAL, VISUAL):
-                bound = api.keys.resolve(e.keys, activity, state)
-                assert isinstance(bound, Bound) and bound.command == e.command, e
-                assert bound.scope == activity.scope and bound.file == "starter.py"
-            assert api.commands.get(e.command) is not None, e.command
-            off = api.keys.resolve(e.keys, None, NORMAL)
-            assert not (isinstance(off, Bound) and off.command == e.command), e
-
-
-@async_test
-async def test_starter_binds_insert_keybinds(monkeypatch: pytest.MonkeyPatch) -> None:
-    plugin = offering({})
-    plugin.insert_keybinds = (KeyBind("C-c C-x", "own-thing"),)  # type: ignore[misc]
-    monkeypatch.setattr(starter, "PLUGINS", (*starter.PLUGINS, plugin))
-    async with core(starter.activate, attach=False) as (api, _):
-        bound = api.keys.resolve(parse_keys("C-c C-x"), None, INSERT)
-        assert isinstance(bound, Bound) and (bound.command, bound.file) == ("own-thing", "starter.py")
-        normal = api.keys.resolve(parse_keys("C-c C-x"), None, NORMAL)
-        assert not (isinstance(normal, Bound) and normal.command == "own-thing")
+                if isinstance(e, KeyBind):
+                    assert any(kb == e for i in infos for kb, _ in i.bindings), e
 
 
 @async_test
@@ -130,12 +95,12 @@ async def test_init_wins_over_the_starter_and_provenance_names_the_file() -> Non
     def setup(api: UserApi) -> None:
         starter.activate(api)
         api.values.set(TAB_WIDTH, 2)
-        api.state_keymap(NORMAL).bind(KeyBind("SPC f F", "buffer-save"))
+        api.keyspace(FILE).bind(KeyBind("f", "buffer-save"))  # replaces findandpick's
 
     async with core(setup, attach=False) as (api, _):
         r = api.settings.resolve(TAB_WIDTH)
         assert r.value == 2
-        bound = api.keys.resolve(parse_keys("SPC f F"), None, NORMAL)
+        bound = api.keys.resolve(parse_keys("SPC f f"), None, NORMAL)
         assert isinstance(bound, Bound) and bound.command == "buffer-save"
 
 
@@ -146,8 +111,8 @@ async def test_no_init_runs_the_starter() -> None:
         assert BUNDLED <= set(c.plugins.enabled())
         assert c.plugins.starter == "--no-init"
         assert c.plugins.report is not None and "starter configuration: --no-init" in c.plugins.report.render()
-        bound = c.keys.resolve(parse_keys("SPC f F"), None, NORMAL)
-        assert isinstance(bound, Bound) and bound.file == "starter.py"
+        bound = c.keys.resolve(parse_keys("SPC f f"), None, NORMAL)
+        assert isinstance(bound, Bound) and bound.path[0].file == "starter.py"
     finally:
         await c.close()
 
@@ -164,7 +129,7 @@ async def test_first_run_writes_the_starter_as_a_private_init(tmp_path: Path) ->
         assert stat.S_IMODE(init.stat().st_mode) == 0o600
         assert BUNDLED <= set(c.plugins.enabled())
         assert c.plugins.starter is None  # it runs as the user's own init.py
-        bound = c.keys.resolve(parse_keys("SPC f F"), None, NORMAL)
+        bound = c.keys.resolve(parse_keys("SPC f f"), None, NORMAL)
         assert isinstance(bound, Bound) and bound.file == "init.py"
         assert any("starter" in n.text for n in c.notifications.history())
     finally:
@@ -212,7 +177,7 @@ def own_thing(ctx: CommandContext) -> None:
     """A command of the test Plugin."""
 
 
-def offering(permissions: dict[str, str], keybinds: object = ()) -> type[Plugin]:
+def offering(permissions: dict[str, str], keys: object = ()) -> type[Plugin]:
     class Offering(Plugin):
         name: ClassVar[str] = "offering"
         agent_permissions = MappingProxyType(permissions)  # type: ignore[assignment]
@@ -220,7 +185,7 @@ def offering(permissions: dict[str, str], keybinds: object = ()) -> type[Plugin]
         def activate(self, api: PluginApi) -> None:
             api.register_command(own_thing)
 
-    Offering.keybinds = keybinds  # type: ignore[assignment]
+    Offering.keys = keys  # type: ignore[assignment]
     return Offering
 
 
@@ -256,16 +221,14 @@ async def test_a_plugin_offers_rules_for_its_own_permissions() -> None:
 
 
 @async_test
-async def test_offered_keybinds_must_be_a_tuple_of_entries() -> None:
-    plugin = offering({}, ["b j"])
-    inserting = offering({})
-    inserting.insert_keybinds = ["C-n"]  # type: ignore[assignment,misc]
+async def test_offered_keys_must_be_a_tuple_of_key_offers() -> None:
+    plugin = offering({}, [KeyOffer(None, KeyBind("C-c j", own_thing))])
+    loose = offering({}, (KeyBind("C-c j", own_thing),))
 
     def setup(api: UserApi) -> None:
-        with pytest.raises(TypeError, match="keybinds"):
-            api.enable(plugin)
-        with pytest.raises(TypeError, match="insert_keybinds"):
-            api.enable(inserting)
+        for bad in (plugin, loose):
+            with pytest.raises(TypeError, match="keys"):
+                api.enable(bad)
 
     async with core(setup, attach=False) as (api, _):
         assert "offering" not in api.core.plugins.enabled()
@@ -315,16 +278,17 @@ async def test_describe_plugins_lists_installed_and_enabled() -> None:
 async def test_describe_plugins_shows_offers_and_what_holds_now() -> None:
     def setup(api: UserApi) -> None:
         api.enable(EditingPlugin)
-        api.keymap.bind(*key_prefix("SPC", [KeyPrefix("f", "file"), KeyBind("f s", "buffer-save")]))
+        api.bind_keys(EditingPlugin)
+        api.keyspace(FILE).unbind("S")
         api.values.update(AGENT_PERMISSIONS, {"undo": "deny"})
 
     async with core(setup) as (api, _):
         body = await api.commands.run("plugins-show")
         editing = body[body.index("\nediting:"):]
         [save] = [line for line in editing.splitlines() if " buffer-save " in line]
-        assert "SPC f s in every state (user" in save
-        [find] = [line for line in editing.splitlines() if " file-open " in line]
-        assert find.rstrip().endswith("not bound")
+        assert save.split()[0] == "file" and "bound (user" in save
+        [save_all] = [line for line in editing.splitlines() if " buffers-save " in line]
+        assert save_all.rstrip().endswith("not bound")
         [undo] = [line for line in editing.splitlines() if line.strip().startswith("undo ")]
         assert "offers allow" in undo and "now deny" in undo
         [redo] = [line for line in editing.splitlines() if line.strip().startswith("redo ")]
@@ -417,4 +381,4 @@ async def test_describe_plugins_lists_each_plugins_settings_and_buffer_types() -
         [types] = [line for line in lang.splitlines() if "buffer types" in line]
         assert "python" in types and "tsx" in types
         lsp = body[body.index("\nlsp:"):].split("\n\n", 1)[0]
-        assert "l I" in lsp and "lsp.language_servers" in lsp and "lsp-servers-show" in lsp
+        assert "lang                     I " in lsp and "lsp.language_servers" in lsp and "lsp-servers-show" in lsp

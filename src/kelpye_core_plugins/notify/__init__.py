@@ -6,14 +6,13 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
-from kelpye.interfaces.ui.keymap import KeyEntry
-from kelpye_core_plugins.notify.interfaces import LEADER_KEYBINDS, PLUGIN
+from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
+from kelpye_core_plugins.notify.interfaces import KEYS, PLUGIN
 
 
 class NotifyPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
-    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = LEADER_KEYBINDS
+    keys: ClassVar[tuple[KeyOffer, ...]] = KEYS
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces.core_defaults import OPEN_NOTIFICATION
@@ -27,14 +26,13 @@ class NotifyPlugin(Plugin):
         )
         from kelpye.interfaces.ui.notification import NotificationAcknowledged, NotificationEvent, Notified
         from kelpye_core_plugins.notify.implementations.toasts import Toasts
-        from kelpye_core_plugins.notify.interfaces import CLICK, FACES, SETTINGS, TOAST_KEYS, TOASTS
+        from kelpye_core_plugins.notify.interfaces import CLICK, FACES, SETTINGS, TOASTS
 
         for setting in (*SETTINGS, *FACES):
             api.declare_setting(setting)
         api.register_buffer_type(TOASTS)
         at = api.at(TOASTS)
         at.values.set(FOCUSABLE, False)
-        at.keymap.bind(*TOAST_KEYS)
         toasts = Toasts(api)
         at.view_decorator(toasts.decorate)
 

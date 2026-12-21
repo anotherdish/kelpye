@@ -20,16 +20,17 @@ from kelpye.interfaces.ui.keymap import (
     KeyBind,
     KeyChoice,
     KeyChord,
-    KeyPrefix,
+    KeyMount,
+    Keyspace,
     Prefix,
     Unbound,
-    key_prefix,
     parse_keys,
 )
 from tests.unit.interfaces.harness import allow_agents, async_test, core, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, at_view, client, recorder
 from kelpye.interfaces.ui.keymap import ANY_STATE, MAX_KEY_STATE, KeyState
 
+FILES = Keyspace("files", "+file")
 INSERT = KeyState("insert")
 NORMAL = KeyState("normal")
 
@@ -413,30 +414,13 @@ async def test_describe_lists_next_chords_with_prefix_counts():
         assert choices[parse_keys("b")[0]] == KeyChoice(parse_keys("b")[0], None, 2)
 
 
-@async_test
-async def test_describe_reports_the_newest_prefix_label_of_the_deciding_layer():
-    async with core() as (api, _):
-        mine = api.child("mine")  # same Layer as its sibling
-        mine.keymap.bind(KeyBind("C-c f f", "find"))
-        mine.keymap.bind(KeyPrefix("C-c f", "+file"))
-        other = api.child("other")
-        other.keymap.bind(KeyPrefix("C-c f", "+files"))
-        [choice] = api.keys.describe(parse_keys("C-c"), view(api))
-        assert choice.label == "+files" and choice.under == 1
-        other.keymap.unbind("C-c f")
-        [choice] = api.keys.describe(parse_keys("C-c"), view(api))
-        assert choice.label == "+file"
-        with pytest.raises(ValueError):
-            mine.keymap.bind(KeyPrefix("C-c f", "x" * 40))
-
-
 @pytest.mark.security
 @async_test
-async def test_an_agent_session_can_not_label_keys():
+async def test_an_agent_session_can_not_mount_keys():
     async with core() as (api, _):
         session = api.child("s", agent_session=True)
         with session.acting(), pytest.raises(ConfigurationRefused):
-            session.keymap.bind(KeyPrefix("C-c", "+mine"))
+            session.keymap.bind(KeyMount("C-c", FILES))
 
 
 @async_test
@@ -580,7 +564,7 @@ async def test_labelled_keymap_applies_like_any_other():
 
 
 
-# --- KeyBind, KeyPrefix and labels from commands -----------------------------
+# --- KeyBind, KeyMount and labels from commands -----------------------------
 
 
 def test_keybind_parses_and_checks_itself():
@@ -603,7 +587,7 @@ def test_keybind_parses_and_checks_itself():
         with pytest.raises(TypeError):
             KeyBind("a", not_a_command)  # type: ignore[arg-type]
     with pytest.raises(ValueError):
-        KeyPrefix("C-c", "x" * 33)
+        Keyspace("k", "x" * 40)
 
 
 @async_test
@@ -621,15 +605,15 @@ async def test_bind_is_all_or_nothing():
 
 
 @async_test
-async def test_a_prefix_name_is_not_a_binding_and_replaces_one():
+async def test_a_mount_replaces_a_binding_at_its_keys():
     async with core() as (api, _):
-        api.keymap.bind(KeyPrefix("C-c f", "file"))
-        assert resolve(api, "C-c f") == Unbound() and resolve(api, "C-c") == Unbound()
         api.keymap.bind(KeyBind("C-c f", "cmd"))
         assert command_of(resolve(api, "C-c f")) == "cmd"
-        api.keymap.bind(KeyPrefix("C-c f", "file"), KeyBind("C-c f f", "find"))  # the name replaces the binding
+        api.keyspace(FILES).bind(KeyBind("f", "find"))
+        api.keymap.bind(KeyMount("C-c f", FILES))
+        assert isinstance(resolve(api, "C-c f"), Prefix) and command_of(resolve(api, "C-c f f")) == "find"
         [choice] = api.keys.describe(parse_keys("C-c"), view(api))
-        assert choice.bound is None and choice.label == "file" and choice.under == 1
+        assert choice.bound is None and choice.label == "+file" and choice.under == 1
 
 
 @async_test
@@ -771,7 +755,7 @@ async def test_keymaps_lists_every_state_at_one_scope_stateless_first():
         insert = KeyState("insert")
         api.state_keymap(NORMAL).bind(KeyBind("j", "down"))
         api.state_keymap(insert).set_default("text-insert")
-        api.keymap.bind(KeyBind("M-x", "execute"), KeyPrefix("C-c f", "+file"), KeyBind("C-c f f", "find"))
+        api.keymap.bind(KeyBind("M-x", "execute"), KeyMount("C-c f", FILES), KeyBind("C-c g", "find"))
         helper = api.child("helper")
         helper.keymap.bind(KeyBind("C-c h", "help"))
         at_view(api, view(api)).keymap.bind(KeyBind("x", "view-x"))
@@ -781,8 +765,8 @@ async def test_keymaps_lists_every_state_at_one_scope_stateless_first():
         assert [(i.owner, i.state) for i in infos] == [("user", None), (helper.owner, None), ("user", insert),
                                                        ("user", NORMAL)]
         mine = infos[0]
-        assert {kb.keys for kb, _ in mine.bindings} == {parse_keys("M-x"), parse_keys("C-c f f")}
-        assert [p.label for p in mine.prefixes] == ["+file"] and infos[2].default == "text-insert"
+        assert {kb.keys for kb, _ in mine.bindings} == {parse_keys("M-x"), parse_keys("C-c g")}
+        assert [m.keyspace for m in mine.mounts] == [FILES] and infos[2].default == "text-insert"
         assert not any(kb.command == "view-x" for i in infos for kb, _ in i.bindings)
 
 
@@ -805,37 +789,5 @@ async def test_one_bind_refuses_keys_given_twice_differently():
         with pytest.raises(ValueError, match="twice"):
             api.keymap.bind(KeyBind("C-c b", "first"), KeyBind("C-c b", "second"))
         with pytest.raises(ValueError, match="twice"):
-            api.keymap.bind(KeyBind("C-c d", "x"), KeyPrefix("C-c d", "d"))
+            api.keymap.bind(KeyBind("C-c d", "x"), KeyMount("C-c d", FILES))
         assert resolve(api, "C-c b") == Unbound() and resolve(api, "C-c d") == Unbound()
-
-
-@async_test
-async def test_a_prefix_name_given_again_must_agree():
-    async with core() as (api, _):
-        api.keymap.bind(KeyPrefix("C-c f", "file"), KeyPrefix("C-c f", "file"), KeyBind("C-c f f", "find"))
-        api.keymap.bind(KeyPrefix("C-c f", "file"))  # the same name again, from another list
-        with pytest.raises(ValueError, match="already named 'file'"):
-            api.keymap.bind(KeyPrefix("C-c f", "files"))
-        with pytest.raises(ValueError, match="already named"):
-            api.keymap.bind(KeyPrefix("C-c g", "go"), KeyPrefix("C-c g", "goto"))
-        api.keymap.unbind("C-c f")
-        api.keymap.bind(KeyPrefix("C-c f", "files"))  # renamed after unbind
-        [choice] = api.keys.describe(parse_keys("C-c"), view(api))
-        assert choice.label == "files"
-
-
-def test_key_prefix_prefixes_binds_and_names_keeping_args():
-    entries = (KeyPrefix("b", "buffer"), KeyBind("b j", "pick", {"n": 1}))
-    out = key_prefix("SPC", entries)
-    assert out == (KeyPrefix("SPC b", "buffer"), KeyBind("SPC b j", "pick", {"n": 1}))
-    assert key_prefix("C-c", key_prefix("x", [KeyBind("y", "c")])) == (KeyBind("C-c x y", "c"),)
-    assert entries == (KeyPrefix("b", "buffer"), KeyBind("b j", "pick", {"n": 1}))  # unchanged
-
-
-def test_key_prefix_checks_the_prefixed_keys():
-    with pytest.raises(ValueError):
-        key_prefix("SPC", [KeyBind("<mouse-1>", "click")])  # a mouse key is bound only on its own
-    with pytest.raises(ValueError):
-        key_prefix("a b c d e", [KeyBind("f g h i", "long")])  # past MAX_SEQUENCE
-    with pytest.raises(TypeError):
-        key_prefix("SPC", ["b j"])  # type: ignore[list-item]

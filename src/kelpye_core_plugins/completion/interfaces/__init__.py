@@ -47,7 +47,7 @@ from typing import Any
 
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeyEntry, parse_keys
+from kelpye.interfaces.ui.keymap import C_G, parse_keys
 
 PLUGIN = "completion"
 
@@ -138,11 +138,10 @@ class MenuConfig:
     })
 
 
-INSERT_KEYBINDS: tuple[KeyEntry, ...] = (KeyBind("C-n", AT_POINT),)
 AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType(dict.fromkeys(COMMANDS, "allow"))
 
 __all__ = [
     "ACCEPT", "ACTION_COMMANDS", "AGENT_PERMISSIONS", "AT_POINT", "AUTO", "COMMANDS", "DEFAULT_MENU_KEYS", "DELAY",
-    "DISMISS", "DOCS", "DOCUMENTATION", "INSERT_KEYBINDS", "MAX_ROWS", "MENU", "MIN_PREFIX", "PLUGIN", "POPUP",
+    "DISMISS", "DOCS", "DOCUMENTATION", "MAX_ROWS", "MENU", "MIN_PREFIX", "PLUGIN", "POPUP",
     "PROMPT_LIST", "SELECT", "SETTINGS", "SHOW", "MenuAction", "MenuConfig", "check_menu_keys",
 ]

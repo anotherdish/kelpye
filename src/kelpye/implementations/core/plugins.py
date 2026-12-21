@@ -34,9 +34,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from kelpye.interfaces.core_defaults import CLOSE_INIT_REPORT
+from kelpye.interfaces.core_defaults import CLOSE_INIT_REPORT, CORE_KEYS
 from kelpye.implementations.core.agent_permissions import check_rules
-from kelpye.implementations.core.owners import Owner, config_file, run_as
+from kelpye.implementations.core.owners import Owner, check_configuration_write, config_file, run_as
 from kelpye.implementations.core.registrar import PluginApiImpl, RegistrarImpl, UserApiImpl
 from kelpye.implementations.core.reload import (
     InitReport,
@@ -50,11 +50,13 @@ from kelpye.implementations.core.reload import (
     survivors,
     weak_refs,
 )
-from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, ScopeRef
 from kelpye.interfaces.runtime.events import EventId, EventRecord, KeyInput, LoadEnded
-from kelpye.interfaces.runtime.plugin import Patch, Plugin, UserApi
+from kelpye.interfaces.runtime.plugin import KeyConflict, KeyDefault, KeyOffer, Patch, Plugin, UserApi
 from kelpye.interfaces.ui.notification import Level
-from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeyPrefix
+from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeySequence, Keyspace, KeyState, format_keys
+
+type _Target = tuple[ScopeRef, KeyState | None, Keyspace | None]
 from kelpye.interfaces.ui.view import AtCenter
 
 if TYPE_CHECKING:
@@ -216,6 +218,7 @@ class PluginManager:
         libraries.track(rule, sys.modules)
         await self._load_ended("startup", None)
         self._check_offers_all()
+        self._check_unplaced()
         report = InitReport("startup", outcome, plugins=tuple(self._enabled), error=error, starter=self.starter,
                             unknown_permissions=tuple(self.core.agent_permissions.unknown_keys()),
                             warnings=self.core.notifications.end_load())
@@ -261,6 +264,7 @@ class PluginManager:
                     await self.core.workspaces.reread()
                 await self._load_ended("reload", cause)
                 self._check_offers_all()
+                self._check_unplaced()
             report = replace(report, starter=self.starter, warnings=self.core.notifications.end_load())
             self._publish(report, client=client, show=True)
             self.core.python.reloaded()
@@ -538,10 +542,8 @@ class PluginManager:
     def _check_offers(self, plugin: type[Plugin]) -> None:
         """Raise unless ``plugin``'s offered defaults are well-formed and its
         ``agent_permissions`` name only Permissions it registers (see ``Plugin``)."""
-        for field in ("leader_keybinds", "keybinds", "insert_keybinds"):
-            entries = getattr(plugin, field)
-            if not isinstance(entries, tuple) or not all(isinstance(e, (KeyBind, KeyPrefix)) for e in entries):
-                raise TypeError(f"{plugin.name}.{field} must be a tuple of KeyBind and KeyPrefix")
+        if not isinstance(plugin.keys, tuple) or not all(isinstance(o, KeyOffer) for o in plugin.keys):
+            raise TypeError(f"{plugin.name}.keys must be a tuple of KeyOffer")
         problem = self._foreign_permission(plugin)
         if problem is not None:
             raise ValueError(problem)
@@ -565,6 +567,68 @@ class PluginManager:
                 return (f"{plugin.name}.agent_permissions' {key!r} matches "
                         f"{', '.join(foreign[:5]) or 'none of its own Permissions'}")
         return None
+
+    def bind_keys(self, plugins: Sequence[type[Plugin]], by: Owner) -> list[KeyConflict]:
+        """``UserApi.bind_keys`` for ``by``: the core's offers, then each
+        Plugin's in enable order, so a later one wins a conflict."""
+        check_configuration_write("bind keys")
+        for plugin in plugins:
+            name = _name(plugin)
+            if name not in self._enabled or self._enabled[name][0] is not plugin:
+                raise ValueError(f"{name} isn't enabled: enable it before binding its keys")
+        ordered = sorted({_name(p): p for p in plugins}.values(), key=lambda p: self._enable_seq[_name(p)])
+        sources: list[tuple[str, tuple[KeyOffer, ...]]] = [("core", CORE_KEYS), *((p.name, p.keys) for p in ordered)]
+        binds: dict[_Target, dict[KeySequence, tuple[KeyBind, str]]] = {}
+        defaults: dict[_Target, tuple[KeyDefault, str]] = {}
+        conflicts: list[KeyConflict] = []
+        for source, offers in sources:
+            for offer in offers:
+                target = (offer.scope, offer.state, offer.keyspace)
+                table = binds.setdefault(target, {})
+                for e in offer.entries:
+                    if isinstance(e, KeyDefault):
+                        old = defaults.get(target)
+                        if old is not None and old[0] != e:
+                            conflicts.append(KeyConflict((), offer.keyspace, offer.scope, offer.state, source, old[1]))
+                        defaults[target] = (e, source)
+                        continue
+                    n = len(e.keys)
+                    for keys in [k for k in table if k[:n] == e.keys or e.keys[:len(k)] == k]:
+                        kb, was = table.pop(keys)
+                        if kb != e:
+                            conflicts.append(KeyConflict(keys, offer.keyspace, offer.scope, offer.state, source, was))
+                    table[e.keys] = (e, source)
+        with self.core.tracer.span("key.bind_offers", owner=by.name):
+            for (scope, state, keyspace), table in binds.items():
+                km = self.core.keys.keymap(by, scope, state, keyspace)
+                by_source: dict[str, list[KeyBind]] = {}
+                for kb, source in table.values():
+                    by_source.setdefault(source, []).append(kb)
+                for source, entries in by_source.items():
+                    try:
+                        km.bind_offered(source, entries)
+                    except ValueError:  # what init.py bound before clashes: keep it, offer the rest
+                        for kb in entries:
+                            try:
+                                km.bind_offered(source, [kb])
+                            except ValueError:
+                                conflicts.append(KeyConflict(kb.keys, keyspace, scope, state, by.name, source))
+            for (scope, state, keyspace), (default, source) in defaults.items():
+                self.core.keys.keymap(by, scope, state, keyspace).set_default_offered(source, default.command,
+                                                                                     default.keys)
+        for c in conflicts:
+            where = f"{c.keyspace.name} Keyspace" if c.keyspace is not None else (
+                f"{c.state.name} state" if c.state is not None else "every state")
+            what = format_keys(c.keys) if c.keys else "the default"
+            self.core.notifications.notify(by, f"{what} ({where}, {c.at}): {c.kept}'s offer replaces {c.dropped}'s",
+                                           Level.WARNING)
+        return conflicts
+
+    def _check_unplaced(self) -> None:
+        """At a load's end, warn for each Keyspace with bindings that no mount reaches."""
+        for keyspace in self.core.keys.unplaced():
+            self.core.notifications.notify(self.core.user, f"the {keyspace.name} Keyspace has keys but no KeyMount "
+                                           "reaches it, so they can't be typed", Level.WARNING)
 
     def _check_offers_all(self) -> None:
         """At a load's end, warn for an enabled Plugin's pattern that now

@@ -4,8 +4,9 @@ send, and the ``agent-terminal-*`` Agent Tools.
 
 A terminal is a ``TERMINAL_TYPE`` Buffer whose Views start in the
 ``TERMINAL`` Key State, where the Keymap's default sends every key to the
-program; ``TERMINAL_KEYS`` are bound there and ``COPY_MODE_KEYS`` in evil's
-normal state, both at ``TERMINAL_TYPE`` only.
+program; it offers ``TERMINAL_KEYS`` there and ``COPY_MODE_KEYS`` in evil's
+normal state, both at ``TERMINAL_TYPE`` only, and ``ESCAPE_KEYS`` in its
+``TERMINAL_ESCAPE`` Keyspace.
 """
 
 from __future__ import annotations
@@ -14,28 +15,45 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import ClassVar
 
+from kelpye.interfaces.core_defaults import LOCAL, OPEN
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.ui.keymap import KeyBind, KeyEntry, KeyPrefix
-
+from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
+from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye_core_plugins.evil import EvilPlugin
+from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.interfaces import (
     AGENT_HISTORY,
     AGENT_READ_SCREEN,
+    COPY_MODE_KEYS,
+    ESCAPE_KEYS,
     PLUGIN,
+    TERMINAL,
     TERMINAL_COPY_MODE,
+    TERMINAL_ESCAPE,
+    TERMINAL_INPUT,
+    TERMINAL_KEYS,
     TERMINAL_MODE,
     TERMINAL_NEW,
     TERMINAL_READ_ONLY,
+    TERMINAL_RESTART,
+    TERMINAL_TYPE,
 )
-from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
-from kelpye_core_plugins.evil import EvilPlugin
+
+
+def _binds(table: Mapping[str, str | tuple[str, Mapping[str, str]]]) -> tuple[KeyBind, ...]:
+    return tuple(KeyBind(k, t) if isinstance(t, str) else KeyBind(k, *t) for k, t in table.items())
 
 
 class TerminalPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     requires: ClassVar[tuple[type[Plugin], ...]] = (EvilPlugin,)  # copy mode is evil's normal state
-    leader_keybinds: ClassVar[tuple[KeyEntry, ...]] = (
-        KeyPrefix("o", "open"),
-        KeyBind("o t", TERMINAL_NEW),
+    keys: ClassVar[tuple[KeyOffer, ...]] = (
+        KeyOffer(OPEN, KeyBind("t", TERMINAL_NEW)),
+        KeyOffer(None, *_binds(TERMINAL_KEYS), KeyDefault(TERMINAL_INPUT, keys="all"), at=TERMINAL_TYPE,
+                 state=TERMINAL),
+        KeyOffer(None, *_binds(COPY_MODE_KEYS), at=TERMINAL_TYPE, state=NORMAL),
+        KeyOffer(TERMINAL_ESCAPE, *_binds(ESCAPE_KEYS)),
+        KeyOffer(LOCAL, KeyBind("r", TERMINAL_RESTART), at=TERMINAL_TYPE),
     )
     # Copy mode and back only change a View; reading a terminal's screen and command history is
     # like reading any Buffer. Left to prompt: starting terminals, keys and pastes into them
@@ -47,19 +65,9 @@ class TerminalPlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
-        from kelpye_core_plugins.evil.interfaces import NORMAL
-        from kelpye_core_plugins.terminal.interfaces import (
-            COPY_MODE_KEYS,
-            SETTINGS,
-            CommandOutput,
-            TERMINAL,
-            TERMINAL_INPUT,
-            TERMINAL_KEYS,
-            TERMINAL_TYPE,
-        )
+        from kelpye_core_plugins.terminal.interfaces import SETTINGS, CommandOutput
         from kelpye.interfaces.runtime.agent import AgentDetached
         from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, KeyStateChanged
-        from kelpye.interfaces.ui.keymap import KeyBind
         from kelpye.interfaces.ui.style import StyledRun
         from kelpye.interfaces.ui.view import View
         from kelpye_core_plugins.terminal.implementations import commands, llm_context
@@ -80,10 +88,6 @@ class TerminalPlugin(Plugin):
             return (StyledRun(s.view_title() if s is not None else view.buffer.name),)
 
         at.values.set(core_settings.VIEW_TITLE, title)
-        keys = at.state_keymap(TERMINAL)
-        keys.bind(*(KeyBind(k, t) if isinstance(t, str) else KeyBind(k, *t) for k, t in TERMINAL_KEYS.items()))
-        keys.set_default(TERMINAL_INPUT, keys="all")
-        at.state_keymap(NORMAL).bind(*(KeyBind(k, t) for k, t in COPY_MODE_KEYS.items()))
         at.view_decorator(terms.decorate)
         at.add_provider(PLUGIN, CommandOutput.answered_by(terms.command_output))
         at.add_provider("view", llm_context.source(terms))  # shadows the generic LLM Context view source

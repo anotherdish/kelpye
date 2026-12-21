@@ -70,7 +70,7 @@ from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import AgentChannel, TextContent, ToolResult
 from kelpye.interfaces.ui.client import Clipboard, Mouse, MouseKind
 from kelpye.interfaces.ui.embed import Terminal
-from kelpye.interfaces.ui.keymap import Bound, KeyBind, Mod, key_prefix, parse_keys
+from kelpye.interfaces.ui.keymap import Bound, Mod, parse_keys
 from kelpye.interfaces.ui.view import Direction, Leaf, Mode, View
 from tests.unit.interfaces.harness import (
     HELLO,
@@ -140,6 +140,7 @@ def with_terminal(
     def init(api: UserApi) -> None:
         starter.activate(api)
         api.enable(cls, **config)
+        api.bind_keys(cls)
         if agents:
             allow_agents(api)
             api.values.update(AGENT_PERMISSIONS, {"terminal-*": "allow"})
@@ -326,13 +327,9 @@ async def test_enabling_terminal_enables_evil_first() -> None:
 
 
 @async_test
-async def test_the_starter_binds_its_leader_keys_under_spc() -> None:
+async def test_the_starter_places_its_keys_under_the_leader() -> None:
     async with core(with_terminal()) as (api, _):
         v = client(api).view
-        for e in key_prefix("SPC", terminal_plugin().leader_keybinds):
-            if isinstance(e, KeyBind):
-                got = api.keys.resolve(e.keys, v, NORMAL)
-                assert isinstance(got, Bound) and got.command == e.command, e
         assert parse_keys("SPC o t") in [tuple(s) for s in api.keys.where_is(TERMINAL_NEW, v, NORMAL)]
         choices = api.keys.describe(parse_keys("SPC o"), v, NORMAL)
         [t] = [c for c in choices if c.chord == parse_keys("t")[0]]
@@ -661,7 +658,8 @@ async def test_c_g_stays_kelpyes_quit_and_doesnt_reach_the_program(tmp_path: Pat
         assert v.key_state == TERMINAL
 
 
-@pytest.mark.parametrize(("keys", "sent"), [("C-\\ C-\\", b"\x1c"), ("C-\\ g", b"\x07")])
+@pytest.mark.parametrize(("keys", "sent"), [("C-\\ C-\\", b"\x1c"), ("C-\\ g", b"\x07"), ("C-\\ M-SPC", b"\x1b "),
+                                           ("C-\\ C-q C-h", b"\x08"), ("C-h", b"\x08")])
 @async_test
 async def test_c_backslash_prefix_sends_a_literal_key(tmp_path: Path, keys: str, sent: bytes) -> None:
     setup, log = probe(tmp_path)

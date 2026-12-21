@@ -12,6 +12,8 @@ import pytest
 
 import kelpye_core_plugins
 from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.core_defaults import LANG as LANG_KEYS
+from kelpye.interfaces.runtime.plugin import KeyOffer
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.lang.interfaces.requests import Hover
 from kelpye_core_plugins.lsp import LspPlugin
@@ -127,8 +129,8 @@ def test_the_starter_enables_it_but_names_no_server() -> None:
     assert not any("LANGUAGE_SERVERS" in line for line in code if "import" not in line)
 
 
-def test_leader_keys_under_lang_prefix() -> None:
-    assert LspPlugin.leader_keybinds == (KeyBind("l I", LSP_SERVERS), KeyBind("l R", LSP_RESTART))
+def test_keys_in_the_lang_keyspace() -> None:
+    assert LspPlugin.keys == (KeyOffer(LANG_KEYS, KeyBind("I", LSP_SERVERS), KeyBind("R", LSP_RESTART)),)
 
 
 def test_agent_permissions_allow_only_listing() -> None:

@@ -442,6 +442,9 @@ class FindAndPick:
                     self.exports.create(ctx, state.picker.short, pick.query, entries, fctx.root)
                     return
                 if not pick.values:
+                    if action == "default" and pick.query and await session.picker.act_on_query(pick.query,
+                                                                                               session.fctx):
+                        return
                     session.again()
                     continue
                 try:
