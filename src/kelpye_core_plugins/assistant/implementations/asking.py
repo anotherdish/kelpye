@@ -28,6 +28,8 @@ def refusal(server: str, e: LaunchRefused) -> str:
             return "launching agents needs the acp extra: install kelpye[acp] (uv sync --extra acp)"
         case LaunchRefusal.NOT_FOUND:
             return f"{server}'s program wasn't found: {e.detail}"
+        case LaunchRefusal.INSIDE_WORKSPACE:
+            return f"{server} wasn't started: its program {e.detail}"
         case LaunchRefusal.ATTACH_DENIED:
             return f"{server} wasn't started: agent.permissions denies agent-attach"
         case _:

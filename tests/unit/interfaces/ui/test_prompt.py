@@ -30,7 +30,7 @@ from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.client import TextInput
 from kelpye.interfaces.ui.prompt import Candidate, Pick, PromptCancelled
 from tests.unit.interfaces.harness import async_test, core, editing, logged
-from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt, until
+from tests.unit.interfaces.ui.ui_helpers import agent, asking, client, start_prompt, until
 
 FRUIT = [Candidate("apple", 1), Candidate("apricot", 2), Candidate("banana", 3)]
 
@@ -133,6 +133,23 @@ def cancellable(seen: list[str]):
             raise
 
     return ask
+
+
+@async_test
+async def test_an_ask_replaces_a_prompt_focus_has_left_but_not_one_that_has_focus():
+    async with core(editing) as (api, _):
+        c = client(api)
+        seen: list[str] = []
+        first = await start_prompt(api, cancellable(seen))
+        with pytest.raises(RuntimeError):
+            await c.prompt.read_text("Nested: ")
+        c.layout.focus(c.layout.recent_tree_view())
+        second = asyncio.create_task(api.commands.run(asking(api, lambda ctx: ctx.prompt.read_text("Second: "))))
+        await until(lambda: c.prompt.active is not None and c.prompt.active.label == "Second: ")
+        assert await finish(first) is None and seen == ["cancelled"]
+        assert c.prompt.active is not None and c.layout.active is c.prompt.active.view
+        c.prompt.accept()
+        assert await finish(second) == ""
 
 
 @async_test

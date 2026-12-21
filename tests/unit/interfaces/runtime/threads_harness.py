@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
@@ -47,6 +47,15 @@ class Threads:
     driver: Driver | None
     host: FakeHost
     agents: list[ScriptedAgent] = field(default_factory=list)
+    launch: Callable[[], AgentProcess] | None = None
+
+    def install(self, program: str) -> None:
+        """Make ``program`` (absolute) another path that launches the scripted agent."""
+        path = PurePosixPath(program)
+        for d in reversed(path.parents):
+            self.host.tree.setdefault(d, None)
+        self.host.tree[path] = b"elf"
+        self.host.programs[program] = self.launch  # type: ignore[assignment]
 
     @property
     def threads(self) -> AgentThreads:
@@ -115,7 +124,8 @@ async def threads_core(
             t.agents.append(agent)
             return AgentProcess(agent)
 
-        fake.programs[PROGRAM] = launch  # type: ignore[assignment]
+        t.launch = launch
+        t.install(PROGRAM)
         api.core.hosts._hosts[host] = fake
         api.core.socket = SOCKET
         yield t

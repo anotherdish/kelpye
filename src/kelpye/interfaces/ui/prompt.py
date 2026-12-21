@@ -120,12 +120,17 @@ class Prompt(Protocol):
     """One active prompt at a time per Client. The asking methods
     (``read_text``, ``confirm``, ``choose``, ``pick``):
 
-    - raise PromptCancelled on C-g, ``cancel``, or the user clicking into
-      another focusable View;
+    - raise PromptCancelled on C-g or ``cancel``;
     - raise RuntimeError if this Client already has an active prompt,
-      except the core's own question for a Browser (``embed.Browser``),
-      which gives way: it is put back to be asked again later;
+      except that a prompt gives way, and its asker gets PromptCancelled,
+      when focus has left it and the new asker isn't an Agent Session; the
+      core's own question for a Browser (``embed.Browser``) gives way
+      always: it is put back to be asked again later;
     - raise ``Unattended`` in an unattended run (``Commands.run``).
+
+    Focus may leave the prompt View (a click, ``view-focus``) and come
+    back to it (a click on the Echo Area, ``view-focus`` down); the prompt
+    stays active meanwhile.
 
     When the asking actor has an Owner Label, the core draws it as
     ``[label]`` before the prompt's label (``ActivePrompt.owner_label``).

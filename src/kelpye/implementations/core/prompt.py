@@ -192,10 +192,10 @@ class PromptImpl:
         self._answering(answerer)  # raises before waiting for a yielding prompt
         while self._state is not None:
             current = self._state
-            if not current.yields or yields:
+            if yields or not (current.yields or self._left(current)):
                 raise RuntimeError("this Client already has an active prompt")
             if not current.future.done():
-                current.future.set_exception(Preempted())
+                current.future.set_exception(Preempted() if current.yields else PromptCancelled())
             self._waiting += 1
             try:
                 await current.cleared.wait()
@@ -247,6 +247,13 @@ class PromptImpl:
                 buffer.reset_text("")
             self.client.layout.restore_focus(before)
             self._changed()
+
+    def _left(self, s: _State) -> bool:
+        """Focus has left ``s`` and the running actor isn't an Agent Session,
+        so a new ask replaces it."""
+        a = actor()
+        return (self._state is s and self.client.layout.active is not self.client.layout.prompt_view
+                and (a is None or not a.agent_session))
 
     def _changed(self) -> None:
         view = self.client.layout.prompt_view

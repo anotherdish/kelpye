@@ -77,6 +77,13 @@ def _command_or_action(value: Any, _: object) -> lsp.Command | lsp.CodeAction:
 
 
 CONVERTER.register_structure_hook(lsp.Command | lsp.CodeAction, _command_or_action)
+
+# lsprotocol hooks the notebook filter union but not its Optional form, which
+# NotebookDocumentFilterWithCells.notebook uses (ruff's notebookDocumentSync).
+_NOTEBOOK_FILTER = attrs.fields(lsp.NotebookCellTextDocumentFilter).notebook.type
+CONVERTER.register_structure_hook(
+    attrs.fields(lsp.NotebookDocumentFilterWithCells).notebook.type,
+    lambda value, _: None if value is None else CONVERTER.structure(value, _NOTEBOOK_FILTER))
 _OTHER = Label("other")
 
 _OPTIONS: Mapping[str, tuple[str, type, type]] = {

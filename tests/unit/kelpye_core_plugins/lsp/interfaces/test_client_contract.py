@@ -161,6 +161,20 @@ async def test_handlers_registered_before_initialize() -> None:
         assert asked == [[{"a": 1, "sub": {"b": 2}}]]
 
 
+@async_test
+async def test_initialize_accepts_notebook_sync_selector_without_notebook() -> None:
+    """A notebookSelector item may give only ``cells`` (ruff does)."""
+
+    async def init(_: Any) -> Any:
+        return {"capabilities": {"textDocumentSync": 2, "notebookDocumentSync": {
+            "notebookSelector": [{"cells": [{"language": "python"}]}], "save": False}}}
+
+    host = LspHost(script=lambda s: s.on("initialize", init))
+    async with core(lsp_setup(host, SPEC), attach=False) as (api, _):
+        b, _ = await opened(api, host)
+        assert the_client(api, b).status.state is ClientState.RUNNING
+
+
 # --- the log --------------------------------------------------------------------------------------
 
 

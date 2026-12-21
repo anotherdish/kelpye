@@ -46,7 +46,6 @@ from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH
 from kelpye.interfaces.hosts.host import Host
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
-from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.agent import AgentDetached, DetachReason, TurnEnded, TurnStarted
 from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, PermissionDenied
 from kelpye.interfaces.runtime.agent_threads import (
@@ -111,9 +110,10 @@ async def _acp_launch(host: Host, argv: Sequence[str], env: Mapping[str, str], c
 class _Conn:
     """One agent process and the Threads using it."""
 
-    def __init__(self, key: tuple[str, HostId], backend: BackendConnection) -> None:
+    def __init__(self, key: tuple[str, HostId], backend: BackendConnection, program: str) -> None:
         self.key = key
         self.backend = backend
+        self.program = program  # its absolute program, checked against each Thread's Workspace
         self.users: set[ThreadId] = set()
         self.idle: asyncio.TimerHandle | None = None
         self.stopping = False
@@ -457,18 +457,19 @@ class AgentThreadsImpl(AgentThreads):
 
     async def _acquire(self, server: str, host: Host, cwd: Location) -> _Conn:
         key = (server, host.id)
+        workspaces = self.core.workspaces
+        workspace = workspaces.containing(cwd) or workspaces.workspace_of(cwd)
         async with self._conn_locks.setdefault(key, asyncio.Lock()):
             conn = self._conns.get(key)
             if conn is not None and not conn.stopping:
+                await self.core.agents.check_program(host, conn.program, workspace)
                 if conn.idle is not None:
                     conn.idle.cancel()
                     conn.idle = None
                 return conn
-            workspaces = self.core.workspaces
-            workspace = workspaces.containing(cwd) or workspaces.workspace_of(cwd) or Workspace(cwd)
             argv, entry = await self.core.agents.resolve_server(server, host, workspace)
             backend = await self.launch(host, argv, entry.env, cwd.path, "kelpye")
-            conn = self._conns[key] = _Conn(key, backend)
+            conn = self._conns[key] = _Conn(key, backend, argv[0])
             self.core.spawn_detached(self._follow(conn), name=f"agent {server} on {host.id}")
             return conn
 

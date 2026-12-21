@@ -733,13 +733,28 @@ class AgentManager:
         entry = self.core.settings.get(core_settings.AGENT_SERVERS).get(server)
         if entry is None:
             raise LaunchRefused(LaunchRefusal.UNKNOWN_SERVER, f"{server!r:.40} isn't in agent.servers")
-        trusted = workspace is not None and self.core.workspaces.is_trusted(workspace)
-        found = await resolve_program(host, entry.argv, entry.env, workspace.root if workspace else None, trusted)
+        return await self._resolve(host, entry.argv, entry.env, workspace), entry
+
+    async def check_program(self, host: Host, program: str, workspace: Workspace | None) -> None:
+        """Raise LaunchRefused INSIDE_WORKSPACE when the running agent's
+        absolute ``program`` lies inside ``workspace`` and it isn't trusted:
+        a Thread reusing an agent process is held to its own Workspace."""
+        await self._resolve(host, (program,), None, workspace)
+
+    async def _resolve(
+        self, host: Host, argv: Sequence[str], env: Mapping[str, str] | None, workspace: Workspace | None
+    ) -> tuple[str, ...]:
+        if workspace is None:
+            found = await resolve_program(host, argv, env, None, True)
+        else:
+            found = await resolve_program(host, argv, env, workspace.root, self.core.workspaces.is_trusted(workspace))
         if isinstance(found, ProgramRefused):
-            reason = (LaunchRefusal.NOT_FOUND if found.reason is ProgramRefusal.NOT_FOUND
-                      else LaunchRefusal.INSIDE_WORKSPACE)
-            raise LaunchRefused(reason, found.detail)
-        return found, entry
+            if found.reason is ProgramRefusal.NOT_FOUND:
+                raise LaunchRefused(LaunchRefusal.NOT_FOUND, found.detail)
+            assert workspace is not None
+            raise LaunchRefused(LaunchRefusal.INSIDE_WORKSPACE,
+                                f"{found.detail} is inside the untrusted Workspace {workspace.root.path}")
+        return found
 
     async def _ask_attach(self, hello: AgentHello, peer: Peer | None) -> bool:
         if self._attaching:

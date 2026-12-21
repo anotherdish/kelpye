@@ -30,6 +30,7 @@ from kelpye.interfaces.ui.client import (
     WindowFocus,
 )
 from kelpye.interfaces.ui.keymap import Key, KeyBind, KeyChord, Mod
+from kelpye.interfaces.ui.view import Direction
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, editing, file, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
 
@@ -170,7 +171,7 @@ async def test_a_click_maps_cells_to_positions_through_wide_characters_and_tabs(
 
 
 @async_test
-async def test_clicking_into_another_view_cancels_the_prompt_and_focuses_it() -> None:
+async def test_clicking_into_another_view_keeps_the_prompt_and_clicking_the_echo_area_returns_to_it() -> None:
     async with core(editing) as (api, d):
         assert d is not None
         c = client(api)
@@ -181,10 +182,32 @@ async def test_clicking_into_another_view_cancels_the_prompt_and_focuses_it() ->
         vf = d.view_frame(other.id)
         assert vf is not None
         await d.send(Mouse(MouseKind.PRESS, vf.area.top, vf.area.left + vf.gutter_width, button=1))
+        assert c.layout.active is other
+        active = c.prompt.active
+        assert active is not None and not task.done()
+        echo = d.view_frame(active.view.id)
+        assert echo is not None
+        await d.send(Mouse(MouseKind.PRESS, echo.area.top, echo.area.left, button=1))
+        assert c.layout.active is active.view
+        await d.type("bo")
+        await d.press("RET")
         await until(task.done)
-        assert c.prompt.active is None
-        assert c.layout.active is other  # the core focused it; the prompt ending doesn't take focus back
-        await start_prompt(api, lambda ctx: ctx.prompt.read_text("Again: "))  # the next ask isn't blocked
+        assert task.result() == "bo"
+
+
+@async_test
+async def test_view_focus_moves_between_the_tree_and_an_active_prompt() -> None:
+    async with core(editing) as (api, d):
+        c = client(api)
+        v = view(api)
+        assert c.layout.neighbor(v, Direction.DOWN) is None  # no prompt: the Echo Area isn't focusable
+        await start_prompt(api, lambda ctx: ctx.prompt.read_text("Name: "))
+        assert c.prompt.active is not None
+        prompt_view = c.prompt.active.view
+        c.layout.focus(v)
+        assert c.layout.neighbor(v, Direction.DOWN) is prompt_view
+        assert c.layout.neighbor(prompt_view, Direction.UP) is v
+        assert c.layout.neighbor(prompt_view, Direction.LEFT) is None
         c.prompt.cancel()
 
 

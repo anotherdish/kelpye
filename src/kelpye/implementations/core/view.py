@@ -338,8 +338,11 @@ class ViewImpl:
 
     @property
     def focusable(self) -> bool:
-        """``ui.focusable``, which the prompt View ignores."""
-        return self.is_prompt or self.core.settings.get(core_settings.FOCUSABLE, self)
+        """``ui.focusable``; the prompt View is focusable while a prompt is active."""
+        if self.is_prompt:
+            prompt = getattr(self.client, "prompt", None)  # None while the Client is being built
+            return prompt is not None and prompt.active is not None
+        return self.core.settings.get(core_settings.FOCUSABLE, self)
 
     @property
     def dedicated(self) -> bool:

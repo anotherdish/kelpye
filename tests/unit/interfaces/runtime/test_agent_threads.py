@@ -124,13 +124,46 @@ async def test_a_program_inside_an_untrusted_workspace_is_refused_and_the_thread
     async with threads_core(monkeypatch, tmp_path, setup=inside) as t:
         t.host.tree[PurePosixPath("/ws/bin")] = None
         t.host.tree[PurePosixPath("/ws/bin/fake-acp")] = b"elf"
+        await t.api.core.workspaces.open(CWD)
         with pytest.raises(LaunchRefused) as e:
             await t.threads.start(SERVER, cwd=CWD)
         assert e.value.reason is LaunchRefusal.INSIDE_WORKSPACE and not t.agents
+        assert "/ws/bin/fake-acp" in e.value.detail and "untrusted Workspace /ws" in e.value.detail
         [info] = t.threads.threads()
         assert info.state is ThreadState.FAILED and info.session is None
         assert any(isinstance(b, Notice) and "inside" in b.text for b in entries_of(t, info.id))
         assert not t.api.agent_sessions()
+
+
+@pytest.mark.security
+@async_test
+async def test_outside_any_workspace_a_program_under_the_cwd_launches(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def under_home(api: UserApi) -> None:
+        api.values.set(AGENT_SERVERS, {SERVER: AgentServer(("fake-acp",), {"PATH": "/home/.nvm/bin"})})
+
+    async with threads_core(monkeypatch, tmp_path, setup=under_home) as t:
+        t.install("/home/.nvm/bin/fake-acp")
+        info = await t.threads.start(SERVER, cwd=Location.parse("/home"))
+        assert info.state is ThreadState.IDLE and len(t.agents) == 1
+
+
+@pytest.mark.security
+@async_test
+async def test_a_thread_reusing_the_agent_is_refused_when_its_program_is_inside_the_threads_untrusted_workspace(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def inside(api: UserApi) -> None:
+        api.values.set(AGENT_SERVERS, {SERVER: AgentServer(("fake-acp",), {"PATH": "/ws/bin"})})
+
+    async with threads_core(monkeypatch, tmp_path, setup=inside) as t:
+        t.install("/ws/bin/fake-acp")
+        first = await t.threads.start(SERVER, cwd=Location.parse("/ws/bin"))  # unmarked: launched unchecked
+        await t.api.core.workspaces.open(CWD)
+        with pytest.raises(LaunchRefused) as e:
+            await t.threads.start(SERVER, cwd=CWD)
+        assert e.value.reason is LaunchRefusal.INSIDE_WORKSPACE and len(t.agents) == 1
+        got = t.threads.get(first.id)
+        assert got is not None and got.info.state is ThreadState.IDLE
 
 
 @async_test

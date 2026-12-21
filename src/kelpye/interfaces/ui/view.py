@@ -521,7 +521,9 @@ class Layout(Protocol):
         this steps through the tabs. Views that aren't focusable
         (``ui.focusable``) are skipped. From a float, in any direction, it
         is the most recently active focusable View in the tree: floats are
-        reached by opening them with ``focus``, not by moving.
+        reached by opening them with ``focus``, not by moving. While a
+        prompt is active, down from the bottom of the tree is the prompt
+        View, and up from it is the most recently active tree View.
         """
         ...
 

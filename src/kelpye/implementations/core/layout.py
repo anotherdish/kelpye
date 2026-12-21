@@ -459,11 +459,15 @@ class LayoutImpl:
         return out
 
     def neighbor(self, view: Any, direction: Direction) -> ViewImpl | None:
+        if view is self.prompt_view:
+            return self._history_view() if direction is Direction.UP else None
         if view in self._floats:
             return self._history_view()
         found = self._next_leaf(view, direction)
         while found is not None and not found.focusable:
             found = self._next_leaf(found, direction)
+        if found is None and direction is Direction.DOWN and self.prompt_view is not None and self.prompt_view.focusable:
+            return self.prompt_view
         return found
 
     def _next_leaf(self, view: ViewImpl, direction: Direction) -> ViewImpl | None:

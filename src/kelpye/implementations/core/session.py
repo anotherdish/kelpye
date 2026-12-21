@@ -503,12 +503,9 @@ class SessionImpl:
 
         geometry = compute(self.client)
         layout = self.client.layout
-        hit = next((v for v in [*reversed(layout.floats()), *layout.views()]
+        echo = [layout.prompt_view] if layout.prompt_view is not None and layout.prompt_view.focusable else []
+        hit = next((v for v in [*reversed(layout.floats()), *layout.views(), *echo]
                     if (box := geometry.views.get(v.id)) is not None and _inside(box.area, m)), None)
-        if hit is not None and m.kind is MouseKind.PRESS and not hit.is_prompt and hit.focusable:
-            # Clicking into another View leaves the prompt, as in Vim: cancel it
-            # rather than leave it active with no focus (it would block the next ask).
-            self.client.prompt.quit()
         view = self._pointer.route(m, hit)
         box = geometry.views.get(view.id) if view is not None else None
         if view is None or box is None:
