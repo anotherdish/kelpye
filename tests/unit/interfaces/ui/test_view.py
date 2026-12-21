@@ -14,6 +14,8 @@ from kelpye.interfaces.ui.embed import Asset, Page
 from tests.unit.interfaces.harness import async_test, core, edit, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt
 from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.core_settings import WRAP
+from kelpye.interfaces.ui.view import Wrap
 
 INSERT = KeyState("insert")
 NORMAL = KeyState("normal")
@@ -167,6 +169,71 @@ async def test_reveal_of_a_visible_position_does_not_scroll():
         v.scroll_to(50)
         v.reveal(P(51, 0))
         assert (v.top_line, v.left_col) == (50, 0)
+
+
+# --- wrapping ---------------------------------------------------------------------
+
+
+def wrapped(api):  # type: ignore[no-untyped-def]
+    """A View with ``ui.wrap`` word showing "top", a line of three rows, and "a", "b", "c"."""
+    v = view(api)
+    api.at(v).values.set(WRAP, Wrap.WORD)
+    long = " ".join(["word"] * (v.width // 5 * 2 + 1))
+    edit(v.buffer, P(0, 0), "\n".join(["top", long, "a", "b", "c"]))
+    assert v.line_layout(1).rows == 3
+    return v
+
+
+@async_test
+async def test_line_layout_follows_ui_wrap():
+    async with core() as (api, _):
+        v = view(api)
+        edit(v.buffer, P(0, 0), "x " * v.width * 2)
+        assert v.line_layout(0).rows == 1
+        api.at(v).values.set(WRAP, Wrap.CHAR)
+        assert v.line_layout(0).rows == 4
+        assert v.line_layout(0).span(1) == (v.width, 2 * v.width)
+
+
+@async_test
+async def test_visible_rows_are_each_text_row_drawn():
+    async with core() as (api, _):
+        v = wrapped(api)
+        lay = v.line_layout(1)
+        rows = v.visible_rows()
+        assert [(r.start.line, r.start.col, r.end.col) for r in rows[:5]] == [
+            (0, 0, 3), *((1, *lay.span(k)) for k in range(3)), (2, 0, 1)]
+
+
+@async_test
+async def test_scroll_rows_steps_through_wrapped_rows_and_clamps():
+    async with core() as (api, _):
+        v = wrapped(api)
+        assert v.scroll_rows(2) == 2 and (v.top_line, v.top_row) == (1, 1)
+        assert v.scroll_rows(-3) == -2 and (v.top_line, v.top_row) == (0, 0)
+        assert v.scroll_rows(100) == 6 and (v.top_line, v.top_row) == (4, 0)
+
+
+@async_test
+async def test_scroll_to_clamps_row_to_the_lines_rows():
+    async with core() as (api, _):
+        v = wrapped(api)
+        v.scroll_to(1, row=99)
+        assert v.top_row == 2
+        v.scroll_to(0, row=99)
+        assert v.top_row == 0
+
+
+@async_test
+async def test_position_at_reads_a_continuation_row():
+    from kelpye.implementations.core.geometry import layouter, position_at, walk
+
+    async with core() as (api, _):
+        v = wrapped(api)
+        lay = layouter(v, v.width)
+        rows = walk(v, {}, v.height, lay)
+        assert position_at(v, rows, lay, 2, 2) == P(1, lay(1).span(1)[0] + 2)
+        assert position_at(v, rows, lay, v.height + 5, 0) == v.buffer.text.clamp(P(5, 0))
 
 
 # --- show -----------------------------------------------------------------------

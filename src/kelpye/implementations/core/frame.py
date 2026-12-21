@@ -84,6 +84,7 @@ from kelpye.implementations.core.geometry import (
     clamp_gutter,
     compute,
     label_text,
+    layouter,
     owners_of,
     walk,
 )
@@ -264,7 +265,8 @@ class _Build:
         if isinstance(view.embed, TerminalEmbedImpl):  # no Buffer text, so nothing to decorate
             return _Prepared(box.text.height, [], view.top_line, view.top_line - 1, [], [], 0)
         decorations = self.core.decorations
-        rows = walk(view, decorations.blocks(view), box.text.height)
+        lay = layouter(view, max(box.text.width - box.gutter_width, 1))
+        rows = walk(view, decorations.blocks(view), box.text.height, lay)
         text_lines = [r.line for r in rows if r.block is None]
         first, last = (text_lines[0], text_lines[-1]) if text_lines else (view.top_line, view.top_line - 1)
         sources = decorations.collect(view, first, last)

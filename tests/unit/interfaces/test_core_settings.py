@@ -140,7 +140,7 @@ VIEW_READ = {
     s.name for s in (cs.CURSOR_SHAPE, cs.CURSOR_SHAPE_BY_STATE, cs.VIEW_TITLE, cs.MODE_LINE, cs.INITIAL_KEY_STATE,
                      cs.PROMPT_RANK, cs.SHOW_MODE_LINE, cs.FOCUSABLE, cs.DEDICATED, cs.COMMANDS_DISABLED,
                      cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS, cs.VIEW_CHROME, cs.VISIT_PLACEMENT, cs.PALETTE,
-                     *FACES)
+                     cs.WRAP, *FACES)
 } - {f.name for f in GLOBAL_FACES}
 BUFFER_READ = {s.name for s in (cs.TAB_WIDTH, cs.INDENT_FUNCTION, cs.PROVIDERS_ORDER, cs.PROVIDERS_DISABLED,
                                 cs.PROVIDERS_TIMEOUT)}

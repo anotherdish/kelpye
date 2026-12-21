@@ -711,11 +711,11 @@ def _text_position(view: ViewImpl, box: ViewBox, m: Mouse) -> Position:
     grapheme clusters and tabs, as the Frame draws them. A cell in the
     View's padding counts as the nearest text cell (ui/chrome.py).
     """
-    from kelpye.implementations.core.geometry import col_at, joins_emoji, tab_width, walk
+    from kelpye.implementations.core.geometry import col_at, joins_emoji, layouter, tab_width, walk
 
     text = view.buffer.text
     t = box.text
-    rows = walk(view, view.core.decorations.blocks(view), t.height)
+    rows = walk(view, view.core.decorations.blocks(view), t.height, layouter(view, max(t.width - box.gutter_width, 1)))
     r = min(m.row - t.top, t.height - 1)
     if r < 0:
         line = view.top_line

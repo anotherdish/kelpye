@@ -1,9 +1,9 @@
 """Views (WP5, clients and interaction).
 
-Scrolling counts rows: a line's text row and then the rows its
-EmbedBlocks reserve (``geometry.walk``), so ``top_row`` is clamped to the
-rows ``top_line`` reserves. Horizontal positions are in cells, after tab
-expansion and unsafe-character rendering.
+Scrolling counts rows: a line's text rows (``geometry.layout_line``) and
+then the rows its EmbedBlocks reserve (``geometry.walk``), so ``top_row``
+is clamped to ``top_line``'s rows. Horizontal positions are in cells, after
+tab expansion and unsafe-character rendering.
 """
 
 from __future__ import annotations
@@ -19,13 +19,14 @@ from kelpye.interfaces.config.scope import ScopeKind, ScopePath, ScopeRef
 from kelpye.interfaces.runtime.events import KeyStateChanged, SelectionChanged, ViewSwitched
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
-from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.text.undo import Batch
 from kelpye.interfaces.ui.keymap import KeyState
 from kelpye.interfaces.ui.view import Anchor, AtPosition, Extent, ViewDedicated, ViewId
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
+    from kelpye.implementations.core.geometry import LaidLine
     from kelpye.implementations.core.clients import ClientState
     from kelpye.implementations.core.core import Core
     from kelpye.implementations.core.embeds import EmbedImpl
@@ -109,6 +110,9 @@ class ViewImpl:
         self._left_col = 0
         self._embed: EmbedImpl | None = None
         self.gutter_width = 0  # what its GutterMarks want, from the latest Frame (see geometry)
+        # Each line's inline Virtual Text as ``(col, cells)``, from the latest Frame (see ``geometry.layouter``).
+        self.inline_cells: dict[int, tuple[tuple[int, int], ...]] = {}
+        self.laid_width: int | None = None  # the text width the latest Frame laid lines out at
         self.focused_at = 0  # when it was last made active, on a clock shared by all Clients (0: never)
         self._unlisten = buffer.add_listener(self._edited)
         self._key_state: KeyState | None = None if prompt else self._initial_state()
@@ -216,14 +220,57 @@ class ViewImpl:
         box = self._box()
         return max(box.text.width - box.gutter_width, 0) if box is not None else 0
 
-    def scroll_to(self, line: int, left_col: int | None = None, *, row: int = 0) -> None:
+    def _layouter(self) -> Callable[[int], LaidLine]:
+        from kelpye.implementations.core.geometry import layouter
+
+        return layouter(self, max(self.width, 1))
+
+    def line_layout(self, line: int) -> LaidLine:
+        return self._layouter()(line)
+
+    def _rows_of(self) -> Callable[[int], int]:
+        """Each line's rows: its text rows, then its EmbedBlocks'."""
         from kelpye.implementations.core.geometry import reserved
 
+        lay, blocks = self._layouter(), self.core.decorations.blocks(self)
+        return lambda line: lay(line).rows + reserved(blocks, line)
+
+    def scroll_to(self, line: int, left_col: int | None = None, *, row: int = 0) -> None:
         self._top_line = min(max(line, 0), self._buffer.text.line_count - 1)
-        self._top_row = min(max(row, 0), reserved(self.core.decorations.blocks(self), self._top_line))
+        self._top_row = min(max(row, 0), self._rows_of()(self._top_line) - 1)
         if left_col is not None:
             self._left_col = max(left_col, 0)
         self.core.invalidate()
+
+    def scroll_rows(self, rows: int) -> int:
+        total = self._rows_of()
+        line, row = self._top_line, min(self._top_row, total(self._top_line) - 1)
+        last, moved = self._buffer.text.line_count - 1, 0
+        while moved < rows:  # down
+            step = min(rows - moved, total(line) - 1 - row)
+            row, moved = row + step, moved + step
+            if moved == rows or line == last:
+                break
+            line, row, moved = line + 1, 0, moved + 1
+        while moved > rows:  # up
+            step = min(moved - rows, row)
+            row, moved = row - step, moved - step
+            if moved == rows or line == 0:
+                break
+            line, moved = line - 1, moved - 1
+            row = total(line) - 1
+        if (line, row) != (self._top_line, self._top_row):
+            self._top_line, self._top_row = line, row
+            self.core.invalidate()
+        return moved
+
+    def visible_rows(self) -> tuple[Range, ...]:
+        from kelpye.implementations.core.geometry import walk
+
+        lay = self._layouter()
+        rows = walk(self, self.core.decorations.blocks(self), self.height, lay)
+        spans = ((r.line, lay(r.line).span(r.offset)) for r in rows if r.block is None)
+        return tuple(Range(Position(line, a), Position(line, b)) for line, (a, b) in spans)
 
     def reveal(self, pos: Position) -> None:
         from kelpye.implementations.core.geometry import display_col, joins_emoji, reserved, tab_width
@@ -292,6 +339,7 @@ class ViewImpl:
         saved = self._saved.pop(buffer.id, None)
         self._selections = clamp_selections(saved, buffer) if saved is not None else SelectionSet.cursor(ORIGIN)
         self._top_line = self._top_row = self._left_col = 0
+        self.inline_cells = {}
         self.set_embed_unchecked(None)
         if not self.is_prompt:
             self.core.buffers.touch(buffer)

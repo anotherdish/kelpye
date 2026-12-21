@@ -1,6 +1,6 @@
 """Views and the Layout, a tiling tree of Containers plus Floating Views (CONTEXT.md).
 
-Three Settings, read at each View's Scope path, shape how a View behaves
+Four Settings, read at each View's Scope path, shape how a View behaves
 (``core_settings``); the prompt View ignores them:
 
 - ``ui.show_mode_line``: see ``core_settings.SHOW_MODE_LINE``.
@@ -12,6 +12,7 @@ Three Settings, read at each View's Scope path, shape how a View behaves
   becomes active before the next Frame, publishing ``ViewFocused``. It draws no cursor. A
   mouse-1 press focuses a focusable View but leaves focus where it is for
   this one; mouse keys over it still resolve at it (``KeyResolver.resolve``).
+- ``ui.wrap``: see ``core_settings.WRAP``.
 - ``ui.dedicated``: True makes a View that keeps its Buffer (``show``
   raises ``ViewDedicated``) and closes when that Buffer closes
   (``Buffers.close``), unless it is the last focusable View in its tree.
@@ -31,7 +32,7 @@ from typing import TYPE_CHECKING, Literal, NewType, Protocol
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.config.scope import Provenance, ScopePath
 from kelpye.interfaces.text.selection import SelectionSet
-from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.style import Face
 
 if TYPE_CHECKING:
@@ -43,6 +44,41 @@ ViewId = NewType("ViewId", str)
 type Placement = Literal["other", "replace", "tab", "right", "below", "left", "above"]
 """Where ``Layout.place`` shows a Buffer, relative to a View."""
 PLACEMENTS: tuple[Placement, ...] = ("other", "replace", "tab", "right", "below", "left", "above")
+
+
+class Wrap(StrEnum):
+    """How a View breaks a line longer than its width into rows (``ui.wrap``)."""
+
+    OFF = "off"  # one row per line, scrolled horizontally
+    WORD = "word"  # after a space; a longer word breaks between grapheme clusters
+    CHAR = "char"  # between any two grapheme clusters
+
+
+class LineLayout(Protocol):
+    """One Buffer line as its View draws it, in cells, inline Virtual Text
+    included. Columns are code points; ``x`` counts cells from a row's start.
+    """
+
+    @property
+    def rows(self) -> int:
+        """Text rows the line takes: 1 unless it wraps."""
+        ...
+
+    def span(self, row: int) -> tuple[int, int]:
+        """The ``[start, end)`` columns ``row`` draws. A space a row breaks
+        at belongs to the row it ends."""
+        ...
+
+    def x_of(self, col: int) -> tuple[int, int]:
+        """The row and ``x`` at which ``col`` is drawn, after any inline
+        Virtual Text at ``col``."""
+        ...
+
+    def col_at(self, row: int, x: int) -> int:
+        """The column drawn at ``x`` of ``row``, clamped to the row: past
+        its end, the row's last column, or the line's end on the last row.
+        A cell of inline Virtual Text gives the column after it."""
+        ...
 
 
 class ViewDedicated(ValueError):
@@ -99,9 +135,9 @@ class View(Protocol):
 
     @property
     def top_row(self) -> int:
-        """How many rows of ``top_line`` are scrolled out above the View.
-        Row 0 is the line's text; the rows after it are the ones its
-        ``EmbedBlock`` Decorations reserve. It is 0 for a line with none.
+        """How many rows of ``top_line`` are scrolled out above the View:
+        first the line's text rows (one unless it wraps), then the rows its
+        ``EmbedBlock`` Decorations reserve.
         """
         ...
 
@@ -115,7 +151,7 @@ class View(Protocol):
 
     @property
     def left_col(self) -> int:
-        """The first visible column, in cells. Lines aren't wrapped."""
+        """The first visible column, in cells; 0 while ``ui.wrap`` is on."""
         ...
 
     @property
@@ -125,9 +161,24 @@ class View(Protocol):
 
     def scroll_to(self, line: int, left_col: int | None = None, *, row: int = 0) -> None:
         """Clamp ``line`` into the Buffer and make it the top line, with
-        ``row`` (clamped) as ``top_row``. If ``left_col`` is given, scroll
-        horizontally to it too.
+        ``row`` (clamped to the line's rows) as ``top_row``. If ``left_col``
+        is given, scroll horizontally to it too.
         """
+        ...
+
+    def scroll_rows(self, rows: int) -> int:
+        """Scroll down ``rows`` rows (up if negative), counting text and
+        ``EmbedBlock`` rows, clamped to the Buffer's first and last rows.
+        Returns the rows actually scrolled, signed."""
+        ...
+
+    def line_layout(self, line: int) -> LineLayout:
+        """How ``line`` is drawn at this View's width and ``ui.wrap``."""
+        ...
+
+    def visible_rows(self) -> tuple[Range, ...]:
+        """Each text row shown, top to bottom, as the Buffer range it draws
+        (``LineLayout.span``). ``EmbedBlock`` rows are left out."""
         ...
 
     def reveal(self, pos: Position) -> None:

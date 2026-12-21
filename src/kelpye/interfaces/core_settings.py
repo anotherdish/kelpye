@@ -19,7 +19,7 @@ from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.agent_threads import SERVER_NAME, AgentServer
 from kelpye.interfaces.runtime.provider import DisabledProvider
 from kelpye.interfaces.runtime.trace import LABEL
-from kelpye.interfaces.ui.view import PLACEMENTS, Placement, View
+from kelpye.interfaces.ui.view import PLACEMENTS, Placement, View, Wrap
 
 type ModeLine = Callable[[View], tuple[StyledRun, ...]]
 type ViewTitle = Callable[[View], tuple[StyledRun, ...]]
@@ -332,6 +332,12 @@ TAB_WIDTH: Setting[int] = Setting(
     validate=lambda v: _int_in(v, 1, 16),
 )
 
+WRAP: Setting[Wrap] = Setting(
+    "ui.wrap", Wrap, Wrap.OFF,
+    "How a View breaks lines longer than its width into rows: off (scroll horizontally), word (after a space) "
+    "or char (anywhere). The prompt View never wraps.",
+    read_at="view", workspace="always", validate=Wrap,
+)
 VIEW_TITLE: Setting[ViewTitle | None] = Setting(
     "ui.view_title", object, None, "Draws a View's tab or title. None: the Buffer's name.", read_at="view",
     code_only=True

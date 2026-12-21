@@ -46,17 +46,20 @@ collects each View's Decorations before it lays out the Frame, so a
 float's size uses the gutter that Frame draws.
 
 Rows: a View's text area shows, from ``top_line``/``top_row`` down, each
-line's text row followed by the rows its EmbedBlocks reserve (``walk``).
+line's text rows (``layout_line``: one unless ``ui.wrap`` breaks it)
+followed by the rows its EmbedBlocks reserve (``walk``).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from kelpye.implementations.textsafe import TAB, sanitize, units
-from kelpye.interfaces.ui.cells import cell_width
+from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.cells import cell_width, wrap_rows
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.ui.client import MAX_COLS, MAX_ROWS, Rect
 from kelpye.interfaces.ui.embed import Browser, Terminal
@@ -71,6 +74,7 @@ from kelpye.interfaces.ui.view import (
     Share,
     Side,
     ViewId,
+    Wrap,
 )
 
 if TYPE_CHECKING:
@@ -184,13 +188,157 @@ def col_at(line: str, x: int, tab: int, join_emoji: bool = True) -> int:
     return len(line)
 
 
+# --- laying out a line -----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class LaidLine:
+    """Implements ``LineLayout``: a line broken into rows (``layout_line``).
+
+    The line is a run of units, each a ``textsafe.Unit`` or one inline
+    Virtual Text, at cell ``x`` of the unbroken line. Row ``r`` holds units
+    ``[first[r], first[r + 1])``; ``starts[r]`` is its first column and
+    ``lefts[r]`` its first cell. ``cols`` is None for a plain line that
+    doesn't wrap: there a column is its cell.
+    """
+
+    length: int  # the line's code points
+    wraps: bool  # laid out with ``ui.wrap`` on, even if it fits one row
+    starts: tuple[int, ...]
+    lefts: tuple[int, ...]
+    first: tuple[int, ...]
+    cols: tuple[int, ...] | None  # each unit's column; Virtual Text: the column it precedes
+    xs: tuple[int, ...]  # each unit's first cell, then the line's width
+    text_units: tuple[int, ...]  # indices of the units that are text, not Virtual Text
+    text_cols: tuple[int, ...]  # their columns
+
+    @property
+    def rows(self) -> int:
+        return len(self.starts)
+
+    def _row(self, r: int) -> int:
+        return min(max(r, 0), len(self.starts) - 1)
+
+    def span(self, row: int) -> tuple[int, int]:
+        r = self._row(row)
+        return self.starts[r], self.starts[r + 1] if r + 1 < len(self.starts) else self.length
+
+    def x_of(self, col: int) -> tuple[int, int]:
+        if self.cols is None:
+            return 0, min(max(col, 0), self.length)
+        if col >= self.length:
+            unit = len(self.xs) - 1
+        else:
+            unit = self.text_units[bisect_right(self.text_cols, col) - 1]
+        r = bisect_right(self.first, unit) - 1
+        return r, self.xs[unit] - self.lefts[r]
+
+    def col_at(self, row: int, x: int) -> int:
+        if self.cols is None:
+            return min(max(x, 0), self.length)
+        r = self._row(row)
+        a = self.first[r]
+        b = self.first[r + 1] if r + 1 < len(self.first) else len(self.cols)
+        at = self.lefts[r] + max(x, 0)
+        if a < b:
+            unit = bisect_right(self.xs, at, a, b) - 1
+            if at < self.xs[unit + 1]:
+                return self.cols[unit]
+        if r + 1 == len(self.first):
+            return self.length
+        last = bisect_left(self.text_units, b) - 1  # the row's last text unit, if any
+        return self.cols[self.text_units[last] if last >= 0 and self.text_units[last] >= a else b - 1]
+
+    def cells(self, row: int, width: int, left_col: int) -> tuple[int, int]:
+        """The ``[a, b)`` cells of the unbroken line that ``row`` draws in a
+        text area ``width`` cells wide. Unwrapped, that is from ``left_col``.
+        Wrapped, a hanging space past ``width`` and Virtual Text at the end
+        of the line are cut off.
+        """
+        if not self.wraps:
+            return left_col, left_col + width
+        r = self._row(row)
+        a = self.lefts[r]
+        return a, min(self.lefts[r + 1], a + width) if r + 1 < len(self.lefts) else a + width
+
+
+def layout_line(text: str, wrap: Wrap, width: int, tab: int,
+                inline: Sequence[tuple[int, int]] = (), join_emoji: bool = True) -> LaidLine:
+    """``text`` laid out in rows of ``width`` cells by ``wrap``. ``inline``
+    is the ``(col, cells)`` of each inline Virtual Text, in order: each is
+    one unbreakable unit, drawn before the cluster that ``col`` falls in.
+    Tab stops count from the line's first cell, whatever row a tab is on.
+    """
+    n = len(text)
+    if wrap is Wrap.OFF and not inline and _plain(text):
+        return LaidLine(n, False, (0,), (0,), (0,), None, (0, n), (), ())
+    drawn = units(text, join_emoji)
+    unit_starts = [u.start for u in drawn]
+    # Each Virtual Text goes before the unit its column falls in, or at the end.
+    before = sorted(((bisect_right(unit_starts, c) - 1 if c < n else len(drawn), cells)
+                     for c, cells in inline if cells > 0), key=lambda b: b[0])
+    cols: list[int] = []
+    xs: list[int] = []
+    spaces: list[bool] = []
+    text_units: list[int] = []
+    x = v = 0
+    for i in range(len(drawn) + 1):
+        col = drawn[i].start if i < len(drawn) else n
+        while v < len(before) and before[v][0] <= i:
+            cols.append(col)
+            xs.append(x)
+            spaces.append(False)
+            x += before[v][1]
+            v += 1
+        if i == len(drawn):
+            break
+        u = drawn[i]
+        text_units.append(len(cols))
+        cols.append(col)
+        xs.append(x)
+        spaces.append(u.text == " ")
+        x += tab - x % tab if u.text == TAB else u.width
+    xs.append(x)
+    if wrap is Wrap.OFF:
+        first = [0]
+    else:
+        widths = [b - a for a, b in zip(xs, xs[1:])]
+        rows = wrap_rows(widths, spaces if wrap is Wrap.WORD else [False] * len(widths), max(width, 1))
+        if len(rows) > 1 and rows[-1][0] == len(widths):  # a space breaking the last row hangs instead
+            rows.pop()
+        first = [a for a, _ in rows]
+    k = len(cols)
+    return LaidLine(n, wrap is not Wrap.OFF, tuple(cols[f] if f < k else n for f in first),
+                    tuple(xs[f] for f in first), tuple(first), tuple(cols), tuple(xs), tuple(text_units),
+                    tuple(cols[u] for u in text_units))
+
+
+def layouter(view: ViewImpl, width: int) -> Callable[[int], LaidLine]:
+    """Lays out ``view``'s lines in a text area ``width`` cells wide, each
+    line once per call. Inline Virtual Text counts as the latest Frame drew
+    it (``view.inline_cells``). The prompt View never wraps.
+    """
+    wrap = Wrap.OFF if view.is_prompt else view.core.settings.get(core_settings.WRAP, view)
+    tab, join, text, inline = tab_width(view), joins_emoji(view), view.buffer.text, view.inline_cells
+    memo: dict[int, LaidLine] = {}
+
+    def lay(line: int) -> LaidLine:
+        laid = memo.get(line)
+        if laid is None:
+            laid = memo[line] = layout_line(text.line(line), wrap, width, tab, inline.get(line, ()), join)
+        return laid
+
+    return lay
+
+
 # --- rows -----------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
 class Row:
-    """One row of a View's text area: a line's text (``block`` None), or
-    row ``offset`` of one of its EmbedBlocks (header row included).
+    """One row of a View's text area: text row ``offset`` of a line
+    (``block`` None), or row ``offset`` of one of its EmbedBlocks (header
+    row included).
     """
 
     line: int
@@ -202,11 +350,10 @@ def reserved(blocks: dict[int, list[Block]], line: int) -> int:
     return sum(b.total for b in blocks.get(line, ()))
 
 
-def _rows_of(line: int, blocks: dict[int, list[Block]], skip: int) -> Iterator[Row]:
-    if skip <= 0:
-        yield Row(line)
-    else:
-        skip -= 1
+def _rows_of(line: int, text_rows: int, blocks: dict[int, list[Block]], skip: int) -> Iterator[Row]:
+    for k in range(skip, text_rows):
+        yield Row(line, None, k)
+    skip = max(skip - text_rows, 0)
     for block in blocks.get(line, ()):
         if skip >= block.total:
             skip -= block.total
@@ -216,18 +363,52 @@ def _rows_of(line: int, blocks: dict[int, list[Block]], skip: int) -> Iterator[R
         skip = 0
 
 
-def walk(view: ViewImpl, blocks: dict[int, list[Block]], height: int) -> list[Row]:
-    """The rows ``view`` shows in a text area ``height`` rows high."""
+def walk(view: ViewImpl, blocks: dict[int, list[Block]], height: int,
+         lay: Callable[[int], LaidLine]) -> list[Row]:
+    """The rows ``view`` shows in a text area ``height`` rows high, its
+    lines laid out by ``lay``."""
     out: list[Row] = []
     count = view.buffer.text.line_count
-    line, skip = view.top_line, min(view.top_row, reserved(blocks, view.top_line))
+    line = view.top_line
+    skip = min(view.top_row, lay(line).rows + reserved(blocks, line) - 1)
     while len(out) < height and line < count:
-        for row in _rows_of(line, blocks, skip):
+        for row in _rows_of(line, lay(line).rows, blocks, skip):
             out.append(row)
             if len(out) >= height:
                 break
         line, skip = line + 1, 0
     return out
+
+
+def position_at(view: ViewImpl, rows: Sequence[Row], lay: Callable[[int], LaidLine], row: int, x: int) -> Position:
+    """The Buffer position drawn at ``x`` cells into ``row`` of ``rows``
+    (``walk``). An EmbedBlock's row counts as its line's last text row; a
+    row below the text is the Buffer's end.
+    """
+    text = view.buffer.text
+    if row >= len(rows):
+        return text.clamp(Position(text.line_count, 0))
+    r = rows[max(row, 0)] if rows else Row(view.top_line)
+    laid = lay(r.line)
+    k = r.offset if r.block is None else laid.rows - 1
+    return Position(r.line, laid.col_at(k, x + (0 if laid.wraps else view.left_col)))
+
+
+def cell_of(rows: Sequence[Row], lay: Callable[[int], LaidLine], pos: Position, width: int,
+            left_col: int) -> tuple[int, int] | None:
+    """The row of ``rows`` and the cell in a text area ``width`` cells wide
+    where ``pos`` is drawn, or None while it's scrolled out. Wrapped, a
+    position past the last cell (after a hanging space) shows in the last.
+    """
+    laid = lay(pos.line)
+    k, x = laid.x_of(pos.col)
+    i = next((i for i, r in enumerate(rows) if r.line == pos.line and r.block is None and r.offset == k), None)
+    if i is None:
+        return None
+    if laid.wraps:
+        return i, min(x, max(width, 1) - 1)
+    x -= left_col
+    return (i, x) if 0 <= x < width else None
 
 
 # --- labels ----------------------------------------------------------------------------
@@ -484,11 +665,12 @@ def _position_cell(view: ViewImpl, anchor: AtPosition, text_area: Rect) -> tuple
         return None
     text = target.buffer.text
     pos = text.clamp(anchor.position)
-    rows = walk(target, target.core.decorations.blocks(target), text_area.height)
+    gutter = clamp_gutter(target.gutter_width, text_area.width)
+    lay = layouter(target, max(text_area.width - gutter, 1))
+    rows = walk(target, target.core.decorations.blocks(target), text_area.height, lay)
     i = next((i for i, r in enumerate(rows) if r.line == pos.line and r.block is None), None)
     if i is None:
         return None
-    gutter = clamp_gutter(target.gutter_width, text_area.width)
     x = display_col(text.line(pos.line), pos.col, tab_width(target), joins_emoji(target)) - target.left_col
     if not 0 <= x < max(text_area.width - gutter, 1):
         return None

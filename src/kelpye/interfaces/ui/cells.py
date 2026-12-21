@@ -50,8 +50,10 @@ def cell_width(text: str) -> int:
 def wrap_rows(widths: Sequence[int], spaces: Sequence[bool], width: int) -> list[tuple[int, int]]:
     """Break a line of clusters (each cluster's Cells, and whether it is a
     space) into rows of at most ``width`` Cells, as ``[start, end)`` cluster
-    indices. A row breaks after the last space that fits, which is dropped;
-    a word longer than ``width`` breaks mid-word. An empty line is one row.
+    indices. A row breaks at the last space that fits, or at a space that
+    doesn't; that one space is in no row (a View hangs it at the end of the
+    row it ends), and any spaces after it start the next row. A word longer
+    than ``width`` breaks mid-word. An empty line is one row.
     """
     rows: list[tuple[int, int]] = []
     start = used = 0
