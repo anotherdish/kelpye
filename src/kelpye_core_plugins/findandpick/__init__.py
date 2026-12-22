@@ -73,7 +73,7 @@ class FindAndPickPlugin(Plugin):
                  KeyBind("*", "findandpick-grep-word"), KeyBind("'", "findandpick-resume")),
         KeyOffer(FILE, KeyBind("f", "findandpick-files")),
         KeyOffer(BUFFER, KeyBind("b", "findandpick-buffers")),
-        KeyOffer(HELP, KeyBind("b", "findandpick-keymaps"), KeyBind("a", "findandpick-commands")),
+        KeyOffer(HELP, KeyBind("k", "findandpick-keymaps"), KeyBind("c", "findandpick-commands")),
         KeyOffer(SEARCH, KeyBind("s", "findandpick-lines")),
         KeyOffer(PROJECT, KeyBind("l", LIST_WORKSPACES), KeyBind("f", LIST_FAVORITE_WORKSPACES)),
         KeyOffer(NEXT_KEYS, KeyBind("q", "findandpick-result-next"), at=RESULTS),
