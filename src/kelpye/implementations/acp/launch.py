@@ -32,7 +32,7 @@ async def launch(host: Host, argv: Sequence[str], env: Mapping[str, str], cwd: P
     try:
         from acp import PROTOCOL_VERSION, Client, connect_to_agent, schema
 
-        from kelpye.implementations.acp.backend import AcpConnection, _Client, _Route, describe
+        from kelpye.implementations.acp.backend import AcpConnection, _Client, _Early, _Route, describe
         from kelpye.implementations.acp.streams import Pipes
     except ImportError:
         raise LaunchRefused(LaunchRefusal.NO_SDK, "install kelpye[acp] to launch agents") from None
@@ -44,7 +44,8 @@ async def launch(host: Host, argv: Sequence[str], env: Mapping[str, str], cwd: P
     routes: dict[str, _Route] = {}
     # A fresh context: the SDK's tasks never run as whoever launched the agent.
     # _Client implements only what kelpye handles; the SDK answers the rest "method not found".
-    client = cast(Client, _Client(routes, server))
+    early = _Early()
+    client = cast(Client, _Client(routes, server, early))
     conn = contextvars.Context().run(connect_to_agent, client, pipes.writer, pipes.reader)
     try:
         init = await asyncio.wait_for(conn.initialize(
@@ -63,4 +64,4 @@ async def launch(host: Host, argv: Sequence[str], env: Mapping[str, str], cwd: P
         if isinstance(e, LaunchRefused) or not isinstance(e, Exception):
             raise
         raise LaunchRefused(LaunchRefusal.PROTOCOL, f"the agent didn't initialize: {describe(e)}") from None
-    return AcpConnection(process, pipes, routes, conn, init)
+    return AcpConnection(process, pipes, routes, conn, init, early)

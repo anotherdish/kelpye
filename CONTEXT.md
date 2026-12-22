@@ -366,6 +366,14 @@ _Avoid_: chat buffer, chat window
 A file or directory named in a message to a Thread as `@path`, relative to the asking Client's Current Workspace, optionally with lines (`@app.py#L10-20`). It is one only if the path exists. The agent gets a link to its absolute path, and its text too when it can't read that from disk: unsaved edits, or a file on another Host.
 _Avoid_: attachment, reference, file link
 
+**Queued Message**:
+A message sent to a Thread while a Turn runs. It waits, with the LLM Context it was asked with, until that Turn ends normally; a Turn stopped any other way holds the queue until the user sends the next one. "Send now" puts one into the running Turn where the agent takes that, else cancels the Turn first. None outlives its Agent Session: what wasn't sent is named in a notice.
+_Avoid_: pending prompt, steering message
+
+**Agent Command**:
+A `/name` the agent offers, such as `/compact`, sent as a message of its own without an LLM Context. `/clear` is kelpye's: it starts a new Thread. Not a Command.
+_Avoid_: slash command (in code), skill
+
 **Turn**:
 One prompt in a Thread and the agent's work answering it, until the agent stops, is cancelled or its process ends. A Thread runs one at a time; an Agent Tool called during it knows its Turn.
 _Avoid_: exchange, request

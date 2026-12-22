@@ -8,7 +8,8 @@ A build asks every source (``ASK_SECONDS``), then for each Item:
   asked at question time), denied leaves it out, as does a denied
   ``TITLE_PERMISSION``. Another session's text is only linked; so is a
   Buffer outside every Workspace other than the one asked about. What the
-  user named in the question (``Reason.MENTION``) is sent unless denied. Prompt
+  user named in the question (``Reason.MENTION``) is sent unless denied, and
+  what they took out of it (``Question.without``) never. Prompt
   Buffers are never sent, nor the View's Items while a secret prompt is active;
 - redacts title, text and facts (``redact.Redactor``);
 - fits it to the budget: text past ``llmcontext.max_item_lines`` is cut, then
@@ -27,9 +28,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from kelpye.interfaces.runtime.agent import AgentSessionInfo
-from kelpye.interfaces.runtime.events import Event
-from kelpye_core_plugins.llmcontext.interfaces.models import LLMContext, LLMContextId, Question
 from kelpye.interfaces.runtime.content import Capabilities
+from kelpye.interfaces.runtime.events import Event
+from kelpye_core_plugins.llmcontext.interfaces.models import Entry, LLMContext, LLMContextId, Question
 
 
 class LLMContextBuilder(ABC):
@@ -39,6 +40,11 @@ class LLMContextBuilder(ABC):
         """Build, keep and return the LLM Context for ``question``, gated by
         ``session``'s Permissions; ``max_tokens`` lowers the budget below
         ``llmcontext.max_tokens``. Publishes ``LLMContextBuilt``."""
+
+    @abstractmethod
+    async def preview(self, question: Question, session: AgentSessionInfo,
+                      capabilities: Capabilities = Capabilities()) -> Sequence[Entry]:
+        """What ``build`` would do now with each Item; nothing is kept or published."""
 
     @abstractmethod
     def get(self, id: str) -> LLMContext | None: ...

@@ -27,6 +27,7 @@ from kelpye.interfaces.runtime.agent import (
     TurnStarted,
 )
 from kelpye.interfaces.runtime.agent_threads import (
+    MAX_QUEUED,
     AgentMessage,
     AgentServer,
     LaunchRefusal,
@@ -35,21 +36,38 @@ from kelpye.interfaces.runtime.agent_threads import (
     PermissionAsk,
     PermissionOutcome,
     Prompt,
+    PromptId,
+    QueueFull,
     StopReason,
-    ThreadBusy,
+    ThreadCommand,
     ThreadId,
     ThreadState,
     ThreadUpdate,
     ToolCall,
     ToolKind,
     ToolStatus,
+    Usage,
     UserMessage,
 )
 from kelpye.interfaces.runtime.content import LinkPart, ResourcePart, TextPart
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import TOKEN_ENV, AgentHello, AgentRefused, JsonObject, Peer, ToolResult
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION
-from tests.unit.fakes.acp_agent import Ask, CallKelpye, Crash, Hang, Plan, Say, Script, Think, Title, Tool
+from tests.unit.fakes.acp_agent import (
+    Ask,
+    CallKelpye,
+    Commands,
+    Crash,
+    Hang,
+    Plan,
+    Say,
+    Script,
+    Steered,
+    Think,
+    Title,
+    Tool,
+    Used,
+)
 from tests.unit.fakes.hosts import Link
 from tests.unit.interfaces.harness import APPROVAL_DELAY, Driver, async_test, logged, no_installed_plugins
 from tests.unit.interfaces.runtime.threads_harness import CWD, SERVER, SOCKET, Threads, threads_core
@@ -292,8 +310,6 @@ async def test_submit_returns_once_accepted_and_the_turn_folds_into_entries(
         [started] = logged(t.api, TurnStarted)
         assert started.cause == cause and started.event.turn == turn and started.event.thread == info.id
         assert started.event.session == info.session
-        with pytest.raises(ThreadBusy):
-            await t.threads.submit(info.id, Prompt.plain("again"), cause=None)
         assert t.threads.cancel(info.id)
         [ended] = await turn_ended(t)
         assert ended.stop is StopReason.CANCELLED and t.agent.seen["cancel"] == ["s1"]
@@ -695,6 +711,127 @@ async def test_titles_and_options_from_the_agent(monkeypatch: pytest.MonkeyPatch
         assert "\u202e" not in title and "\x00" not in title
 
 
+COMPACT = ("compact", "Shorten the \u202econversation", "what to keep")
+
+
+@async_test
+async def test_commands_and_usage_even_when_sent_before_the_session_opened(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    script = Script(opening=[Commands((COMPACT, ("two words", "", ""), ("a\u202eb", "", ""), ("compact", "again", "")))],
+                    turns=[[Used(50, 200, 0.25)], [Used(60, 200), Commands((("review", "", ""),))]])
+    async with threads_core(monkeypatch, tmp_path, script) as t:
+        id = (await t.threads.start(SERVER, cwd=CWD)).id
+        await until(lambda: bool(info_of(t, id).commands))
+        assert info_of(t, id).commands == (ThreadCommand("compact", "Shorten the conversation", "what to keep"),)
+        await run_turn(t, id)
+        assert info_of(t, id).usage == Usage(50, 200, 0.25, "USD")
+        await run_turn(t, id)
+        assert info_of(t, id).usage == Usage(60, 200) and [c.name for c in info_of(t, id).commands] == ["review"]
+
+
+# --- the queue -----------------------------------------------------------------------------
+
+
+def info_of(t: Threads, id: ThreadId) -> Any:
+    got = t.threads.get(id)
+    assert got is not None
+    return got.info
+
+
+def queue_of(t: Threads, id: ThreadId) -> list[str]:
+    return [q.text for q in info_of(t, id).queue]
+
+
+def said(t: Threads, id: ThreadId) -> list[str]:
+    return [b.text for b in entries_of(t, id) if isinstance(b, UserMessage)]
+
+
+async def running(t: Threads, *queued: str) -> ThreadId:
+    """A Thread running a turn ("first"), with ``queued`` waiting behind it."""
+    id = (await t.threads.start(SERVER, cwd=CWD)).id
+    await t.threads.submit(id, Prompt.plain("first"), cause=None)
+    await until(lambda: len(t.agent.seen["prompt"]) == 1)
+    for text in queued:
+        assert await t.threads.submit(id, Prompt.plain(text), cause=None) is None
+    return id
+
+
+@async_test
+async def test_messages_sent_during_a_turn_wait_and_follow_it_in_order(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    script = Script(steering=True, turns=[[Steered()], [], []])
+    async with threads_core(monkeypatch, tmp_path, script) as t:
+        id = await running(t, "second", "third", "oops")
+        cause = logged(t.api, AgentAttached)[-1].id
+        await t.threads.submit(id, Prompt.plain("caused"), cause=cause)
+        assert queue_of(t, id) == ["second", "third", "oops", "caused"] and said(t, id) == ["first"]
+        oops = info_of(t, id).queue[2].id
+        assert t.threads.unqueue(id, oops) == Prompt.plain("oops") and t.threads.unqueue(id, oops) is None
+        await t.agent.ext_method("session/steering", {"sessionId": "s1", "prompt": []})
+        await turn_ended(t, 4)
+        assert said(t, id) == ["first", "second", "third", "caused"] and queue_of(t, id) == []
+        assert [r.cause for r in logged(t.api, TurnStarted)] == [None, None, None, cause]
+
+
+@async_test
+async def test_after_a_cancelled_turn_the_queue_waits_to_be_sent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path, Script(turns=[[Hang()]])) as t:
+        id = await running(t, "second", "third")
+        t.threads.cancel(id)
+        await turn_ended(t)
+        await asyncio.sleep(0.05)
+        assert queue_of(t, id) == ["second", "third"] and info_of(t, id).state is ThreadState.IDLE
+        await t.threads.send_now(id)
+        await turn_ended(t, 3)
+        assert said(t, id) == ["first", "second", "third"]
+        with pytest.raises(KeyError):
+            await t.threads.send_now(id)
+
+
+@async_test
+async def test_send_now_goes_into_the_running_turn_where_the_agent_takes_it(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path, Script(steering=True, turns=[[Steered(), Say("ok")]])) as t:
+        id = await running(t)
+        assert await t.threads.submit(id, Prompt.plain("also this"), cause=None, now=True) is None
+        [ended] = await turn_ended(t)
+        assert ended.stop is StopReason.END_TURN and said(t, id) == ["first", "also this"] and queue_of(t, id) == []
+        [(session, blocks, meta)] = t.agent.seen["steer"]
+        assert session == "s1" and blocks == [{"type": "text", "text": "also this"}]
+        assert meta == {"steering": {"idleBehavior": "promptRequired"}}
+        assert not t.agent.seen["cancel"] and len(t.agent.seen["prompt"]) == 1
+
+
+@pytest.mark.parametrize("steering", [False, True])
+@async_test
+async def test_send_now_otherwise_cancels_the_turn_and_goes_first(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path, steering: bool) -> None:
+    """Also for a command, which an agent that takes messages can't run inside a turn."""
+    async with threads_core(monkeypatch, tmp_path, Script(steering=steering, turns=[[Hang()]])) as t:
+        id = await running(t, "second")
+        await t.threads.submit(id, Prompt((TextPart("/compact"),), "/compact", command=True), cause=None, now=True)
+        ended = await turn_ended(t, 3)
+        assert [e.stop for e in ended] == [StopReason.CANCELLED, StopReason.END_TURN, StopReason.END_TURN]
+        assert said(t, id) == ["first", "/compact", "second"] and not t.agent.seen["steer"]
+
+
+@async_test
+async def test_messages_the_session_never_got_are_named(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path, Script(turns=[[Hang()]])) as t:
+        id = await running(t, "second")
+        await t.threads.close(id)
+        assert queue_of(t, id) == []
+        assert any(isinstance(b, Notice) and "second" in b.text for b in entries_of(t, id))
+
+
+@async_test
+async def test_the_queue_is_bounded(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path, Script(turns=[[Hang()]])) as t:
+        id = await running(t, *map(str, range(MAX_QUEUED)))
+        with pytest.raises(QueueFull):
+            await t.threads.submit(id, Prompt.plain("more"), cause=None)
+
+
 # --- who may change threads ----------------------------------------------------------------
 
 
@@ -711,7 +848,9 @@ class MeddleTool(AgentTool):
         threads, id = ctx.api.agent_threads, MeddleTool.thread
         attempts: dict[str, Any] = {
             "start": lambda: threads.start(SERVER, cwd=CWD), "resume": lambda: threads.resume(id),
-            "submit": lambda: threads.submit(id, Prompt.plain("x"), cause=None), "cancel": lambda: threads.cancel(id),
+            "submit": lambda: threads.submit(id, Prompt.plain("x"), cause=None),
+            "send_now": lambda: threads.send_now(id), "unqueue": lambda: threads.unqueue(id, PromptId("q1")),
+            "cancel": lambda: threads.cancel(id),
             "close": lambda: threads.close(id), "delete": lambda: threads.delete(id),
             "set_option": lambda: threads.set_option(id, "mode", "x"), "remote": lambda: threads.remote(SERVER, cwd=CWD),
             "adopt": lambda: threads.adopt(SERVER, "a", cwd=CWD)}
@@ -734,6 +873,6 @@ async def test_agents_cant_change_threads(monkeypatch: pytest.MonkeyPatch, tmp_p
         info = await t.threads.start(SERVER, cwd=CWD)
         MeddleTool.thread = info.id
         await run_turn(t, info.id)
-        assert MeddleTool.refused == ["start", "resume", "submit", "cancel", "close", "delete", "set_option",
+        assert MeddleTool.refused == ["start", "resume", "submit", "send_now", "unqueue", "cancel", "close", "delete", "set_option",
                                       "remote", "adopt"]
         assert t.threads.threads()[0].state is ThreadState.IDLE

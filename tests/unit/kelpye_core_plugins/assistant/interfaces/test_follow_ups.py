@@ -181,14 +181,14 @@ async def test_a_follow_up_is_only_ever_a_question(monkeypatch: pytest.MonkeyPat
 
 
 @async_test
-async def test_a_busy_thread_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+async def test_a_busy_thread_queues_the_follow_up(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(turns=[[ADD, Hang()]])) as e:
         id = await e.new()
         await e.run(ASK, e.code, question="annotate", thread=id)
         p = await placed_one(e)
         await e.t.until_state(id, ThreadState.RUNNING)
-        with pytest.raises(ValueError, match="busy"):
-            await follow_ups(e).ask(follow_up(e, p, "and then?"))
+        await follow_ups(e).ask(follow_up(e, p, "and then?"))
+        assert [q.text for q in e.info(id).queue] == ["and then?"]
         assert len(users(e, id)) == 1
 
 

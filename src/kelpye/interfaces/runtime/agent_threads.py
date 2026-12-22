@@ -68,6 +68,8 @@ TurnId = NewType("TurnId", str)
 """One prompt turn of a Thread."""
 EntryId = NewType("EntryId", str)
 """One entry of a Thread's conversation."""
+PromptId = NewType("PromptId", str)
+"""One message waiting in a Thread's queue."""
 
 SERVER_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,31}")
 """An ``agent.servers`` key; it becomes the Owner Label ``agent:<name>#<n>``."""
@@ -416,12 +418,58 @@ class ThreadOption:
         object.__setattr__(self, "name", clean_title(self.name))
 
 
+MAX_COMMANDS = 500
+"""Commands kept of those an agent offers."""
+MAX_QUEUED = 32
+"""Messages waiting in one Thread's queue."""
+_COMMAND_NAME = re.compile(r"[^\s/\x00-\x1f\x7f][^\s\x00-\x1f\x7f]{0,127}")
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadCommand:
+    """A command the agent offers, sent as a message of its own: ``/name``
+    and its input, which ``hint`` describes ("" when it takes none). Raises
+    ValueError for a name that couldn't be typed as one."""
+
+    name: str
+    description: str = ""
+    hint: str = ""
+
+    def __post_init__(self) -> None:
+        if not _COMMAND_NAME.fullmatch(self.name) or clean_title(self.name) != self.name:
+            raise ValueError(f"not a command name: {self.name!r:.40}")
+        object.__setattr__(self, "description", clean_title(self.description))
+        object.__setattr__(self, "hint", clean_title(self.hint))
+
+
+@dataclass(frozen=True, slots=True)
+class Usage:
+    """Tokens in the agent's context, of the ``size`` it holds (0: unknown), and what the session cost so far."""
+
+    used: int
+    size: int
+    cost: float | None = None
+    currency: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "currency", clean_title(self.currency, 16))
+
+
+@dataclass(frozen=True, slots=True)
+class Queued:
+    """A message waiting for the running turn to end."""
+
+    id: PromptId
+    text: str
+
+
 @dataclass(frozen=True, slots=True)
 class ThreadInfo:
     """A Thread as it stands. ``session`` is its Agent Session's owner and
     ``label`` its Owner Label while open; ``acp_session`` is the agent's own
     session id. ``title`` is the agent's (cleaned). ``turns`` counts its
-    turns; ``capabilities`` say what a prompt may carry."""
+    turns; ``capabilities`` say what a prompt may carry. ``commands`` and
+    ``usage`` are as the agent last reported them; ``queue`` is in sending order."""
 
     id: ThreadId
     server: str
@@ -436,6 +484,9 @@ class ThreadInfo:
     turns: int = 0
     options: tuple[ThreadOption, ...] = ()
     capabilities: Capabilities = field(default_factory=Capabilities)
+    commands: tuple[ThreadCommand, ...] = ()
+    usage: Usage | None = None
+    queue: tuple[Queued, ...] = ()
 
     def __post_init__(self) -> None:
         if self.title is not None:
@@ -458,13 +509,15 @@ class ThreadUpdate:
 @dataclass(frozen=True, slots=True)
 class Prompt:
     """What ``submit`` sends: ``parts`` go to the agent; ``text`` (the user's
-    own words), its mentions, and the context's id and titles go in the transcript."""
+    own words), its mentions, and the context's id and titles go in the transcript.
+    ``command``: it is one of the agent's commands, which only a turn of its own can run."""
 
     parts: tuple[Part, ...]
     text: str
     context: str | None = None
     context_titles: tuple[str, ...] = ()
     mentions: tuple[Mention, ...] = ()
+    command: bool = False
 
     @classmethod
     def plain(cls, text: str) -> Self:
@@ -491,8 +544,8 @@ class RemotePage:
     cursor: str | None = None
 
 
-class ThreadBusy(RuntimeError):
-    """The Thread already runs a turn, or waits for the user."""
+class QueueFull(RuntimeError):
+    """``MAX_QUEUED`` messages already wait."""
 
 
 class AgentThreads(ABC):
@@ -525,10 +578,26 @@ class AgentThreads(ABC):
         record is the history). Raises LaunchRefused."""
 
     @abstractmethod
-    async def submit(self, id: ThreadId, prompt: Prompt, *, cause: EventId | None) -> TurnId:
+    async def submit(self, id: ThreadId, prompt: Prompt, *, cause: EventId | None, now: bool = False) -> TurnId | None:
         """Start a turn and return once the agent has it; ``TurnStarted``
         is published with ``cause``. Resumes a Thread that isn't open first.
-        Raises ThreadBusy while a turn runs, LaunchRefused."""
+
+        While a turn runs, ``prompt`` joins the queue (None is returned), or
+        with ``now`` goes as ``send_now`` does. A turn that ends
+        ``END_TURN`` sends the next one queued; after any other end the
+        queue waits for ``send_now``, or for a later turn to end so. Messages
+        still queued when the Agent Session ends are given up, each named in
+        a Notice. Raises QueueFull, LaunchRefused."""
+
+    @abstractmethod
+    async def send_now(self, id: ThreadId, queued: PromptId | None = None) -> None:
+        """Send a queued message (default: the next) without waiting: into the
+        running turn where the agent takes that, else once that turn is
+        cancelled. Raises KeyError when it isn't queued, LaunchRefused."""
+
+    @abstractmethod
+    def unqueue(self, id: ThreadId, queued: PromptId) -> Prompt | None:
+        """Take a message out of the queue; None when it has gone."""
 
     @abstractmethod
     def cancel(self, id: ThreadId) -> bool:
@@ -569,10 +638,53 @@ class AgentThreads(ABC):
 
 
 __all__ = [
-    "MAX_TITLE", "SERVER_NAME", "AgentMessage", "AgentServer", "AgentThreads", "BridgeServer", "Diff", "Entry",
-    "EntryBody", "EntryId", "EntryKind", "LaunchRefusal", "LaunchRefused", "Notice", "NoticeLevel", "OptionChoice",
-    "PermissionAsk", "PermissionOutcome", "Plan", "PlanItem", "PlanPriority", "Prompt", "RemotePage",
-    "RemoteSession", "StopReason", "Thought", "ThreadBusy", "ThreadId", "ThreadInfo", "ThreadOption",
-    "ThreadState", "ThreadUpdate", "ToolCall", "ToolContent", "ToolKind", "ToolLocation", "ToolStatus", "Turn",
-    "TurnId", "UserMessage", "bridge_server", "clean_title", "permission_of",
+    "MAX_COMMANDS",
+    "MAX_QUEUED",
+    "MAX_TITLE",
+    "SERVER_NAME",
+    "AgentMessage",
+    "AgentServer",
+    "AgentThreads",
+    "BridgeServer",
+    "Diff",
+    "Entry",
+    "EntryBody",
+    "EntryId",
+    "EntryKind",
+    "LaunchRefusal",
+    "LaunchRefused",
+    "Notice",
+    "NoticeLevel",
+    "OptionChoice",
+    "PermissionAsk",
+    "PermissionOutcome",
+    "Plan",
+    "PlanItem",
+    "PlanPriority",
+    "Prompt",
+    "PromptId",
+    "QueueFull",
+    "Queued",
+    "RemotePage",
+    "RemoteSession",
+    "StopReason",
+    "Thought",
+    "ThreadCommand",
+    "ThreadId",
+    "ThreadInfo",
+    "ThreadOption",
+    "ThreadState",
+    "ThreadUpdate",
+    "ToolCall",
+    "ToolContent",
+    "ToolKind",
+    "ToolLocation",
+    "ToolStatus",
+    "Turn",
+    "TurnId",
+    "Usage",
+    "UserMessage",
+    "bridge_server",
+    "clean_title",
+    "permission_of",
 ]

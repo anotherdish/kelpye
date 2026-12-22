@@ -12,8 +12,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Generator, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -40,6 +40,10 @@ log = logging.getLogger("kelpye.acp")
 AUTH_REQUIRED = -32000
 """The JSON-RPC error code an agent answers with until the user logs in."""
 MAX_ERROR_CHARS = 300
+MAX_EARLY = 100
+STEER = "session/steering"
+"""The extension method adding to a running turn, offered by an agent's
+``_meta.steering.supported`` (``claude-agent-acp``)."""
 
 
 def describe(error: BaseException) -> str:
@@ -52,21 +56,35 @@ class _Route:
     options: tuple[ThreadOption, ...] = ()
     muted: bool = False  # a reopen dropping its replay
 
+    def apply(self, update: Any) -> None:
+        changed = convert.apply(update, self.sink, self.options)
+        if changed is not None:
+            self.options = changed
+
+
+@dataclass
+class _Early:
+    """Updates of sessions being made: an agent may send them before kelpye has read the session's id."""
+
+    making: int = 0
+    updates: list[tuple[str, Any]] = field(default_factory=list)
+
 
 class _Client:
     """The ``acp.Client`` kelpye is: session updates and permission requests."""
 
-    def __init__(self, routes: dict[str, _Route], server: str) -> None:
+    def __init__(self, routes: dict[str, _Route], server: str, early: _Early) -> None:
         self._routes = routes
         self._server = server
+        self._early = early
 
     async def session_update(self, session_id: str, update: Any, **kwargs: Any) -> None:
         route = self._routes.get(session_id)
-        if route is None or route.muted:
-            return
-        changed = convert.apply(update, route.sink, route.options)
-        if changed is not None:
-            route.options = changed
+        if route is None:
+            if self._early.making and len(self._early.updates) < MAX_EARLY:
+                self._early.updates.append((session_id, update))
+        elif not route.muted or isinstance(update, convert.STATE_UPDATES):
+            route.apply(update)
 
     async def request_permission(self, session_id: str, tool_call: schema.ToolCallUpdate,
                                  options: list[schema.PermissionOption], **kwargs: Any) -> schema.RequestPermissionResponse:
@@ -96,6 +114,20 @@ class AcpSession(BackendSession):
             return StopReason.ERROR
         return convert.stop_reason(response.stop_reason)
 
+    async def steer(self, parts: Sequence[Part]) -> bool:
+        if not self._connection.can_steer:
+            return False
+        blocks = convert.blocks(parts, self._connection.capabilities)
+        try:
+            answer = await self._conn.ext_method(STEER, {
+                "sessionId": self.acp_session,
+                "prompt": [b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in blocks],
+                "_meta": {"steering": {"idleBehavior": "promptRequired"}}})
+        except (RequestError, ConnectionError, OSError) as e:
+            log.info("the agent didn't take a message into its turn: %s", describe(e))
+            return False
+        return isinstance(answer, dict) and answer.get("outcome") == "injected"
+
     async def cancel(self) -> None:
         with contextlib.suppress(ConnectionError, OSError):
             await self._conn.cancel(session_id=self.acp_session)
@@ -121,7 +153,7 @@ class AcpConnection(BackendConnection):
     recognising calls to kelpye's own tools."""
 
     def __init__(self, process: Process, pipes: Pipes, routes: dict[str, _Route], conn: ClientSideConnection,
-                 init: schema.InitializeResponse) -> None:
+                 init: schema.InitializeResponse, early: _Early) -> None:
         self.process = process
         self.pipes = pipes
         self.routes = routes
@@ -136,7 +168,20 @@ class AcpConnection(BackendConnection):
         self.can_resume = sessions.resume is not None
         self.can_list = sessions.list is not None
         self.can_delete = sessions.delete is not None
+        steering = (init.field_meta or {}).get("steering")
+        self.can_steer = isinstance(steering, dict) and steering.get("supported") is True
         self._closed = False
+        self._early = early
+
+    @contextlib.contextmanager
+    def _making(self) -> Generator[None]:
+        self._early.making += 1
+        try:
+            yield
+        finally:
+            self._early.making -= 1
+            if not self._early.making:
+                self._early.updates.clear()
 
     def _refused(self, e: RequestError, doing: str) -> LaunchRefused:
         if e.code == AUTH_REQUIRED:
@@ -150,22 +195,27 @@ class AcpConnection(BackendConnection):
         route.sink = sink
         route.options = convert.options(modes, config)
         sink.info(options=route.options)
+        for id, update in self._early.updates:
+            if id == acp_session:
+                route.apply(update)
         return AcpSession(self, acp_session)
 
     async def new(self, cwd: PurePosixPath, mcp: Sequence[BridgeServer], sink: BackendSink) -> AcpSession:
-        try:
-            response = await self.conn.new_session(cwd=str(cwd), mcp_servers=[convert.mcp_server(m) for m in mcp])
-        except RequestError as e:
-            raise self._refused(e, "start a session") from None
-        return self._route(response.session_id, sink, response.modes, response.config_options)
+        with self._making():
+            try:
+                response = await self.conn.new_session(cwd=str(cwd), mcp_servers=[convert.mcp_server(m) for m in mcp])
+            except RequestError as e:
+                raise self._refused(e, "start a session") from None
+            return self._route(response.session_id, sink, response.modes, response.config_options)
 
     async def reopen(self, acp_session: str, cwd: PurePosixPath, mcp: Sequence[BridgeServer], sink: BackendSink,
                      *, replay: bool) -> AcpSession:
         servers: list[convert.McpServer] = [convert.mcp_server(m) for m in mcp]
         try:
             if not replay and self.can_resume:
-                resumed = await self.conn.resume_session(session_id=acp_session, cwd=str(cwd), mcp_servers=servers)
-                return self._route(acp_session, sink, resumed.modes, resumed.config_options)
+                with self._making():
+                    resumed = await self.conn.resume_session(session_id=acp_session, cwd=str(cwd), mcp_servers=servers)
+                    return self._route(acp_session, sink, resumed.modes, resumed.config_options)
             if not self.can_load:
                 raise RuntimeError("the agent can't reopen its sessions")
             route = self.routes[acp_session] = _Route(sink, muted=not replay)

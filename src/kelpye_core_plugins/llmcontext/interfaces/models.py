@@ -19,12 +19,12 @@ from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.agent import AgentSessionInfo
 from kelpye.interfaces.runtime.agent_permissions import Decision
+from kelpye.interfaces.runtime.content import Lines, Mention, Part
 from kelpye.interfaces.runtime.events import EventId
 from kelpye.interfaces.runtime.provider import Miss, Request
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.llmcontext.interfaces import MAX_TITLE
-from kelpye.interfaces.runtime.content import Lines, Mention, Part
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.command import ClientContext
@@ -86,6 +86,7 @@ class Why(StrEnum):
     OTHER_AUTHOR = "other-author"  # another session wrote it
     OUTSIDE_WORKSPACE = "outside-workspace"  # not the asked-about Buffer, and in no Workspace
     PROMPT_BUFFER = "prompt-buffer"
+    REMOVED = "removed"  # the user took it out of this question
     SECRET_PROMPT = "secret-prompt"  # a secret prompt is active on the Client
     OVER_BUDGET = "over-budget"
     CUT = "cut"  # sent, its text cut to llmcontext.max_item_lines
@@ -160,6 +161,15 @@ class Target:
         return f"buffer-{self.buffer}"
 
 
+@dataclass(frozen=True, slots=True)
+class ItemRef:
+    """The same Item from one build to the next, whatever lines of it are on screen."""
+
+    provider: str
+    reason: Reason
+    place: Location | BufferId
+
+
 @dataclass(frozen=True)
 class About:
     """What a question is about, beyond its View. Subclasses live with the
@@ -215,7 +225,7 @@ class LLMContextRequest(Request[tuple[LLMContextItem, ...]]):
 class Question:
     """One question: ``text`` ("" when an agent asks for the context alone)
     about ``view``, from ``client``, for an agent on Host ``reader``. ``cause`` is the Command run or tool call
-    that asked (``CommandContext.invocation``, ``ToolContext.cause``)."""
+    that asked (``CommandContext.invocation``, ``ToolContext.cause``). ``without``: Items the user took out."""
 
     text: str
     view: View
@@ -224,6 +234,7 @@ class Question:
     cause: EventId | None = None
     mentions: tuple[Mention, ...] = ()
     reader: HostId = LOCAL
+    without: frozenset[ItemRef] = frozenset()
 
 
 LLMContextId = NewType("LLMContextId", str)
@@ -253,6 +264,16 @@ class Entry:
     bytes: int = 0
     tokens: int = 0
     fingerprint: str = ""
+
+    @property
+    def ref(self) -> ItemRef:
+        return ref_of(self.provider, self.reason, self.target)
+
+
+def ref_of(provider: str, reason: Reason, target: Target) -> ItemRef:
+    place = target.location if target.location is not None else target.buffer
+    assert place is not None  # Target's invariant
+    return ItemRef(provider, reason, place)
 
 
 @dataclass(frozen=True, slots=True)

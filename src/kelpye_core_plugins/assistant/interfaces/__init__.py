@@ -20,6 +20,14 @@ Workspace. Those that exist are sent as links to their absolute paths, with
 their text when the agent can't read it from disk; typing ``@`` in the input
 completes them, and RET on one in the transcript opens it.
 
+A message that is one of the agent's commands (``/compact``) is sent as it
+is, without an LLM Context; ``/clear`` starts a new Thread instead, unless
+the agent has its own. Typing ``/`` first in the input completes them.
+
+A message sent while a turn runs waits below the transcript until the turn
+ends (``AgentThreads.submit``); ``<up>`` in an empty input takes the last
+one back to edit it.
+
 The current Thread of a View is the Thread of the assistant Buffer it shows,
 else the most recently updated Thread whose working directory is the View's
 Workspace root (else its directory).
@@ -32,6 +40,7 @@ Thread, resuming it if it ended.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.core_settings import face
@@ -41,6 +50,7 @@ from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
 from kelpye.interfaces.ui.keymap import KeyBind, KeyState
 from kelpye.interfaces.ui.style import Style
 from kelpye.interfaces.ui.view import View
+from kelpye_core_plugins.llmcontext.interfaces.models import Entry, ItemRef
 
 PLUGIN = "assistant"
 
@@ -54,7 +64,9 @@ TYPING = KeyState("assistant")
 NEW = "assistant-new"  # (agent?) a new Thread in the View's Workspace, shown in its ui.region
 ASK = "assistant-ask"  # (question) the current Thread, with the LLM Context of the asking View
 EXPLAIN = "assistant-explain-at-point"  # ask the current Thread about the selection or word at point; annotate it
-SUBMIT = "assistant-submit"  # the input region of an assistant Buffer
+SUBMIT = "assistant-submit"  # the input region of an assistant Buffer; it waits while a turn runs
+SUBMIT_NOW = "assistant-submit-now"  # the input, else the next message queued, without waiting for the turn
+CONTEXT = "assistant-context-pick"  # what the next message is sent with: the picker (and its command) to remove some
 RECALL = "assistant-input-recall"  # (delta: int) -1 an earlier message of the Thread, +1 a later one
 BROWSE = "assistant-browse"  # TYPING -> evil's NORMAL
 TYPE = "assistant-type"  # (at: "here" | "after" | "end") back to TYPING
@@ -71,7 +83,7 @@ THREADS = "assistant-threads-pick"  # the Threads picker (and its command)
 
 
 TYPING_KEYS = (  # offered for TYPING with editing's LINE_KEYS; typed text inserts (the Keymap's default)
-    KeyBind("RET", SUBMIT),
+    KeyBind("RET", SUBMIT), KeyBind("M-RET", SUBMIT_NOW),
     *(KeyBind(k, "newline-insert") for k in ("S-RET", "C-j")),
     *(KeyBind(k, RECALL, {"delta": -1}) for k in ("<up>", "C-p")),
     *(KeyBind(k, RECALL, {"delta": 1}) for k in ("<down>", "C-n")),
@@ -99,6 +111,16 @@ class AssistantThreads(ABC):
     @abstractmethod
     def buffer_of(self, thread: ThreadId) -> Buffer | None:
         """``thread``'s assistant Buffer, if it is open."""
+
+    @abstractmethod
+    async def context(self, view: View) -> Sequence[Entry]:
+        """What the input of ``view``'s current Thread would be sent with now,
+        what was left out included. Raises ValueError without a Thread, or
+        when it isn't open: its Agent Session's Permissions decide."""
+
+    @abstractmethod
+    async def leave_out(self, view: View, item: ItemRef, out: bool = True) -> None:
+        """Take ``item`` out of that Thread's next message, or put it back."""
 
 
 # --- settings --------------------------------------------------------------------------
@@ -132,8 +154,8 @@ FACES = (
 )
 
 __all__ = [
-    "AGENT", "ASK", "ASSISTANT", "BROWSE", "BROWSE_KEYS", "CANCEL", "CLOSE", "DEFAULT_AGENT", "DELETE", "EXPLAIN",
+    "AGENT", "ASK", "ASSISTANT", "BROWSE", "BROWSE_KEYS", "CANCEL", "CLOSE", "CONTEXT", "DEFAULT_AGENT", "DELETE", "EXPLAIN",
     "FACES", "FOLDED", "MENTION", "MOUSE", "NEW", "OPEN", "OPEN_ENTRY", "PLUGIN", "PROMPT", "RECALL", "RESUME", "SETTINGS",
-    "SET_OPTION", "SUBMIT", "THREADS", "TOGGLE_ENTRY", "TOOL", "TYPE", "TYPING", "TYPING_KEYS", "WAITING", "YOU",
+    "SET_OPTION", "SUBMIT", "SUBMIT_NOW", "THREADS", "TOGGLE_ENTRY", "TOOL", "TYPE", "TYPING", "TYPING_KEYS", "WAITING", "YOU",
     "AssistantThreads",
 ]

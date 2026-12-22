@@ -21,6 +21,7 @@ from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_threads import (
     Entry,
     EntryId,
+    Prompt,
     ThreadId,
     ThreadInfo,
     ThreadState,
@@ -40,6 +41,8 @@ from kelpye_core_plugins.assistant.implementations import render
 from kelpye_core_plugins.assistant.implementations.explain import Explains
 from kelpye_core_plugins.assistant.implementations.tokens import tokens
 from kelpye_core_plugins.assistant.interfaces import AGENT, ASSISTANT, MENTION, PROMPT, TYPING, AssistantThreads
+from kelpye_core_plugins.llmcontext.interfaces.models import Entry as LLMContextEntry
+from kelpye_core_plugins.llmcontext.interfaces.models import ItemRef
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +64,7 @@ class ThreadView:
         self.blocks: dict[EntryId, render.Block] = {}
         self.labels: dict[EntryId, str] = {}  # the Owner Label an entry was first drawn with
         self.unfolded: set[EntryId] = set()
-        self.status = render.status(info.state)
+        self.status = render.status(info)
         self.transcript: Transcript | None = None
         self.layer: DecorationLayer | None = None
         self.recalled = 0  # which earlier message the input holds, counted from the last; 0: your draft
@@ -69,6 +72,7 @@ class ThreadView:
         self.paths: dict[str, Location] = {}  # mentioned in the draft, as first resolved
         self.lookup: asyncio.TimerHandle | None = None
         self.looked_up = ""  # the draft ``paths`` was last completed for
+        self.without: set[ItemRef] = set()  # what the draft is sent without
         self.name: str | None = None  # kept while the Thread is shown, so a resume keeps it
 
     @property
@@ -97,7 +101,7 @@ class ThreadView:
                 self.order.append(e.id)
                 self.labels[e.id] = self.label
             self._draw(e.id)
-        status = render.status(self.info.state)
+        status = render.status(self.info)
         if status != self.status:
             start = self._offset(len(self.order))
             old, self.status = self.status, status
@@ -168,9 +172,16 @@ class ThreadView:
             t.lock(bool(views) and all(v.key_state != TYPING for v in views))
 
     def recall(self, view: View, delta: int) -> None:
-        """Replace the input with the message ``-delta`` before the one it holds."""
+        """Replace the input with the message ``-delta`` before the one it
+        holds. Going back from an empty draft first takes the queue's last message out of it."""
         t = self.transcript
         assert t is not None
+        if delta < 0 and self.recalled == 0 and self.info.queue and not t.input_text():
+            prompt = self.api.agent_threads.unqueue(self.id, self.info.queue[-1].id)
+            if prompt is not None:
+                self._know(prompt)
+                t.set_input(prompt.text, view)
+            return
         sent = [b for i in self.order if isinstance(b := self.entries[i].body, UserMessage)]
         back = max(0, min(len(sent), self.recalled - delta))
         if back == self.recalled:
@@ -179,16 +190,20 @@ class ThreadView:
             self.draft = t.input_text()
         self.recalled = back
         if back:
-            message = sent[-back]
-            at = {(m.start, m.end): m.location for m in message.mentions}
-            self.paths.update((r.path, at[r.start, r.end]) for readings in tokens(message.text) for r in readings
-                              if (r.start, r.end) in at)
+            self._know(sent[-back])
         t.set_input(sent[-back].text if back else self.draft, view)
+
+    def _know(self, message: UserMessage | Prompt) -> None:
+        """Keep the files ``message`` mentions as it resolved them."""
+        at = {(m.start, m.end): m.location for m in message.mentions}
+        self.paths.update((r.path, at[r.start, r.end]) for readings in tokens(message.text) for r in readings
+                          if (r.start, r.end) in at)
 
     def sent(self) -> None:
         """The draft was sent."""
         self.recalled = 0
         self.paths.clear()
+        self.without.clear()
         self.looked_up = ""
 
     async def close_reason(self, buffer: Buffer) -> str | None:
@@ -282,6 +297,21 @@ class Assistant(AssistantThreads):
     def buffer_of(self, thread: ThreadId) -> Buffer | None:
         tv = self.views.get(thread)
         return tv.buffer if tv is not None else None
+
+    async def _drafting(self, view: View) -> ThreadView:
+        id = await self.current(view)
+        if id is None:
+            raise ValueError("no assistant Thread here")
+        return self.view(id)
+
+    async def context(self, view: View) -> Sequence[LLMContextEntry]:
+        from kelpye_core_plugins.assistant.implementations.asking import preview
+
+        return await preview(self.api, await self._drafting(view), self.asking_view(view))
+
+    async def leave_out(self, view: View, item: ItemRef, out: bool = True) -> None:
+        tv = await self._drafting(view)
+        (tv.without.add if out else tv.without.discard)(item)
 
     # --- mentions -------------------------------------------------------------------------
 

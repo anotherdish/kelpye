@@ -13,6 +13,7 @@ from itertools import count
 from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.runtime.agent import AgentSessionInfo
 from kelpye.interfaces.runtime.agent_permissions import Decision
+from kelpye.interfaces.runtime.content import Capabilities, LinkPart, Part, TextPart
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.provider import ProviderRef
 from kelpye.interfaces.text.buffer_type import PROMPT
@@ -36,8 +37,8 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     Question,
     SourceMiss,
     Why,
+    ref_of,
 )
-from kelpye.interfaces.runtime.content import Capabilities, LinkPart, Part, TextPart
 from kelpye_core_plugins.llmcontext.interfaces.redact import Redactor
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder, LLMContextBuilt
 
@@ -77,6 +78,17 @@ class _Gated:
                      fingerprint=hashlib.sha256(sent.encode("utf-8")).hexdigest()[:16] if self.parts else "")
 
 
+@dataclass(frozen=True, slots=True)
+class _Assembled:
+    entries: tuple[Entry, ...]
+    misses: tuple[SourceMiss, ...]
+    parts: tuple[Part, ...]
+    tokens: int
+    budget: int
+    redactions: int
+    seconds: float
+
+
 def part_text(part: Part) -> str:
     if isinstance(part, TextPart):
         return part.text
@@ -110,6 +122,27 @@ class Builder(LLMContextBuilder):
     async def build(self, question: Question, session: AgentSessionInfo,
                     capabilities: Capabilities = Capabilities(), *, max_tokens: int | None = None) -> LLMContext:
         api = self.api
+        a = await self._assemble(question, session, capabilities, max_tokens)
+        context = LLMContext(
+            id=LLMContextId(f"c{next(self._ids)}"), session=session, question=question.text,
+            view=question.view.id, entries=a.entries, misses=a.misses, parts=a.parts, tokens=a.tokens,
+            budget=a.budget, cause=question.cause, built=a.seconds, at=time.time())
+        self._kept.append(context)
+        api.emit(LLMContextBuilt(
+            scope=GLOBAL_PATH, context=context.id, session=session.owner,
+            included=sum(e.inclusion is Inclusion.INCLUDED for e in a.entries),
+            linked=sum(e.inclusion is Inclusion.LINKED for e in a.entries),
+            excluded=sum(e.inclusion is Inclusion.EXCLUDED for e in a.entries),
+            missed=len(a.misses), tokens=a.tokens, redactions=a.redactions))
+        return context
+
+    async def preview(self, question: Question, session: AgentSessionInfo,
+                      capabilities: Capabilities = Capabilities()) -> Sequence[Entry]:
+        return (await self._assemble(question, session, capabilities, None)).entries
+
+    async def _assemble(self, question: Question, session: AgentSessionInfo, capabilities: Capabilities,
+                        max_tokens: int | None) -> _Assembled:
+        api = self.api
         started = time.monotonic()
         budget = api.settings.get(MAX_TOKENS)
         if max_tokens is not None:
@@ -132,19 +165,8 @@ class Builder(LLMContextBuilder):
                 tokens = _tokens(parts)
                 s.set("parts", len(parts))
                 s.set("tokens", tokens)
-            entries = tuple(g.entry() for g in gated)
-            context = LLMContext(
-                id=LLMContextId(f"c{next(self._ids)}"), session=session, question=question.text,
-                view=question.view.id, entries=entries, misses=misses, parts=parts, tokens=tokens, budget=budget,
-                cause=question.cause, built=time.monotonic() - started, at=time.time())
-            self._kept.append(context)
-            api.emit(LLMContextBuilt(
-                scope=GLOBAL_PATH, context=context.id, session=session.owner,
-                included=sum(e.inclusion is Inclusion.INCLUDED for e in entries),
-                linked=sum(e.inclusion is Inclusion.LINKED for e in entries),
-                excluded=sum(e.inclusion is Inclusion.EXCLUDED for e in entries),
-                missed=len(misses), tokens=tokens, redactions=redactions))
-            return context
+            return _Assembled(tuple(g.entry() for g in gated), misses, parts, tokens, budget, redactions,
+                              time.monotonic() - started)
 
     async def _gate(self, question: Question, session: AgentSessionInfo) -> tuple[list[_Gated], tuple[SourceMiss, ...]]:
         api = self.api
@@ -179,6 +201,8 @@ class Builder(LLMContextBuilder):
                     outside_workspace=it.permission is not None and outside
                     and (buffer is None or buffer.id != view.buffer.id))
                 inclusion, why = gate(it, facts)
+                if ref_of(answer.provider.name, it.reason, t) in question.without:
+                    inclusion, why = Inclusion.EXCLUDED, Why.REMOVED
                 out.append(_Gated(answer.provider, it, inclusion, why,
                                   title if why is Why.TITLE_DENIED else decision, untrusted(it.text_origin, trusted),
                                   it.target.uri(question.reader)))

@@ -67,6 +67,27 @@ class Title:
 
 
 @dataclass(frozen=True)
+class Commands:
+    """``available_commands_update``: ``(name, description, hint)``; no input with an empty hint."""
+
+    items: tuple[tuple[str, str, str], ...]
+
+
+@dataclass(frozen=True)
+class Used:
+    """``usage_update``."""
+
+    used: int
+    size: int
+    cost: float | None = None
+
+
+@dataclass(frozen=True)
+class Steered:
+    """Wait until a message is added to the turn, or it is cancelled."""
+
+
+@dataclass(frozen=True)
 class Hang:
     """Wait until the turn is cancelled."""
 
@@ -89,20 +110,23 @@ class Crash:
     status: int = 1
 
 
-type Step = Say | Think | Tool | Ask | Plan | Title | Hang | Stop | CallKelpye | Crash
-STEPS: dict[str, type[Any]] = {c.__name__: c for c in (Say, Think, Tool, Ask, Plan, Title, Hang, Stop, CallKelpye,
+type Step = Say | Think | Tool | Ask | Plan | Title | Commands | Used | Steered | Hang | Stop | CallKelpye | Crash
+STEPS: dict[str, type[Any]] = {c.__name__: c for c in (Say, Think, Tool, Ask, Plan, Title, Commands, Used, Steered, Hang, Stop, CallKelpye,
                                                          Crash)}
 
 
 @dataclass
 class Script:
     """``turns`` are used one per prompt, then an empty turn; ``history`` is
-    replayed by ``session/load``; ``sessions`` are what ``session/list``
+    replayed by ``session/load``; ``opening`` is sent before ``session/new``
+    is answered; ``steering`` takes messages into a running turn; ``sessions`` are what ``session/list``
     pages, one per page."""
 
     turns: list[list[Step]] = field(default_factory=list)
     history: list[Step] = field(default_factory=list)
+    opening: list[Step] = field(default_factory=list)
     sessions: list[tuple[str, str]] = field(default_factory=list)  # (id, title)
+    steering: bool = False
     embedded_context: bool = False
     load: bool = False
     resume: bool = False
@@ -147,9 +171,10 @@ class ScriptedAgent:
         self.conn: Any = None
         self.process: AgentProcess | None = None
         self.seen: dict[str, list[Any]] = {k: [] for k in (
-            "initialize", "new", "load", "resume", "list", "delete", "prompt", "cancel", "asks", "kelpye", "mode")}
+            "initialize", "new", "load", "resume", "list", "delete", "prompt", "steer", "cancel", "asks", "kelpye", "mode")}
         self.mcp: dict[str, list[Any]] = {}
         self._cancelled: dict[str, asyncio.Event] = {}
+        self._steered: dict[str, asyncio.Event] = {}  # of each running turn
         self._ids = itertools.count(1)
 
     def on_connect(self, conn: Any) -> None:
@@ -169,7 +194,8 @@ class ScriptedAgent:
             load_session=s.load, prompt_capabilities=schema.PromptCapabilities(embedded_context=s.embedded_context),
             session_capabilities=sessions)
         return schema.InitializeResponse(protocol_version=PROTOCOL_VERSION, agent_capabilities=caps,
-                                         auth_methods=[schema.AuthMethodAgent(id="login", name="Log in with a browser")])
+                                         auth_methods=[schema.AuthMethodAgent(id="login", name="Log in with a browser")],
+                                         field_meta={"steering": {"supported": True}} if s.steering else None)
 
     def _modes(self) -> schema.SessionModeState | None:
         if not self.script.modes:
@@ -183,6 +209,8 @@ class ScriptedAgent:
         id = f"s{next(self._ids)}"
         self.seen["new"].append((cwd, list(mcp_servers or [])))
         self.mcp[id] = list(mcp_servers or [])
+        for step in self.script.opening:
+            await self._step(id, step)
         return schema.NewSessionResponse(session_id=id, modes=self._modes())
 
     async def load_session(self, cwd: str, session_id: str, mcp_servers: list[Any] | None = None,
@@ -220,11 +248,22 @@ class ScriptedAgent:
         self.seen["cancel"].append(session_id)
         self._cancelled.setdefault(session_id, asyncio.Event()).set()
 
+    async def ext_method(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if method != "session/steering" or not self.script.steering:
+            raise RequestError.method_not_found(method)
+        self.seen["steer"].append((params["sessionId"], params["prompt"], params.get("_meta")))
+        running = self._steered.get(params["sessionId"])
+        if running is None:
+            return {"outcome": "promptRequired", "reason": "noRunningTurn"}
+        running.set()
+        return {"outcome": "injected"}
+
     # --- turns ------------------------------------------------------------------------------
 
     async def prompt(self, session_id: str, prompt: list[Any], **kwargs: Any) -> schema.PromptResponse:
         self.seen["prompt"].append((session_id, prompt, kwargs))
         self._cancelled[session_id] = asyncio.Event()
+        self._steered[session_id] = asyncio.Event()
         steps = self.script.turns.pop(0) if self.script.turns else []
         stop = "end_turn"
         for step in steps:
@@ -232,6 +271,7 @@ class ScriptedAgent:
             if result is not None:
                 stop = result
                 break
+        del self._steered[session_id]
         return schema.PromptResponse(stop_reason=stop)
 
     async def _update(self, session_id: str, update: Any) -> None:
@@ -275,6 +315,22 @@ class ScriptedAgent:
                     schema.PlanEntry(content=t, status=s, priority="medium") for t, s in items]))
             case Title(text):
                 await self._update(sid, schema.SessionInfoUpdate(session_update="session_info_update", title=text))
+            case Commands(items):
+                await self._update(sid, schema.AvailableCommandsUpdate(
+                    session_update="available_commands_update", available_commands=[schema.AvailableCommand(
+                        name=n, description=d, input=schema.AvailableCommandInput(schema.UnstructuredCommandInput(
+                            hint=h)) if h else None) for n, d, h in items]))
+            case Used(used, size, cost):
+                await self._update(sid, schema.UsageUpdate(
+                    session_update="usage_update", used=used, size=size,
+                    cost=schema.Cost(amount=cost, currency="USD") if cost is not None else None))
+            case Steered():
+                waits = [asyncio.ensure_future(e.wait()) for e in (self._steered[sid], self._cancelled[sid])]
+                await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+                for w in waits:
+                    w.cancel()
+                if self._cancelled[sid].is_set():
+                    return "cancelled"
             case Hang():
                 await self._cancelled.setdefault(sid, asyncio.Event()).wait()
                 return "cancelled"

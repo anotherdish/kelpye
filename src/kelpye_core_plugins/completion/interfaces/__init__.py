@@ -54,8 +54,9 @@ PLUGIN = "completion"
 AT_POINT = "completion"
 SELECT = "completion-select"
 ACCEPT = "completion-accept"
+ENTER = "completion-enter"  # accept, or what the key does without the popup once the item is typed in full
 DISMISS = "completion-close"
-COMMANDS = (AT_POINT, SELECT, ACCEPT, DISMISS)
+COMMANDS = (AT_POINT, SELECT, ACCEPT, ENTER, DISMISS)
 
 MENU = "completion-menu"
 """The Extension attached to a View while its popup is open."""
@@ -97,6 +98,7 @@ class MenuAction(StrEnum):
     NEXT = "next"
     PREVIOUS = "previous"
     ACCEPT = "accept"
+    ENTER = "enter"  # accept, unless the item is already typed in full: then as if the popup weren't open
     DISMISS = "dismiss"
 
 
@@ -104,6 +106,7 @@ ACTION_COMMANDS: Mapping[MenuAction, tuple[str, Mapping[str, int]]] = MappingPro
     MenuAction.NEXT: (SELECT, {"delta": 1}),
     MenuAction.PREVIOUS: (SELECT, {"delta": -1}),
     MenuAction.ACCEPT: (ACCEPT, {}),
+    MenuAction.ENTER: (ENTER, {}),
     MenuAction.DISMISS: (DISMISS, {}),
 })
 
@@ -141,7 +144,28 @@ class MenuConfig:
 AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType(dict.fromkeys(COMMANDS, "allow"))
 
 __all__ = [
-    "ACCEPT", "ACTION_COMMANDS", "AGENT_PERMISSIONS", "AT_POINT", "AUTO", "COMMANDS", "DEFAULT_MENU_KEYS", "DELAY",
-    "DISMISS", "DOCS", "DOCUMENTATION", "MAX_ROWS", "MENU", "MIN_PREFIX", "PLUGIN", "POPUP",
-    "PROMPT_LIST", "SELECT", "SETTINGS", "SHOW", "MenuAction", "MenuConfig", "check_menu_keys",
+    "ACCEPT",
+    "ACTION_COMMANDS",
+    "AGENT_PERMISSIONS",
+    "AT_POINT",
+    "AUTO",
+    "COMMANDS",
+    "DEFAULT_MENU_KEYS",
+    "DELAY",
+    "DISMISS",
+    "DOCS",
+    "DOCUMENTATION",
+    "ENTER",
+    "MAX_ROWS",
+    "MENU",
+    "MIN_PREFIX",
+    "PLUGIN",
+    "POPUP",
+    "PROMPT_LIST",
+    "SELECT",
+    "SETTINGS",
+    "SHOW",
+    "MenuAction",
+    "MenuConfig",
+    "check_menu_keys",
 ]

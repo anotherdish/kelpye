@@ -23,11 +23,13 @@ from kelpye.interfaces.runtime.agent_threads import (
     PlanItem,
     RemotePage,
     StopReason,
+    ThreadCommand,
     ThreadOption,
     ToolContent,
     ToolKind,
     ToolLocation,
     ToolStatus,
+    Usage,
 )
 from kelpye.interfaces.runtime.content import Capabilities, Part
 
@@ -63,8 +65,9 @@ class BackendSink(Protocol):
 
     def notice(self, level: NoticeLevel, text: str) -> None: ...
 
-    def info(self, *, title: str | None = None, options: Sequence[ThreadOption] | None = None) -> None:
-        """What changed of the session's title or options."""
+    def info(self, *, title: str | None = None, options: Sequence[ThreadOption] | None = None,
+             commands: Sequence[ThreadCommand] | None = None, usage: Usage | None = None) -> None:
+        """What changed of the session, whole; None: unchanged."""
         ...
 
     async def ask(self, call_id: str, args: Mapping[str, object], *, kelpye_tool: bool) -> PermissionOutcome:
@@ -79,6 +82,10 @@ class BackendSession(ABC):
     @abstractmethod
     async def prompt(self, parts: Sequence[Part], meta: Mapping[str, str]) -> StopReason:
         """Run one turn. Raises ConnectionError when the agent goes away."""
+
+    @abstractmethod
+    async def steer(self, parts: Sequence[Part]) -> bool:
+        """Add to the running turn; False when the agent can't, or runs none."""
 
     @abstractmethod
     async def cancel(self) -> None: ...

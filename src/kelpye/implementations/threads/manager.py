@@ -9,7 +9,9 @@ agent processes and their kept record.
   (``AgentManager.set_process``), and reopens the session without replay.
 - A Thread's Agent Session ends with the Thread (``close``), with
   ``session-stop`` (seen as ``AgentDetached``), or at exit.
-- Turns run in core tasks, so a Reload never interrupts one.
+- Turns run in core tasks, so a Reload never interrupts one. Messages
+  queued behind them wait here too: a Prompt was built for one Agent
+  Session's Permissions, so none outlives it.
 - The record (``store.py``) is written when a turn ends, and otherwise at
   most every ``FLUSH_SECONDS``, so streamed chunks coalesce.
 """
@@ -23,6 +25,7 @@ import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import count
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
@@ -49,6 +52,7 @@ from kelpye.interfaces.hosts.programs import ResolvedProgram
 from kelpye.interfaces.runtime.agent import AgentDetached, DetachReason, TurnEnded, TurnStarted
 from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, PermissionDenied
 from kelpye.interfaces.runtime.agent_threads import (
+    MAX_QUEUED,
     AgentThreads,
     BridgeServer,
     Entry,
@@ -61,9 +65,12 @@ from kelpye.interfaces.runtime.agent_threads import (
     PermissionOutcome,
     PlanItem,
     Prompt,
+    PromptId,
+    Queued,
+    QueueFull,
     RemotePage,
     StopReason,
-    ThreadBusy,
+    ThreadCommand,
     ThreadId,
     ThreadInfo,
     ThreadOption,
@@ -74,6 +81,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     ToolStatus,
     Turn,
     TurnId,
+    Usage,
     UserMessage,
     bridge_server,
     clean_title,
@@ -133,6 +141,13 @@ class _Record:
     turns: dict[TurnId, Turn] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class _Waiting:
+    id: PromptId
+    prompt: Prompt
+    cause: EventId | None
+
+
 class _Thread:
     """One Thread's model and what runs it; the backend's sink for its session."""
 
@@ -148,6 +163,8 @@ class _Thread:
         self.lock = asyncio.Lock()
         self.record = _Record()
         self.no_bridge_told = False
+        self.queue: list[_Waiting] = []
+        self.advance = False  # send the next one queued however the turn ends
 
     # --- BackendSink -------------------------------------------------------------------------
 
@@ -165,17 +182,26 @@ class _Thread:
     def notice(self, level: NoticeLevel, text: str) -> None:
         self.model.notice(level, text)
 
-    def info(self, *, title: str | None = None, options: Sequence[ThreadOption] | None = None) -> None:
+    def info(self, *, title: str | None = None, options: Sequence[ThreadOption] | None = None,
+             commands: Sequence[ThreadCommand] | None = None, usage: Usage | None = None) -> None:
         changes: dict[str, object] = {}
         if title is not None and (cleaned := clean_title(title)):
             changes["title"] = cleaned
         if options is not None:
             changes["options"] = tuple(options)
+        if commands is not None:
+            changes["commands"] = tuple(commands)
+        if usage is not None:
+            changes["usage"] = usage
         if changes:
             self.model.set_info(**changes)
 
     async def ask(self, call_id: str, args: Mapping[str, object], *, kelpye_tool: bool) -> PermissionOutcome:
         return await self.manager._ask(self, call_id, args, kelpye_tool)
+
+
+def _message(prompt: Prompt) -> UserMessage:
+    return UserMessage(prompt.text, prompt.context, prompt.context_titles, prompt.mentions)
 
 
 class _Watcher:
@@ -209,6 +235,7 @@ class AgentThreadsImpl(AgentThreads):
         self._store: ThreadStore | None = None
         self._loaded = False
         self._flush_at: asyncio.TimerHandle | None = None
+        self._prompts = count(1)
         registrar = RegistrarImpl(core, core.owner, GLOBAL)
         registrar.subscribe(AgentDetached, self._detached)
         registrar.subscribe(WorkspaceTrustChanged, self._trust_changed)
@@ -273,33 +300,62 @@ class AgentThreadsImpl(AgentThreads):
         await self._open(thread, replay=True)
         return model.info()
 
-    async def submit(self, id: ThreadId, prompt: Prompt, *, cause: EventId | None) -> TurnId:
+    async def submit(self, id: ThreadId, prompt: Prompt, *, cause: EventId | None, now: bool = False) -> TurnId | None:
         self._refuse_agent("submit to")
         thread = self._thread(id)
-        model = thread.model
-        if model.state in _BUSY or thread.task is not None:
-            raise ThreadBusy(f"thread {id} is {model.state.value}")
         with self.core.tracer.span("agent.thread.submit", owner="core", event=cause):
-            if thread.backend is None:
+            if not self._busy(thread):
                 await self._open(thread)
-            session, backend = thread.session, thread.backend
-            if thread.task is not None or session is None or backend is None:
-                raise ThreadBusy(f"thread {id} is {model.state.value}")
-            turn = Turn(TurnId(f"u{len(model.turns) + 1}"), time.time(), context=prompt.context, cause=cause)
-            model.begin(turn)
-            model.add(UserMessage(prompt.text, prompt.context, prompt.context_titles, prompt.mentions))
-            session.turn = turn.id
-            self._state(thread, ThreadState.RUNNING)
-            started = self.core.publish(
-                TurnStarted(scope=GLOBAL_PATH, session=session.owner.name, thread=id, turn=turn.id,
-                            context=prompt.context), source=session.owner.name, cause=cause)
-            thread.task = self.core.spawn_detached(self._run(thread, backend, turn.id, prompt, started),
-                                                   name=f"thread {id} turn {turn.id}")
-        return turn.id
+                if not self._busy(thread):  # another message may have come first
+                    return self._begin(thread, prompt, cause)
+            if len(thread.queue) >= MAX_QUEUED:
+                raise QueueFull(f"{MAX_QUEUED} messages already wait in thread {id}")
+            waiting = _Waiting(PromptId(f"q{next(self._prompts)}"), prompt, cause)
+            self._queue(thread, [*thread.queue, waiting])
+            if now:
+                await self.send_now(id, waiting.id)
+        return None
+
+    async def send_now(self, id: ThreadId, queued: PromptId | None = None) -> None:
+        self._refuse_agent("submit to")
+        thread = self._thread(id)
+        w = next((w for w in thread.queue if queued is None or w.id == queued), None)
+        if w is None:
+            raise KeyError(f"thread {id} has no such message queued")
+        rest = [x for x in thread.queue if x is not w]
+        backend, session, task = thread.backend, thread.session, thread.task
+        if task is not None and backend is not None and not w.prompt.command:
+            self._queue(thread, rest)  # the turn may end meanwhile, and send the next
+            with self.core.tracer.span("agent.thread.steer", owner="core", event=w.cause):
+                taken = await backend.steer(w.prompt.parts)
+            if taken:
+                thread.model.add(_message(w.prompt))
+                return
+            if thread.session is not session:  # it ended, and its queue with it
+                self._give_up(thread, [w])
+                return
+            rest = thread.queue
+        self._queue(thread, [w, *rest])
+        if thread.task is None:
+            await self._send_next(thread)
+            return
+        if thread.task is task:
+            self.cancel(id)
+        thread.advance = True
+
+    def unqueue(self, id: ThreadId, queued: PromptId) -> Prompt | None:
+        self._refuse_agent("change the queue of")
+        thread = self._thread(id)
+        w = next((w for w in thread.queue if w.id == queued), None)
+        if w is None:
+            return None
+        self._queue(thread, [x for x in thread.queue if x is not w])
+        return w.prompt
 
     def cancel(self, id: ThreadId) -> bool:
         self._refuse_agent("cancel")
         thread = self._thread(id)
+        thread.advance = False
         if thread.task is None:
             return False
         for ask in list(thread.asks):
@@ -365,6 +421,7 @@ class AgentThreadsImpl(AgentThreads):
                 thread.task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await thread.task
+            self._give_up(thread, thread.queue)
         for conn in list(self._conns.values()):
             await self._stop(conn, None)
         if self._flush_at is not None:
@@ -397,6 +454,53 @@ class AgentThreadsImpl(AgentThreads):
             conn.idle = None
         if thread.session is not None and not thread.session.closed:
             self.core.agents.set_state(thread.session, state)
+
+    # --- the queue -----------------------------------------------------------------------------
+
+    def _busy(self, thread: _Thread) -> bool:
+        return thread.task is not None or thread.model.state in _BUSY
+
+    def _queue(self, thread: _Thread, queue: Sequence[_Waiting]) -> None:
+        thread.queue = list(queue)
+        thread.model.set_info(queue=tuple(Queued(w.id, w.prompt.text) for w in queue))
+
+    def _give_up(self, thread: _Thread, waiting: Sequence[_Waiting]) -> None:
+        """Say that ``waiting`` won't be sent: nothing the user wrote just disappears."""
+        waiting = list(waiting)
+        self._queue(thread, [w for w in thread.queue if w not in waiting])
+        for w in waiting:
+            thread.model.notice(NoticeLevel.WARNING, f"Not sent, as the session ended: {w.prompt.text}")
+
+    def _advance(self, thread: _Thread) -> None:
+        if thread.queue and not self._busy(thread):
+            self.core.spawn_detached(self._send_next(thread), name=f"thread {thread.model.id} next message")
+
+    async def _send_next(self, thread: _Thread) -> None:
+        """Send the next message queued, unless a turn runs first."""
+        try:
+            await self._open(thread)
+        except LaunchRefused:
+            return  # its Notice says why
+        if thread.queue and not self._busy(thread):
+            w = thread.queue[0]
+            self._queue(thread, thread.queue[1:])
+            self._begin(thread, w.prompt, w.cause)
+
+    def _begin(self, thread: _Thread, prompt: Prompt, cause: EventId | None) -> TurnId:
+        """Start a turn of an open, idle Thread."""
+        model, session, backend = thread.model, thread.session, thread.backend
+        assert session is not None and backend is not None
+        turn = Turn(TurnId(f"u{len(model.turns) + 1}"), time.time(), context=prompt.context, cause=cause)
+        model.begin(turn)
+        model.add(_message(prompt))
+        session.turn = turn.id
+        self._state(thread, ThreadState.RUNNING)
+        started = self.core.publish(
+            TurnStarted(scope=GLOBAL_PATH, session=session.owner.name, thread=model.id, turn=turn.id,
+                        context=prompt.context), source=session.owner.name, cause=cause)
+        thread.task = self.core.spawn_detached(self._run(thread, backend, turn.id, prompt, started),
+                                               name=f"thread {model.id} turn {turn.id}")
+        return turn.id
 
     # --- opening and processes ---------------------------------------------------------------
 
@@ -441,12 +545,14 @@ class AgentThreadsImpl(AgentThreads):
                 if session is not None and not session.closed:
                     agents.close(session, DetachReason.THREAD_CLOSED)
                 self._state(thread, ThreadState.FAILED)
+                self._give_up(thread, thread.queue)
                 raise refusal from None
             thread.backend, thread.conn = backend, conn
             conn.users.add(model.id)
             model.set_info(acp_session=backend.acp_session, capabilities=conn.backend.capabilities)
             self._state(thread, ThreadState.IDLE)
             self._idle(conn)
+            self._advance(thread)  # what was queued meanwhile, unless the caller sends something first
 
     def _bridge(self, thread: _Thread, host: Host, token: bytes) -> list[BridgeServer]:
         socket = self.core.socket
@@ -561,6 +667,7 @@ class AgentThreadsImpl(AgentThreads):
             thread.session.turn = None
         thread.session = None
         thread.model.set_info(session=None, label=None, state=ThreadState.ENDED)
+        self._give_up(thread, thread.queue)
         if conn is not None:
             await self._release(conn)
         self._flush()
@@ -615,6 +722,9 @@ class AgentThreadsImpl(AgentThreads):
             self._state(thread, ThreadState.IDLE if thread.session is not None else ThreadState.ENDED)
         if thread.conn is not None:
             self._idle(thread.conn)
+        advance, thread.advance = thread.advance or stop is StopReason.END_TURN, False
+        if advance:
+            self._advance(thread)
         self._flush()
 
     # --- the agent's own tools -------------------------------------------------------------

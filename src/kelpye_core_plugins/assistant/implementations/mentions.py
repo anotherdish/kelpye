@@ -11,15 +11,16 @@ from __future__ import annotations
 import asyncio
 import posixpath
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from kelpye.interfaces.hosts.host import FileKind, HostError
-from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.location import HostId, Location
 from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.content import Mention
 from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye_core_plugins.assistant.implementations.buffer import Assistant
 from kelpye_core_plugins.assistant.implementations.tokens import MAX_MENTIONS, Token, tokens
@@ -87,6 +88,23 @@ def mentions(found: tuple[tuple[Token, Location], ...]) -> tuple[Mention, ...]:
     return tuple(Mention(t.start, t.end, location, t.lines) for t, location in found)
 
 
+def absolute(text: str, found: Sequence[Mention], host: HostId) -> str:
+    """``text`` with the paths it mentions on ``host`` written in full, for an agent that reads them itself."""
+    for m in sorted(found, key=lambda m: m.start, reverse=True):
+        if m.location.host == host:
+            path = str(m.location.path)
+            path = f'"{path}"' if any(c.isspace() for c in path) else path
+            lines = f"#L{m.lines.first}-{m.lines.last}" if m.lines is not None else ""
+            text = f"{text[:m.start]}@{path}{lines}{text[m.end:]}"
+    return text
+
+
+def typist(api: PluginApi, buffer: Buffer, at: Position) -> ClientContext | None:
+    """The Client whose user types in ``buffer`` at ``at``, if one does."""
+    return next((c for c in api.clients() for v in c.layout.views()
+                 if v.buffer.id == buffer.id and v.key_state == TYPING and v.selections.main.head == at), None)
+
+
 @dataclass(frozen=True, slots=True)
 class _Typed:
     """The path typed so far, which starts at ``start`` in the Buffer."""
@@ -116,15 +134,14 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         b = request.buffer
         at = request.position
         tv = assistant.of(b)
-        typist = next(((c, v) for c in api.clients() for v in c.layout.views()
-                       if v.buffer.id == b.id and v.key_state == TYPING and v.selections.main.head == at), None)
-        if tv is None or tv.transcript is None or typist is None:
+        client = typist(api, b, at)
+        if tv is None or tv.transcript is None or client is None:
             return None
         typed = _typed(b.text.line(at.line), at, tv.transcript.input_start())
         if typed is None or "#L" in typed.path or typed.path.startswith(("/", "../")):
             return None
         try:
-            listing = await api.service(FileIndex).files(root_of(typist[0], tv.info.cwd))
+            listing = await api.service(FileIndex).files(root_of(client, tv.info.cwd))
         except (OSError, HostError, ValueError):
             return None
         if not typed.path.endswith("/") and typed.path in listing.paths:
@@ -146,4 +163,4 @@ def _written(path: str, *, quoted: bool) -> str:
     return f'"{path}"' if any(c.isspace() for c in path) else path
 
 
-__all__ = ["locate", "mentions", "register", "resolve", "root_of"]
+__all__ = ["absolute", "locate", "mentions", "register", "resolve", "root_of", "typist"]

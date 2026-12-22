@@ -12,7 +12,9 @@ shell (``TYPING_KEYS``): ``RET`` sends, ``S-RET`` or ``C-j`` starts a line,
 ``<up>`` recalls. ``ESC`` browses the transcript with vim's keys
 (``BROWSE_KEYS``): ``RET`` opens an entry, ``TAB`` folds it, ``i`` types
 again. In both, ``C-c C-c`` sends and ``C-c C-k`` cancels the turn. ``@``
-names a file of the Workspace, with completion.
+names a file of the Workspace and ``/`` one of the agent's commands, with
+completion. While a turn runs ``RET`` queues; ``M-RET`` (``C-c C-n``)
+doesn't wait. ``SPC a c`` shows and trims what the next message is sent with.
 """
 
 from __future__ import annotations
@@ -31,12 +33,14 @@ from kelpye_core_plugins.assistant.interfaces import (
     ASSISTANT,
     BROWSE_KEYS,
     CANCEL,
+    CONTEXT,
     EXPLAIN,
     NEW,
     OPEN,
     OPEN_ENTRY,
     PLUGIN,
     SUBMIT,
+    SUBMIT_NOW,
     THREADS,
     TYPING,
     TYPING_KEYS,
@@ -56,9 +60,9 @@ class AssistantPlugin(Plugin):
         EditingPlugin, EvilPlugin, CompletionPlugin, AnnotationsPlugin, LLMContextPlugin, FindAndPickPlugin)
     keys: ClassVar[tuple[KeyOffer, ...]] = (
         KeyOffer(AGENTS, KeyBind("n", NEW), KeyBind("q", ASK), KeyBind("s", THREADS), KeyBind("o", OPEN),
-                 KeyBind("k", CANCEL), KeyBind("e", EXPLAIN)),
-        KeyOffer(LOCAL, KeyBind("c", SUBMIT), KeyBind("k", CANCEL), at=ASSISTANT),
-        KeyOffer(CTL_C, KeyBind("C-c", SUBMIT), KeyBind("C-k", CANCEL), at=ASSISTANT),
+                 KeyBind("k", CANCEL), KeyBind("e", EXPLAIN), KeyBind("c", CONTEXT)),
+        KeyOffer(LOCAL, KeyBind("c", SUBMIT), KeyBind("n", SUBMIT_NOW), KeyBind("k", CANCEL), at=ASSISTANT),
+        KeyOffer(CTL_C, KeyBind("C-c", SUBMIT), KeyBind("C-n", SUBMIT_NOW), KeyBind("C-k", CANCEL), at=ASSISTANT),
         KeyOffer(None, *TYPING_KEYS, *LINE_KEYS, KeyDefault("text-insert"), at=ASSISTANT, state=TYPING),
         KeyOffer(None, *BROWSE_KEYS, at=ASSISTANT, state=NORMAL),
     )
@@ -78,8 +82,9 @@ class AssistantPlugin(Plugin):
         )
         from kelpye.interfaces.ui.view import Region, Wrap
         from kelpye_core_plugins.annotations.interfaces.follow_ups import FollowUps
-        from kelpye_core_plugins.assistant.implementations import commands, mentions
+        from kelpye_core_plugins.assistant.implementations import commands, mentions, slash
         from kelpye_core_plugins.assistant.implementations.buffer import Assistant
+        from kelpye_core_plugins.assistant.implementations.context import ContextPicker
         from kelpye_core_plugins.assistant.implementations.follow_ups import ThreadFollowUps
         from kelpye_core_plugins.assistant.implementations.modeline import mode_line
         from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
@@ -100,7 +105,7 @@ class AssistantPlugin(Plugin):
         menu_keys = api.settings.find(f"{MENU}.keys")
         assert menu_keys is not None
         at.values.set(menu_keys, {
-            "RET": MenuAction.ACCEPT, "TAB": MenuAction.ACCEPT, "ESC": MenuAction.DISMISS,
+            "RET": MenuAction.ENTER, "TAB": MenuAction.ACCEPT, "ESC": MenuAction.DISMISS,
             "<down>": MenuAction.NEXT, "C-n": MenuAction.NEXT, "<up>": MenuAction.PREVIOUS, "C-p": MenuAction.PREVIOUS})
         at.view_decorator(assistant.decorate)
         api.provide(AssistantThreads, assistant)
@@ -113,7 +118,9 @@ class AssistantPlugin(Plugin):
         api.spawn_task(assistant.follow(), name="assistant threads")
         commands.register(api, assistant)
         mentions.register(api, assistant)
+        slash.register(api, assistant)
         api.register_extension(ThreadsPicker)
+        api.register_extension(ContextPicker)
 
 
 __all__ = ["AssistantPlugin"]

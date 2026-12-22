@@ -21,6 +21,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     PermissionAsk,
     Plan,
     Thought,
+    ThreadInfo,
     ThreadState,
     ToolCall,
     UserMessage,
@@ -170,8 +171,16 @@ def entry(e: Entry, label: str, *, folded: bool) -> Block:
     return out.block(agent_header(label))
 
 
-def status(state: ThreadState) -> Block:
-    """The line after the entries of a Thread that isn't open."""
+def status(info: ThreadInfo) -> Block:
+    """What stands after the entries: the messages queued, or how to open a Thread that isn't."""
+    state = info.state
+    if info.queue:
+        out = _Lines()
+        for q in info.queue:
+            out.add(f"queued: {clean_title(q.text, 100)}", FOLDED, agent=False)
+        if state is ThreadState.IDLE:
+            out.add("held, as the turn was stopped — RET with nothing typed sends the next", FOLDED, agent=False)
+        return out.block(())
     if state is ThreadState.ENDED:
         return Block("ended — RET or assistant-resume to resume\n", spans=((0, 0, 5, FOLDED),), foldable=True)
     if state is ThreadState.FAILED:

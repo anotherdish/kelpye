@@ -14,7 +14,6 @@ from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_threads import (
     AgentServer,
     PermissionAsk,
-    PermissionOutcome,
     ThreadState,
     UserMessage,
 )
@@ -170,7 +169,7 @@ async def test_your_question_comes_first_with_a_folded_context_line(
 
 
 @async_test
-async def test_a_busy_thread_refuses_the_input_and_keeps_it(
+async def test_a_busy_thread_queues_the_input(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(turns=[[Hang()]])) as e:
         id = await e.new()
@@ -178,7 +177,7 @@ async def test_a_busy_thread_refuses_the_input_and_keeps_it(
         await e.t.until_state(id, ThreadState.RUNNING)
         await e.type_input(id, "second")
         await e.d.press("C-c C-c")
-        assert e.text(id).endswith("second")
+        await e.shows(id, "queued: second")
         assert len(e.t.agent.seen["prompt"]) == 1
 
 

@@ -12,29 +12,31 @@ from typing import Annotated, Any, Literal
 
 from kelpye.interfaces.hosts.host import FileKind
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.agent_threads import LaunchRefused, ThreadId, ThreadState, TurnId
+from kelpye.interfaces.runtime.agent_threads import LaunchRefused, ThreadId, ThreadState
 from kelpye.interfaces.runtime.command import Ask, CommandContext, MouseRegion, command
 from kelpye.interfaces.runtime.content import Mention
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position, Range
-from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.transcript import end_of
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.annotations.interfaces.models import MAX_QUOTE
 from kelpye_core_plugins.assistant.implementations import asking
 from kelpye_core_plugins.assistant.implementations.asking import refusal
-from kelpye_core_plugins.assistant.implementations.buffer import BUSY, Assistant, ThreadView
+from kelpye_core_plugins.assistant.implementations.buffer import Assistant, ThreadView
+from kelpye_core_plugins.assistant.implementations.context import ContextPicker
 from kelpye_core_plugins.assistant.implementations.explain import Pending, selector_at
 from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
 from kelpye_core_plugins.assistant.implementations.render import Link
+from kelpye_core_plugins.assistant.implementations.slash import clears
 from kelpye_core_plugins.assistant.interfaces import (
     ASK,
     ASSISTANT,
     BROWSE,
     CANCEL,
     CLOSE,
+    CONTEXT,
     DEFAULT_AGENT,
     DELETE,
     EXPLAIN,
@@ -46,6 +48,7 @@ from kelpye_core_plugins.assistant.interfaces import (
     RESUME,
     SET_OPTION,
     SUBMIT,
+    SUBMIT_NOW,
     THREADS,
     TOGGLE_ENTRY,
     TYPE,
@@ -54,7 +57,7 @@ from kelpye_core_plugins.assistant.interfaces import (
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.findandpick import FilesPicker
 from kelpye_core_plugins.findandpick.interfaces import DEFAULT_LIMIT, Pickers, go_to
-from kelpye_core_plugins.llmcontext.interfaces.models import Question
+from kelpye_core_plugins.llmcontext.interfaces.models import ItemRef, Question
 
 _WORD = re.compile(r"\w+")
 
@@ -122,11 +125,19 @@ def register(api: PluginApi, assistant: Assistant) -> None:
     def show(ctx: CommandContext, id: ThreadId, *, focus: bool = True) -> View:
         return asking.show(assistant, ctx, id, focus=focus)
 
-    async def submit(ctx: CommandContext, id: ThreadId, text: str, view: View,
-                     paths: Mapping[str, Location] = {}) -> TurnId:
-        """Send ``text`` with the LLM Context of ``view``."""
-        question = Question(text, view, ctx if ctx.has_client else None, cause=ctx.invocation)
-        return await asking.submit(api, assistant, id, question, paths)
+    async def submit(ctx: CommandContext, id: ThreadId, text: str, view: View, paths: Mapping[str, Location] = {},
+                     without: frozenset[ItemRef] = frozenset(), *, now: bool = False) -> None:
+        """Send ``text`` with the LLM Context of ``view``, or start the new Thread it asks for."""
+        info = assistant.view(id).info
+        if clears(text, info):
+            try:
+                new = await threads.start(info.server, cwd=info.cwd)
+            except LaunchRefused as e:
+                raise ValueError(refusal(info.server, e)) from None
+            show(ctx, new.id, focus=ctx.view.buffer.type.is_a(ASSISTANT))
+            return
+        question = Question(text, view, ctx if ctx.has_client else None, cause=ctx.invocation, without=without)
+        await asking.submit(api, assistant, id, question, paths, now=now)
 
     def here(ctx: CommandContext) -> ThreadView:
         tv = assistant.of(ctx.view.buffer)
@@ -221,36 +232,47 @@ def register(api: PluginApi, assistant: Assistant) -> None:
             explains.forget(ctx.invocation)
             raise
 
-    @command(SUBMIT, applies_to=ASSISTANT, label="send")
-    async def assistant_submit(ctx: CommandContext) -> None:
-        """Send the input to this Buffer's Thread with the LLM Context of the View you came from. While the
-        Thread is busy the input stays. With nothing to send, resume the Thread if it ended."""
-        tv = here(ctx)
+    async def send(ctx: CommandContext, tv: ThreadView, *, now: bool) -> None:
+        """Send the input; with none, the next message queued if it is held or ``now``, or resume an ended Thread."""
         t = tv.transcript
         assert t is not None
         text = t.input_text()
         if not text.strip():
             if tv.info.state in (ThreadState.ENDED, ThreadState.FAILED):
                 await assistant_resume(ctx, tv.id)
-            return
-        if tv.info.state in BUSY:
-            ctx.notify(f"{tv.label} is busy: the input stays until its turn ends", Level.WARNING)
+            elif tv.info.queue and (now or tv.info.state is ThreadState.IDLE):
+                await threads.send_now(tv.id, tv.info.queue[0].id)
             return
         t.set_input("")
-        paths = dict(tv.paths)
+        paths, without = dict(tv.paths), frozenset(tv.without)
         tv.sent()
         try:
-            await submit(ctx, tv.id, text.strip(), assistant.asking_view(ctx.view), paths)
+            await submit(ctx, tv.id, text.strip(), assistant.asking_view(ctx.view), paths, without, now=now)
         except BaseException:
             if t.open and not t.input_text():
                 t.set_input(text)
                 tv.paths.update(paths)
+                tv.without.update(without)
             raise
+
+    @command(SUBMIT, applies_to=ASSISTANT, label="send")
+    async def assistant_submit(ctx: CommandContext) -> None:
+        """Send the input to this Buffer's Thread with the LLM Context of the View you came from. While a turn
+        runs it is queued, and sent once the turn ends. With nothing typed, send the next message of a queue
+        held by a stopped turn, or resume the Thread if it ended."""
+        await send(ctx, here(ctx), now=False)
+
+    @command(SUBMIT_NOW, applies_to=ASSISTANT, label="send now")
+    async def assistant_submit_now(ctx: CommandContext) -> None:
+        """Send the input, or with nothing typed the next message queued, without waiting for the running turn:
+        the agent takes it into that turn if it can, else the turn is cancelled first."""
+        await send(ctx, here(ctx), now=True)
 
     @command(RECALL, applies_to=ASSISTANT, label="recall message")
     async def assistant_recall(ctx: CommandContext, delta: int) -> None:
         """In the input, move a line up (``delta`` -1) or down (+1); past its first or last line, replace it
-        with an earlier or later message you sent in this Thread, your draft being the latest."""
+        with an earlier or later message you sent in this Thread, your draft being the latest. With nothing
+        typed, up first takes back the last message still queued."""
         tv = here(ctx)
         t = tv.transcript
         assert t is not None
@@ -390,7 +412,13 @@ def register(api: PluginApi, assistant: Assistant) -> None:
                                 limit: int = DEFAULT_LIMIT) -> Any:
         return await api.service(Pickers).run(ctx, ThreadsPicker, query=query, cwd=cwd, limit=limit)
 
-    for fn in (assistant_new, assistant_ask, assistant_explain_at_point, assistant_submit, assistant_recall,
+    @command(CONTEXT, label="assistant context",
+             doc=f"{ContextPicker.description}.\n\nThe {CONTEXT} picker: see ``findandpick``.")
+    async def assistant_context(ctx: CommandContext, query: str = "", limit: int = DEFAULT_LIMIT) -> Any:
+        return await api.service(Pickers).run(ctx, ContextPicker, query=query, limit=limit)
+
+    for fn in (assistant_new, assistant_ask, assistant_explain_at_point, assistant_submit, assistant_submit_now,
+               assistant_recall, assistant_context,
                assistant_browse, assistant_type, assistant_mouse, assistant_open_entry,
                assistant_toggle_entry, assistant_open, assistant_cancel, assistant_close, assistant_resume,
                assistant_delete, assistant_set_option, assistant_threads):

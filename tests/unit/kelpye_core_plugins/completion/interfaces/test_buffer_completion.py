@@ -15,7 +15,17 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins import starter
-from kelpye_core_plugins.completion.interfaces import ACCEPT, AT_POINT, AUTO, DELAY, DOCS, DOCUMENTATION, POPUP
+from kelpye_core_plugins.completion.interfaces import (
+    ACCEPT,
+    AT_POINT,
+    AUTO,
+    DELAY,
+    DOCS,
+    DOCUMENTATION,
+    MENU,
+    POPUP,
+    MenuAction,
+)
 from kelpye_core_plugins.lang.interfaces.requests import (
     CompletionItem,
     CompletionList,
@@ -221,6 +231,23 @@ async def test_an_answer_stands_when_someone_else_edits_above() -> None:
         assert any(r.startswith("foobar") for r in await opened(api))
         await d.press("TAB")
         assert str(b.text) == "new\ntop\nfoobar" and v.selections.main.head == Position(2, 6)
+
+
+@async_test
+async def test_enter_accepts_and_once_typed_in_full_does_what_the_key_does() -> None:
+    async with editing() as (api, d, _v, b):
+        keys = api.settings.find(f"{MENU}.keys")
+        assert keys is not None
+        api.values.set(keys, {"RET": MenuAction.ENTER})
+        provider(api, words("foobar"))
+        await d.type("foo")
+        await opened(api)
+        await d.press("RET")
+        assert str(b.text) == "foobar"
+        await d.press("RET f o o b a r")
+        await opened(api)
+        await d.press("RET")
+        assert str(b.text) == "foobar\nfoobar\n"
 
 
 @async_test

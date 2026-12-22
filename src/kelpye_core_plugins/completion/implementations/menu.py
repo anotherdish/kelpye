@@ -18,7 +18,7 @@ from typing import Any, ClassVar
 
 from kelpye.interfaces.config.scope import ScopeKind, ScopePath
 from kelpye.interfaces.core_settings import FOCUSABLE
-from kelpye.interfaces.runtime.command import command
+from kelpye.interfaces.runtime.command import CommandContext, command
 from kelpye.interfaces.runtime.events import (
     CommandCompleted,
     CommandInvoked,
@@ -36,7 +36,7 @@ from kelpye.interfaces.runtime.trace import Label
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
 from kelpye.interfaces.text.text import Position, Range, TextEdit
-from kelpye.interfaces.ui.keymap import C_G, KeyBind
+from kelpye.interfaces.ui.keymap import C_G, Bound, KeyBind
 from kelpye.interfaces.ui.prompt import USER
 from kelpye.interfaces.ui.view import AtPosition, Beside, Side, View, ViewId
 from kelpye_core_plugins.completion.implementations.fuzzy import Query, match, parse
@@ -50,6 +50,7 @@ from kelpye_core_plugins.completion.interfaces import (
     DISMISS,
     DOCS,
     DOCUMENTATION,
+    ENTER,
     MAX_ROWS,
     MENU,
     MIN_PREFIX,
@@ -80,6 +81,11 @@ def word_start(line: str, col: int) -> int:
     while col and is_word(line[col - 1]):
         col -= 1
     return col
+
+
+def _before(view: View) -> str:
+    head = view.selections.main.head
+    return view.buffer.text.line(head.line)[:head.col]
 
 
 def after(start: Position, text: str) -> Position:
@@ -138,6 +144,7 @@ class Menu:
     incomplete: bool = False
     shown: list[Item] = field(default_factory=list)  # ranked
     selected: int = 0
+    ranked_for: str = ""  # the line up to the cursor, when last ranked
     popup: Buffer | None = None
     popup_view: View | None = None
     attachment: Attachment[Any] | None = None
@@ -269,6 +276,7 @@ class Menus:
                 if found is not None:
                     scored.append((-found[0], it.sort_text or it.label, item.rank, item.order, item))
             scored.sort(key=lambda s: s[:4])
+        menu.ranked_for = _before(view)
         menu.shown = [s[4] for s in scored[:MAX_ITEMS]]
         menu.selected = 0
         if not menu.shown:
@@ -383,9 +391,17 @@ class Menus:
         menu.selected = (menu.selected + delta) % len(menu.shown)
         self.show(menu)
 
-    async def accept(self, view: View) -> None:
+    def current(self, view: View) -> Menu | None:
+        """``view``'s open popup, brought up to date with keys typed faster than it follows."""
         menu = self.menus.get(view.id)
-        if menu is None or not menu.open or not menu.shown:
+        if menu is not None and menu.open and menu.ranked_for != _before(view):
+            self.rank(menu)
+        return menu if menu is not None and menu.open and menu.shown else None
+
+    async def accept(self, view: View) -> bool:
+        """Insert the selected item; False when it was typed in full already."""
+        menu = self.current(view)
+        if menu is None:
             raise ValueError("no completion popup")
         item = menu.shown[menu.selected]
         self._stop_asking(menu)
@@ -408,12 +424,15 @@ class Menus:
         if start > head:
             raise ValueError("the completion is out of date")
         main = TextEdit(Range(start, head), it.edit.text)
+        if not it.extra_edits and buffer.text.slice(main.range) == main.text:
+            return False
         extra = [TextEdit(Range(mapped(e.range.start), mapped(e.range.end)), e.text) for e in it.extra_edits]
         batch = [main, *extra]
         with buffer.group():
             buffer.apply(batch)
         cursor = after(map_position(start, batch), it.edit.text)
         view.select(SelectionSet.of([Selection(cursor, cursor)], 0))
+        return True
 
     def close(self, menu: Menu) -> None:
         self._stop_asking(menu)
@@ -481,15 +500,29 @@ def register(api: PluginApi) -> Menus:
         """Insert the selected completion."""
         await menus.accept(view)
 
+    @command(ENTER, label="accept completion or enter")
+    async def enter(ctx: CommandContext) -> None:
+        """Insert the selected completion; when it is typed in full already, close the popup and do what the
+        key pressed does without it."""
+        view = ctx.view
+        if menus.current(view) is not None and await menus.accept(view):
+            return
+        invoked = api.events.get(ctx.invocation)
+        keys = invoked.event.keys if invoked is not None and isinstance(invoked.event, CommandInvoked) else ()
+        bound = api.keys.resolve(keys, view, view.key_state) if keys else None
+        if isinstance(bound, Bound) and bound.command != ENTER:
+            args: dict[str, Any] = dict(bound.args)
+            await api.commands.run(bound.command, view=view, chosen=True, **args)
+
     @command(DISMISS, label="dismiss completion")
     def dismiss(view: View) -> None:
         """Close the completion popup."""
         menus.close_view(view.id)
 
-    for fn in (at_point, select, accept, dismiss):
+    for fn in (at_point, select, accept, enter, dismiss):
         api.register_command(fn)
 
-    own = frozenset({AT_POINT, SELECT, ACCEPT, DISMISS})
+    own = frozenset({AT_POINT, SELECT, ACCEPT, ENTER, DISMISS})
 
     def on_completed(r: EventRecord[CommandCompleted]) -> None:
         name = r.event.command

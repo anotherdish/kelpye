@@ -16,6 +16,7 @@ from acp import schema
 
 from kelpye.implementations.threads.backend import MODE_OPTION, BackendSink, ToolPatch
 from kelpye.interfaces.runtime.agent_threads import (
+    MAX_COMMANDS,
     Diff,
     EntryKind,
     NoticeLevel,
@@ -24,11 +25,13 @@ from kelpye.interfaces.runtime.agent_threads import (
     PlanPriority,
     RemoteSession,
     StopReason,
+    ThreadCommand,
     ThreadOption,
     ToolContent,
     ToolKind,
     ToolLocation,
     ToolStatus,
+    Usage,
 )
 from kelpye.interfaces.runtime.content import Capabilities, LinkPart, Part, ResourcePart, TextPart
 
@@ -40,6 +43,11 @@ type McpServer = schema.AcpMcpServer | schema.HttpMcpServer | schema.McpServerSt
 _TICKS = re.compile(r"`+")
 _MESSAGES = {"agent_message_chunk": EntryKind.AGENT_MESSAGE, "agent_thought_chunk": EntryKind.THOUGHT,
              "user_message_chunk": EntryKind.USER_MESSAGE}
+
+
+STATE_UPDATES = (schema.AvailableCommandsUpdate, schema.UsageUpdate, schema.SessionInfoUpdate,
+                 schema.CurrentModeUpdate, schema.ConfigOptionUpdate)
+"""What the session is now, rather than a piece of its history."""
 
 
 # --- kelpye to ACP -------------------------------------------------------------------------
@@ -147,6 +155,18 @@ def options(modes: schema.SessionModeState | None, config: Sequence[Any] | None)
     return ()
 
 
+def commands(offered: Sequence[schema.AvailableCommand]) -> tuple[ThreadCommand, ...]:
+    """The first of each name; one that can't be typed is left out."""
+    out: dict[str, ThreadCommand] = {}
+    for c in offered[:MAX_COMMANDS]:
+        try:
+            command = ThreadCommand(c.name, c.description, c.input.root.hint if c.input is not None else "")
+        except ValueError:
+            continue
+        out.setdefault(command.name, command)
+    return tuple(out.values())
+
+
 def with_mode(current: Sequence[ThreadOption], mode: str) -> tuple[ThreadOption, ...]:
     return tuple(ThreadOption(o.id, o.name, mode, o.choices) if o.id == MODE_OPTION else o for o in current)
 
@@ -172,6 +192,12 @@ def apply(update: Any, sink: BackendSink, current: Sequence[ThreadOption]) -> tu
         case schema.SessionInfoUpdate():
             if "title" in update.model_fields_set and update.title:
                 sink.info(title=update.title)
+        case schema.AvailableCommandsUpdate():
+            sink.info(commands=commands(update.available_commands))
+        case schema.UsageUpdate():
+            cost = update.cost
+            sink.info(usage=Usage(update.used, update.size, cost.amount if cost else None,
+                                  cost.currency if cost else ""))
         case schema.CurrentModeUpdate():
             changed = with_mode(current, update.current_mode_id)
             sink.info(options=changed)

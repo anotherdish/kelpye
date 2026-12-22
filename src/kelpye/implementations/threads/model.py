@@ -21,8 +21,10 @@ from kelpye.interfaces.runtime.agent_threads import (
     NoticeLevel,
     Plan,
     PlanItem,
+    Queued,
     StopReason,
     Thought,
+    ThreadCommand,
     ThreadId,
     ThreadInfo,
     ThreadOption,
@@ -33,6 +35,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     ToolStatus,
     Turn,
     TurnId,
+    Usage,
     UserMessage,
 )
 from kelpye.interfaces.runtime.content import Capabilities
@@ -62,6 +65,9 @@ class ThreadModel:
         self.label: str | None = None
         self.options: tuple[ThreadOption, ...] = ()
         self.capabilities = Capabilities()
+        self.commands: tuple[ThreadCommand, ...] = ()
+        self.usage: Usage | None = None
+        self.queue: tuple[Queued, ...] = ()
         self.entries: dict[EntryId, Entry] = {}
         self.turns: dict[TurnId, Turn] = {}
         self.turn: TurnId | None = None  # the running turn
@@ -76,7 +82,7 @@ class ThreadModel:
     def info(self) -> ThreadInfo:
         return ThreadInfo(self.id, self.server, self.cwd, self.state, self.created, self.updated, self.title,
                           self.session, self.label, self.acp_session, len(self.turns), self.options,
-                          self.capabilities)
+                          self.capabilities, self.commands, self.usage, self.queue)
 
     def snapshot(self, seq: int) -> ThreadUpdate:
         return ThreadUpdate(seq, self.info(), tuple(self.entries.values()), tuple(self.turns.values()))
