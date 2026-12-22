@@ -52,6 +52,7 @@ from kelpye_core_plugins.terminal.interfaces import (
     SHELL_INTEGRATION,
     AGENT_OUTPUT_MAX,
     TERMINAL,
+    TERMINAL_COPY,
     TERMINAL_COPY_MODE,
     TERMINAL_DEFAULT,
     TERMINAL_INPUT,
@@ -378,7 +379,7 @@ async def test_every_other_key_in_terminal_state_is_terminal_input() -> None:
 async def test_terminal_binds_nothing_outside_terminal_buffers() -> None:
     async with core(sh()) as (api, _):
         v = client(api).view
-        ours = {TERMINAL_INPUT, TERMINAL_COPY_MODE, TERMINAL_RESTART, TERMINAL_OPEN_LINK, TERMINAL_PASTE}
+        ours = {TERMINAL_INPUT, TERMINAL_COPY, TERMINAL_COPY_MODE, TERMINAL_RESTART, TERMINAL_OPEN_LINK, TERMINAL_PASTE}
         for keys in (*TERMINAL_KEYS, *COPY_MODE_KEYS, "M-x", "a"):
             for state in (NORMAL, TERMINAL, None):
                 got = api.keys.resolve(parse_keys(keys), v, state)
@@ -819,7 +820,8 @@ async def test_c_g_stays_kelpyes_quit_and_doesnt_reach_the_program(tmp_path: Pat
 
 
 @pytest.mark.parametrize(("keys", "sent"), [("C-\\ C-\\", b"\x1c"), ("C-\\ g", b"\x07"), ("C-\\ M-SPC", b"\x1b "),
-                                           ("C-\\ C-q C-h", b"\x08"), ("C-h", b"\x08")])
+                                           ("C-\\ C-q C-h", b"\x08"), ("C-h", b"\x08"),
+                                           ("C-\\ C-v", b"\x16"), ("C-c", b"\x03")])
 @async_test
 async def test_c_backslash_prefix_sends_a_literal_key(tmp_path: Path, keys: str, sent: bytes) -> None:
     setup, log = probe(tmp_path)
@@ -1207,7 +1209,149 @@ async def test_hyperlinks_open_only_by_terminal_open_link_after_showing_the_targ
         await finish(task)
 
 
+# --- copy ---------------------------------------------------------------------------------------
+
+
+async def mouse_on(d: Driver, v: View, kind: MouseKind, text: str, offset: int = 0, clicks: int = 1) -> None:
+    """Mouse 1 at the cell ``offset`` columns from where the View draws ``text``."""
+    vf = d.view_frame(v.id)
+    assert vf is not None
+    row, col = cell_of(d, v, text)
+    await d.send(Mouse(kind, vf.area.top + row, vf.area.left + vf.gutter_width + col + offset, button=1, clicks=clicks))
+
+
+def selected(v: View) -> str:
+    return v.buffer.text.slice(v.selections.main.range)
+
+
+@pytest.mark.parametrize("before", [b"", b"t-old\r\n" * 100, b"t-old\r\n" * 100 + b"\x1b[2J\x1b[H"],
+                         ids=["screen", "scrollback", "cleared"])
+@async_test
+async def test_dragging_selects_and_c_c_copies_then_interrupts_again(tmp_path: Path, before: bytes) -> None:
+    setup, log = probe(tmp_path, before + b"see t-word here\r\n")
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await ready(d, v)
+        await mouse_on(d, v, MouseKind.PRESS, "t-word")
+        assert v.key_state == TERMINAL
+        await mouse_on(d, v, MouseKind.DRAG, "t-word", 3)
+        assert v.key_state == NORMAL and selected(v) == "t-w"
+        await mouse_on(d, v, MouseKind.DRAG, "t-word", 6)  # the text hasn't moved under the pointer
+        await mouse_on(d, v, MouseKind.RELEASE, "t-word", 6)
+        assert selected(v) == "t-word"
+        await d.press("C-c")
+        await until(lambda: d.clipboard == "t-word")
+        assert v.key_state == TERMINAL and log.read_bytes() == b""
+        await d.press("C-c")
+        await logged_input(log, b"\x03")
+
+
+@async_test
+async def test_dragging_after_wide_characters_selects_what_is_under_the_pointer(tmp_path: Path) -> None:
+    setup, _ = probe(tmp_path, "漢字 t-word\r\n".encode())
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await ready(d, v)
+        vf = d.view_frame(v.id)
+        assert vf is not None
+        row, _ = cell_of(d, v, "t-word")
+        top, left = vf.area.top + row, vf.area.left + vf.gutter_width
+        await d.send(Mouse(MouseKind.PRESS, top, left + 5, button=1))  # two wide characters and a space
+        await d.send(Mouse(MouseKind.DRAG, top, left + 11, button=1))
+        assert selected(v) == "t-word"
+
+
+@pytest.mark.parametrize(("clicks", "want"), [(2, "t-word"), (3, "see t-word here")])
+@async_test
+async def test_double_and_triple_clicks_select_a_word_and_a_line(tmp_path: Path, clicks: int, want: str) -> None:
+    setup, _ = probe(tmp_path, b"see t-word here\r\n")
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await ready(d, v)
+        for n in range(1, clicks + 1):
+            await mouse_on(d, v, MouseKind.PRESS, "t-word", 1, n)
+            await mouse_on(d, v, MouseKind.RELEASE, "t-word", 1, n)
+        assert v.key_state == NORMAL and selected(v).rstrip() == want
+
+
+@async_test
+async def test_a_plain_click_stays_in_the_terminal(tmp_path: Path) -> None:
+    setup, _ = probe(tmp_path)
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await ready(d, v)
+        await mouse_on(d, v, MouseKind.PRESS, "t-ready")
+        await mouse_on(d, v, MouseKind.RELEASE, "t-ready")
+        await mouse_on(d, v, MouseKind.DRAG, "t-ready", 3)  # the press was released
+        assert v.key_state == TERMINAL
+
+
+@pytest.mark.parametrize("mode", [b"1000", b"1002"], ids=["clicks-only", "drags"])
+@async_test
+async def test_dragging_in_a_program_that_asked_for_the_mouse_selects_nothing(tmp_path: Path, mode: bytes) -> None:
+    setup, log = probe(tmp_path, b"\x1b[?" + mode + b"h\x1b[?1006h")
+    async with core(setup) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await ready(d, v)
+        await mouse_on(d, v, MouseKind.PRESS, "t-ready")
+        await mouse_on(d, v, MouseKind.DRAG, "t-ready", 3)
+        await mouse_on(d, v, MouseKind.RELEASE, "t-ready", 3)
+        await logged_input(log, b"m")
+        assert v.key_state == TERMINAL
+
+
+@async_test
+async def test_c_c_in_copy_mode_with_nothing_selected_only_goes_back(tmp_path: Path) -> None:
+    setup, log = probe(tmp_path)
+    async with core(setup) as (api, d):
+        assert d is not None
+        d.clipboard = "t-kept"
+        _, v = await new_terminal(api)
+        await ready(d, v)
+        await d.press("C-\\ C-n")
+        await d.press("C-c")
+        assert v.key_state == TERMINAL
+        await d.press("a")
+        await logged_input(log, b"a")
+        assert log.read_bytes() == b"a" and d.clipboard == "t-kept"
+
+
+@async_test
+async def test_c_c_after_the_shell_ended_copies_and_stays() -> None:
+    async with core(sh()) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await command(d, "echo t-last; exit")
+        await until(lambda: v.key_state == NORMAL)
+        row = [line.rstrip() for line in str(v.buffer.text).splitlines()].index("t-last")
+        v.select(SelectionSet((Selection(Position(row, 0), Position(row, 6)),)))
+        await d.press("C-c")
+        await until(lambda: d.clipboard == "t-last")
+        assert v.key_state == NORMAL and selected(v) == ""
+
+
 # --- paste --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("copy_mode", [False, True])
+@async_test
+async def test_c_v_pastes(tmp_path: Path, copy_mode: bool) -> None:
+    setup, log = probe(tmp_path)
+    async with core(setup) as (api, d):
+        assert d is not None
+        d.clipboard = "t-one"
+        _, v = await new_terminal(api)
+        await ready(d, v)
+        if copy_mode:
+            await d.press("C-\\ C-n")
+        await d.press("C-v")
+        await logged_input(log, b"t-one")
+        assert log.read_bytes() == b"t-one"
 
 
 @async_test
@@ -1350,7 +1494,8 @@ async def test_the_agent_tools_are_their_own_permissions_and_the_plugin_adds_no_
     async with core(lambda api: api.enable(cls)) as (api, _):  # no starter: no agent.permissions keys
         names = {t.name for t in api.extension_types(AgentTool)}
         assert {AGENT_RUN, AGENT_HISTORY, AGENT_SEND_KEYS, AGENT_READ_SCREEN} <= names
-        commands = (TERMINAL_NEW, TERMINAL_DEFAULT, TERMINAL_INPUT, TERMINAL_PASTE, TERMINAL_RESTART, TERMINAL_OPEN_LINK)
+        commands = (TERMINAL_NEW, TERMINAL_DEFAULT, TERMINAL_INPUT, TERMINAL_COPY, TERMINAL_PASTE, TERMINAL_RESTART,
+                    TERMINAL_OPEN_LINK)
         for name in (AGENT_RUN, AGENT_HISTORY, AGENT_SEND_KEYS, AGENT_READ_SCREEN, *commands):
             assert api.agent_permissions.decide(name).policy == "prompt", name
 

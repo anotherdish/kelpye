@@ -56,12 +56,13 @@ Key States (``keys.initial_state`` at ``TERMINAL_TYPE`` is ``TERMINAL``):
   ``TERMINAL_KEYS``, and what ``init.py`` mounts there (the starter:
   ``M-SPC`` for the leader, ``C-\\`` for ``TERMINAL_ESCAPE``). ``M-x`` stays
   kelpye's command picker, as in every other Buffer; ``ESCAPE_KEYS``, after
-  ``C-\\``, send such keys to the program (``C-\\ M-x``) or the next key
+  ``C-\\``, send such keys to the program (``C-\\ M-x``, ``C-\\ C-v``) or the next key
   whatever it is (``C-\\ C-q``), and enter copy mode (``C-\\ C-n``).
 - evil's ``NORMAL``: copy mode, over the Buffer, read-only. Moving,
   searching and yanking work as anywhere; ``COPY_MODE_KEYS`` override the
   rest. The program keeps running and its screen keeps updating in other
-  Views.
+  Views. Dragging, double-clicking or triple-clicking in ``TERMINAL`` starts
+  it with that text selected, unless the program asked for the mouse.
 
 Lifetime: closing a View leaves the shell running. Closing the Buffer kills
 the shell's session. Its ``Buffers.guard_close`` reason is "<job> is
@@ -109,7 +110,12 @@ token of plain text under the cell, read as ``resolve_link`` reads it
   in the Echo Area. Any other OSC 8 file link is confirmed first,
   answered by the user only.
 
-Pasting (``terminal-paste``) sends the Client's clipboard, newlines as
+Copying (``terminal-copy``, ``C-c`` in copy mode) puts the selected text on
+the Client's clipboard, line breaks as drawn, and goes back to the program;
+with nothing selected it only goes back. In ``TERMINAL`` nothing is selected,
+so ``C-c`` there always reaches the program (interrupt).
+
+Pasting (``terminal-paste``, ``C-v`` in either Key State) sends the Client's clipboard, newlines as
 ``\r``, bracketed if the program asked; a multi-line paste into a program
 that didn't ask is confirmed first.
 
@@ -179,6 +185,7 @@ TERMINAL_DEFAULT = "terminal-default"  # () -> Buffer name
 TERMINAL_INPUT = "terminal--input"  # the TERMINAL Keymap's default: the key or text, to the program
 TERMINAL_SEND_KEY = "terminal-keys-send"  # (keys: str) Emacs notation, to the program
 TERMINAL_QUOTE = "terminal-key-quote"  # the next key typed, to the program as it is
+TERMINAL_COPY = "terminal-copy"  # copy mode's selection to the clipboard, then back to the program
 TERMINAL_PASTE = "terminal-paste"  # the clipboard, bracketed if the program asked; multi-line confirms otherwise
 TERMINAL_MOUSE = "terminal--mouse"  # to the program if it asked for the mouse, else select / scroll in copy mode
 TERMINAL_COPY_MODE = "terminal-copy-mode"
@@ -221,7 +228,7 @@ _LINK_CLICKS = ("C-<mouse-1>", "s-<mouse-1>")  # Ctrl-click; Cmd-click (Qt on ma
 
 TERMINAL_KEYS: Mapping[str, str | tuple[str, Mapping[str, str]]] = {  # for TERMINAL at TERMINAL_TYPE
     "M-x": "command-execute",  # the command picker, as in every other Buffer
-    "s-v": TERMINAL_PASTE,
+    "C-v": TERMINAL_PASTE, "s-v": TERMINAL_PASTE,
     **{k: TERMINAL_MOUSE for k in _MOUSE},
     **{k: TERMINAL_OPEN_LINK for k in _LINK_CLICKS},
 }
@@ -230,6 +237,7 @@ ESCAPE_KEYS: Mapping[str, str | tuple[str, Mapping[str, str]]] = {  # TERMINAL_E
     "C-n": TERMINAL_COPY_MODE,
     "C-\\": (TERMINAL_SEND_KEY, {"keys": "C-\\"}),
     "g": (TERMINAL_SEND_KEY, {"keys": "C-g"}),  # C-g itself can't be bound, even after a prefix
+    "C-v": (TERMINAL_SEND_KEY, {"keys": "C-v"}),
     "M-x": (TERMINAL_SEND_KEY, {"keys": "M-x"}),
     "M-SPC": (TERMINAL_SEND_KEY, {"keys": "M-SPC"}),
     "C-q": TERMINAL_QUOTE,
@@ -238,9 +246,10 @@ ESCAPE_KEYS: Mapping[str, str | tuple[str, Mapping[str, str]]] = {  # TERMINAL_E
 COPY_MODE_KEYS: Mapping[str, str] = {  # for evil's NORMAL at TERMINAL_TYPE
     **{k: TERMINAL_MODE for k in ("i", "a", "I", "A", "o", "O", "q", "<insert>")},
     "r": TERMINAL_RESTART,
-    "p": TERMINAL_PASTE, "P": TERMINAL_PASTE,
+    "C-c": TERMINAL_COPY,
+    "p": TERMINAL_PASTE, "P": TERMINAL_PASTE, "C-v": TERMINAL_PASTE,
     "RET": TERMINAL_OPEN_LINK,
-    **{k: TERMINAL_READ_ONLY for k in ("v", "V", "C-v", "d", "c", "x", "X", "D", "C", "s", "S", "R",
+    **{k: TERMINAL_READ_ONLY for k in ("v", "V", "d", "c", "x", "X", "D", "C", "s", "S", "R",
                                        "~", "J", "u", "C-r", ".")},
     **{k: TERMINAL_MOUSE for k in _MOUSE},
     **{k: TERMINAL_OPEN_LINK for k in _LINK_CLICKS},

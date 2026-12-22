@@ -13,6 +13,7 @@ from kelpye_core_plugins.editing.interfaces import Editing
 from kelpye_core_plugins.terminal.interfaces import (
     OPEN_FILE_IN,
     TERMINAL,
+    TERMINAL_COPY,
     TERMINAL_COPY_MODE,
     TERMINAL_DEFAULT,
     TERMINAL_INPUT,
@@ -57,6 +58,7 @@ _DRIVING = frozenset({TERMINAL_NEW, TERMINAL_DEFAULT, TERMINAL_INPUT, TERMINAL_S
 
 def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None:
     browsers: dict[ViewId, tuple[Any, Embed[Browser]]] = {}
+    pressed: dict[ViewId, tuple[int, int]] = {}  # the live screen's cell mouse-1 went down on
 
     def session(ctx: CommandContext, terminal: str | None = None) -> Session:
         if terminal is not None:
@@ -164,6 +166,20 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
                 return
         s.send(s.engine.encode_paste(text))
 
+    @command(TERMINAL_COPY, label="copy")
+    def terminal_copy(ctx: CommandContext) -> None:
+        """Copy the selected text to the clipboard and go back to the terminal;
+        with nothing selected, only go back."""
+        view, s = ctx.view, session(ctx)
+        text = "\n".join(view.buffer.text.slice(sel.range) for sel in view.selections.selections
+                         if not sel.range.empty)
+        if text:
+            ctx.set_clipboard(text)
+        if s.state == "ended":  # no program to go back to
+            view.select(SelectionSet.cursor(view.selections.main.head))
+        elif view.key_state != TERMINAL:
+            s.leave_copy(view)
+
     @command(TERMINAL_COPY_MODE, label="copy mode")
     def terminal_copy_mode(view: View) -> None:
         """Copy mode: the scrollback and screen as read-only text, in evil's normal state."""
@@ -269,7 +285,8 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
 
     @command(TERMINAL_MOUSE, label="mouse", internal=True)
     def terminal_mouse(ctx: CommandContext) -> None:
-        """A mouse key: to the program if it asked for the mouse, else select or scroll in copy mode."""
+        """A mouse key: to the program if it asked for the mouse, else select or scroll in copy mode,
+        which a drag, a double or triple click, or the wheel starts."""
         m, key = ctx.mouse, ctx.key
         if m is None or key is None:
             return
@@ -278,8 +295,10 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
         if found is None or s is None:
             return
         click, button, suffix, wheel = found.groups()
-        view = m.view
+        view, pos = m.view, m.pos
         if view.key_state == TERMINAL:
+            if button == "1" and suffix != "-drag":
+                pressed.pop(view.id, None)
             if s.alive and s.engine is not None and m.region is MouseRegion.TEXT:
                 kind = (MouseKind(f"wheel-{wheel}") if wheel else MouseKind.RELEASE if suffix == "-release"
                         else MouseKind.DRAG if suffix == "-drag" else MouseKind.PRESS)
@@ -290,7 +309,17 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
             if wheel == "up":
                 s.enter_copy(view)
                 scroll(view, -WHEEL_ROWS)
-            return
+            if button != "1" or suffix == "-release":
+                return
+            cell = (m.row, m.col)
+            if not suffix and m.region is MouseRegion.TEXT:
+                pressed[view.id] = cell
+            start = pressed.get(view.id)
+            if start is None or (not click and start == cell):
+                return
+            del pressed[view.id]
+            s.enter_copy(view, start)
+            pos = s.copy_position(cell)  # m.pos is from before copy mode's text
         if wheel in ("up", "down"):
             text = view.buffer.text
             shown = view.visible_rows()
@@ -299,9 +328,9 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
                 return
             scroll(view, WHEEL_ROWS if wheel == "down" else -WHEEL_ROWS)
             return
-        if button != "1" or m.pos is None:
+        if button != "1" or pos is None:
             return
-        pos, text = m.pos, view.buffer.text
+        text = view.buffer.text
         if suffix == "-drag":
             view.select(SelectionSet((Selection(view.selections.main.anchor, pos),)))
         elif click == "double-":
@@ -316,6 +345,7 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
             view.select(SelectionSet.cursor(pos))
 
     def on_closed(r: EventRecord[ViewClosed]) -> None:
+        pressed.pop(r.event.view, None)
         entry = browsers.pop(r.event.view, None)
         if entry is None:
             return
@@ -327,7 +357,7 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
     api.add_middleware(which_agent)
     api.subscribe(ViewClosed, on_closed)
     for fn in (terminal_new, terminal_default, terminal_input, terminal_send_key, terminal_quote, terminal_paste,
-               terminal_copy_mode, terminal_mode,
+               terminal_copy, terminal_copy_mode, terminal_mode,
                terminal_restart, terminal_read_only, terminal_open_link, terminal_mouse):
         api.register_command(fn)
 

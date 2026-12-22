@@ -158,8 +158,9 @@ def activate(api: UserApi) -> None:
     api.keymap.bind(KeyMount("M-SPC", LEADER), KeyMount("C-h", HELP), KeyMount("C-c", CTL_C))
     # api.keymap.bind(KeyMount("M-m", LEADER))  # a leader no terminal program wants, instead of M-SPC
     api.at(PROMPT).keymap.hide("M-SPC")  # a prompt takes typing, not the leader (evil blocks SPC there)
-    # A terminal sends every key to its program but M-SPC (the leader) and C-\ (its escape: C-\ M-SPC
-    # sends M-SPC, C-\ C-q any next key, C-\ C-n copy mode); C-h goes to the program.
+    # A terminal sends every key to its program but M-x, C-v (paste), M-SPC (the leader) and C-\ (its
+    # escape: C-\ C-v sends C-v, C-\ C-q any next key, C-\ C-n copy mode). C-h goes to the program, and
+    # C-c too, but copies in copy mode (drag to select).
     api.at(TERMINAL_TYPE).state_keymap(TERMINAL).bind(KeyMount("M-SPC", LEADER),
                                                       KeyMount("C-\\", TERMINAL_ESCAPE))
     api.keyspace(LEADER).bind(

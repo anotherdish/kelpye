@@ -558,10 +558,16 @@ class Session:
         last = old.line_count - 1
         b.apply([TextEdit(Range(Position(0, 0), Position(last, len(old.line(last)))), text)])
 
-    def enter_copy(self, view: View) -> None:
+    def enter_copy(self, view: View, at: tuple[int, int] | None = None) -> None:
+        """Start copy mode with the cursor at the live screen's (row, col) cell
+        ``at``, the text staying where it was drawn; else at the program's cursor."""
         self.snapshot()
         view.set_embed(None)
         view.set_key_state(NORMAL)
+        if at is not None:
+            view.scroll_to(self.snapshot_first, 0)
+            view.select(SelectionSet.cursor(self.copy_position(at)))
+            return
         line, col = self.snapshot_first, 0
         if self.screen is not None and self.screen.cursor is not None:
             row, cell = self.screen.cursor
@@ -570,6 +576,12 @@ class Session:
         pos = view.buffer.text.clamp(Position(line, col))
         view.select(SelectionSet.cursor(pos))
         view.reveal(pos)
+
+    def copy_position(self, at: tuple[int, int]) -> Position:
+        """Where the live screen's (row, col) cell ``at`` is in the text of the last copy mode."""
+        row = min(max(at[0], 0), max(len(self.snapshot_screen) - 1, 0))
+        line = self.snapshot_screen[row] if self.snapshot_screen else ""
+        return self.buffer.text.clamp(Position(self.snapshot_first + row, cell_index(line, max(at[1], 0))))
 
     def leave_copy(self, view: View) -> None:
         if self.state == "ended":
