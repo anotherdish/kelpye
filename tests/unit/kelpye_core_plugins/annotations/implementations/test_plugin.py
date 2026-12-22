@@ -95,7 +95,7 @@ async def test_spans(tmp_path: Path) -> None:
 
 
 @async_test
-async def test_keys_as_declared(tmp_path: Path) -> None:
+async def test_bound_keys_go_to_the_next_annotation_and_into_its_popup(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         await e.add(note(body="one"))
         await e.d.press("] a")

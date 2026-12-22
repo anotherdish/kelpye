@@ -239,11 +239,14 @@ def register(core: Core) -> None:
              consequence="makes a directory your Current Workspace and opens its file picker")
     async def open_workspace(ctx: CommandContext, root: Annotated[str, Ask("Open Workspace: ", using=ask_root)]) -> str:
         """``workspace-select``, then run ``workspace.open_command`` (by
-        default the files picker, rooted there). Returns the root."""
+        default the files picker), at the new root if it takes one
+        (``RootArg``). Returns the root."""
         uri = await select_workspace(ctx, root)
         then = core.settings.get(core_settings.WORKSPACE_OPEN_COMMAND)
-        if then and not ctx.unattended and core.commands.get(then) is not None:
-            await core.commands.run(then, view=ctx.view, chosen=True)
+        spec = core.commands.get(then) if then else None
+        if spec is not None and not ctx.unattended:
+            at: dict[str, Any] = {p.name: str(Location.parse(uri).path) for p in spec.params if p.root}
+            await core.commands.run(spec.name, view=ctx.view, chosen=True, **at)
         return uri
 
     @command(CURRENT_FROM_BUFFER, label="current from buffer", consequence="moves your Current Workspace")

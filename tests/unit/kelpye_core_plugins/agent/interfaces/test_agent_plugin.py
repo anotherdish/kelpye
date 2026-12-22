@@ -1,5 +1,5 @@
 """The bundled ``agent`` Plugin (kelpye_core_plugins/agent/interfaces): the built-in
-Agent Tools after the starter, and the Command schema they advertise.
+Agent Tools after ``own_init``, and the Command schema they advertise.
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from kelpye.interfaces.ui.agent import AgentChannel, Peer, TextContent, ToolResult, check_schema
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins import starter
 from kelpye_core_plugins.agent.interfaces import BUILTIN_TOOLS, MAX_READ_LINES, command_schema
+from tests import own_init
 from tests.unit.interfaces.harness import (
     AGENT_HELLO,
     WIRE,
@@ -116,7 +116,7 @@ NAMES: list[str] = []
 
 
 def setup(api: UserApi) -> None:
-    starter.activate(api)
+    own_init.activate(api)
     allow_agents(api, "agent-read-clipboard")
     def t_add(a: int, b: int) -> int:
         return a + b

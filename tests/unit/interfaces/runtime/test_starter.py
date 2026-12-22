@@ -10,27 +10,32 @@ import re
 import stat
 from pathlib import Path
 from types import MappingProxyType, ModuleType
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pytest
 
 from kelpye.implementations.core.plugins import STARTER
+from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYS, FILE
-from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, TAB_WIDTH
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_permissions import ATTACH
 from kelpye.interfaces.runtime.command import CommandContext, command
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.client import start_core
-from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
+from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins import EditingPlugin, starter
-from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.lsp.interfaces import CATALOGUE, LANGUAGE_SERVERS
 from kelpye_core_plugins.lsp.interfaces.client import Clients, NotStarted
 from tests.unit.interfaces.harness import async_test, core
 from tests.unit.interfaces.ui.ui_helpers import until
 
 BUNDLED = {p.name for p in starter.PLUGINS}
+
+
+def key_files(api: Any) -> set[str | None]:
+    """The config files that bound the keys at GLOBAL Scope."""
+    return {file for info in api.keys.keymaps(GLOBAL) for _, file in info.bindings}
 
 
 @async_test
@@ -45,14 +50,12 @@ async def test_bundled_plugins_are_installed_but_not_enabled() -> None:
 
 
 @async_test
-async def test_the_starter_enables_bundled_plugins_and_binds_the_leader() -> None:
+async def test_the_starter_enables_bundled_plugins_and_places_every_offer_without_conflict() -> None:
     async with core(starter.activate, attach=False) as (api, _):
         assert BUNDLED <= set(api.core.plugins.enabled())
-        bound = api.keys.resolve(parse_keys("SPC f f"), None, NORMAL)
-        assert isinstance(bound, Bound)
-        assert (bound.command, bound.file, bound.offered_by) == ("findandpick-files", "starter.py", "findandpick")
-        [f] = [c for c in api.keys.describe(parse_keys("SPC"), None, NORMAL) if c.chord == parse_keys("f")[0]]
-        assert f.label == "file"
+        assert key_files(api) == {"starter.py"}
+        assert not api.core.keys.unplaced()
+        assert api.bind_keys(*starter.PLUGINS) == []
         assert api.core.plugins.report is not None and api.core.plugins.report.warnings == ()
 
 
@@ -91,28 +94,13 @@ async def test_core_permissions_are_registered_by_the_core() -> None:
 
 
 @async_test
-async def test_init_wins_over_the_starter_and_provenance_names_the_file() -> None:
-    def setup(api: UserApi) -> None:
-        starter.activate(api)
-        api.values.set(TAB_WIDTH, 2)
-        api.keyspace(FILE).bind(KeyBind("f", "buffer-save"))  # replaces findandpick's
-
-    async with core(setup, attach=False) as (api, _):
-        r = api.settings.resolve(TAB_WIDTH)
-        assert r.value == 2
-        bound = api.keys.resolve(parse_keys("SPC f f"), None, NORMAL)
-        assert isinstance(bound, Bound) and bound.command == "buffer-save"
-
-
-@async_test
 async def test_no_init_runs_the_starter() -> None:
     c = await start_core(config_dir=None)
     try:
         assert BUNDLED <= set(c.plugins.enabled())
         assert c.plugins.starter == "--no-init"
         assert c.plugins.report is not None and "starter configuration: --no-init" in c.plugins.report.render()
-        bound = c.keys.resolve(parse_keys("SPC f f"), None, NORMAL)
-        assert isinstance(bound, Bound) and bound.path[0].file == "starter.py"
+        assert key_files(c) == {"starter.py"}
     finally:
         await c.close()
 
@@ -129,8 +117,7 @@ async def test_first_run_writes_the_starter_as_a_private_init(tmp_path: Path) ->
         assert stat.S_IMODE(init.stat().st_mode) == 0o600
         assert BUNDLED <= set(c.plugins.enabled())
         assert c.plugins.starter is None  # it runs as the user's own init.py
-        bound = c.keys.resolve(parse_keys("SPC f f"), None, NORMAL)
-        assert isinstance(bound, Bound) and bound.file == "init.py"
+        assert key_files(c) == {"init.py"}
         assert any("starter" in n.text for n in c.notifications.history())
     finally:
         await c.close()
@@ -276,18 +263,22 @@ async def test_describe_plugins_lists_installed_and_enabled() -> None:
 
 @async_test
 async def test_describe_plugins_shows_offers_and_what_holds_now() -> None:
+    plugin = offering({}, (KeyOffer(FILE, KeyBind("<f7>", "buffer-save"), KeyBind("<f8>", "buffers-save")),))
+
     def setup(api: UserApi) -> None:
         api.enable(EditingPlugin)
-        api.bind_keys(EditingPlugin)
-        api.keyspace(FILE).unbind("S")
+        api.enable(plugin)
+        api.bind_keys(plugin)
+        api.keyspace(FILE).unbind("<f8>")
         api.values.update(AGENT_PERMISSIONS, {"undo": "deny"})
 
     async with core(setup) as (api, _):
         body = await api.commands.run("plugins-show")
         editing = body[body.index("\nediting:"):]
-        [save] = [line for line in editing.splitlines() if " buffer-save " in line]
+        offered = body[body.index("\noffering:"):]
+        [save] = [line for line in offered.splitlines() if " buffer-save " in line]
         assert save.split()[0] == "file" and "bound (user" in save
-        [save_all] = [line for line in editing.splitlines() if " buffers-save " in line]
+        [save_all] = [line for line in offered.splitlines() if " buffers-save " in line]
         assert save_all.rstrip().endswith("not bound")
         [undo] = [line for line in editing.splitlines() if line.strip().startswith("undo ")]
         assert "offers allow" in undo and "now deny" in undo
@@ -381,4 +372,4 @@ async def test_describe_plugins_lists_each_plugins_settings_and_buffer_types() -
         [types] = [line for line in lang.splitlines() if "buffer types" in line]
         assert "python" in types and "tsx" in types
         lsp = body[body.index("\nlsp:"):].split("\n\n", 1)[0]
-        assert "lang                     I " in lsp and "lsp.language_servers" in lsp and "lsp-servers-show" in lsp
+        assert "lsp.language_servers" in lsp and "lsp-servers-show" in lsp

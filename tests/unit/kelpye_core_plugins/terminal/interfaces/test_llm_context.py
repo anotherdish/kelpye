@@ -13,7 +13,7 @@ import pytest
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.runtime.provider import Excluded
-from kelpye_core_plugins import TerminalPlugin, starter
+from kelpye_core_plugins import TerminalPlugin
 from kelpye_core_plugins.llmcontext.interfaces.models import (
     LLMContext,
     LLMContextRequest,
@@ -24,6 +24,7 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
 from kelpye.interfaces.runtime.content import TextPart
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 from kelpye_core_plugins.terminal.interfaces import AGENT_HISTORY, AGENT_READ_SCREEN, PLUGIN, TERMINAL_NEW
+from tests import own_init
 from tests.unit.interfaces.harness import allow_agents, async_test, core, isolate_home, isolate_state
 from tests.unit.interfaces.ui.ui_helpers import client
 from tests.unit.kelpye_core_plugins.llmcontext.helpers import SESSION
@@ -39,7 +40,7 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 def setup(api: UserApi) -> None:
-    starter.activate(api)
+    own_init.activate(api)
     api.enable(TerminalPlugin, shell=(BASH,))
     allow_agents(api)
     api.values.update(AGENT_PERMISSIONS, {"terminal-*": "allow"})

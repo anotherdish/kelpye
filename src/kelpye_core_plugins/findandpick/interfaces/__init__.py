@@ -198,6 +198,13 @@ class FindOptions:
     trusted: bool = False
 
 
+class SearchStart(StrEnum):
+    """Where a Picker opened by a person without ``cwd=`` runs first."""
+
+    CURRENT = "current"  # Workspaces.working_root
+    EFFECTIVE = "effective"  # the Effective Workspace of the Buffer it was opened from, else CURRENT
+
+
 @dataclass(frozen=True, slots=True)
 class FindContext:
     """Where a Picker runs. ``api`` is findandpick's, for Buffers, commands,
@@ -207,9 +214,10 @@ class FindContext:
     ``available``. Pass ``view`` as ``at`` to resolve Settings, keys and
     Services (``at=None``, globally, without one).
     ``host`` and ``root`` are where searches run: the ``cwd=`` given, else
-    ``Workspaces.working_root`` (the Current Workspace's root, else home).
+    where the Picker starts (``Picker.starts_at``).
     ``workspace`` is the Client's Current Workspace (None without a
-    Client), which the default ``open_context`` gives.
+    Client), which the default ``open_context`` gives; ``effective`` is the
+    Effective Workspace of ``view``'s Buffer. Both are as the picker opened.
     ``command`` is the ``findandpick`` run, for actions that open Views or
     ask; None in an unattended run, which never acts. ``report`` names the search
     backend used (``"rg"``, ``"git"`` ...), recorded on the
@@ -222,6 +230,7 @@ class FindContext:
     root: PurePosixPath
     options: FindOptions = FindOptions()
     workspace: Workspace | None = None
+    effective: Workspace | None = None
     command: CommandContext | None = None
     report: Callable[[str], None] = lambda backend: None
 
@@ -260,6 +269,7 @@ class Picker[T](Extension):
     (a dispatcher, ``runtime/agent_permissions.py``): the ``findandpick`` run's
     source (``AgentPermissions.answerer``). ``show_root`` draws the search root in
     a row above the results, for a Picker that moves it (``Reroot``).
+    ``starts_at`` is the search root of one opened without ``cwd=``.
     """
 
     name: ClassVar[str]
@@ -268,6 +278,7 @@ class Picker[T](Extension):
     live: ClassVar[bool] = False
     answerer: ClassVar[Answerer] = ANYONE
     show_root: ClassVar[bool] = False
+    starts_at: ClassVar[SearchStart] = SearchStart.CURRENT
     Config: ClassVar[type[PickerConfig]] = PickerConfig
     read_at: ClassVar[ReadAt] = "global"
     config: PickerConfig
@@ -440,6 +451,7 @@ __all__ = [
     "Pickers",
     "Preview",
     "Reroot",
+    "SearchStart",
     "bind_keys",
     "check_keys",
     "entry_row",

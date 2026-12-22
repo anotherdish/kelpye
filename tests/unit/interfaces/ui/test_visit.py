@@ -9,16 +9,21 @@ from pathlib import Path
 
 import pytest
 
+from kelpye.interfaces.core_settings import VISIT_KEYS
 from kelpye.interfaces.runtime.events import BufferCreated, CommandInvoked
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.agent import Peer
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION, Hello, VisitDone
 from kelpye.interfaces.ui.keymap import Bound, parse_keys
-from kelpye.interfaces.ui.visit import VISIT_DONE, Visit, Visiting
+from kelpye.interfaces.ui.visit import VISIT_ABORT, VISIT_DONE, Visit, Visiting
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, clients_core, core, file, logged
 
 WAIT = 5
+
+
+def visit_keys(api: UserApi) -> None:
+    api.values.set(VISIT_KEYS, {"C-c C-c": VISIT_DONE, "C-c C-k": VISIT_ABORT})
 
 
 def visit(tmp_path: Path, *files: str, terminal: str | None = None, wait: bool = False) -> Visit:
@@ -66,7 +71,7 @@ async def test_with_no_client_attached_nothing_is_opened(tmp_path: Path) -> None
 async def test_the_first_file_opens_in_another_view_and_takes_focus(tmp_path: Path) -> None:
     file(tmp_path, "a.txt", "a\n")
     file(tmp_path, "b.txt", "b\n")
-    async with core() as (api, d):
+    async with core(visit_keys) as (api, d):
         assert d is not None
         ctx = api.active_client()
         assert ctx is not None
@@ -81,7 +86,7 @@ async def test_the_first_file_opens_in_another_view_and_takes_focus(tmp_path: Pa
 @async_test
 async def test_a_terminal_hint_picks_the_client_showing_it_over_the_more_recent_one(tmp_path: Path) -> None:
     file(tmp_path, "a.txt", "a\n")
-    async with core() as (api, a):
+    async with core(visit_keys) as (api, a):
         assert a is not None
         b = Driver(await clients_core(api).attach(HELLO))
         try:
@@ -103,7 +108,7 @@ async def test_a_terminal_hint_picks_the_client_showing_it_over_the_more_recent_
 @async_test
 async def test_provenance_records_where_the_visit_came_from(tmp_path: Path) -> None:
     file(tmp_path, "a.txt", "a\n")
-    async with core() as (api, d):
+    async with core(visit_keys) as (api, d):
         assert d is not None
         terminal = api.buffers.create("*t*")
         api.active_client().view.show(terminal)  # type: ignore[union-attr]
@@ -127,7 +132,7 @@ async def test_provenance_records_where_the_visit_came_from(tmp_path: Path) -> N
 @async_test
 async def test_visit_done_saves_closes_and_finishes(tmp_path: Path) -> None:
     file(tmp_path, "msg.txt", "")
-    async with core() as (api, d):
+    async with core(visit_keys) as (api, d):
         assert d is not None
         visiting = await clients_core(api).visit(visit(tmp_path, "msg.txt", wait=True))
         b = buffer_at(api, tmp_path / "msg.txt")
@@ -144,7 +149,7 @@ async def test_visit_done_saves_closes_and_finishes(tmp_path: Path) -> None:
 @async_test
 async def test_visit_abort_closes_without_saving(tmp_path: Path) -> None:
     file(tmp_path, "msg.txt", "old")
-    async with core() as (api, d):
+    async with core(visit_keys) as (api, d):
         assert d is not None
         visiting = await clients_core(api).visit(visit(tmp_path, "msg.txt", wait=True))
         b = buffer_at(api, tmp_path / "msg.txt")
@@ -160,7 +165,7 @@ async def test_visit_abort_closes_without_saving(tmp_path: Path) -> None:
 async def test_closing_the_buffer_or_the_visits_view_finishes_and_detaching_fails(tmp_path: Path) -> None:
     file(tmp_path, "a.txt", "a")
     file(tmp_path, "b.txt", "b")
-    async with core() as (api, d):
+    async with core(visit_keys) as (api, d):
         assert d is not None
         visiting = await clients_core(api).visit(visit(tmp_path, "a.txt", wait=True))
         api.buffers.close(buffer_at(api, tmp_path / "a.txt"))  # type: ignore[arg-type]
@@ -183,7 +188,7 @@ async def test_closing_the_buffer_or_the_visits_view_finishes_and_detaching_fail
 async def test_several_files_are_finished_one_by_one(tmp_path: Path) -> None:
     file(tmp_path, "a.txt", "a")
     file(tmp_path, "b.txt", "b")
-    async with core() as (api, d):
+    async with core(visit_keys) as (api, d):
         assert d is not None
         visiting = await clients_core(api).visit(visit(tmp_path, "a.txt", "b.txt", wait=True))
         ctx = api.active_client()
@@ -197,7 +202,7 @@ async def test_several_files_are_finished_one_by_one(tmp_path: Path) -> None:
 @async_test
 async def test_closing_the_visit_leaves_the_buffer_open_and_unbinds_its_keys(tmp_path: Path) -> None:
     file(tmp_path, "a.txt", "a")
-    async with core() as (api, d):
+    async with core(visit_keys) as (api, d):
         assert d is not None
         visiting = await clients_core(api).visit(visit(tmp_path, "a.txt", wait=True))
         b = buffer_at(api, tmp_path / "a.txt")
@@ -219,7 +224,6 @@ async def test_visit_keys_follow_the_setting(tmp_path: Path) -> None:
     file(tmp_path, "a.txt", "a")
 
     def setup(api: UserApi) -> None:
-        from kelpye.interfaces.core_settings import VISIT_KEYS
         api.values.set(VISIT_KEYS, {"C-x #": VISIT_DONE})
 
     async with core(setup) as (api, d):
@@ -233,7 +237,7 @@ async def test_visit_keys_follow_the_setting(tmp_path: Path) -> None:
 async def test_a_window_hello_with_wait_gets_visit_done(tmp_path: Path) -> None:
     file(tmp_path, "msg.txt", "")
     hello = Hello(PROTOCOL_VERSION, "test", 80, 24, 8.0, 16.0, cwd=str(tmp_path), visit=("msg.txt",), wait=True)
-    async with core(hello=hello) as (api, d):
+    async with core(visit_keys, hello=hello) as (api, d):
         assert d is not None
         await eventually(lambda: (b := buffer_at(api, tmp_path / "msg.txt")) is not None and api.visit_waiting(b))
         await d.press("C-c C-k")

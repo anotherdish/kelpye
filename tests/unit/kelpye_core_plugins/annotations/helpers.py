@@ -1,4 +1,4 @@
-"""Shared setup for the annotations tests: a core running the starter (which
+"""Shared setup for the annotations tests: a core running ``own_init`` (which
 includes ``AnnotationsPlugin``), a Workspace with a small Python file shown in
 the active View, and shorthands for building annotations."""
 
@@ -14,9 +14,9 @@ from typing import Any
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins import starter
 from kelpye_core_plugins.annotations.interfaces.models import Annotation, WalkthroughDraft
 from kelpye_core_plugins.annotations.interfaces.service import Annotations, Origin, Placed, Walkthroughs
+from tests import own_init
 from tests.unit.interfaces.harness import Driver, core, file, view, workspace
 
 CODE = "def f(x):\n    return x\n\n\nclass A:\n    def g(self):\n        return 1\n"
@@ -71,7 +71,7 @@ async def env(tmp_path: Path, then: Callable[[UserApi], None] | None = None,
     (root / "pkg").mkdir()
 
     def setup(api: UserApi) -> None:
-        starter.activate(api)
+        own_init.activate(api)
         if then is not None:
             then(api)
 

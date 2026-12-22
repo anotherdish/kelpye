@@ -17,6 +17,7 @@ from kelpye.interfaces.runtime.command import (
     CommandContext,
     NoClient,
     PendingArg,
+    RootArg,
     Unattended,
     command,
 )
@@ -884,3 +885,18 @@ async def test_a_chosen_nested_run_by_the_user_runs_unchecked() -> None:
         register(api, outer, "t-outer")
         await api.commands.run("t-outer")
         assert ran == ["inner"]
+
+
+@async_test
+async def test_a_root_arg_is_one_str_passed_by_name() -> None:
+    def not_str(cwd: Annotated[int, RootArg()] = 0) -> None: ...
+    def positional(cwd: Annotated[str, RootArg()] = "", /) -> None: ...
+    def two(a: Annotated[str, RootArg()] = "", b: Annotated[str, RootArg()] = "") -> None: ...
+    def good(query: str = "", cwd: Annotated[str | None, RootArg()] = None) -> None: ...
+
+    async with core(attach=False) as (api, _):
+        for bad in (not_str, positional, two):
+            with pytest.raises(ValueError, match="RootArg"):
+                register(api, bad, "t-bad")
+        spec = api.commands.get(register(api, good, "t-good"))
+        assert spec is not None and [p.name for p in spec.params if p.root] == ["cwd"]

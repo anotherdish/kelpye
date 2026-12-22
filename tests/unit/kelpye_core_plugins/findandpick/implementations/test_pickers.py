@@ -1,27 +1,28 @@
 """findandpick's bundled Pickers: what each finds, previews and does, run
-directly against a core with the starter configuration."""
+directly against a core with ``own_init``."""
 
 from __future__ import annotations
 
-from kelpye_core_plugins import starter
 
 import asyncio
 import shutil
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
+from kelpye.interfaces.core_defaults import FILE
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye_core_plugins.evil.interfaces import Evil, RegisterValue
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, FindOptions, Picker
-from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.prompt import USER
-from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
+from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins import (
     AgentPermissionsPicker,
     BuffersPicker,
@@ -37,6 +38,7 @@ from kelpye_core_plugins import (
     RegistersPicker,
     SettingsPicker,
 )
+from tests import own_init
 from tests.unit.interfaces.harness import Driver, agent, async_test, core, edit, session_owner, view
 from tests.unit.interfaces.ui.ui_helpers import until
 
@@ -45,7 +47,7 @@ needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep"
 
 @asynccontextmanager
 async def ready(tmp_path: Path, init: Any = None) -> AsyncIterator[tuple[UserApi, Driver, FindContext]]:
-    async with core(init or (starter.activate)) as (api, driver):
+    async with core(init or (own_init.activate)) as (api, driver):
         assert driver is not None
         v = view(api)
         yield api, driver, FindContext(api, v, await api.host(LOCAL), PurePosixPath(tmp_path), FindOptions())
@@ -104,7 +106,6 @@ async def test_buffers_lists_the_current_one_last_and_kills(tmp_path: Path) -> N
         [e] = [e for e in entries if e.value == other.id]
         preview = picker.preview(e, ctx)
         assert preview is not None and preview.buffer is other
-        assert picker.config.keys == {NORMAL: {"d d": "kill"}, INSERT: {"M-d": "kill"}}
         assert await picker.act("kill", [e], ctx) is True
         assert api.buffers.get(other.id) is None
 
@@ -122,17 +123,28 @@ async def test_lines_skips_blank_lines_and_moves_the_cursor(tmp_path: Path) -> N
 
 @async_test
 async def test_commands_keymaps_and_settings_show_provenance(tmp_path: Path) -> None:
-    async with ready(tmp_path) as (api, d, ctx):
+    class Offering(Plugin):
+        name: ClassVar[str] = "offering"
+        keys: ClassVar[tuple[KeyOffer, ...]] = (KeyOffer(FILE, KeyBind("<f7>", "buffer-save")),)
+
+        def activate(self, api: PluginApi) -> None: ...
+
+    def init(api: UserApi) -> None:
+        own_init.activate(api)
+        api.enable(Offering)
+        api.bind_keys(Offering)
+
+    async with ready(tmp_path, init) as (api, d, ctx):
         ctx.view.set_key_state(NORMAL)
         commands = {e.value: e for e in await found(make(CommandsPicker), ctx)}
         assert "findandpick" in commands
-        assert commands["buffer-save"].detail.endswith("[SPC f s, M-SPC f s]")
+        assert commands["buffer-save"].detail.endswith("[SPC f <f7>]")
         doc = make(CommandsPicker).preview(commands["buffer-save"], ctx)
         assert doc is not None and doc.text is not None and "Provided by editing" in doc.text
         assert "Defined at " in doc.text and "editing/implementations/commands.py:" in doc.text
         keys = {e.value[0]: e for e in await found(make(KeymapsPicker), ctx)}
-        assert keys["SPC f s"].value[1] == "buffer-save"
-        assert "offered by editing" in keys["SPC f s"].detail and "starter.py" in keys["SPC f s"].detail
+        assert keys["SPC f <f7>"].value[1] == "buffer-save"
+        assert "offered by offering" in keys["SPC f <f7>"].detail and "init.py:" in keys["SPC f <f7>"].detail
         settings = {e.value: e for e in await found(make(SettingsPicker), ctx)}
         assert settings["findandpick.layout"].detail.startswith("'horizontal'")
         text = make(SettingsPicker).preview(settings["findandpick.layout"], ctx)

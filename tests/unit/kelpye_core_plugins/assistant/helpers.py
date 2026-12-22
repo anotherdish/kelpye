@@ -1,4 +1,4 @@
-"""Shared setup for the assistant tests: the starter (which enables the
+"""Shared setup for the assistant tests: ``own_init`` (which enables the
 assistant Plugin) on a core whose local Host launches ``ScriptedAgent``s
 (``threads_harness``), with ``/ws/m.py`` shown in the active View and
 ``/ws`` the Current Workspace."""
@@ -20,8 +20,8 @@ from kelpye.interfaces.runtime.agent_threads import AgentThreads, ThreadId, Thre
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins import starter
 from kelpye_core_plugins.assistant.interfaces import NEW, TYPING, AssistantThreads
+from tests import own_init
 from tests.unit.fakes.acp_agent import Script
 from tests.unit.interfaces.harness import Driver
 from tests.unit.interfaces.runtime.threads_harness import SERVER, Threads, threads_core
@@ -98,7 +98,7 @@ async def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *scripts: Script,
               then: Callable[[UserApi], None] | None = None, disk: bool = False) -> AsyncIterator[Env]:
     def setup(api: UserApi) -> None:
         api.keymap.set_default(None)  # threads_core's stand-in self-insert would beat evil's states
-        starter.activate(api)
+        own_init.activate(api)
         api.values.update(AGENT_PERMISSIONS, {"agent-attach": "allow", **(permissions or {})})
         if then is not None:
             then(api)

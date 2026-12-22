@@ -209,8 +209,9 @@ class ClientContext(Protocol):
     @property
     def workspace(self) -> Workspace | None:
         """The Client's Current Workspace: the project the user is working
-        in, the default root of searches, new terminals, agent Threads and
-        annotation paths (``Workspaces.working_root``). It grants nothing,
+        in, the default root of new terminals, agent Threads, annotation
+        paths and searches that don't start at the Buffer's effective
+        Workspace (``Workspaces.working_root``). It grants nothing,
         so it may be untrusted. Set as the Client attaches to
         ``Workspaces.discover(Hello.cwd)``; while None, the first file
         Buffer focused in the Client that lies in a Workspace fills
@@ -414,6 +415,18 @@ class PendingArg:
 
 
 @dataclass(frozen=True, slots=True)
+class RootArg:
+    """Marks the parameter naming the directory a run works in, an absolute
+    path on the Current Workspace's Host: ``cwd: Annotated[str, RootArg()] = ""``.
+    ``workspace-open`` passes the Workspace it opened to
+    ``workspace.open_command`` there.
+
+    ``register_command`` raises ValueError unless the parameter is a ``str``,
+    optionally ``| None``, that can be passed by name, and the only one marked.
+    """
+
+
+@dataclass(frozen=True, slots=True)
 class CommandSpec:
     """Built from a function marked with ``@command``.
 
@@ -467,7 +480,8 @@ class CommandParam:
     none, or when ``typing.get_type_hints`` can't resolve it. ``inject`` is
     set for a ``CommandContext``, ``View`` or ``Buffer`` annotation. ``ask``
     and ``pending`` come from the first ``Ask`` and ``PendingArg`` markers,
-    ``pending`` holding the Pending Argument's name. ``keyword`` is False for
+    ``pending`` holding the Pending Argument's name; ``root`` is whether it
+    has a ``RootArg`` marker. ``keyword`` is False for
     a parameter that can't be passed by name (positional-only, ``*args``,
     ``**kwargs``).
     """
@@ -479,6 +493,7 @@ class CommandParam:
     pending: str | None = None
     has_default: bool = False
     keyword: bool = True
+    root: bool = False
 
     @property
     def optional(self) -> bool:

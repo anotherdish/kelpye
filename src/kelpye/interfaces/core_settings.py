@@ -690,8 +690,8 @@ WORKSPACE_SEARCH_DEPTH: Setting[int] = Setting(
 )
 WORKSPACE_OPEN_COMMAND: Setting[str] = Setting(
     "workspace.open_command", str, "findandpick-files",
-    "The Command workspace-open runs once the Workspace is Current, such as a file picker rooted there; "
-    "empty for none.", read_at="global", validate=_open_command,
+    "The Command workspace-open runs once the Workspace is Current, such as a file picker; it is "
+    "given the new root if it takes one (RootArg). Empty for none.", read_at="global", validate=_open_command,
 )
 SCOPE_CONFIG_FILES: Setting[Literal["all", "nearest"]] = Setting(
     "scope.config_files", str, "all",

@@ -28,6 +28,7 @@ from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
 from kelpye.interfaces import core_settings
+from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import Location
 from kelpye_core_plugins.findandpick.interfaces import (
     DEFAULT_LIMIT,
@@ -44,10 +45,11 @@ from kelpye_core_plugins.findandpick.interfaces import (
     Reroot,
     ResultMove,
     Results,
+    SearchStart,
     bind_keys,
     entry_row,
 )
-from kelpye.interfaces.runtime.command import CommandContext, PendingArg, command
+from kelpye.interfaces.runtime.command import CommandContext, PendingArg, RootArg, command
 from kelpye.interfaces.runtime.events import EventRecord, KeyStateChanged, PromptChanged
 from kelpye.interfaces.runtime.extension import Attachment, ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -281,8 +283,10 @@ class Session:
         self.restore_key_state = self.state.key_state
 
     def reroot(self, to: Reroot, fctx: FindContext) -> None:
-        """The next pick searches ``to.root``."""
+        """The next pick searches ``to.root``, for the query a refine was filtering if there is one."""
         st = self.state
+        if st.refine is not None:
+            st.query = st.refine.query
         self.fctx, st.cwd = fctx, to.root
         st.refine, st.selected, st.marked = None, None, ()
         if to.query is not None:
@@ -373,7 +377,8 @@ class FindAndPick:
                 values[f.name] = self.api.settings.get(setting)
         return cls(cls.Config(**values))
 
-    async def context(self, ctx: CommandContext, cwd: str | Location | None) -> FindContext:
+    async def context(self, ctx: CommandContext, cwd: str | Location | None,
+                      start: SearchStart = SearchStart.CURRENT) -> FindContext:
         """Where pickers opened from ``ctx.view`` (or, from a prompt, the most
         recently active tree View) run; see ``FindContext``. A run without a
         Client (an agent) has no View, and reads Settings globally and the
@@ -381,10 +386,18 @@ class FindAndPick:
         client = ctx if ctx.has_client else None
         view = None if client is None else ctx.view if not ctx.view.prompt else ctx.layout.recent_view()
         workspace = client.workspace if client is not None else None
-        where = cwd if isinstance(cwd, Location) else (await self.api.workspaces.working_root(client))[0]
+        binding = view.buffer.workspace_binding if view is not None else None
+        effective = binding.workspace if binding is not None else None
+        if isinstance(cwd, Location):
+            where = cwd
+        elif not cwd and start is SearchStart.EFFECTIVE and effective is not None:
+            where = effective.root
+        else:
+            where = (await self.api.workspaces.working_root(client))[0]
         host = await self.api.host(where.host)
         root = parse_cwd(host.home, cwd) if cwd and isinstance(cwd, str) else where.path
-        return FindContext(self.api, view, host, root, self._options(Location(host.id, root)), workspace=workspace)
+        return FindContext(self.api, view, host, root, self._options(Location(host.id, root)),
+                           workspace=workspace, effective=effective)
 
     async def _rerooted(self, fctx: FindContext, root: Location) -> FindContext:
         return replace(fctx, host=await self.api.host(root.host), root=root.path, options=self._options(root))
@@ -420,7 +433,8 @@ class FindAndPick:
         client = self.api.client_for(ctx.view)
         if client is None:
             raise ValueError("no Client for this View")
-        fctx = await self.context(ctx, state.cwd)
+        fctx = await self.context(ctx, state.cwd, state.picker.starts_at)
+        state.cwd = Location(fctx.host.id, fctx.root)  # so resume searches there again, wherever the focus is then
         if not self.build(state.picker).available(fctx):
             raise ValueError(f"{state.picker.short} isn't available here")
         child = self.api.child(f"pick-{next(self._seq)}")
@@ -457,9 +471,10 @@ class FindAndPick:
                     keep = await session.picker.act(action, pick.values, session.fctx)
                     if isinstance(keep, Reroot):
                         session.reroot(keep, await self._rerooted(session.fctx, keep.root))
-                except ValueError as e:
+                except (ValueError, HostError) as e:
                     self.report(ctx, str(e))
-                    keep = True
+                    session.again()
+                    continue
                 if not isinstance(keep, Reroot):
                     session.chosen.extend(pick.values)
                 if not keep:
@@ -558,24 +573,26 @@ class FindAndPick:
         api = self.api
 
         @command("findandpick", label="find and pick")
-        async def findandpick(ctx: CommandContext, picker: str = "", query: str = "", cwd: str = "",
-                              limit: int = DEFAULT_LIMIT) -> Any:
+        async def findandpick(ctx: CommandContext, picker: str = "", query: str = "",
+                              cwd: Annotated[str, RootArg()] = "", limit: int = DEFAULT_LIMIT) -> Any:
             """Find and pick with ``picker`` (files, live-grep, grep-word, buffers, lines, commands,
             keymaps, settings, marks, registers, or any Plugin's), starting with ``query``
             (at most 1024 characters).
             ``resume`` reopens this Client's last picker as it was; no picker asks which.
-            ``cwd`` searches there instead of the project root.
+            ``cwd`` searches there; without it files, live-grep and grep-word start in the
+            Workspace of the Buffer they are opened from, and the others in the Current Workspace.
 
             Unattended (an agent), or with no Client attached, it opens nothing and returns up
             to ``limit`` ranked entries, ``[{label, path, line, col, positions}]`` with 1-based
             line and col; with no picker, ``[{name, description}]``. Without a Client it
-            searches ``cwd``, else the only open Workspace, else home."""
+            searches ``cwd``, else the most recently active Client's Current Workspace, else home."""
             return await self.run(ctx, picker, query, cwd, limit, dispatch=True)
 
         def picker_command(cls: type[AnyPicker]) -> Any:
             @command(cls.name, doc=f"{cls.description}\n\nThe {cls.short} picker: see ``findandpick``.",
                      label=f"find {cls.short}"[:MAX_LABEL])
-            async def run(ctx: CommandContext, query: str = "", cwd: str = "", limit: int = DEFAULT_LIMIT) -> Any:
+            async def run(ctx: CommandContext, query: str = "", cwd: Annotated[str, RootArg()] = "",
+                          limit: int = DEFAULT_LIMIT) -> Any:
                 return await self.run(ctx, cls.name, query, cwd, limit)
 
             return run

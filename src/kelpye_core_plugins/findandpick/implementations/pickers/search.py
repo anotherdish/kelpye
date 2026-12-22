@@ -1,14 +1,28 @@
-"""Pickers over files under the root: files, live-grep and grep-word."""
+"""Pickers over files under the root: files, live-grep and grep-word. They
+start in the Effective Workspace of the Buffer they are opened from, and
+``M-w`` switches between it and the Current Workspace."""
 
 from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from kelpye.interfaces.hosts.location import HostId, Location
-from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker, Preview
+from kelpye_core_plugins.findandpick.interfaces import (
+    ANY_STATE,
+    Entry,
+    FindContext,
+    KeyTable,
+    Picker,
+    PickerConfig,
+    Preview,
+    Reroot,
+    SearchStart,
+    keys_field,
+)
 from kelpye.interfaces.text.text import Position, Range
 from kelpye_core_plugins.findandpick.implementations.search import Hit, find_files, grep, search_options
 
@@ -43,14 +57,49 @@ def grep_preview(entry: Entry[Any]) -> Preview | None:
     return Preview(location=entry.location, line=entry.line, matches=tuple(matches))
 
 
-class FilesPicker(Picker[str]):
+SWITCH = "workspace-switch"
+
+
+@dataclass(frozen=True)
+class SearchConfig(PickerConfig):
+    keys: KeyTable = keys_field({ANY_STATE: {"M-w": SWITCH}})  # noqa: RUF009 - a field()
+
+
+class WorkspaceSearch[T](Picker[T]):
+    """A search of the Effective Workspace that can switch to the Current one and back."""
+
+    show_root: ClassVar[bool] = True
+    starts_at: ClassVar[SearchStart] = SearchStart.EFFECTIVE
+    Config: ClassVar[type[PickerConfig]] = SearchConfig
+
+    async def act(self, action: str, entries: Sequence[Entry[T]], ctx: FindContext) -> bool | Reroot:
+        if action == SWITCH:
+            return Reroot(other_root(ctx))
+        return await super().act(action, entries, ctx)
+
+
+def other_root(ctx: FindContext) -> Location:
+    """The root to switch to: the Effective Workspace's, or the Current one's
+    when that is where ``ctx`` searches. ValueError if there is no other."""
+    here = Location(ctx.host.id, ctx.root)
+    for workspace in (ctx.effective, ctx.workspace):
+        if workspace is not None and workspace.root != here:
+            return workspace.root
+    if ctx.effective is None:
+        raise ValueError("no other Workspace to search: this Buffer has none")
+    if ctx.workspace is None:
+        raise ValueError("no other Workspace to search: there is no Current Workspace")
+    raise ValueError("no other Workspace to search: this Buffer's is the Current Workspace")
+
+
+class FilesPicker(WorkspaceSearch[str]):
     """Files under the root, as ``rg --files`` lists them (honouring
     ``.gitignore``), else ``git ls-files`` in a trusted Workspace, else a walk.
     Accepting a query no file matches opens it as a new file."""
 
     name: ClassVar[str] = "findandpick-files"
     short: ClassVar[str] = "files"
-    description: ClassVar[str] = "Files under the project root"
+    description: ClassVar[str] = "Files in this Buffer's Workspace; M-w switches to the Current one and back"
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
         hits = find_files(ctx.host, ctx.root, search_options(ctx.options), report=ctx.report)
@@ -68,13 +117,13 @@ class FilesPicker(Picker[str]):
         return True
 
 
-class LiveGrepPicker(Picker[GrepKey]):
+class LiveGrepPicker(WorkspaceSearch[GrepKey]):
     """Lines matching the query, searched again as it changes. Case is
     smart (``rg --smart-case``) unless ``findandpick.rg_args`` says otherwise."""
 
     name: ClassVar[str] = "findandpick-live-grep"
     short: ClassVar[str] = "live-grep"
-    description: ClassVar[str] = "Search file contents as you type (rg regex)"
+    description: ClassVar[str] = "Search file contents as you type (rg regex); M-w switches Workspace"
     live: ClassVar[bool] = True
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[GrepKey]]:
@@ -87,13 +136,13 @@ class LiveGrepPicker(Picker[GrepKey]):
         return grep_preview(entry)
 
 
-class GrepWordPicker(Picker[GrepKey]):
+class GrepWordPicker(WorkspaceSearch[GrepKey]):
     """Every occurrence of the word under the cursor, as a whole word with
     its exact case, narrowed by fuzzy matching as you type."""
 
     name: ClassVar[str] = "findandpick-grep-word"
     short: ClassVar[str] = "grep-word"
-    description: ClassVar[str] = "Search file contents for the word under the cursor"
+    description: ClassVar[str] = "Search file contents for the word under the cursor; M-w switches Workspace"
 
     def available(self, ctx: FindContext) -> bool:
         return word_at_cursor(ctx) is not None

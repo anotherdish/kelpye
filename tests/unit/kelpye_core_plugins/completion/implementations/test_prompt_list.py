@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from kelpye.interfaces.runtime.plugin import UserApi
-from kelpye_core_plugins import starter
+from tests import own_init
 from tests.unit.interfaces.harness import async_test, core
 
 
 @async_test
 async def test_matched_characters_use_the_completion_match_face() -> None:
     async def init(api: UserApi) -> None:
-        starter.activate(api)
+        own_init.activate(api)
 
     async with core(init) as (api, d):
         assert d is not None

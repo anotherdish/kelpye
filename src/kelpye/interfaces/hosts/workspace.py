@@ -207,8 +207,8 @@ class Workspaces(Protocol):
 
     async def working_root(self, client: ClientContext | None,
                            host: HostId | None = None) -> tuple[Location, WorkingRootReason]:
-        """The directory work started without an explicit one (a search, a
-        new terminal, an agent Thread) runs in on ``host``: ``client``'s
+        """The directory work started without a root of its own (a new
+        terminal, an agent Thread, most searches) runs in on ``host``: ``client``'s
         Current Workspace root (``ClientContext.workspace``) when it is on
         ``host``, else ``host``'s home. With no ``client`` (an agent's
         unattended run), the most recently active Client's. ``host`` None:

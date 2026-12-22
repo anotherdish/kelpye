@@ -30,8 +30,9 @@ from kelpye.interfaces.hosts.workspace import TrustSource, Workspace
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied
 from kelpye.interfaces.runtime.command import command
 from kelpye.interfaces.runtime.plugin import UserApi
-from kelpye_core_plugins import FavoriteWorkspacesPicker, WorkspacesPicker, starter
+from kelpye_core_plugins import FavoriteWorkspacesPicker, WorkspacesPicker
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, FindOptions, Picker
+from tests import own_init
 from tests.unit.interfaces.harness import async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
@@ -51,7 +52,7 @@ async def ready(tmp_path: Path, depth: int = 3, *,
                 denied: tuple[str, ...] = (), allowed: tuple[str, ...] = ()
                 ) -> AsyncIterator[tuple[UserApi, FindContext]]:
     def setup(api: UserApi) -> None:
-        starter.activate(api)
+        own_init.activate(api)
         api.values.update(AGENT_PERMISSIONS, {**dict.fromkeys(denied, "deny"), **dict.fromkeys(allowed, "allow")})
         api.values.set(WORKSPACE_MARKERS, (".git", "pyproject.toml"))
         api.values.set(WORKSPACE_SEARCH_ROOTS, (str(tmp_path / "src"),))
@@ -189,7 +190,7 @@ async def test_the_select_key_makes_it_current_and_closes_the_picker(tmp_path: P
     a = project(tmp_path / "src" / "a")
 
     def setup(api: UserApi) -> None:
-        starter.activate(api)
+        own_init.activate(api)
         api.values.set(WORKSPACE_MARKERS, (".git",))
         api.values.set(WORKSPACE_SEARCH_ROOTS, (str(tmp_path / "src"),))
 

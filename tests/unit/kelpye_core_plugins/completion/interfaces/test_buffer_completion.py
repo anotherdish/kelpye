@@ -14,7 +14,6 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins import starter
 from kelpye_core_plugins.completion.interfaces import (
     ACCEPT,
     AT_POINT,
@@ -34,6 +33,7 @@ from kelpye_core_plugins.lang.interfaces.requests import (
     ResolveCompletion,
     TriggerKind,
 )
+from tests import own_init
 from tests.unit.fakes.providers import FakeProvider, Gated, Reply
 from tests.unit.interfaces.harness import Driver, async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import until
@@ -59,7 +59,7 @@ def words(*labels: str, incomplete: bool = False, **item: Any) -> Callable[[Comp
 
 
 def setup(api: UserApi) -> None:
-    starter.activate(api)
+    own_init.activate(api)
     api.values.set(DELAY, 0.0)
 
 

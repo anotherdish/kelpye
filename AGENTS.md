@@ -23,6 +23,10 @@
 - Documentation and comments should not be behavior contracts, if there are things we need to constrain, do them via interface engineering principals via interface/implementation/dependency constraint
 - Prefer to not use strings to denote types, instead use variables/structs/enums to denote types, and use type hinting to enforce type safety. 
 - Agressively delete stale tests and code that are no longer needed
+- When building out unit tests for plugins associated with keybinds, dont test things associated with configuration (like the default keybinds a plugin uses for a command), but rather test configurabilitiy. this allows me to make default keybind changes without breaking any existing tests
+
+
+
 ## Models
 
 - Use opus 5.6 for subagents 

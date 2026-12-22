@@ -99,7 +99,7 @@ async def test_failed_init_after_the_starter_still_ends_with_the_starter() -> No
     async with core(setup) as (api, _):
         assert view(api).buffer.name == "*init*"
         assert api.commands.get("evil-operator-apply") is not None
-        assert api.keys.resolve(parse_keys("SPC f f"), None, NORMAL) != Unbound()
+        assert api.keys.keymaps(GLOBAL)  # its keys are bound again
 
 
 @async_test

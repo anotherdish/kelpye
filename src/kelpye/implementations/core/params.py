@@ -11,7 +11,7 @@ import typing
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from kelpye.interfaces.runtime.command import Ask, CommandContext, CommandParam, Injected, PendingArg
+from kelpye.interfaces.runtime.command import Ask, CommandContext, CommandParam, Injected, PendingArg, RootArg
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.view import View
 
@@ -47,7 +47,8 @@ def command_params(fn: Callable[..., Any]) -> tuple[CommandParam, ...]:
         pending = next((m.name or p.name for m in marks if isinstance(m, PendingArg)), None)
         inject = next((name for cls, name in _INJECTED if base is cls), None)
         out.append(CommandParam(p.name, base, inject, ask, pending,
-                                has_default=p.default is not inspect.Parameter.empty, keyword=p.kind in _BY_NAME))
+                                has_default=p.default is not inspect.Parameter.empty, keyword=p.kind in _BY_NAME,
+                                root=any(isinstance(m, RootArg) for m in marks)))
     return tuple(out)
 
 

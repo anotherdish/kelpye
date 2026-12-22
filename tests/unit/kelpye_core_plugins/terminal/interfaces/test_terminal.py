@@ -2,7 +2,7 @@
 Buffers on a real local Host, their Key States, copy mode, lifetime, the
 policy over what programs send, and the terminal Agent Tools.
 
-Every test runs the starter (for evil, the SPC leader, editing's
+Every test runs ``own_init`` (for evil, the SPC leader, editing's
 ``buffer-kill`` and the agent Plugin) and then enables ``TerminalPlugin``
 with the test's Settings. Programs are real: ``/bin/sh``, ``bash`` where
 shell integration matters, and ``PROBE``, a Python program that puts its
@@ -12,7 +12,6 @@ so tests can see exactly what reached the program.
 
 from __future__ import annotations
 
-from kelpye_core_plugins import starter
 
 import asyncio
 import base64
@@ -30,7 +29,7 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.config.scope import directory
-from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, INITIAL_KEY_STATE, REGION, VIEW_TITLE
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, REGION, VIEW_TITLE
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL
 from kelpye_core_plugins.terminal.interfaces import (
@@ -40,7 +39,6 @@ from kelpye_core_plugins.terminal.interfaces import (
     AGENT_SEND_KEYS,
     CLIPBOARD_READ,
     CLIPBOARD_WRITE,
-    COPY_MODE_KEYS,
     ENV,
     MAX_CLIPBOARD_BYTES,
     MAX_TITLE,
@@ -53,10 +51,8 @@ from kelpye_core_plugins.terminal.interfaces import (
     AGENT_OUTPUT_MAX,
     TERMINAL,
     TERMINAL_COPY,
-    TERMINAL_COPY_MODE,
     TERMINAL_DEFAULT,
     TERMINAL_INPUT,
-    TERMINAL_KEYS,
     TERMINAL_NEW,
     TERMINAL_OPEN_LINK,
     TERMINAL_PASTE,
@@ -75,6 +71,7 @@ from kelpye.interfaces.ui.client import Clipboard, Mouse, MouseKind
 from kelpye.interfaces.ui.embed import Terminal
 from kelpye.interfaces.ui.keymap import Bound, Mod, parse_keys
 from kelpye.interfaces.ui.view import AtCenter, Direction, Leaf, Mode, Region, View
+from tests import own_init
 from tests.unit.interfaces.harness import (
     HELLO,
     Driver,
@@ -134,16 +131,15 @@ def terminal_plugin() -> type[Plugin]:
 def with_terminal(
     *, agents: bool = False, then: Callable[[UserApi], None] | None = None, **config: Any
 ) -> Callable[[UserApi], None]:
-    """the starter, then ``TerminalPlugin`` with ``config``. With
+    """``own_init``, then ``TerminalPlugin`` with ``config``. With
     ``agents``, ``agent.permissions`` allows the Agent Tools (``allow_agents``)
     and the terminal Commands their keys run. ``then`` runs last, still as
     the user's config code."""
     cls = terminal_plugin()
 
     def init(api: UserApi) -> None:
-        starter.activate(api)
+        own_init.activate(api)
         api.enable(cls, **config)
-        api.bind_keys(cls)
         if agents:
             allow_agents(api)
             api.values.update(AGENT_PERMISSIONS, {"terminal-*": "allow"})
@@ -330,17 +326,6 @@ async def test_enabling_terminal_enables_evil_first() -> None:
 
 
 @async_test
-async def test_the_starter_places_its_keys_under_the_leader() -> None:
-    async with core(with_terminal()) as (api, _):
-        v = client(api).view
-        assert parse_keys("SPC o t") in [tuple(s) for s in api.keys.where_is(TERMINAL_NEW, v, NORMAL)]
-        choices = api.keys.describe(parse_keys("SPC o"), v, NORMAL)
-        [t] = [c for c in choices if c.chord == parse_keys("t")[0]]
-        assert t.bound is not None and t.bound.command == TERMINAL_NEW
-        assert parse_keys("SPC o T") in [tuple(s) for s in api.keys.where_is(TERMINAL_DEFAULT, v, NORMAL)]
-
-
-@async_test
 async def test_spc_o_t_opens_a_terminal_from_normal_state() -> None:
     async with core(sh()) as (api, d):
         assert d is not None
@@ -349,20 +334,6 @@ async def test_spc_o_t_opens_a_terminal_from_normal_state() -> None:
         await d.press("SPC o t")
         await until(lambda: client(api).view.buffer.type == TERMINAL_TYPE)
         assert client(api).view.key_state == TERMINAL
-
-
-@async_test
-async def test_terminal_keys_and_copy_mode_keys_are_bound_at_the_terminal_type() -> None:
-    async with core(sh()) as (api, _):
-        _, v = await new_terminal(api)
-        assert api.settings.get(INITIAL_KEY_STATE, v) == TERMINAL
-        for keys, target in TERMINAL_KEYS.items():
-            name, args = (target, {}) if isinstance(target, str) else target
-            got = api.keys.resolve(parse_keys(keys), v, TERMINAL)
-            assert isinstance(got, Bound) and (got.command, dict(got.args)) == (name, dict(args)), keys
-        for keys, name in COPY_MODE_KEYS.items():
-            got = api.keys.resolve(parse_keys(keys), v, NORMAL)
-            assert isinstance(got, Bound) and got.command == name, keys
 
 
 @async_test
@@ -375,15 +346,8 @@ async def test_every_other_key_in_terminal_state_is_terminal_input() -> None:
             assert got.via == "default", keys
 
 
-@async_test
-async def test_terminal_binds_nothing_outside_terminal_buffers() -> None:
-    async with core(sh()) as (api, _):
-        v = client(api).view
-        ours = {TERMINAL_INPUT, TERMINAL_COPY, TERMINAL_COPY_MODE, TERMINAL_RESTART, TERMINAL_OPEN_LINK, TERMINAL_PASTE}
-        for keys in (*TERMINAL_KEYS, *COPY_MODE_KEYS, "M-x", "a"):
-            for state in (NORMAL, TERMINAL, None):
-                got = api.keys.resolve(parse_keys(keys), v, state)
-                assert not (isinstance(got, Bound) and got.command in ours), (keys, state)
+def test_terminal_offers_root_keys_only_at_terminal_buffers() -> None:
+    assert all(o.at == TERMINAL_TYPE for o in terminal_plugin().keys if o.keyspace is None)
 
 
 # --- terminal-new -------------------------------------------------------------------------------
@@ -1960,12 +1924,6 @@ async def opened(api: PluginApi, at: Location) -> Buffer:
     return found
 
 
-def test_ctrl_and_cmd_click_open_links_in_both_key_states() -> None:
-    for keys in ("C-<mouse-1>", "s-<mouse-1>"):
-        assert TERMINAL_KEYS[keys] == TERMINAL_OPEN_LINK
-        assert COPY_MODE_KEYS[keys] == TERMINAL_OPEN_LINK
-
-
 @pytest.mark.parametrize("mods", LINK_MODS)
 @async_test
 async def test_clicking_a_path_with_ctrl_or_cmd_opens_it_at_its_line_without_asking(
@@ -2299,7 +2257,7 @@ def shape(node: Any) -> Any:
 
 def around(node: Any, *views: str) -> Any:
     """``shape`` of the smallest Container holding every one of ``views``,
-    keeping only them: the starter's bufferline bar may share it."""
+    keeping only them: the bufferline Plugin's bar may share it."""
     while True:
         inner = next((c for c in node.children if not isinstance(c, Leaf) and set(views) <= set(leaves(c))), None)
         if inner is None:

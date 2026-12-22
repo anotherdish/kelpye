@@ -1,10 +1,9 @@
 """evil, editing, which-key and completion driven by real key sequences
-through a Client session, with the starter configuration.
+through a Client session, with the keys of ``tests/own_init.py``.
 """
 
 from __future__ import annotations
 
-from kelpye_core_plugins import starter
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -26,6 +25,7 @@ from kelpye.interfaces.ui.keymap import KeyBind, KeyState
 from kelpye.interfaces.runtime.command import command
 from kelpye.interfaces.core_settings import WRAP
 from kelpye.interfaces.ui.view import View, Wrap
+from tests import own_init
 from tests.unit.interfaces.harness import Driver, async_test, core, file, logged, run, view
 from tests.unit.interfaces.ui.ui_helpers import until
 
@@ -33,7 +33,7 @@ from tests.unit.interfaces.ui.ui_helpers import until
 @asynccontextmanager
 async def evil(text: str = "", setup: Any = None) -> AsyncIterator[tuple[UserApi, Driver, View]]:
     def init(api: UserApi) -> None:
-        starter.activate(api)
+        own_init.activate(api)
         if setup is not None:
             setup(api)
 
@@ -436,7 +436,7 @@ async def test_which_key_lists_leader_keys_after_a_pause() -> None:
         floats = client.layout.floats()
         assert floats, "which-key didn't show"
         listing = str(floats[0].buffer.text)
-        assert "+file" in listing and "find and pick" in listing  # findandpick's label
+        assert "+file" in listing and "find live-grep" in listing  # the command's label
         await d.press("ESC")
 
 
@@ -491,7 +491,6 @@ async def test_completion_shows_candidates_in_a_float() -> None:
         assert not [f for f in client.layout.floats() if f.buffer.name == "*completions*"]
         await d.press("SPC f f")
         assert "SPC f f runs findandpick-files" in d.echo()
-        assert "Reached: " in d.echo() or "starter.py" in d.echo()
 
 
 def test_ex_write_saves_the_file(tmp_path: Path) -> None:

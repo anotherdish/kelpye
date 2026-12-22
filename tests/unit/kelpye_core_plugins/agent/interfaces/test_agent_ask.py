@@ -12,7 +12,6 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.agent import AgentChannel, TextContent, ToolResult
-from kelpye_core_plugins import starter
 from kelpye_core_plugins.agent.interfaces import MAX_VALUE_CHARS
 from kelpye_core_plugins.lang.interfaces.edits import EditOutcome, EditReport, TextFileEdit, WorkspaceEdit
 from kelpye_core_plugins.lang.interfaces.requests import (
@@ -23,12 +22,13 @@ from kelpye_core_plugins.lang.interfaces.requests import (
     ResolveCompletion,
     RunCodeAction,
 )
+from tests import own_init
 from tests.unit.fakes.providers import FakeProvider, Slow
 from tests.unit.interfaces.harness import agent, allow_agents, async_test, core, view
 
 
 def setup(api: UserApi) -> None:
-    starter.activate(api)
+    own_init.activate(api)
     allow_agents(api)
 
 

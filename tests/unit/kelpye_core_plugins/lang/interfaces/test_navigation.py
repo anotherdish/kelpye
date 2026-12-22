@@ -15,7 +15,6 @@ from kelpye.interfaces.core_settings import PROVIDERS_ORDER, PROVIDERS_TIMEOUT
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import WorkspaceReasonKind
 from kelpye.interfaces.text.text import Position
-from kelpye_core_plugins import starter
 from kelpye_core_plugins.lang.interfaces import (
     DEFINITION,
     REFERENCES_PICKER,
@@ -34,6 +33,7 @@ from kelpye_core_plugins.lang.interfaces.requests import (
     WorkspaceSymbol,
     WorkspaceSymbols,
 )
+from tests import own_init
 from tests.unit.fakes.providers import Raise, Reply, Slow
 from tests.unit.interfaces.harness import async_test, core, file, view, workspace
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -71,7 +71,7 @@ async def test_single_jumps(tmp_path: Path) -> None:
 
 @async_test
 async def test_jumping_into_a_file_in_no_workspace_adopts_the_source_files(tmp_path: Path) -> None:
-    async with core(starter.activate) as (api, d):
+    async with core(own_init.activate) as (api, d):
         assert d is not None
         b, v = await shown_file(api, workspace(tmp_path), TEXT)
         lib = tmp_path / "site" / "lib.py"
@@ -129,7 +129,7 @@ async def test_dedup_then_picker_labelled(tmp_path: Path) -> None:
 
 @async_test
 async def test_jump_recorded(tmp_path: Path) -> None:
-    async with core(starter.activate) as (api, d):
+    async with core(own_init.activate) as (api, d):
         assert d is not None
         b, v = await shown_file(api, tmp_path, TEXT)
         provider(api, "py", {Definition: (loc(at(b), 5, 4),)})

@@ -1,7 +1,7 @@
 """findandpick's Settings and faces.
 
 Search options (``hidden``, ``follow_symlinks``, ``max_results``, ``rg_args``,
-``debounce``) are resolved at the View a picker was opened from, so a
+``debounce``) are read at the search root, so a
 trusted Workspace can set them for its files. Everything that changes what
 runs or what gets read (``rg_args``, ``keys``, ``preview_max_bytes``,
 ``preview_opens_buffers``) can only be set by the user.

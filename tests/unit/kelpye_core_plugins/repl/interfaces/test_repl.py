@@ -2,12 +2,11 @@
 the eval Commands and the ``python`` Agent Tools, all frontends on the
 core's Python Shell (runtime/python.py). Tests enable it alongside the
 harness's ``editing`` stand-in, so printable keys insert and a prompt's RET
-accepts; the bindings test runs the starter instead.
+accepts; the tests of keys run ``own_init`` instead.
 """
 
 from __future__ import annotations
 
-from kelpye_core_plugins import starter
 
 import asyncio
 import dataclasses
@@ -22,7 +21,6 @@ import pytest
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye_core_plugins.repl.interfaces import (
     CONSOLE,
-    CONSOLE_KEYS,
     EVAL_BUFFER,
     EVAL_EXPRESSION,
     EVAL_LINE,
@@ -43,8 +41,8 @@ from kelpye.interfaces.ui.embed import EmbedInstance, EmbedKind
 from kelpye.interfaces.core_defaults import CTL_C
 from kelpye.interfaces.ui.keymap import Bound, Key, KeyMount, parse_keys
 from kelpye.interfaces.ui.view import View
+from tests import own_init
 from tests.unit.interfaces.harness import (
-    bind_offered,
     HELLO,
     Driver,
     agent,
@@ -61,7 +59,6 @@ from tests.unit.interfaces.harness import (
 )
 from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import client, until
-from kelpye_core_plugins.evil.interfaces import NORMAL
 
 EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})  # the core draws Terminals
 
@@ -96,7 +93,7 @@ def with_repl(cls: type[Plugin], *, grant: bool = False, **config: Any) -> Calla
     def init(api: UserApi) -> None:
         editing(api)
         api.enable(cls, **config)
-        bind_offered(api, cls)
+        own_init.bind(api, *own_init.REPL)
         api.keymap.bind(KeyMount("C-c", CTL_C))
         if grant:
             api.values.update(AGENT_PERMISSIONS, {"agent-repl-*": "allow"})
@@ -154,17 +151,8 @@ def payload(result: ToolResult) -> Any:
 
 
 @async_test
-async def test_the_starter_places_its_keys_under_the_leader(repl: type[Plugin]) -> None:
-    async with core(starter.activate) as (api, _):
-        v = view(api)
-        for keys, command in (("SPC e e", EVAL_EXPRESSION), ("SPC e l", EVAL_LINE), ("SPC o r", OPEN_CONSOLE)):
-            got = api.keys.resolve(parse_keys(keys), v, NORMAL)
-            assert isinstance(got, Bound) and got.command == command, keys
-
-
-@async_test
 async def test_the_console_is_a_plain_ipython_repl_with_evil_enabled(repl: type[Plugin]) -> None:
-    async with core(starter.activate) as (api, d):
+    async with core(own_init.activate) as (api, d):
         assert d is not None
         v = await open_console(api)
         assert v.buffer.type == REPL and v.key_state == IPYTHON
@@ -177,25 +165,8 @@ async def test_the_console_is_a_plain_ipython_repl_with_evil_enabled(repl: type[
         assert isinstance(execute, Bound) and execute.command == "command-execute"
 
 
-@async_test
-async def test_the_console_binds_console_keys(repl: type[Plugin]) -> None:
-    async with core(with_repl(repl)) as (api, _):
-        v = await open_console(api)
-        for keys, target in CONSOLE_KEYS.items():
-            command, args = (target, {}) if isinstance(target, str) else target
-            got = api.keys.resolve(parse_keys(keys), v, v.key_state)
-            assert isinstance(got, Bound) and (got.command, dict(got.args)) == (command, args), keys
-
-
-@async_test
-async def test_repl_binds_no_keys_outside_the_console(repl: type[Plugin]) -> None:
-    async with core(with_repl(repl)) as (api, _):
-        v = view(api)
-        commands = {t if isinstance(t, str) else t[0] for t in CONSOLE_KEYS.values()}
-        ours = {c for c in commands if c.startswith("repl-")}  # not editing's
-        for keys in CONSOLE_KEYS:
-            got = api.keys.resolve(parse_keys(keys), v, v.key_state)
-            assert not (isinstance(got, Bound) and got.command in ours), keys
+def test_repl_offers_root_keys_only_at_the_console(repl: type[Plugin]) -> None:
+    assert all(o.at == REPL for o in repl.keys if o.keyspace is None)
 
 
 # --- the Console ------------------------------------------------------------------------------

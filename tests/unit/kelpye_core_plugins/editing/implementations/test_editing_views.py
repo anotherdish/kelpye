@@ -10,14 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from kelpye.interfaces.core_defaults import WINDOW
 from kelpye.interfaces.core_settings import COMMANDS_DISABLED, DEDICATED, REGION, WRAP
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.decoration import EmbedBlock
 from kelpye.interfaces.ui.embed import Image
-from kelpye.interfaces.ui.keymap import KeyBind, format_keys
 from kelpye.interfaces.ui.view import Axis, Container, Direction, Flex, Region, Wrap
 from kelpye_core_plugins import EditingPlugin
 from kelpye_core_plugins.editing.implementations.help import HELP
@@ -271,12 +269,3 @@ async def test_help_asked_from_a_dock_opens_in_main() -> None:
         await api.commands.run("command-describe", view=panel, name="view-split")
         shown = next(x for x in layout.views() if x.buffer.name == HELP)
         assert layout.region_of(shown) is Region.MAIN
-
-
-def test_the_window_keyspace_binds_the_dock_keys() -> None:
-    [window] = [o for o in EditingPlugin.keys if o.keyspace is WINDOW]
-    bound = {(format_keys(e.keys), e.command, dict(e.args).get("region")) for e in window.entries
-             if isinstance(e, KeyBind)}
-    assert {("d h", "dock-toggle", "left"), ("d l", "dock-toggle", "right"), ("d j", "dock-toggle", "bottom"),
-            ("d H", "dock-focus", "left"), ("d L", "dock-focus", "right"), ("d J", "dock-focus", "bottom"),
-            ("d m", "view-region-move", None)} <= bound

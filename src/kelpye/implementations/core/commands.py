@@ -85,6 +85,10 @@ def _params(fn: Callable[..., Any]) -> tuple[inspect.Signature, tuple[CommandPar
             raise ValueError(f"a PendingArg parameter is str, int or bool, not {p.type!r}: {p.name!r}")
         if p.ask is not None and p.ask.using is None and p.type not in (str, bool, int):
             raise ValueError(f"can't ask for {p.name!r} of type {p.type!r} without using=")
+        if p.root and (p.scalar is not str or not p.keyword):
+            raise ValueError(f"a RootArg parameter is a str passed by name, not {p.type!r}: {p.name!r}")
+    if sum(p.root for p in params) > 1:
+        raise ValueError("a command has at most one RootArg parameter")
     return sig, params
 
 

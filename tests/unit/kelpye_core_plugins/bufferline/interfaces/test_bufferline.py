@@ -2,7 +2,7 @@
 1-row bar of tabs at the top of every Client's Layout, the strip's stable
 order, how it draws, its Commands, mouse keys and Agent Tool.
 
-Every test runs the starter (evil, editing's commands, the agent
+Every test runs ``own_init`` (evil, editing's commands, the agent
 Plugin) and then enables ``BufferlinePlugin`` with the test's Settings.
 The bar is observed as a Client sees it: the Frame's text and styles for
 the bar View, and mouse presses at the columns where a tab is drawn. Test
@@ -12,7 +12,6 @@ told apart; tests that count tabs filter to ``t-`` Buffers.
 
 from __future__ import annotations
 
-from kelpye_core_plugins import starter
 
 import asyncio
 import dataclasses
@@ -31,7 +30,6 @@ from kelpye.interfaces.ui.view import Region
 from kelpye_core_plugins.bufferline.interfaces import (
     AGENT_LIST,
     AUTO_HIDE,
-    BAR_KEYS,
     BUFFERLINE,
     CLICK,
     CLOSE_CLICK,
@@ -55,7 +53,6 @@ from kelpye_core_plugins.bufferline.interfaces import (
     SETTINGS,
     TOGGLE,
 )
-from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye.interfaces.runtime.agent import AgentTool
 from kelpye.interfaces.runtime.command import ClientContext, CommandUnavailable, Unattended
 from kelpye.interfaces.runtime.events import SettingChanged
@@ -65,9 +62,9 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import TextContent, ToolResult
 from kelpye.interfaces.ui.client import Mouse, MouseKind
-from kelpye.interfaces.ui.keymap import Bound, parse_keys
 from kelpye.interfaces.ui.style import Style
 from kelpye.interfaces.ui.view import Container, Direction, Flex, Leaf, Mode, View, ViewDedicated
+from tests import own_init
 from tests.unit.interfaces.harness import (
     HELLO,
     Driver,
@@ -108,15 +105,14 @@ def bufferline_plugin() -> type[Plugin]:
 def with_bufferline(
     *, agents: bool = False, then: Callable[[UserApi], None] | None = None, **config: Any
 ) -> Callable[[UserApi], None]:
-    """the starter, then ``BufferlinePlugin`` with ``config``. With
+    """``own_init``, then ``BufferlinePlugin`` with ``config``. With
     ``agents``, ``agent.permissions`` allows Agent Tools (``allow_agents``).
     ``then`` runs last, as the user's config code."""
     cls = bufferline_plugin()
 
     def init(api: UserApi) -> None:
-        starter.activate(api)
+        own_init.activate(api)
         api.enable(cls, **config)
-        api.bind_keys(cls)
         if agents:
             allow_agents(api)
         if then is not None:
@@ -470,7 +466,7 @@ async def test_buffers_open_before_enabling_get_tabs() -> None:
     cls = bufferline_plugin()
 
     def setup(api: UserApi) -> None:
-        starter.activate(api)
+        own_init.activate(api)
         create(api, "t-early")
         api.enable(cls)
 
@@ -730,18 +726,6 @@ async def test_middle_click_closes_a_tab_asking_like_the_close_commands() -> Non
 
 
 @async_test
-async def test_the_plugin_binds_every_mouse_key_at_its_type() -> None:
-    async with core(with_bufferline()) as (api, d):
-        assert d is not None
-        bar = await drawn(d, api, lambda _: True)
-        for keys, name in BAR_KEYS.items():
-            got = api.keys.resolve(parse_keys(keys), bar, bar.key_state)
-            assert isinstance(got, Bound) and got.command == name, keys
-            assert got.scope == ScopeRef(ScopeKind.BUFFER_TYPE, BUFFERLINE.name), keys
-        assert (BAR_KEYS["<mouse-1>"], BAR_KEYS["<mouse-2>"]) == (CLICK, CLOSE_CLICK)
-
-
-@async_test
 async def test_click_commands_are_unavailable_outside_the_bar() -> None:
     async with core(with_bufferline()) as (api, d):
         assert d is not None
@@ -844,18 +828,6 @@ async def test_agent_bufferline_list_returns_tabs_in_order_with_states() -> None
 # --- the keys and Agent Permissions it offers --------------------------------------------------------
 
 
-@async_test
-async def test_the_starter_places_its_offered_keys_in_normal_state() -> None:
-    async with core(with_bufferline()) as (api, d):
-        assert d is not None
-        v = main(api)
-        for keys, command, args in (("SPC b j", PICK, ()), ("SPC b o", CLOSE_OTHERS, ()),
-                                    ("SPC b >", MOVE, (("direction", "right"),)), ("] b", NEXT, ()),
-                                    ("[ b", PREVIOUS, ()), ("M-3", GOTO, (("n", 3),))):
-            got = api.keys.resolve(parse_keys(keys), v, NORMAL)
-            assert isinstance(got, Bound) and (got.command, got.args) == (command, args), keys
-
-
 @pytest.mark.security
 @async_test
 async def test_its_offered_rules_let_agents_navigate_but_ask_before_closing() -> None:
@@ -866,4 +838,3 @@ async def test_its_offered_rules_let_agents_navigate_but_ask_before_closing() ->
         for name in (CLOSE_OTHERS, CLOSE_LEFT, CLOSE_RIGHT, CLOSE_CLICK):
             assert decide(name) == "prompt", name
         assert "*" not in api.settings.get(AGENT_PERMISSIONS)  # unlisted is prompt
-

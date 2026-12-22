@@ -1,14 +1,10 @@
-"""The ``lang`` Plugin's offers: its commands apply to text, the Agent
-Permissions it offers, and the keys the starter binds from them."""
+"""The ``lang`` Plugin's offers: its commands apply to text, and the Agent
+Permissions it offers."""
 
 from __future__ import annotations
 
-from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer_type import SPECIAL, TEXT
-from kelpye.interfaces.ui.keymap import Bound, parse_keys
-from kelpye_core_plugins import starter
-from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.lang import LangPlugin
 from kelpye_core_plugins.lang.interfaces import (
     ACTION,
@@ -54,16 +50,3 @@ async def test_agent_permissions_offer() -> None:
     assert {k for k, v in offer.items() if v != "allow"} == {RENAME, ACTION}
     async with core(setup) as (api, _):
         assert set(lang_commands(api)) == set(offer)  # every command has a policy, and nothing else does
-
-
-@async_test
-async def test_starter_keys() -> None:
-    assert LangPlugin in starter.PLUGINS
-    async with core(starter.activate) as (api, _):
-        v = view(api)
-        expected = {"g d": DEFINITION, "g r": REFERENCES_PICKER, "K": HOVER, "] d": NEXT_DIAGNOSTIC,
-                    "SPC l r": RENAME, "SPC l a": ACTION, "SPC l f": FORMAT, "SPC l D": WORKSPACE_DIAGNOSTICS_PICKER}
-        for keys, name in expected.items():
-            got = api.keys.resolve(parse_keys(keys), at=v, state=NORMAL)
-            assert isinstance(got, Bound) and got.command == name, keys
-            assert got.scope is not None and got.scope.kind is GLOBAL.kind

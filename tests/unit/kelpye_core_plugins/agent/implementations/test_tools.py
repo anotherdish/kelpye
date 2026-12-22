@@ -18,8 +18,8 @@ from kelpye.interfaces.ui.embed import EmbedKind, Image
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.prompt import PromptCancelled
 from kelpye.interfaces.ui.view import Region
-from kelpye_core_plugins import starter
 from kelpye_core_plugins.agent.interfaces import command_schema
+from tests import own_init
 from tests.unit.interfaces.harness import HELLO, WIRE, Driver, agent, allow_agents, async_test, core, register, view
 from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -28,7 +28,7 @@ EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TER
 
 
 def setup(api: UserApi) -> None:
-    starter.activate(api)
+    own_init.activate(api)
     allow_agents(api, "agent-read-clipboard")
 
     def t_add(a: int, b: int = 0) -> int:

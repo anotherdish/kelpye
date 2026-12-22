@@ -17,11 +17,11 @@ from kelpye.interfaces.runtime.provider import Handler
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins import starter
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
 from kelpye_core_plugins.filedial.interfaces import DIR_PICK, FILE_MOVE, MOVE_PATH
 from kelpye_core_plugins.lang.interfaces.edits import TextFileEdit, WorkspaceEdit
 from kelpye_core_plugins.lang.interfaces.requests import FileMoveEdits, Gap, ProviderGaps
+from tests import own_init
 from tests.unit.interfaces.harness import Driver, async_test, core
 from tests.unit.interfaces.harness import edit as type_into
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -44,10 +44,10 @@ def importing(root: Path, *names: str) -> Handler[Any]:
 
 @asynccontextmanager
 async def opened(root: Path, *providers: Handler[Any], name: str = "old.txt") -> AsyncIterator[tuple[UserApi, Driver, Buffer]]:
-    """The starter configuration with ``root/name`` shown."""
+    """``own_init`` with ``root/name`` shown."""
     (root / name).parent.mkdir(parents=True, exist_ok=True)
     (root / name).write_text("text\n")
-    async with core(starter.activate) as (api, d):
+    async with core(own_init.activate) as (api, d):
         if providers:
             api.at(local(root)).add_provider("t-server", *providers)
         b = await api.buffers.open(local(root / name))
@@ -164,7 +164,7 @@ async def test_a_failed_move_keeps_the_float_and_its_text(tmp_path: Path) -> Non
 
 @async_test
 async def test_a_never_saved_file_just_takes_the_path(tmp_path: Path) -> None:
-    async with core(starter.activate) as (api, d):
+    async with core(own_init.activate) as (api, d):
         b = await api.buffers.open(local(tmp_path / "old.txt"))
         client(api).view.show(b)
         await edit_path(api, d)

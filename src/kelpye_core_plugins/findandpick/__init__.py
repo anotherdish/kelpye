@@ -9,14 +9,16 @@ by registering it. ``TAB`` marks, ``C-q`` exports the results to a Buffer
 any View until it closes), ``C-SPC`` freezes the results and
 filters them again, ``C-v`` / ``C-s`` open in a split, ``C-u`` / ``C-d``
 scroll the preview, and ``findandpick picker=resume`` reopens the last
-picker as it was. An agent running it unattended gets the ranked entries.
+picker as it was. files, live-grep and grep-word start in the Workspace of
+the Buffer they are opened from; ``M-w`` switches to the Current one and back.
+An agent running it unattended gets the ranked entries.
 ``findandpick picker=agent-permissions`` lists every Agent Permission with how
 ``agent.permissions`` decides it and which sessions hold it, and revokes.
 ``workspace-list`` lists Workspaces, known ones first, then those found
 beneath ``workspace.search_roots``; picking one runs ``workspace-open``,
 and ``s`` (``M-s`` while typing) ``workspace-select``.
 
-Searching runs ``rg`` on the Buffer's Host (never through a shell), else
+Searching runs ``rg`` on the search root's Host (never through a shell), else
 ``git ls-files`` in a trusted Workspace, else a walk in Python; see
 ``implementations/search.py``.
 """
@@ -77,7 +79,7 @@ class FindAndPickPlugin(Plugin):
         KeyOffer(NEXT_KEYS, KeyBind("q", "findandpick-result-next"), at=RESULTS),
         KeyOffer(PREVIOUS_KEYS, KeyBind("q", "findandpick-result-previous"), at=RESULTS),
     )
-    # files, live-grep and grep-word read files under the project root, and registers can show
+    # files, live-grep and grep-word read files under the search root, and registers can show
     # your clipboard, so they are left to prompt; findandpick picker=<name> runs the picker's own
     # command, so the same policy applies.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys((

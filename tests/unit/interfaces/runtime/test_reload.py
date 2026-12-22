@@ -22,11 +22,12 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.config.settings import ConfigurationRefused
+from kelpye.interfaces.core_defaults import CLOSE_INIT_REPORT
 from kelpye.interfaces.core_settings import TAB_WIDTH
 from kelpye.interfaces.runtime.command import command
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.client import Core, start_core
-from kelpye.interfaces.ui.keymap import Key, KeyBind, Unbound, parse_keys
+from kelpye.interfaces.ui.keymap import Key, KeyBind, Unbound, format_keys, parse_keys
 from kelpye_core_plugins import EvilPlugin
 from tests.unit.interfaces.harness import (
     HELLO,
@@ -465,7 +466,7 @@ async def test_a_changed_library_is_reported_as_needing_a_restart(setup: Setup, 
 
 
 @async_test
-async def test_the_report_takes_focus_and_q_closes_it_with_evil_enabled() -> None:
+async def test_the_report_takes_focus_and_its_key_closes_it_with_evil_enabled() -> None:
     def setup(api: UserApi) -> None:
         api.enable(EvilPlugin)
         raise RuntimeError("shown at startup")
@@ -478,7 +479,8 @@ async def test_the_report_takes_focus_and_q_closes_it_with_evil_enabled() -> Non
         [float_view] = [v for v in client.layout.floats() if v.buffer is report]  # toasts may float too
         assert client.view is float_view
         assert "evil" in api.core.plugins.enabled()
-        await driver.press("q")
+        [close, *_] = api.keys.where_is(CLOSE_INIT_REPORT, float_view, float_view.key_state)
+        await driver.press(format_keys(close))
         assert [v for v in client.layout.floats() if v.buffer is report] == []
         assert client.view in client.layout.views()  # back in the tree (the bufferline's bar never takes focus)
 

@@ -1,4 +1,4 @@
-"""Shared setup for the llmcontext tests: a core running the starter (which
+"""Shared setup for the llmcontext tests: a core running ``own_init`` (which
 enables ``LLMContextPlugin``), a Workspace with a small Python file shown in
 the active View, and an Agent Session's info to build for."""
 
@@ -16,7 +16,6 @@ from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins import starter
 from kelpye_core_plugins.llmcontext.interfaces.models import (
     Entry,
     LLMContext,
@@ -28,6 +27,7 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
 )
 from kelpye.interfaces.runtime.content import Capabilities
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
+from tests import own_init
 from tests.unit.interfaces.harness import Driver, core, file, view, workspace
 
 CODE = "def f(x):\n    return x\n\n\nclass A:\n    pass\n"
@@ -80,7 +80,7 @@ async def env(tmp_path: Path, permissions: Mapping[str, Policy] | None = None,
     location = file(root, "m.py", CODE)
 
     def setup(api: UserApi) -> None:
-        starter.activate(api)
+        own_init.activate(api)
         if permissions:
             api.values.update(AGENT_PERMISSIONS, dict(permissions))
         if then is not None:

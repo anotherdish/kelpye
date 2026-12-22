@@ -1,6 +1,6 @@
 """Keyspaces and KeyMounts: a Keyspace's keys are typed through every mount
-that reaches it, resolved at key time along the same Scopes and Layers; C-h
-after a prefix lists what follows; Plugins offer keys (``KeyOffer``) that
+that reaches it, resolved at key time along the same Scopes and Layers; the
+prefix help key lists what follows; Plugins offer keys (``KeyOffer``) that
 ``bind_keys`` places, reporting conflicts and unreachable Keyspaces."""
 
 from __future__ import annotations
@@ -9,6 +9,8 @@ from typing import Any, ClassVar
 
 import pytest
 
+from kelpye.interfaces.core_defaults import SHOW_KEYS
+from kelpye.interfaces.core_settings import PREFIX_HELP_KEY
 from kelpye.interfaces.runtime.plugin import KeyConflict, KeyDefault, KeyOffer, Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, KeyMount, Keyspace, KeyState, Prefix, Unbound, parse_keys
@@ -133,30 +135,44 @@ async def test_describe_and_where_is_cross_mounts() -> None:
         assert set(api.keys.where_is("find", view(api))) == {parse_keys("C-c f f"), parse_keys("M-f f")}
 
 
-# --- C-h after a prefix ------------------------------------------------------------------------------
+# --- the prefix help key ------------------------------------------------------------------------------
 
 
 @async_test
-async def test_c_h_after_a_prefix_runs_keys_show_for_it() -> None:
+async def test_the_prefix_help_key_after_a_prefix_runs_keys_show_for_it() -> None:
     async with core() as (api, d):
         assert d is not None
+        api.values.set(PREFIX_HELP_KEY, "<f1>")
         recorder(api, "find")
         api.keyspace(FILES).bind(KeyBind("f", "find"))
         api.keymap.bind(KeyMount("C-c", FILES))
-        await d.press("C-c C-h")
+        await d.press("C-c <f1>")
         keys = api.buffers.named("*keys*")
         assert keys is not None and str(keys.text).startswith("Keys after C-c")
 
 
 @async_test
-async def test_a_bound_c_h_after_a_prefix_wins() -> None:
+async def test_a_binding_of_the_prefix_help_key_after_a_prefix_wins() -> None:
     async with core() as (api, d):
         assert d is not None
+        api.values.set(PREFIX_HELP_KEY, "<f1>")
         runs = recorder(api, "t-help")
-        api.keyspace(FILES).bind(KeyBind("C-h", "t-help"))
+        api.keyspace(FILES).bind(KeyBind("<f1>", "t-help"))
         api.keymap.bind(KeyMount("C-c", FILES))
-        await d.press("C-c C-h")
+        await d.press("C-c <f1>")
         assert len(runs) == 1
+
+
+@async_test
+async def test_keys_show_lists_the_keys_under_a_prefix_and_how_each_is_reached() -> None:
+    async with core() as (api, _):
+        recorder(api, "find")
+        api.keyspace(FILES).bind(KeyBind("f", "find"))
+        api.keyspace(LEADER).bind(KeyMount("x", FILES))
+        api.keymap.bind(KeyMount("C-c", LEADER))
+        assert "+file (files Keyspace)" in await api.commands.run(SHOW_KEYS, view=view(api), prefix="C-c")
+        listing = await api.commands.run(SHOW_KEYS, view=view(api), prefix="C-c x")
+        assert "C-c x f" in listing and "-> FILES" in listing and "<- x in LEAD" in listing
 
 
 # --- offers and bind_keys ----------------------------------------------------------------------------
@@ -195,6 +211,20 @@ async def test_bind_keys_lets_the_later_plugin_win_and_reports_it() -> None:
         assert (c.keys, c.keyspace, c.kept, c.dropped) == (parse_keys("f"), FILES, "second", "first")
         report = api.core.plugins.report
         assert report is not None and any("first" in m and "second" in m for _, m in report.warnings)
+
+
+@async_test
+async def test_a_key_bound_after_bind_keys_replaces_the_offer_under_every_mount() -> None:
+    plugin = offering("first", KeyOffer(FILES, KeyBind("f", "one")))
+
+    def setup(api: UserApi) -> None:
+        api.enable(plugin)
+        api.bind_keys(plugin)
+        api.keymap.bind(KeyMount("C-c", FILES), KeyMount("M-f", FILES))
+        api.keyspace(FILES).bind(KeyBind("f", "mine"))
+
+    async with core(setup) as (api, _):
+        assert command(api, "C-c f") == command(api, "M-f f") == "mine"
 
 
 @async_test

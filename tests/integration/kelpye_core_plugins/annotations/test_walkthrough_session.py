@@ -1,5 +1,5 @@
 """An agent's Walkthrough driven by the user through a Client session with
-the starter configuration: the agent starts it, the user steps it with
+``own_init``: the agent starts it, the user steps it with
 ``] w``, clicks a step in the outline, reads the popup, saves it with
 ``SPC a w s`` and stops it with ``SPC a w q``."""
 

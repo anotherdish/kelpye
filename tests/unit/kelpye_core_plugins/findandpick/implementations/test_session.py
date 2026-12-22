@@ -11,13 +11,13 @@ import pytest
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.hosts.workspace import TrustSource, Workspace, WorkspaceReasonKind
 from kelpye.interfaces.runtime.command import CommandContext
-from kelpye_core_plugins import starter
-from kelpye_core_plugins.findandpick.interfaces import Entry
+from kelpye_core_plugins.findandpick.interfaces import Entry, SearchStart
 from kelpye.interfaces.ui.prompt import ActivePrompt, Candidate
 from kelpye_core_plugins.findandpick.implementations.export import export_line
 from kelpye_core_plugins.findandpick.implementations.pickers import FilesPicker, LiveGrepPicker
 from kelpye_core_plugins.findandpick.implementations.session import FindAndPick, span_name
 from kelpye_core_plugins.findandpick.implementations.ui import render, runs
+from tests import own_init
 from tests.unit.interfaces.harness import async_test, core, file, register, view, workspace
 
 ROOT = PurePosixPath("/w")
@@ -91,7 +91,7 @@ async def test_git_may_run_only_where_saved_trust_covers_the_root(tmp_path: Path
     root = workspace(tmp_path)
     (tmp_path / "other").mkdir()
     (root / "sub").mkdir()
-    async with core(starter.activate) as (api, _):
+    async with core(own_init.activate) as (api, _):
         view(api).show(await api.buffers.open(file(root, "a.py", "x = 1\n")))
         fap = FindAndPick(api)
         got: list[tuple[PurePosixPath, bool]] = []
@@ -119,7 +119,7 @@ async def test_searches_run_at_the_current_workspace_and_picks_adopt_it(tmp_path
     root = workspace(tmp_path)
     other = tmp_path / "other"
     (other / ".git").mkdir(parents=True)
-    async with core(starter.activate) as (api, _):
+    async with core(own_init.activate) as (api, _):
         view(api).show(await api.buffers.open(file(root, "a.py", "x = 1\n")))  # fills the Current Workspace
         view(api).show(await api.buffers.open(file(other, "b.py", "y = 2\n")))
         fap = FindAndPick(api)
@@ -136,3 +136,26 @@ async def test_searches_run_at_the_current_workspace_and_picks_adopt_it(tmp_path
         w = view(api).buffer.workspace_binding
         assert w is not None and (w.workspace, w.kind, w.referrer) == (
             Workspace(local(root)), WorkspaceReasonKind.ADOPTED, None)
+
+
+@pytest.mark.security
+@async_test
+async def test_the_effective_root_is_searched_under_its_own_trust(tmp_path: Path) -> None:
+    root, other = workspace(tmp_path), tmp_path / "other"
+    (other / ".git").mkdir(parents=True)
+    async with core(own_init.activate) as (api, _):
+        view(api).show(await api.buffers.open(file(root, "a.py", "x = 1\n")))  # fills the Current Workspace
+        await api.workspaces.trust(local(root), TrustSource.COMMAND)
+        view(api).show(await api.buffers.open(file(other, "b.py", "y = 2\n")))
+        fap = FindAndPick(api)
+        got: list[tuple[PurePosixPath, bool]] = []
+
+        async def t_context(ctx: CommandContext) -> None:
+            for start in (SearchStart.EFFECTIVE, SearchStart.CURRENT):
+                fctx = await fap.context(ctx, None, start)
+                got.append((fctx.root, fctx.options.trusted))
+            switched = await fap._rerooted(fctx, local(other))
+            got.append((switched.root, switched.options.trusted))
+
+        await api.commands.run(register(api, t_context, "t-context"))
+        assert got == [(PurePosixPath(other), False), (PurePosixPath(root), True), (PurePosixPath(other), False)]
