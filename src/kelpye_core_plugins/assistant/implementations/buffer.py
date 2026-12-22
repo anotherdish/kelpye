@@ -5,7 +5,9 @@ if it was closed.
 
 Each entry is a ``render.Block`` at a place in the transcript; an entry
 that changes (a streamed message, a tool call's status) is drawn again in
-place, and the entry → lines map answers RET, TAB and provenance. Closing a
+place, and the entry → lines map answers RET, TAB and provenance. Only the
+current branch is drawn: going to another replaces the lines past where they
+part. Closing a
 Buffer closes its Thread, after asking (``Buffers.guard_close``) while a
 turn runs.
 """
@@ -14,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import PurePosixPath
 
 from kelpye.interfaces.hosts.location import Location
@@ -26,7 +28,11 @@ from kelpye.interfaces.runtime.agent_threads import (
     ThreadInfo,
     ThreadState,
     ThreadUpdate,
+    Turn,
+    TurnId,
     UserMessage,
+    on_path,
+    path_to,
 )
 from kelpye.interfaces.runtime.events import BufferClosed, EventRecord
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -38,6 +44,7 @@ from kelpye.interfaces.ui.style import StyledRun
 from kelpye.interfaces.ui.transcript import Transcript, end_of
 from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.assistant.implementations import render
+from kelpye_core_plugins.assistant.implementations.branches import Branches, Row, rows
 from kelpye_core_plugins.assistant.implementations.explain import Explains
 from kelpye_core_plugins.assistant.implementations.tokens import tokens
 from kelpye_core_plugins.assistant.interfaces import AGENT, ASSISTANT, MENTION, PROMPT, TYPING, AssistantThreads
@@ -53,12 +60,14 @@ RECOGNISE_SECONDS = 0.15
 
 
 class ThreadView:
-    """One Thread as drawn: its entries in order, their Blocks, and its Buffer while open."""
+    """One Thread as drawn: the entries of its current branch in order, their Blocks, and its Buffer while open."""
 
     def __init__(self, api: PluginApi, info: ThreadInfo) -> None:
         self.api = api
         self.info = info
         self.seq = 0
+        self.turns: dict[TurnId, Turn] = {}
+        self.branches: Branches | None = None
         self.order: list[EntryId] = []
         self.entries: dict[EntryId, Entry] = {}
         self.blocks: dict[EntryId, render.Block] = {}
@@ -93,23 +102,48 @@ class ThreadView:
     def apply(self, update: ThreadUpdate) -> None:
         if update.seq and update.seq < self.seq:
             return
+        moved = update.info.head != self.info.head
         self.seq = update.seq
         self.info = update.info
+        self.turns.update((t.id, t) for t in update.turns)
         for e in update.entries:
+            moved = moved or e.id not in self.entries
             self.entries[e.id] = e
-            if e.id not in self.blocks:
-                self.order.append(e.id)
-                self.labels[e.id] = self.label
-            self._draw(e.id)
-        status = render.status(self.info)
+            self.labels.setdefault(e.id, self.label)
+        if moved:
+            self._lay_out()
+        for e in update.entries:
+            if e.id in self.blocks:
+                self._draw(e.id)
+        if self.branches is not None:
+            self.branches.redraw()
+        status = render.status(self.info, went_back=any(t.parent == self.info.head for t in self.turns.values()))
         if status != self.status:
             start = self._offset(len(self.order))
             old, self.status = self.status, status
             self._replace(start, start + len(old.text), status.text)
         self.decorate()
 
+    def _block(self, id: EntryId) -> render.Block:
+        return render.entry(self.entries[id], self.labels[id], folded=id not in self.unfolded)
+
+    def _lay_out(self) -> None:
+        """Draw the entries of the current branch from where they differ from those drawn."""
+        path = set(path_to(self.turns, self.info.head))
+        order = [id for id, e in self.entries.items() if on_path(e, path)]
+        same = next((n for n, (a, b) in enumerate(zip(self.order, order, strict=False)) if a != b),
+                    min(len(self.order), len(order)))
+        start, end = self._offset(same), self._offset(len(self.order))
+        for id in self.order[same:]:
+            del self.blocks[id]
+        self.order = order
+        self.blocks.update((id, self._block(id)) for id in order[same:])
+        text = "".join(self.blocks[id].text for id in order[same:])
+        if text or end > start:
+            self._replace(start, end, text)
+
     def _draw(self, id: EntryId) -> None:
-        block = render.entry(self.entries[id], self.labels[id], folded=id not in self.unfolded)
+        block = self._block(id)
         old = self.blocks.get(id)
         if old == block:
             return
@@ -146,6 +180,18 @@ class ThreadView:
             return None, self.status, line - top
         return None
 
+    # --- the tree -----------------------------------------------------------------------------
+
+    def open_branches(self) -> Branches:
+        if self.branches is None or not self.branches.open:
+            self.branches = Branches(self.api, f"*assistant-branches:{self.id}*", self._rows)
+        return self.branches
+
+    def _rows(self, unfolded: Collection[TurnId]) -> list[Row]:
+        threads = self.api.agent_threads
+        return rows(self.turns, self.entries.values(), self.info.head, lambda turn: threads.can_go(self.id, turn),
+                    unfolded, self.label)
+
     # --- the Buffer ---------------------------------------------------------------------------
 
     def open(self) -> Buffer:
@@ -163,6 +209,11 @@ class ThreadView:
             self.api.buffers.guard_close(b, self.close_reason)
             self.decorate()
         return b
+
+    def open_transcript(self) -> Transcript:
+        self.open()
+        assert self.transcript is not None
+        return self.transcript
 
     def relock(self) -> None:
         """Lock the input while Views show it and you type in none of them."""
@@ -192,6 +243,14 @@ class ThreadView:
         if back:
             self._know(sent[-back])
         t.set_input(sent[-back].text if back else self.draft, view)
+
+    def edit(self, message: UserMessage) -> None:
+        """Put ``message`` back in the input, unless a draft is there."""
+        t = self.open_transcript()
+        if not t.input_text().strip():
+            self.recalled = 0
+            self._know(message)
+            t.set_input(message.text)
 
     def _know(self, message: UserMessage | Prompt) -> None:
         """Keep the files ``message`` mentions as it resolved them."""
@@ -262,8 +321,10 @@ class Assistant(AssistantThreads):
         id = update.info.id
         if update.removed:
             tv = self.views.pop(id, None)
-            if tv is not None and tv.buffer is not None:
-                self.api.buffers.close(tv.buffer)
+            if tv is not None:
+                for b in (tv.buffer, tv.branches.buffer if tv.branches is not None and tv.branches.open else None):
+                    if b is not None:
+                        self.api.buffers.close(b)
             return
         tv = self.views.get(id)
         if tv is None:
@@ -285,10 +346,17 @@ class Assistant(AssistantThreads):
     def of(self, buffer: Buffer) -> ThreadView | None:
         return next((tv for tv in self.views.values() if (b := tv.buffer) is not None and b.id == buffer.id), None)
 
+    def branches_at(self, buffer: Buffer) -> tuple[ThreadView, Branches] | None:
+        """The Thread whose tree ``buffer`` shows."""
+        return next(((tv, tv.branches) for tv in self.views.values()
+                     if tv.branches is not None and tv.branches.buffer.id == buffer.id), None)
+
     # --- AssistantThreads -----------------------------------------------------------------
 
     async def current(self, view: View) -> ThreadId | None:
         tv = self.of(view.buffer)
+        if tv is None and (tree := self.branches_at(view.buffer)) is not None:
+            tv = tree[0]
         if tv is not None:
             return tv.id
         root, _ = await self.api.workspaces.working_root(self.api.client_for(view))

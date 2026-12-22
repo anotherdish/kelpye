@@ -16,7 +16,7 @@ import logging
 import os
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +28,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     EntryBody,
     EntryId,
     EntryKind,
+    ForkPoint,
     Notice,
     NoticeLevel,
     PermissionAsk,
@@ -95,12 +96,30 @@ def _body(body: EntryBody) -> dict[str, Any]:
 
 
 def entry_record(entry: Entry) -> dict[str, Any]:
-    return {"type": "entry", "id": entry.id, "turn": entry.turn, "at": entry.at, "body": _body(entry.body)}
+    return {"type": "entry", "id": entry.id, "turn": entry.turn, "at": entry.at, "after": entry.after,
+            "body": _body(entry.body)}
 
 
 def turn_record(turn: Turn) -> dict[str, Any]:
     return {"type": "turn", "id": turn.id, "started": turn.started, "ended": turn.ended,
-            "stop": turn.stop.value if turn.stop is not None else None, "context": turn.context, "cause": turn.cause}
+            "stop": turn.stop.value if turn.stop is not None else None, "context": turn.context, "cause": turn.cause,
+            "parent": turn.parent, "acp_session": turn.acp_session, "fork": _fork(turn.fork)}
+
+
+def head_record(head: TurnId | None, acp_session: str | None, root_fork: ForkPoint | None) -> dict[str, Any]:
+    """Where the conversation stands, and the agent's session that ends there, if one does."""
+    return {"type": "head", "turn": head, "acp_session": acp_session, "root_fork": _fork(root_fork)}
+
+
+def _fork(at: ForkPoint | None) -> list[str] | None:
+    return [at.acp_session, at.cursor] if at is not None else None
+
+
+def _read_fork(value: Any) -> ForkPoint | None:
+    if value is None:
+        return None
+    session, cursor = value
+    return ForkPoint(_str(session), _str(cursor))
 
 
 def _str(value: Any) -> str:
@@ -159,14 +178,19 @@ def _read_body(b: Mapping[str, Any]) -> EntryBody:
 
 def read_entry(r: Mapping[str, Any]) -> Entry:
     return Entry(EntryId(_str(r["id"])), TurnId(_str(r["turn"])) if r.get("turn") is not None else None,
-                 _num(r["at"]), _read_body(r["body"]))
+                 _num(r["at"]), _read_body(r["body"]), _read_turn_id(r.get("after")))
+
+
+def _read_turn_id(value: Any) -> TurnId | None:
+    return TurnId(_str(value)) if value is not None else None
 
 
 def read_turn(r: Mapping[str, Any]) -> Turn:
     ended, stop, cause = r.get("ended"), r.get("stop"), r.get("cause")
     return Turn(TurnId(_str(r["id"])), _num(r["started"]), _num(ended) if ended is not None else None,
                 StopReason(stop) if stop is not None else None, _opt_str(r.get("context")),
-                EventId(cause) if isinstance(cause, int) else None)
+                EventId(cause) if isinstance(cause, int) else None, _read_turn_id(r.get("parent")),
+                _opt_str(r.get("acp_session")), _read_fork(r.get("fork")))
 
 
 # --- files ---------------------------------------------------------------------------------
@@ -180,16 +204,17 @@ class Stored:
     server: str
     cwd: Location
     created: float
-    acp_session: str | None
+    tips: dict[str, TurnId | None] = field(default_factory=dict)
+    head: TurnId | None = None
+    root_fork: ForkPoint | None = None
     title: str | None = None
     entries: dict[EntryId, Entry] = field(default_factory=dict)
     turns: dict[TurnId, Turn] = field(default_factory=dict)
     size: int = 0
 
 
-def header(id: ThreadId, server: str, cwd: Location, acp_session: str | None, created: float) -> dict[str, Any]:
-    return {"v": VERSION, "type": "thread", "id": id, "server": server, "cwd": cwd.uri(),
-            "acp_session": acp_session, "created": created}
+def header(id: ThreadId, server: str, cwd: Location, created: float) -> dict[str, Any]:
+    return {"v": VERSION, "type": "thread", "id": id, "server": server, "cwd": cwd.uri(), "created": created}
 
 
 class ThreadStore:
@@ -253,6 +278,7 @@ class ThreadStore:
         with os.fdopen(fd, "rb") as f:
             data = f.read(MAX_FILE_BYTES + 1)
         stored: Stored | None = None
+        linear: str | None = None  # the one session of a record written before there were branches
         for line in data.split(b"\n"):
             if not line.strip():
                 continue
@@ -261,8 +287,8 @@ class ThreadStore:
                 if stored is None:
                     if r.get("v") != VERSION or r.get("type") != "thread" or r.get("id") != id:
                         return None
-                    stored = Stored(id, _str(r["server"]), Location.parse(_str(r["cwd"])), _num(r["created"]),
-                                    _opt_str(r.get("acp_session")))
+                    stored = Stored(id, _str(r["server"]), Location.parse(_str(r["cwd"])), _num(r["created"]))
+                    linear = _opt_str(r.get("acp_session"))
                     continue
                 match r.get("type"):
                     case "entry":
@@ -270,14 +296,29 @@ class ThreadStore:
                         stored.entries[entry.id] = entry
                     case "turn":
                         turn = read_turn(r)
+                        if "parent" not in r:  # written before Turns had one: each followed the last
+                            before = stored.turns.get(turn.id)
+                            turn = replace(turn, parent=before.parent if before else next(reversed(stored.turns), None))
+                        if turn.id not in stored.turns:
+                            stored.head = turn.id
+                            if turn.acp_session is not None:
+                                stored.tips[turn.acp_session] = turn.id
                         stored.turns[turn.id] = turn
                     case "title":
                         stored.title = _opt_str(r.get("title"))
                     case "session":
-                        stored.acp_session = _opt_str(r.get("acp_session"))
+                        linear = _opt_str(r.get("acp_session"))
+                    case "head":
+                        stored.head = _read_turn_id(r.get("turn"))
+                        stored.root_fork = _read_fork(r.get("root_fork"))
+                        if (session := _opt_str(r.get("acp_session"))) is not None:
+                            stored.tips.pop(session, None)
+                            stored.tips[session] = stored.head
             except (ValueError, KeyError, TypeError, AttributeError):  # a torn or foreign line
                 if stored is None:
                     return None
         if stored is not None:
             stored.size = len(data)
+            if linear is not None and not stored.tips:
+                stored.tips[linear] = stored.head
         return stored

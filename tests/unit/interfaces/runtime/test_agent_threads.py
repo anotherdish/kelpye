@@ -30,6 +30,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     MAX_QUEUED,
     AgentMessage,
     AgentServer,
+    CantGoBack,
     LaunchRefusal,
     LaunchRefused,
     Notice,
@@ -46,8 +47,11 @@ from kelpye.interfaces.runtime.agent_threads import (
     ToolCall,
     ToolKind,
     ToolStatus,
+    TurnId,
     Usage,
     UserMessage,
+    on_path,
+    path_to,
 )
 from kelpye.interfaces.runtime.content import LinkPart, ResourcePart, TextPart
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -122,7 +126,7 @@ async def test_start_offers_no_client_capabilities_and_exactly_one_kelpye_bridge
         assert all(token not in a for a in (entry.command, *entry.args))
         [session] = [s for s in t.api.agent_sessions() if s.thread == info.id]
         assert session.server == SERVER and session.owner == info.session and session.label == info.label
-        assert info.state is ThreadState.IDLE and info.acp_session == "s1"
+        assert info.state is ThreadState.IDLE and info.acp_sessions == ("s1",)
         assert [i.id for i in t.threads.threads()] == [info.id] and t.threads.servers() == [SERVER]
 
 
@@ -561,7 +565,7 @@ async def test_a_crash_keeps_the_session_and_the_next_prompt_restarts_with_a_new
         ended = await run_turn(t, info.id)
         assert ended.stop is StopReason.END_TURN and len(t.agents) == 2 and t.agent is not first
         [(_, acp_session, [entry])] = t.agent.seen["load"]
-        assert acp_session == info.acp_session and token_of(entry) != old_token
+        assert (acp_session,) == info.acp_sessions and token_of(entry) != old_token
         [result] = t.agent.seen["kelpye"]
         assert not result.is_error
         assert AgentMessage("replayed") not in entries_of(t, info.id)
@@ -633,7 +637,7 @@ async def test_after_a_restart_resume_opens_a_new_session_with_kelpyes_history(
         assert resumed.state is ThreadState.IDLE
         assert [s.owner for s in t.api.agent_sessions() if s.thread == info.id] == [resumed.session]
         [(_, acp_session, _)] = t.agent.seen["resume"]
-        assert acp_session == info.acp_session
+        assert (acp_session,) == info.acp_sessions
         await run_turn(t, info.id)
         bodies = entries_of(t, info.id)
         assert bodies.index(AgentMessage("hello")) < bodies.index(AgentMessage("again"))
@@ -666,7 +670,7 @@ async def test_delete_forgets_the_thread_and_deletes_the_agents_session(
         reader = asyncio.create_task(read())
         await t.threads.delete(info.id)
         assert not record.exists() and t.threads.get(info.id) is None and not t.threads.threads()
-        assert t.agents[-1].seen["delete"] == [info.acp_session]
+        assert t.agents[-1].seen["delete"] == list(info.acp_sessions)
         await until(lambda: bool(removed))
         reader.cancel()
 
@@ -685,7 +689,7 @@ async def test_remote_pages_the_agents_sessions_and_adopt_replays_one(
         page = await t.threads.remote(SERVER, cwd=CWD, cursor=page.cursor)
         assert [s.acp_session for s in page.sessions] == ["b"] and page.cursor is None
         info = await t.threads.adopt(SERVER, "a", cwd=CWD)
-        assert info.acp_session == "a" and info.state is ThreadState.IDLE
+        assert info.acp_sessions == ("a",) and info.state is ThreadState.IDLE
         got = t.threads.get(info.id)
         assert got is not None
         assert [e.body for e in got.entries][:1] == [AgentMessage("from before")]
@@ -830,6 +834,150 @@ async def test_the_queue_is_bounded(monkeypatch: pytest.MonkeyPatch, tmp_path: P
         id = await running(t, *map(str, range(MAX_QUEUED)))
         with pytest.raises(QueueFull):
             await t.threads.submit(id, Prompt.plain("more"), cause=None)
+
+
+# --- branches ------------------------------------------------------------------------------
+
+
+def ids_of(t: Threads, id: ThreadId) -> list[TurnId]:
+    got = t.threads.get(id)
+    assert got is not None
+    return [turn.id for turn in got.turns]
+
+
+def told(t: Threads, id: ThreadId) -> list[str]:
+    """What the user said along the current branch."""
+    got = t.threads.get(id)
+    assert got is not None
+    path = path_to({turn.id: turn for turn in got.turns}, got.info.head)
+    return [e.body.text for e in got.entries if on_path(e, path) and isinstance(e.body, UserMessage)]
+
+
+def sessions_prompted(t: Threads) -> list[str]:
+    return [p[0] for a in t.agents for p in a.seen["prompt"]]
+
+
+def branching() -> Script:
+    return Script(cursors=True, close=True, resume=True, delete=True, modes=("ask", "code"), turns=[[Say("ok")]] * 9)
+
+
+@async_test
+async def test_going_back_branches_and_forward_reopens(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path, branching()) as t:
+        id = (await t.threads.start(SERVER, cwd=CWD)).id
+        for text in ("one", "two", "three"):
+            await run_turn(t, id, text)
+        one, _two, three = ids_of(t, id)
+        await t.threads.set_option(id, "mode", "code")
+        t.threads.go(id, one)
+        assert told(t, id) == ["one"] and not t.agent.seen["fork"]  # looking around asks nothing of the agent
+        await run_turn(t, id, "other")
+        [(session, cursor)] = t.agent.seen["fork"]
+        assert (session, cursor) == ("s1", "after:1") and t.agent.seen["close"] == ["s1"]
+        assert t.agent.seen["mode"] == ["code", "code"]  # the branch keeps what the user chose
+        assert told(t, id) == ["one", "other"] and info_of(t, id).acp_sessions == ("s1", "s2")
+        t.threads.go(id, three)
+        await run_turn(t, id, "four")
+        assert told(t, id) == ["one", "two", "three", "four"]
+        assert [r[1] for r in t.agent.seen["resume"]] == ["s1"] and len(t.agent.seen["fork"]) == 1
+        t.threads.go(id, None)
+        assert told(t, id) == []
+        await run_turn(t, id, "afresh")
+        assert sessions_prompted(t) == ["s1", "s1", "s1", "s2", "s1", "s3"]
+        assert len([s for s in t.api.agent_sessions() if s.thread == id]) == 1  # one Agent Session throughout
+        await t.threads.delete(id)
+        assert sorted(t.agents[-1].seen["delete"]) == ["s1", "s2", "s3"]
+
+
+@async_test
+async def test_branches_are_kept_over_a_restart(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path, branching()) as t:
+        id = (await t.threads.start(SERVER, cwd=CWD)).id
+        await run_turn(t, id, "one")
+        await run_turn(t, id, "two")
+        one, two = ids_of(t, id)
+        t.threads.go(id, one)
+        await run_turn(t, id, "other")
+        t.threads.go(id, one)
+        before = t.threads.get(id)
+        assert before is not None
+    async with threads_core(monkeypatch, tmp_path, branching()) as t:
+        after = t.threads.get(id)
+        assert after is not None and after.turns == before.turns and after.info.head == one
+        assert after.info.acp_sessions == before.info.acp_sessions and told(t, id) == ["one"]
+        t.threads.go(id, two)
+        await run_turn(t, id, "three")
+        assert told(t, id) == ["one", "two", "three"] and sessions_prompted(t) == ["s1"]
+
+
+@async_test
+async def test_an_agent_that_names_no_cursor_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path, Script(turns=[[Say("a")], [Say("b")], [Hang()]])) as t:
+        id = (await t.threads.start(SERVER, cwd=CWD)).id
+        await run_turn(t, id, "one")
+        await run_turn(t, id, "two")
+        one, two = ids_of(t, id)
+        assert [t.threads.can_go(id, x) for x in (None, one, two, TurnId("u9"))] == [True, False, True, False]
+        with pytest.raises(CantGoBack):
+            t.threads.go(id, one)
+        with pytest.raises(KeyError):
+            t.threads.go(id, TurnId("u9"))
+        await t.threads.submit(id, Prompt.plain("three"), cause=None)
+        with pytest.raises(CantGoBack, match="running"):
+            t.threads.go(id, None)
+
+
+@async_test
+async def test_a_turn_without_a_cursor_gets_the_next_prompts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Such as a compaction, whose end the agent names only once the next message follows it."""
+    script = Script(cursors=True, turns=[[Say("a")], [], [Say("c")]])
+    async with threads_core(monkeypatch, tmp_path, script) as t:
+        id = (await t.threads.start(SERVER, cwd=CWD)).id
+        await run_turn(t, id, "one")
+        await run_turn(t, id, "/compact")
+        await run_turn(t, id, "three")
+        got = t.threads.get(id)
+        assert got is not None
+        assert [turn.fork.cursor if turn.fork else None for turn in got.turns] == ["after:1", "before:3", "after:3"]
+
+
+@async_test
+async def test_the_start_of_an_adopted_session_is_its_history(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    script = Script(cursors=True, load=True, history=[Say("from before")], turns=[[Say("a")]])
+    async with threads_core(monkeypatch, tmp_path, script) as t:
+        id = (await t.threads.adopt(SERVER, "old", cwd=CWD)).id
+        await run_turn(t, id, "one")
+        t.threads.go(id, None)
+        await run_turn(t, id, "again")
+        assert t.agent.seen["fork"] == [("old", "after:history")] and not t.agent.seen["new"]
+
+
+@async_test
+async def test_going_back_holds_the_queue(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path, Script(turns=[[Hang()]])) as t:
+        id = await running(t, "second")
+        t.threads.cancel(id)
+        await turn_ended(t)
+        t.threads.go(id, None)
+        await asyncio.sleep(0.05)
+        assert queue_of(t, id) == ["second"] and len(t.agent.seen["prompt"]) == 1
+
+
+@async_test
+async def test_an_option_set_after_going_back_is_the_branchs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    script = Script(cursors=True, modes=("ask", "code"), turns=[[Say("a")], [Hang()]])
+    async with threads_core(monkeypatch, tmp_path, script) as t:
+        id = (await t.threads.start(SERVER, cwd=CWD)).id
+        await run_turn(t, id, "one")
+        await t.threads.submit(id, Prompt.plain("two"), cause=None)
+        await t.threads.submit(id, Prompt.plain("held"), cause=None)
+        t.threads.cancel(id)
+        await turn_ended(t, 2)
+        t.threads.go(id, ids_of(t, id)[0])
+        await t.threads.set_option(id, "mode", "code")
+        await asyncio.sleep(0.05)
+        assert t.agent.seen["fork"] == [("s1", "after:1")] and queue_of(t, id) == ["held"]
+        assert [o.value for o in info_of(t, id).options] == ["code"]
 
 
 # --- who may change threads ----------------------------------------------------------------

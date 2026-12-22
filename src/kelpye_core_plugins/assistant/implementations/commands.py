@@ -12,7 +12,16 @@ from typing import Annotated, Any, Literal
 
 from kelpye.interfaces.hosts.host import FileKind
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.agent_threads import LaunchRefused, ThreadId, ThreadState
+from kelpye.interfaces.runtime.agent_threads import (
+    AgentMessage,
+    CantGoBack,
+    LaunchRefused,
+    ThreadId,
+    ThreadState,
+    TurnId,
+    UserMessage,
+    path_to,
+)
 from kelpye.interfaces.runtime.command import Ask, CommandContext, MouseRegion, command
 from kelpye.interfaces.runtime.content import Mention
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -24,15 +33,19 @@ from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.annotations.interfaces.models import MAX_QUOTE
 from kelpye_core_plugins.assistant.implementations import asking
 from kelpye_core_plugins.assistant.implementations.asking import refusal
+from kelpye_core_plugins.assistant.implementations.branches import said
 from kelpye_core_plugins.assistant.implementations.buffer import Assistant, ThreadView
 from kelpye_core_plugins.assistant.implementations.context import ContextPicker
 from kelpye_core_plugins.assistant.implementations.explain import Pending, selector_at
 from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
 from kelpye_core_plugins.assistant.implementations.render import Link
+from kelpye_core_plugins.assistant.implementations.rewind import RewindPicker
 from kelpye_core_plugins.assistant.implementations.slash import clears
 from kelpye_core_plugins.assistant.interfaces import (
     ASK,
     ASSISTANT,
+    BRANCHES,
+    BRANCHES_SHOW,
     BROWSE,
     CANCEL,
     CLOSE,
@@ -46,11 +59,15 @@ from kelpye_core_plugins.assistant.interfaces import (
     OPEN_ENTRY,
     RECALL,
     RESUME,
+    REWIND,
     SET_OPTION,
     SUBMIT,
     SUBMIT_NOW,
     THREADS,
     TOGGLE_ENTRY,
+    TURN_GOTO,
+    TURN_TOGGLE,
+    TURNS,
     TYPE,
     TYPING,
 )
@@ -58,6 +75,9 @@ from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.findandpick import FilesPicker
 from kelpye_core_plugins.findandpick.interfaces import DEFAULT_LIMIT, Pickers, go_to
 from kelpye_core_plugins.llmcontext.interfaces.models import ItemRef, Question
+
+MAX_LISTED = 500
+"""How much of each message ``assistant-turns-list`` gives."""
 
 _WORD = re.compile(r"\w+")
 
@@ -77,6 +97,10 @@ def at_point(view: View) -> Range | None:
     head = sel.head
     found = next((m for m in _WORD.finditer(text.line(head.line)) if m.start() <= head.col <= m.end()), None)
     return Range(Position(head.line, found.start()), Position(head.line, found.end())) if found else None
+
+
+def clip(text: str) -> str:
+    return text if len(text) <= MAX_LISTED else text[:MAX_LISTED] + " …"
 
 
 def register(api: PluginApi, assistant: Assistant) -> None:
@@ -371,6 +395,87 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         if ctx.has_client:
             show(ctx, id)
 
+    # --- branches ---
+
+    def turn_at_point(ctx: CommandContext) -> tuple[ThreadView, TurnId | None]:
+        found = assistant.branches_at(ctx.view.buffer)
+        if found is None:
+            raise ValueError(f"name a turn: only {BRANCHES_SHOW}'s Buffer has one at point")
+        tv, tree = found
+        return tv, tree.at(ctx.view.selections.main.head.line)
+
+    @command(TURN_GOTO, label="continue from turn",
+             consequence="Move the conversation to another point; nothing is lost")
+    async def assistant_turn_goto(ctx: CommandContext, turn: str = "", before: bool = False, thread: str = "") -> None:
+        """Continue the conversation after ``turn`` (default: the one at point among the branches), or with
+        ``before`` from before it, with its message back in the input. The next message follows there; what
+        followed until now stays as a branch. A running turn must end first."""
+        to: TurnId | None
+        if turn:
+            id, to = await thread_of(ctx, thread), TurnId(turn)
+        else:
+            tv, to = turn_at_point(ctx)
+            id = tv.id
+        tv = assistant.view(id)
+        message: UserMessage | None = None
+        if to is not None and before:
+            if to not in tv.turns:
+                raise ValueError(f"no turn {turn!r:.40}")
+            message, to = said(tv.entries.values()).get(to), tv.turns[to].parent
+        try:
+            threads.go(id, to)
+        except CantGoBack as e:
+            raise ValueError(str(e)) from None
+        except KeyError:
+            raise ValueError(f"no turn {turn!r:.40}") from None
+        tv = assistant.view(id)
+        if message is not None:
+            tv.edit(message)
+        if ctx.has_client:
+            show(ctx, id)
+
+    @command(BRANCHES_SHOW, label="assistant branches")
+    async def assistant_branches(ctx: CommandContext, thread: str = "") -> None:
+        """Show every branch of the current Thread as a tree of its Turns: RET continues from the one at
+        point, TAB shows its conversation."""
+        tv = assistant.view(await thread_of(ctx, thread))
+        tree = tv.open_branches()
+        v = next((v for v in ctx.layout.views() if v.buffer.id == tree.buffer.id), None)
+        if v is not None:
+            ctx.layout.focus(v)
+        else:
+            v = ctx.layout.open(tree.buffer)
+        here = Position(tree.row_of(tv.info.head), 0)
+        v.select(SelectionSet.cursor(here))
+        v.reveal(here)
+
+    @command(TURN_TOGGLE, applies_to=BRANCHES, label="fold turn")
+    def assistant_turn_toggle(ctx: CommandContext) -> None:
+        """Show or hide the conversation of the Turn at point."""
+        tv, turn = turn_at_point(ctx)
+        tv.open_branches().toggle(turn)
+
+    @command(TURNS, label="list turns")
+    async def assistant_turns(ctx: CommandContext, thread: str = "") -> list[dict[str, Any]]:
+        """Every Turn of the current Thread, on every branch, oldest first: its id, the ``parent`` it followed,
+        what was asked and answered, whether it is on the ``current`` branch and is its ``head``, and whether the
+        conversation can continue after it."""
+        tv = assistant.view(await thread_of(ctx, thread))
+        asked, path = said(tv.entries.values()), path_to(tv.turns, tv.info.head)
+        answers: dict[TurnId, str] = {}
+        for e in tv.entries.values():
+            if e.turn is not None and isinstance(e.body, AgentMessage):
+                answers[e.turn] = e.body.text
+        return [{"id": t.id, "parent": t.parent, "started": t.started, "stop": t.stop.value if t.stop else None,
+                 "asked": clip(asked[t.id].text) if t.id in asked else "", "answered": clip(answers.get(t.id, "")),
+                 "current": t.id in path, "head": t.id == tv.info.head, "can_continue": threads.can_go(tv.id, t.id)}
+                for t in tv.turns.values()]
+
+    @command(REWIND, label="rewind assistant",
+             doc=f"{RewindPicker.description}.\n\nThe {REWIND} picker: see ``findandpick``.")
+    async def assistant_rewind(ctx: CommandContext, query: str = "", limit: int = DEFAULT_LIMIT) -> Any:
+        return await api.service(Pickers).run(ctx, RewindPicker, query=query, limit=limit)
+
     @command(DELETE, label="delete thread")
     async def assistant_delete(ctx: CommandContext, thread: str = "") -> None:
         """After asking, close the current Thread and forget it: kelpye's record, its Buffer, and the agent's
@@ -418,7 +523,8 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         return await api.service(Pickers).run(ctx, ContextPicker, query=query, limit=limit)
 
     for fn in (assistant_new, assistant_ask, assistant_explain_at_point, assistant_submit, assistant_submit_now,
-               assistant_recall, assistant_context,
+               assistant_recall, assistant_context, assistant_rewind, assistant_branches, assistant_turn_goto,
+               assistant_turn_toggle, assistant_turns,
                assistant_browse, assistant_type, assistant_mouse, assistant_open_entry,
                assistant_toggle_entry, assistant_open, assistant_cancel, assistant_close, assistant_resume,
                assistant_delete, assistant_set_option, assistant_threads):

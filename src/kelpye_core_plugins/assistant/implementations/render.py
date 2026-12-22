@@ -29,7 +29,7 @@ from kelpye.interfaces.runtime.agent_threads import (
 )
 from kelpye.interfaces.runtime.content import Mention, TextPart
 from kelpye.interfaces.ui.style import Face, StyledRun
-from kelpye_core_plugins.assistant.interfaces import AGENT, FOLDED, MENTION, TOOL, WAITING, YOU
+from kelpye_core_plugins.assistant.interfaces import AGENT, BRANCHES_SHOW, FOLDED, MENTION, TOOL, WAITING, YOU
 
 GUTTER = "▎"
 MAX_DIFF_LINES = 400
@@ -171,15 +171,19 @@ def entry(e: Entry, label: str, *, folded: bool) -> Block:
     return out.block(agent_header(label))
 
 
-def status(info: ThreadInfo) -> Block:
-    """What stands after the entries: the messages queued, or how to open a Thread that isn't."""
+def status(info: ThreadInfo, *, went_back: bool = False) -> Block:
+    """What stands after the entries: that the conversation ``went_back``, so
+    more follows on another branch, the messages queued, or how to open a Thread that isn't."""
     state = info.state
-    if info.queue:
+    if info.queue or went_back and state is ThreadState.IDLE:
         out = _Lines()
+        if went_back:
+            out.add(f"you went back: your next message starts a branch — {BRANCHES_SHOW} shows the others",
+                    FOLDED, agent=False)
         for q in info.queue:
             out.add(f"queued: {clean_title(q.text, 100)}", FOLDED, agent=False)
-        if state is ThreadState.IDLE:
-            out.add("held, as the turn was stopped — RET with nothing typed sends the next", FOLDED, agent=False)
+        if info.queue and state is ThreadState.IDLE:
+            out.add("held — RET with nothing typed sends the next", FOLDED, agent=False)
         return out.block(())
     if state is ThreadState.ENDED:
         return Block("ended — RET or assistant-resume to resume\n", spans=((0, 0, 5, FOLDED),), foldable=True)

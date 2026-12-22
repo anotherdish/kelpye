@@ -451,5 +451,5 @@ async def test_the_picker_lists_live_kept_and_remote_sessions_and_adopts_one(
         [remote] = [x for x in await found() if isinstance(x.value, Remote)]  # type: ignore[attr-defined]
         assert "Remote one" in remote.label  # type: ignore[attr-defined]
         await picker.act("default", [remote], ctx)  # type: ignore[list-item]
-        [adopted] = [i for i in e.threads.threads() if i.acp_session == "r1"]
+        [adopted] = [i for i in e.threads.threads() if i.acp_sessions == ("r1",)]
         await e.shows(adopted.id, "old answer")

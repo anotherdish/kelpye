@@ -378,6 +378,10 @@ _Avoid_: slash command (in code), skill
 One prompt in a Thread and the agent's work answering it, until the agent stops, is cancelled or its process ends. A Thread runs one at a time; an Agent Tool called during it knows its Turn.
 _Avoid_: exchange, request
 
+**Branch**:
+One path through a Thread's Turns, from the start to a Turn nothing follows. Going back to an earlier Turn and sending a message starts another; the old one is kept and can be gone forward to. The agent's own session is forked for it where the agent allows that. Files are not part of it.
+_Avoid_: fork, checkpoint
+
 **Agent Connection**:
 One running process of an Agent Server on one Host, shared by that server's Threads there and stopped when none uses it or it has been idle for `agent.idle_seconds`.
 _Avoid_: agent process, backend

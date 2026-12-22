@@ -198,6 +198,9 @@ def apply(update: Any, sink: BackendSink, current: Sequence[ThreadOption]) -> tu
             cost = update.cost
             sink.info(usage=Usage(update.used, update.size, cost.amount if cost else None,
                                   cost.currency if cost else ""))
+        case schema.SessionUpdateCursorUpdate():
+            if "capabilities" in update.model_fields_set:
+                sink.cursor(update.cursor_id, update.capabilities is not None and update.capabilities.fork is not None)
         case schema.CurrentModeUpdate():
             changed = with_mode(current, update.current_mode_id)
             sink.info(options=changed)

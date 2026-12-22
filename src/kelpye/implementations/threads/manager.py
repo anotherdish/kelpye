@@ -41,6 +41,7 @@ from kelpye.implementations.threads.model import ThreadModel
 from kelpye.implementations.threads.store import (
     ThreadStore,
     entry_record,
+    head_record,
     header,
     turn_record,
 )
@@ -55,9 +56,11 @@ from kelpye.interfaces.runtime.agent_threads import (
     MAX_QUEUED,
     AgentThreads,
     BridgeServer,
+    CantGoBack,
     Entry,
     EntryId,
     EntryKind,
+    ForkPoint,
     LaunchRefusal,
     LaunchRefused,
     NoticeLevel,
@@ -136,7 +139,7 @@ class _Record:
     full: bool = False
     size: int = 0
     title: str | None = None
-    acp_session: str | None = None
+    head: tuple[TurnId | None, str | None, ForkPoint | None] = (None, None, None)
     entries: dict[EntryId, Entry] = field(default_factory=dict)
     turns: dict[TurnId, Turn] = field(default_factory=dict)
 
@@ -164,6 +167,7 @@ class _Thread:
         self.record = _Record()
         self.no_bridge_told = False
         self.queue: list[_Waiting] = []
+        self.opening: list[tuple[str, bool]] | None = None  # cursors named while its session is opened
         self.advance = False  # send the next one queued however the turn ends
 
     # --- BackendSink -------------------------------------------------------------------------
@@ -196,8 +200,18 @@ class _Thread:
         if changes:
             self.model.set_info(**changes)
 
+    def cursor(self, id: str, can_fork: bool) -> None:
+        if self.opening is not None:  # its session has no name here yet
+            self.opening.append((id, can_fork))
+        elif self.backend is not None:
+            self.model.cursor(ForkPoint(self.backend.acp_session, id), can_fork)
+
     async def ask(self, call_id: str, args: Mapping[str, object], *, kelpye_tool: bool) -> PermissionOutcome:
         return await self.manager._ask(self, call_id, args, kelpye_tool)
+
+
+def _place(model: ThreadModel) -> tuple[TurnId | None, str | None, ForkPoint | None]:
+    return model.head, model.session_at(model.head), model.root_fork
 
 
 def _message(prompt: Prompt) -> UserMessage:
@@ -364,6 +378,27 @@ class AgentThreadsImpl(AgentThreads):
             self.core.spawn_detached(thread.backend.cancel(), name=f"thread {id} cancel")
         return True
 
+    def can_go(self, id: ThreadId, turn: TurnId | None) -> bool:
+        model = self._thread(id).model
+        return (turn is None or turn in model.turns) and model.can_go(turn)
+
+    def go(self, id: ThreadId, turn: TurnId | None) -> None:
+        thread = self._thread(id)
+        model = thread.model
+        if turn is not None and turn not in model.turns:
+            raise KeyError(f"thread {id} has no turn {turn!r:.40}")
+        if self._busy(thread) or thread.lock.locked():
+            raise CantGoBack("its turn is still running: cancel it first")
+        if turn == model.head:
+            return
+        if not model.can_go(turn):
+            raise CantGoBack(f"{model.server} can't continue from there: it named no place to branch from")
+        backend = thread.backend
+        self._detach(thread, stay=True)
+        model.set_info(head=turn, usage=None)
+        if backend is not None:
+            self.core.spawn_detached(backend.close(), name=f"thread {id} branch left")
+
     async def close(self, id: ThreadId) -> None:
         self._refuse_agent("close")
         thread = self._thread(id)
@@ -377,16 +412,20 @@ class AgentThreadsImpl(AgentThreads):
         thread = self._thread(id)
         await self.close(id)
         model = thread.model
-        if model.acp_session is not None:
+        if model.tips:
             try:
                 host = await self.core.hosts.get(model.cwd.host)
                 conn = await self._acquire(model.server, host, model.cwd)
                 try:
-                    await conn.backend.delete(model.acp_session)
+                    for acp_session in list(model.tips):
+                        try:
+                            await conn.backend.delete(acp_session)
+                        except Exception as e:  # the agent's refusal of one keeps none of the others
+                            log.warning("deleting the agent's session %s of thread %s failed: %s", acp_session, id, e)
                 finally:
                     await self._release(conn)
             except (LaunchRefused, OSError, RuntimeError) as e:
-                log.warning("deleting the agent's session of thread %s failed: %s", id, e)
+                log.warning("deleting the agent's sessions of thread %s failed: %s", id, e)
         del self._threads[id]
         self._store_of().remove(id)
         self._seq += 1
@@ -399,6 +438,8 @@ class AgentThreadsImpl(AgentThreads):
         thread = self._thread(id)
         if option not in {o.id for o in thread.model.options}:
             raise KeyError(f"thread {id} has no option {option!r:.40}")
+        if thread.backend is None and thread.session is not None:  # it went to another branch
+            await self._open(thread)
         if thread.backend is None:
             raise RuntimeError(f"thread {id} isn't open")
         await thread.backend.set_option(option, value)
@@ -490,7 +531,8 @@ class AgentThreadsImpl(AgentThreads):
         """Start a turn of an open, idle Thread."""
         model, session, backend = thread.model, thread.session, thread.backend
         assert session is not None and backend is not None
-        turn = Turn(TurnId(f"u{len(model.turns) + 1}"), time.time(), context=prompt.context, cause=cause)
+        turn = Turn(TurnId(f"u{len(model.turns) + 1}"), time.time(), context=prompt.context, cause=cause,
+                    parent=model.head, acp_session=backend.acp_session)
         model.begin(turn)
         model.add(_message(prompt))
         session.turn = turn.id
@@ -512,6 +554,8 @@ class AgentThreadsImpl(AgentThreads):
             model = thread.model
             agents = self.core.agents
             conn: _Conn | None = None
+            held, options, queued = thread.conn, model.options, bool(thread.queue)
+            thread.opening = []
             self._state(thread, ThreadState.STARTING)
             try:
                 host = await self.core.hosts.get(model.cwd.host)
@@ -525,19 +569,24 @@ class AgentThreadsImpl(AgentThreads):
                 token = agents.set_process(session, conn.backend.pid if host.id == LOCAL else None)
                 mcp = self._bridge(thread, host, token)
                 backend: BackendSession
-                if model.acp_session is None:
+                ended_here, fork = model.session_at(model.head), model.fork_at(model.head)
+                if replay and not conn.backend.can_load:
+                    raise RuntimeError(f"{model.server} can't load its sessions")
+                if ended_here is not None and (replay or conn.backend.can_resume or conn.backend.can_load):
+                    backend = await conn.backend.reopen(ended_here, model.cwd.path, mcp, thread, replay=replay)
+                elif fork is not None:
+                    backend = await conn.backend.fork(fork, model.cwd.path, mcp, thread)
+                elif model.head is None and not model.replayed:
                     backend = await conn.backend.new(model.cwd.path, mcp, thread)
-                elif replay or conn.backend.can_resume or conn.backend.can_load:
-                    if replay and not conn.backend.can_load:
-                        raise RuntimeError(f"{model.server} can't load its sessions")
-                    backend = await conn.backend.reopen(model.acp_session, model.cwd.path, mcp, thread, replay=replay)
                 else:
                     model.notice(NoticeLevel.WARNING, f"{model.server} can't reopen its earlier session, so this "
                                                       "Thread continues in a new one without that context.")
                     backend = await conn.backend.new(model.cwd.path, mcp, thread)
             except (LaunchRefused, RuntimeError, OSError) as e:
                 if conn is not None:
+                    conn.users.discard(model.id)
                     await self._release(conn)
+                thread.conn = None
                 refusal = e if isinstance(e, LaunchRefused) else LaunchRefused(LaunchRefusal.PROTOCOL, str(e))
                 model.notice(NoticeLevel.ERROR, f"{model.server} couldn't be started: {refusal}")
                 session, thread.session = thread.session, None
@@ -547,12 +596,29 @@ class AgentThreadsImpl(AgentThreads):
                 self._state(thread, ThreadState.FAILED)
                 self._give_up(thread, thread.queue)
                 raise refusal from None
+            finally:
+                cursors, thread.opening = thread.opening or [], None
             thread.backend, thread.conn = backend, conn
             conn.users.add(model.id)
-            model.set_info(acp_session=backend.acp_session, capabilities=conn.backend.capabilities)
+            model.opened(backend.acp_session)
+            for cursor, can_fork in cursors:
+                model.cursor(ForkPoint(backend.acp_session, cursor), can_fork)
+            model.set_info(capabilities=conn.backend.capabilities)
+            if held is conn:  # the same agent, another branch: its options are the Thread's
+                await self._keep_options(thread, backend, options)
             self._state(thread, ThreadState.IDLE)
             self._idle(conn)
-            self._advance(thread)  # what was queued meanwhile, unless the caller sends something first
+            if not queued:
+                self._advance(thread)  # what was queued meanwhile, unless the caller sends something first
+
+    async def _keep_options(self, thread: _Thread, backend: BackendSession, wanted: Sequence[ThreadOption]) -> None:
+        now = {o.id: o.value for o in thread.model.options}
+        for o in wanted:
+            if o.id in now and now[o.id] != o.value:
+                try:
+                    await backend.set_option(o.id, o.value)
+                except Exception as e:  # the agent's refusal, in whatever form
+                    thread.model.notice(NoticeLevel.WARNING, f"{o.name} is no longer {o.value}: {e}")
 
     def _bridge(self, thread: _Thread, host: Host, token: bytes) -> list[BridgeServer]:
         socket = self.core.socket
@@ -625,11 +691,14 @@ class AgentThreadsImpl(AgentThreads):
         conn.users.clear()
         await conn.backend.close()
 
-    def _detach(self, thread: _Thread) -> None:
-        """``thread`` loses its process; its Agent Session's token stops working."""
+    def _detach(self, thread: _Thread, *, stay: bool = False) -> None:
+        """``thread`` loses its process; its Agent Session's token stops
+        working. With ``stay`` it only leaves the agent's session."""
         if thread.backend is not None:
             thread.backend.detach()
         thread.backend = None
+        if stay:
+            return
         if thread.conn is not None:
             thread.conn.users.discard(thread.model.id)
         thread.conn = None
@@ -820,18 +889,17 @@ class AgentThreadsImpl(AgentThreads):
         for stored in store.load():
             if stored.id in self._threads:
                 continue
-            model = ThreadModel(stored.id, stored.server, stored.cwd, stored.created, self._changed,
-                                acp_session=stored.acp_session, title=stored.title)
-            turns = [t if t.ended is not None else replace(t, ended=t.started, stop=StopReason.DISCONNECTED)
+            model = ThreadModel(stored.id, stored.server, stored.cwd, stored.created, self._changed, title=stored.title)
+            turns = [t if t.ended is not None else replace(t, ended=t.started, stop=StopReason.DISCONNECTED, fork=None)
                      for t in stored.turns.values()]
-            model.restore(stored.entries.values(), turns)
+            model.restore(stored.entries.values(), turns, stored.tips, stored.head, stored.root_fork)
             model.updated = max([stored.created, *(e.at for e in stored.entries.values()),
                                  *(t.ended or t.started for t in turns)])
             thread = self._threads[model.id] = _Thread(self, model)
             self._seq += 1
             thread.seq = self._seq
             thread.record = _Record(written=True, size=stored.size, title=stored.title,
-                                    acp_session=stored.acp_session,
+                                    head=_place(model),
                                     turns={t.id: t for t in turns if t != stored.turns[t.id]})
 
     def _flush(self) -> None:
@@ -847,20 +915,20 @@ class AgentThreadsImpl(AgentThreads):
                 continue
             model = thread.model
             if record.full or (record.written and not record.entries and not record.turns
-                               and record.title == model.title and record.acp_session == model.acp_session):
+                               and record.title == model.title and record.head == _place(model)):
                 continue
             lines: list[dict[str, Any]] = []
             if not record.written:
-                lines.append(header(model.id, model.server, model.cwd, model.acp_session, model.created))
-                record.acp_session = model.acp_session
+                lines.append(header(model.id, model.server, model.cwd, model.created))
                 record.entries = dict(model.entries)
                 record.turns = dict(model.turns)
-            if record.acp_session != model.acp_session:
-                lines.append({"type": "session", "acp_session": model.acp_session})
             if record.title != model.title:
                 lines.append({"type": "title", "title": model.title})
             lines += [turn_record(t) for t in record.turns.values()]
             lines += [entry_record(e) for e in record.entries.values()]
+            place = _place(model)
+            if not record.written or record.head != place or record.turns:  # reading a new Turn moves the head there
+                lines.append(head_record(*place))
             try:
                 size = self._store_of().append(model.id, lines, record.size)
             except OSError:
@@ -871,6 +939,6 @@ class AgentThreadsImpl(AgentThreads):
                 model.notice(NoticeLevel.WARNING, "kelpye stopped keeping this Thread: its record is full.")
                 continue
             record.size, record.written = size, True
-            record.title, record.acp_session = model.title, model.acp_session
+            record.title, record.head = model.title, place
             record.entries.clear()
             record.turns.clear()

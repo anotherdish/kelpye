@@ -2,8 +2,8 @@
 protocol v1): one agent process per ``AcpConnection``, its sessions routed
 to their sinks by session id.
 
-kelpye advertises no client capabilities (no ``fs``, no ``terminal``): the
-agent uses its own tools, asked about through ``session/request_permission``
+kelpye offers the agent no ``fs`` and no ``terminal``: it
+uses its own tools, asked about through ``session/request_permission``
 (``permissions.py``), and kelpye's through the MCP Bridge it is given.
 """
 
@@ -26,6 +26,7 @@ from kelpye.implementations.threads.backend import MODE_OPTION, BackendConnectio
 from kelpye.interfaces.hosts.host import Process
 from kelpye.interfaces.runtime.agent_threads import (
     BridgeServer,
+    ForkPoint,
     LaunchRefusal,
     LaunchRefused,
     NoticeLevel,
@@ -144,6 +145,11 @@ class AcpSession(BackendSession):
             route.options = convert.options(None, response.config_options)
         route.sink.info(options=route.options)
 
+    async def close(self) -> None:
+        if self._connection.can_close:
+            with contextlib.suppress(RequestError, ConnectionError, OSError):
+                await self._conn.close_session(session_id=self.acp_session)
+
     def detach(self) -> None:
         self._connection.routes.pop(self.acp_session, None)
 
@@ -168,6 +174,7 @@ class AcpConnection(BackendConnection):
         self.can_resume = sessions.resume is not None
         self.can_list = sessions.list is not None
         self.can_delete = sessions.delete is not None
+        self.can_close = sessions.close is not None
         steering = (init.field_meta or {}).get("steering")
         self.can_steer = isinstance(steering, dict) and steering.get("supported") is True
         self._closed = False
@@ -228,6 +235,17 @@ class AcpConnection(BackendConnection):
             raise self._refused(e, "reopen its session") from None
         return self._route(acp_session, sink, loaded.modes if loaded else None,
                            loaded.config_options if loaded else None)
+
+    async def fork(self, at: ForkPoint, cwd: PurePosixPath, mcp: Sequence[BridgeServer],
+                   sink: BackendSink) -> AcpSession:
+        servers: list[convert.McpServer] = [convert.mcp_server(m) for m in mcp]
+        with self._making():
+            try:
+                forked = await self.conn.fork_session(session_id=at.acp_session, cwd=str(cwd), cursor_id=at.cursor,
+                                                      mcp_servers=servers)
+            except RequestError as e:
+                raise self._refused(e, "branch its session") from None
+            return self._route(forked.session_id, sink, forked.modes, forked.config_options)
 
     async def list(self, cwd: PurePosixPath, cursor: str | None) -> RemotePage:
         if not self.can_list:

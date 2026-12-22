@@ -15,6 +15,8 @@ again. In both, ``C-c C-c`` sends and ``C-c C-k`` cancels the turn. ``@``
 names a file of the Workspace and ``/`` one of the agent's commands, with
 completion. While a turn runs ``RET`` queues; ``M-RET`` (``C-c C-n``)
 doesn't wait. ``SPC a c`` shows and trims what the next message is sent with.
+``SPC a r`` goes back to before a message you pick, to edit it, and ``SPC a b``
+shows the Thread's branches: ``RET`` continues from one, ``TAB`` reads it.
 """
 
 from __future__ import annotations
@@ -31,6 +33,9 @@ from kelpye_core_plugins.annotations import AnnotationsPlugin
 from kelpye_core_plugins.assistant.interfaces import (
     ASK,
     ASSISTANT,
+    BRANCHES,
+    BRANCHES_KEYS,
+    BRANCHES_SHOW,
     BROWSE_KEYS,
     CANCEL,
     CONTEXT,
@@ -39,9 +44,11 @@ from kelpye_core_plugins.assistant.interfaces import (
     OPEN,
     OPEN_ENTRY,
     PLUGIN,
+    REWIND,
     SUBMIT,
     SUBMIT_NOW,
     THREADS,
+    TURNS,
     TYPING,
     TYPING_KEYS,
 )
@@ -60,15 +67,19 @@ class AssistantPlugin(Plugin):
         EditingPlugin, EvilPlugin, CompletionPlugin, AnnotationsPlugin, LLMContextPlugin, FindAndPickPlugin)
     keys: ClassVar[tuple[KeyOffer, ...]] = (
         KeyOffer(AGENTS, KeyBind("n", NEW), KeyBind("q", ASK), KeyBind("s", THREADS), KeyBind("o", OPEN),
-                 KeyBind("k", CANCEL), KeyBind("e", EXPLAIN), KeyBind("c", CONTEXT)),
+                 KeyBind("k", CANCEL), KeyBind("e", EXPLAIN), KeyBind("c", CONTEXT),
+                 KeyBind("r", REWIND), KeyBind("b", BRANCHES_SHOW)),
         KeyOffer(LOCAL, KeyBind("c", SUBMIT), KeyBind("n", SUBMIT_NOW), KeyBind("k", CANCEL), at=ASSISTANT),
         KeyOffer(CTL_C, KeyBind("C-c", SUBMIT), KeyBind("C-n", SUBMIT_NOW), KeyBind("C-k", CANCEL), at=ASSISTANT),
         KeyOffer(None, *TYPING_KEYS, *LINE_KEYS, KeyDefault("text-insert"), at=ASSISTANT, state=TYPING),
         KeyOffer(None, *BROWSE_KEYS, at=ASSISTANT, state=NORMAL),
+        KeyOffer(None, *BRANCHES_KEYS, at=BRANCHES),
     )
-    # Listing Threads and opening what an entry points at change nothing. Prompting, cancelling and
-    # managing Threads stay with the user: AgentThreads refuses those calls from agents anyway.
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys((THREADS, OPEN_ENTRY), "allow"))
+    # Listing Threads and their Turns and opening what an entry points at change nothing. Prompting, cancelling and
+    # managing Threads stay with the user: AgentThreads refuses those calls from agents anyway. Going to
+    # another Turn loses nothing, so an agent may ask to.
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
+        dict.fromkeys((THREADS, TURNS, OPEN_ENTRY), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
@@ -88,12 +99,17 @@ class AssistantPlugin(Plugin):
         from kelpye_core_plugins.assistant.implementations.follow_ups import ThreadFollowUps
         from kelpye_core_plugins.assistant.implementations.modeline import mode_line
         from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
+        from kelpye_core_plugins.assistant.implementations.rewind import RewindPicker
         from kelpye_core_plugins.assistant.interfaces import FACES, SETTINGS, AssistantThreads
         from kelpye_core_plugins.completion.interfaces import MENU, MIN_PREFIX, MenuAction
 
         for setting in (*SETTINGS, *FACES):
             api.declare_setting(setting)
         api.register_buffer_type(ASSISTANT)
+        api.register_buffer_type(BRANCHES)
+        tree = api.at(BRANCHES)
+        tree.values.set(core_settings.INITIAL_KEY_STATE, NORMAL)
+        tree.values.set(core_settings.REGION, Region.RIGHT)
         assistant = Assistant(api)
         at = api.at(ASSISTANT)
         at.values.set(core_settings.MODE_LINE, mode_line(assistant))
@@ -121,6 +137,7 @@ class AssistantPlugin(Plugin):
         slash.register(api, assistant)
         api.register_extension(ThreadsPicker)
         api.register_extension(ContextPicker)
+        api.register_extension(RewindPicker)
 
 
 __all__ = ["AssistantPlugin"]

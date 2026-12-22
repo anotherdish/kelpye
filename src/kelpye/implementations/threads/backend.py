@@ -18,6 +18,7 @@ from typing import Protocol
 from kelpye.interfaces.runtime.agent_threads import (
     BridgeServer,
     EntryKind,
+    ForkPoint,
     NoticeLevel,
     PermissionOutcome,
     PlanItem,
@@ -70,6 +71,11 @@ class BackendSink(Protocol):
         """What changed of the session, whole; None: unchanged."""
         ...
 
+    def cursor(self, id: str, can_fork: bool) -> None:
+        """The agent's session can, or no longer can, be forked at ``id``:
+        here, when it is first named."""
+        ...
+
     async def ask(self, call_id: str, args: Mapping[str, object], *, kelpye_tool: bool) -> PermissionOutcome:
         """Decide whether the agent may make its tool call ``call_id``
         (reported through ``tool`` first) with ``args``."""
@@ -92,6 +98,10 @@ class BackendSession(ABC):
 
     @abstractmethod
     async def set_option(self, option: str, value: str | bool) -> None: ...
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Let the agent free what it holds for the session, which can be reopened."""
 
     @abstractmethod
     def detach(self) -> None:
@@ -118,6 +128,11 @@ class BackendConnection(ABC):
         """An existing session; with ``replay`` its history goes to ``sink``
         first, else none of it does. Raises LaunchRefused, RuntimeError when
         the agent can't reopen sessions."""
+
+    @abstractmethod
+    async def fork(self, at: ForkPoint, cwd: PurePosixPath, mcp: Sequence[BridgeServer],
+                   sink: BackendSink) -> BackendSession:
+        """A new session continuing from ``at``. Raises LaunchRefused."""
 
     @abstractmethod
     async def list(self, cwd: PurePosixPath, cursor: str | None) -> RemotePage: ...

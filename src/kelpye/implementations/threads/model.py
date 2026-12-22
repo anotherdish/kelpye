@@ -1,11 +1,15 @@
 """One Thread's state, and how a backend's updates fold into its entries:
 chunks of one message append to it, a tool call's reports patch it by its
-id, and a turn's plan is replaced whole."""
+id, and a turn's plan is replaced whole.
+
+The conversation stands after ``head``. Each of the agent's sessions ends
+somewhere (``tips``): one that ends at ``head`` is continued by reopening it;
+any other place needs a fork, at the cursor the agent named there."""
 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from itertools import count
 
@@ -17,6 +21,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     EntryBody,
     EntryId,
     EntryKind,
+    ForkPoint,
     Notice,
     NoticeLevel,
     Plan,
@@ -58,7 +63,9 @@ class ThreadModel:
         self.cwd = cwd
         self.created = created
         self.updated = created
-        self.acp_session = acp_session
+        self.tips: dict[str, TurnId | None] = {acp_session: None} if acp_session is not None else {}
+        self.head: TurnId | None = None
+        self.root_fork: ForkPoint | None = None  # where replayed history ends
         self.title = title
         self.state = ThreadState.ENDED
         self.session: str | None = None
@@ -76,12 +83,14 @@ class ThreadModel:
         self._message: tuple[EntryId, str | None] | None = None  # the message chunks append to
         self._tools: dict[str, EntryId] = {}
         self._plan: EntryId | None = None
+        self._answered = False  # the agent said or did something in the running turn
+        self._fresh = False  # and named a cursor since
 
     # --- reading ---------------------------------------------------------------------------
 
     def info(self) -> ThreadInfo:
         return ThreadInfo(self.id, self.server, self.cwd, self.state, self.created, self.updated, self.title,
-                          self.session, self.label, self.acp_session, len(self.turns), self.options,
+                          self.session, self.label, tuple(self.tips), len(self.turns), self.head, self.options,
                           self.capabilities, self.commands, self.usage, self.queue)
 
     def snapshot(self, seq: int) -> ThreadUpdate:
@@ -97,12 +106,14 @@ class ThreadModel:
 
     def add(self, body: EntryBody) -> Entry:
         self._message = None
-        return self._put(Entry(EntryId(f"e{next(self._numbers)}"), self.turn, time.time(), body))
+        return self._put(Entry(EntryId(f"e{next(self._numbers)}"), self.turn, time.time(), body,
+                               None if self.turn is not None else self.head))
 
     def replace(self, id: EntryId, body: EntryBody) -> Entry:
         return self._put(replace(self.entries[id], body=body))
 
     def message(self, kind: EntryKind, text: str, message_id: str | None = None) -> Entry:
+        self._heard()
         last = self._message
         if last is not None and last[1] == message_id:
             entry = self.entries[last[0]]
@@ -115,6 +126,7 @@ class ThreadModel:
         return entry
 
     def tool(self, patch: ToolPatch) -> Entry:
+        self._heard()
         known = self._tools.get(patch.call_id)
         if known is None or known not in self.entries:
             body = ToolCall(patch.call_id, patch.tool or ToolKind.OTHER, patch.title or "",
@@ -132,6 +144,7 @@ class ThreadModel:
             p.content if p.content is not None else old.content))
 
     def plan(self, items: Iterable[PlanItem]) -> Entry:
+        self._heard()
         body = Plan(tuple(items))
         if self._plan is not None and self._plan in self.entries and self.entries[self._plan].turn == self.turn:
             return self.replace(self._plan, body)
@@ -151,9 +164,64 @@ class ThreadModel:
         self.updated = time.time()
         self._changed(self, (), ())
 
+    # --- the tree of turns --------------------------------------------------------------------
+
+    def session_at(self, at: TurnId | None) -> str | None:
+        """The agent's session that ends at ``at``, the latest if several do."""
+        return next((s for s, tip in reversed(self.tips.items()) if tip == at), None)
+
+    def fork_at(self, at: TurnId | None) -> ForkPoint | None:
+        return self.turns[at].fork if at is not None else self.root_fork
+
+    @property
+    def replayed(self) -> bool:
+        """Whether history from before kelpye's first turn stands at the start."""
+        return any(e.turn is None and e.after is None and e.kind is not EntryKind.NOTICE for e in self.entries.values())
+
+    def can_go(self, at: TurnId | None) -> bool:
+        return (self.session_at(at) is not None or self.fork_at(at) is not None
+                or at is None and not self.replayed)
+
+    def opened(self, acp_session: str) -> None:
+        """``acp_session`` now ends at ``head``."""
+        self.tips.pop(acp_session, None)
+        self.tips[acp_session] = self.head
+        self._changed(self, (), ())
+
+    def cursor(self, at: ForkPoint, can_fork: bool) -> None:
+        """The agent named ``at``: the end of the running turn so far, or,
+        before the agent answers in it, of the one before."""
+        if not can_fork:
+            gone = [t for t in self.turns.values() if t.fork == at]
+            self.root_fork = None if self.root_fork == at else self.root_fork
+        else:
+            place = self.turn if self.turn is not None else self.head
+            if self.turn is not None and not self._answered:
+                place = self.turns[self.turn].parent
+                if self.fork_at(place) is not None:
+                    return
+            self._fresh = place == self.turn
+            if place is None:
+                self.root_fork = at
+                self._changed(self, (), ())
+                return
+            gone = [self.turns[place]]
+        turns = [replace(t, fork=at if can_fork else None) for t in gone]
+        self.turns.update((t.id, t) for t in turns)
+        if turns:
+            self._changed(self, (), turns)
+
+    def _heard(self) -> None:
+        """The agent said or did something: a cursor it named before that isn't the turn's end."""
+        self._answered = True
+        self._fresh = False
+
     def begin(self, turn: Turn) -> None:
-        self.turn = turn.id
+        self.turn = self.head = turn.id
+        self._answered = self._fresh = False
         self.turns[turn.id] = turn
+        if turn.acp_session is not None:
+            self.tips[turn.acp_session] = turn.id
         self._message = None
         self.updated = time.time()
         self._changed(self, (), (turn,))
@@ -168,7 +236,7 @@ class ThreadModel:
                 body = self.entries[entry_id].body if entry_id in self.entries else None
                 if isinstance(body, ToolCall) and body.status in _UNFINISHED and self.entries[entry_id].turn == id:
                     self.replace(entry_id, replace(body, status=ToolStatus.CANCELLED))
-        turn = replace(self.turns[id], ended=time.time(), stop=stop)
+        turn = replace(self.turns[id], ended=time.time(), stop=stop, fork=self.turns[id].fork if self._fresh else None)
         self.turns[id] = turn
         self.turn = None
         self._message = None
@@ -176,8 +244,12 @@ class ThreadModel:
         self._changed(self, (), (turn,))
         return turn
 
-    def restore(self, entries: Iterable[Entry], turns: Iterable[Turn]) -> None:
-        """Entries and turns read back from the store, without reporting them."""
+    def restore(self, entries: Iterable[Entry], turns: Iterable[Turn], tips: Mapping[str, TurnId | None],
+                head: TurnId | None, root_fork: ForkPoint | None) -> None:
+        """What the store kept, without reporting it."""
+        self.tips = dict(tips)
+        self.head = head
+        self.root_fork = root_fork
         for turn in turns:
             self.turns[turn.id] = turn
         for entry in entries:

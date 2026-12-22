@@ -50,7 +50,7 @@ import re
 import sys
 import unicodedata
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -369,13 +369,14 @@ type EntryBody = UserMessage | AgentMessage | Thought | ToolCall | Plan | Permis
 @dataclass(frozen=True, slots=True)
 class Entry:
     """One entry of the conversation; ``turn`` is None outside a turn (a
-    replayed history, a launch Notice). ``at`` is ``time.time()`` when it
-    was first seen."""
+    replayed history, a launch Notice); it then stands ``after`` a Turn, or
+    at the start. ``at`` is ``time.time()`` when it was first seen."""
 
     id: EntryId
     turn: TurnId | None
     at: float
     body: EntryBody
+    after: TurnId | None = None
 
     @property
     def kind(self) -> EntryKind:
@@ -383,9 +384,20 @@ class Entry:
 
 
 @dataclass(frozen=True, slots=True)
+class ForkPoint:
+    """Where the agent can start another session from: ``cursor`` in its session ``acp_session``."""
+
+    acp_session: str
+    cursor: str
+
+
+@dataclass(frozen=True, slots=True)
 class Turn:
     """One prompt and the agent's work on it. ``cause`` is the Event that
-    submitted it; ``context`` the LLM Context id sent with it."""
+    submitted it; ``context`` the LLM Context id sent with it. ``parent`` is
+    the Turn it followed (None: the start), so a Thread's Turns are a tree;
+    it ran in the agent's session ``acp_session``, and another can continue
+    from its end at ``fork``."""
 
     id: TurnId
     started: float
@@ -393,6 +405,24 @@ class Turn:
     stop: StopReason | None = None
     context: str | None = None
     cause: EventId | None = None
+    parent: TurnId | None = None
+    acp_session: str | None = None
+    fork: ForkPoint | None = None
+
+
+def path_to(turns: Mapping[TurnId, Turn], head: TurnId | None) -> tuple[TurnId, ...]:
+    """The Turns from the start to ``head``, in order."""
+    out: list[TurnId] = []
+    while head is not None and head in turns and head not in out:
+        out.append(head)
+        head = turns[head].parent
+    return tuple(reversed(out))
+
+
+def on_path(entry: Entry, path: Collection[TurnId]) -> bool:
+    """Whether ``entry`` is of the conversation along ``path``."""
+    at = entry.turn if entry.turn is not None else entry.after
+    return at is None or at in path
 
 
 @dataclass(frozen=True, slots=True)
@@ -466,9 +496,10 @@ class Queued:
 @dataclass(frozen=True, slots=True)
 class ThreadInfo:
     """A Thread as it stands. ``session`` is its Agent Session's owner and
-    ``label`` its Owner Label while open; ``acp_session`` is the agent's own
-    session id. ``title`` is the agent's (cleaned). ``turns`` counts its
-    turns; ``capabilities`` say what a prompt may carry. ``commands`` and
+    ``label`` its Owner Label while open; ``acp_sessions`` are the agent's own
+    sessions behind it, one per branch. ``title`` is the agent's (cleaned).
+    ``turns`` counts its turns, and the conversation stands after ``head``
+    (None: at the start); ``capabilities`` say what a prompt may carry. ``commands`` and
     ``usage`` are as the agent last reported them; ``queue`` is in sending order."""
 
     id: ThreadId
@@ -480,8 +511,9 @@ class ThreadInfo:
     title: str | None = None
     session: str | None = None
     label: str | None = None
-    acp_session: str | None = None
+    acp_sessions: tuple[str, ...] = ()
     turns: int = 0
+    head: TurnId | None = None
     options: tuple[ThreadOption, ...] = ()
     capabilities: Capabilities = field(default_factory=Capabilities)
     commands: tuple[ThreadCommand, ...] = ()
@@ -544,12 +576,16 @@ class RemotePage:
     cursor: str | None = None
 
 
+class CantGoBack(RuntimeError):
+    """The conversation can't continue from there: a turn runs, or the agent can't fork its session there."""
+
+
 class QueueFull(RuntimeError):
     """``MAX_QUEUED`` messages already wait."""
 
 
 class AgentThreads(ABC):
-    """The core's Threads. Mutating methods raise PermissionError when the
+    """The core's Threads. Mutating methods but ``go`` raise PermissionError when the
     actor is, or acts for, an Agent Session, and KeyError for an unknown
     Thread."""
 
@@ -605,13 +641,27 @@ class AgentThreads(ABC):
         ``CANCELLED``; False when no turn runs."""
 
     @abstractmethod
+    def can_go(self, id: ThreadId, turn: TurnId | None) -> bool:
+        """Whether the conversation can continue after ``turn`` (None: from
+        the start), as far as the agent has said."""
+
+    @abstractmethod
+    def go(self, id: ThreadId, turn: TurnId | None) -> None:
+        """Make ``turn`` the head: the next message follows it, on a branch of
+        its own unless it ended one. Nothing is lost; the agent's session is
+        reopened or forked when that message is sent. The queue is kept, held.
+
+        Allowed to an Agent Session: the Commands calling it have Permissions
+        of their own. Raises CantGoBack, KeyError for an unknown Turn."""
+
+    @abstractmethod
     async def close(self, id: ThreadId) -> None:
         """End its Agent Session (``DetachReason.THREAD_CLOSED``) and stop its
         process if no open Thread uses it. It stays listed, ``ENDED``."""
 
     @abstractmethod
     async def delete(self, id: ThreadId) -> None:
-        """Close it, forget it and its record, and delete the agent's session
+        """Close it, forget it and its record, and delete the agent's sessions
         where the agent offers that."""
 
     @abstractmethod
@@ -646,11 +696,13 @@ __all__ = [
     "AgentServer",
     "AgentThreads",
     "BridgeServer",
+    "CantGoBack",
     "Diff",
     "Entry",
     "EntryBody",
     "EntryId",
     "EntryKind",
+    "ForkPoint",
     "LaunchRefusal",
     "LaunchRefused",
     "Notice",
@@ -686,5 +738,7 @@ __all__ = [
     "UserMessage",
     "bridge_server",
     "clean_title",
+    "on_path",
+    "path_to",
     "permission_of",
 ]

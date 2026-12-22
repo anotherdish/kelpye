@@ -66,8 +66,7 @@ class ThreadsPicker(Picker[Value]):
         root = Location(ctx.host.id, ctx.root)
         known: set[tuple[str, str]] = set()
         for info in threads.threads():
-            if info.acp_session is not None:
-                known.add((info.server, info.acp_session))
+            known.update((info.server, s) for s in info.acp_sessions)
             title = info.title or "(untitled)"
             yield Entry(title, info.id, detail=clean_title(f"{info.server} · {STATES[info.state]} · {info.cwd.path}"))
         for server in threads.servers():

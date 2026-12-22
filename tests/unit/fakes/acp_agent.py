@@ -127,6 +127,8 @@ class Script:
     opening: list[Step] = field(default_factory=list)
     sessions: list[tuple[str, str]] = field(default_factory=list)  # (id, title)
     steering: bool = False
+    cursors: bool = False  # names a cursor at the end of each turn, and one before each prompt but the first
+    close: bool = False
     embedded_context: bool = False
     load: bool = False
     resume: bool = False
@@ -171,8 +173,9 @@ class ScriptedAgent:
         self.conn: Any = None
         self.process: AgentProcess | None = None
         self.seen: dict[str, list[Any]] = {k: [] for k in (
-            "initialize", "new", "load", "resume", "list", "delete", "prompt", "steer", "cancel", "asks", "kelpye", "mode")}
+            "initialize", "new", "load", "resume", "list", "delete", "prompt", "steer", "cancel", "asks", "kelpye", "mode", "fork", "close")}
         self.mcp: dict[str, list[Any]] = {}
+        self.named: set[tuple[str, str]] = set()  # (session, cursor)
         self._cancelled: dict[str, asyncio.Event] = {}
         self._steered: dict[str, asyncio.Event] = {}  # of each running turn
         self._ids = itertools.count(1)
@@ -189,6 +192,7 @@ class ScriptedAgent:
         sessions = schema.SessionCapabilities(
             list=schema.SessionListCapabilities() if s.listing else None,
             resume=schema.SessionResumeCapabilities() if s.resume else None,
+            close=schema.SessionCloseCapabilities() if s.close else None,
             delete=schema.SessionDeleteCapabilities() if s.delete else None)
         caps = schema.AgentCapabilities(
             load_session=s.load, prompt_capabilities=schema.PromptCapabilities(embedded_context=s.embedded_context),
@@ -219,6 +223,8 @@ class ScriptedAgent:
         self.mcp[session_id] = list(mcp_servers or [])
         for step in self.script.history:
             await self._step(session_id, step)
+        if self.script.cursors:
+            await self._name(session_id, "after:history")
         return schema.LoadSessionResponse(modes=self._modes())
 
     async def resume_session(self, session_id: str, cwd: str, mcp_servers: list[Any] | None = None,
@@ -226,6 +232,26 @@ class ScriptedAgent:
         self.seen["resume"].append((cwd, session_id, list(mcp_servers or [])))
         self.mcp[session_id] = list(mcp_servers or [])
         return schema.ResumeSessionResponse(modes=self._modes())
+
+    async def fork_session(self, session_id: str, cwd: str, cursor_id: str | None = None,
+                           mcp_servers: list[Any] | None = None, **kwargs: Any) -> schema.ForkSessionResponse:
+        self.seen["fork"].append((session_id, cursor_id))
+        if (session_id, cursor_id) not in self.named:
+            raise RequestError.invalid_params({"cursorId": cursor_id})
+        id = f"s{next(self._ids)}"
+        self.mcp[id] = list(mcp_servers or [])
+        return schema.ForkSessionResponse(session_id=id, modes=self._modes())
+
+    async def close_session(self, session_id: str, **kwargs: Any) -> schema.CloseSessionResponse:
+        self.seen["close"].append(session_id)
+        return schema.CloseSessionResponse()
+
+    async def _name(self, sid: str, cursor: str) -> None:
+        self.named.add((sid, cursor))
+        await self._update(sid, schema.SessionUpdateCursorUpdate(
+            session_update="cursor_update", cursor_id=cursor,
+            capabilities=schema.CursorCapabilities(fork=schema.CursorForkCapabilities()),
+            anchor=schema.CursorAnchor2(type="agent_message", message_id="m", position="after")))
 
     async def list_sessions(self, cwd: str | None = None, cursor: str | None = None,
                             **kwargs: Any) -> schema.ListSessionsResponse:
@@ -265,6 +291,9 @@ class ScriptedAgent:
         self._cancelled[session_id] = asyncio.Event()
         self._steered[session_id] = asyncio.Event()
         steps = self.script.turns.pop(0) if self.script.turns else []
+        n = len(self.seen["prompt"])
+        if self.script.cursors and n > 1:
+            await self._name(session_id, f"before:{n}")
         stop = "end_turn"
         for step in steps:
             result = await self._step(session_id, step)
@@ -272,6 +301,8 @@ class ScriptedAgent:
                 stop = result
                 break
         del self._steered[session_id]
+        if self.script.cursors and any(isinstance(s, Say) for s in steps):
+            await self._name(session_id, f"after:{n}")
         return schema.PromptResponse(stop_reason=stop)
 
     async def _update(self, session_id: str, update: Any) -> None:
@@ -361,7 +392,7 @@ class AgentProcess:
         self.status: int | None = None
         self._exited = asyncio.Event()
         writer = stream_writer(self._out.put, self._eof)
-        self._task = asyncio.get_running_loop().create_task(run_agent(agent, writer, self._stdin))
+        self._task = asyncio.get_running_loop().create_task(run_agent(agent, writer, self._stdin, use_unstable_protocol=True))
 
     @property
     def pid(self) -> int | None:

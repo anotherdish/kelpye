@@ -51,7 +51,8 @@ async def launch(host: Host, argv: Sequence[str], env: Mapping[str, str], cwd: P
         init = await asyncio.wait_for(conn.initialize(
             protocol_version=PROTOCOL_VERSION,
             client_capabilities=schema.ClientCapabilities(
-                fs=schema.FileSystemCapabilities(read_text_file=False, write_text_file=False), terminal=False),
+                fs=schema.FileSystemCapabilities(read_text_file=False, write_text_file=False), terminal=False,
+                session=schema.ClientSessionCapabilities(cursors=schema.SessionCursorsCapabilities())),
             client_info=schema.Implementation(name="kelpye", version=importlib.metadata.version("kelpye")),
         ), INIT_SECONDS)
         if init.protocol_version != PROTOCOL_VERSION:
