@@ -129,7 +129,7 @@ class TrustChoice(StrEnum):
 
     DONT = "don't start"
     START = "start"  # this time only
-    TRUST = "trust workspace"  # offered only with a Workspace that may be trusted
+    TRUST = "trust workspace"  # shown naming its root; offered only with a Workspace that may be trusted
 
 
 class TrustOffer(StrEnum):
@@ -245,7 +245,8 @@ class Workspaces(Protocol):
         """Ask the user (only the user answers) whether to start ``subject``
         (such as "the language server pyright") running ``program`` for the
         untrusted ``root``, warning when ``program.inside``. TRUST, offered
-        only with a ``workspace`` that isn't ``too_broad``, saves
+        only with a ``workspace`` that isn't ``too_broad`` and naming its root
+        (which may lie above ``root``), saves
         ``trust(workspace.root, PROMPT)`` (if that fails, the user is told
         and it starts this time). C-g is DONT; None when ``prompt`` can't
         ask (unattended). One trust question is asked at a time.

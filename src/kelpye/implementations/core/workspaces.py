@@ -65,6 +65,10 @@ MAX_SETTINGS_BYTES = 1024 * 1024
 SETTINGS_FILE = (".kelpye", "settings.toml")
 
 
+def where(location: Location) -> str:
+    return str(location.path) if location.host == LOCAL else f"{location.host}:{location.path}"
+
+
 def _settings_file(dir: Location) -> Location:
     return dir.child(SETTINGS_FILE[0]).child(SETTINGS_FILE[1])
 
@@ -336,16 +340,17 @@ class WorkspacesImpl:
 
     async def ask_trust(self, prompt: Prompt, subject: str, root: Location, program: ResolvedProgram,
                         workspace: Workspace | None) -> TrustChoice | None:
-        where = str(root.path) if root.host == LOCAL else f"{root.host}:{root.path}"
-        label = f"Start {subject} ({program.argv[0]}) for {where}? It isn't trusted."
+        label = f"Start {subject} ({program.argv[0]}) for {where(root)}? It isn't trusted."
         if program.inside:
             label += f" Warning: the program is {program.real}, inside this untrusted Workspace."
         if workspace is not None and too_broad(workspace.root.path, (await self.core.hosts.get(root.host)).home):
             workspace = None  # it can't be trusted: offer only this once
-        choices = [c for c in TrustChoice if c is not TrustChoice.TRUST or workspace is not None]
+        choices = [Candidate(c.value, c) for c in TrustChoice if c is not TrustChoice.TRUST]
+        if workspace is not None:
+            choices.append(Candidate(f"trust {where(workspace.root)}", TrustChoice.TRUST))
         async with self._asking:
             try:
-                answer = await prompt.choose(label, [Candidate(c.value, c) for c in choices], answerer=USER)
+                answer = await prompt.choose(label, choices, answerer=USER)
             except PromptCancelled:
                 return TrustChoice.DONT
             except (Unattended, RuntimeError):
@@ -363,8 +368,7 @@ class WorkspacesImpl:
         root = workspace.root
         if self.trust_of(root) is not None or too_broad(root.path, (await self.core.hosts.get(root.host)).home):
             return None
-        where = str(root.path) if root.host == LOCAL else f"{root.host}:{root.path}"
-        label = f"Trust {where}? Its config files and programs could then act for you."
+        label = f"Trust {where(root)}? Its config files and programs could then act for you."
         async with self._asking:
             try:
                 answer = await prompt.choose(label, [Candidate(c.value, c) for c in TrustOffer], answerer=USER)

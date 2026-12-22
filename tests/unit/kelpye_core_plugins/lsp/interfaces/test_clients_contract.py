@@ -223,6 +223,8 @@ async def test_trust_answer_trusts_workspace() -> None:
     async with core(lsp_setup(host, trusted=False)) as (api, d):
         assert d is not None
         a = await shown(api, "/ws/a.tl")
+        texts = {c.value: c.label for c in (await asked(api)).candidates}
+        assert texts[TrustChoice.TRUST] == f"trust {host.id}:/ws"  # the folder it would trust
         await answer(api, d, TrustChoice.TRUST)
         await running(api, a)
         assert api.workspaces.is_trusted(Workspace(ROOT))

@@ -81,8 +81,11 @@ async def test_untrusting_a_nested_workspace_names_the_covering_ancestor(tmp_pat
         assert await api.workspaces.untrust(at(inner)) == covering  # its own record goes; still covered
         assert await api.workspaces.untrust(at(inner)) == covering
         assert api.workspaces.trust_of(at(inner)) == covering
-        message = await api.commands.run(UNTRUST_WORKSPACE, root=str(inner))
-        assert f"trusted through {at(outer).uri()}" in message
+        assert await api.commands.run(UNTRUST_WORKSPACE, root=str(inner)) == {
+            "root": at(inner).uri(), "was_trusted": True, "trusted_through": at(outer).uri()}
+        assert await api.commands.run(UNTRUST_WORKSPACE, root=str(outer)) == {
+            "root": at(outer).uri(), "was_trusted": True, "trusted_through": None}
+        assert (await api.commands.run(UNTRUST_WORKSPACE, root=str(outer)))["was_trusted"] is False
 
 
 @async_test
@@ -133,6 +136,7 @@ async def test_workspace_trust_defaults_to_this_buffers_workspace(tmp_path: Path
     async with core(git_markers) as (api, _):
         b = await api.buffers.open(file(tmp_path, "outer/a.txt"))
         view(api).show(b)
-        assert await api.commands.run(TRUST_WORKSPACE, view=view(api)) == at(outer).uri()
+        assert await api.commands.run(TRUST_WORKSPACE, view=view(api)) == {
+            "root": at(outer).uri(), "already_trusted": False, "covers_buffer": True}
         record = api.workspaces.trust_of(at(outer))
         assert record is not None and record.source is TrustSource.COMMAND

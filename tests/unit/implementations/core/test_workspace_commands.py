@@ -160,7 +160,12 @@ async def test_trust_defaults_to_an_adopted_buffers_workspace(tmp_path: Path) ->
         lib = await api.buffers.open(file(tmp_path, "lib/y.py"), context=ws)
         assert lib.workspace_binding is not None and lib.workspace_binding.kind is WorkspaceReasonKind.ADOPTED
         view(api).show(lib)
-        assert await api.commands.run(TRUST_WORKSPACE, view=view(api)) == local(a).uri()
+        for already in (False, True):
+            assert await api.commands.run(TRUST_WORKSPACE, view=view(api)) == {
+                "root": local(a).uri(), "already_trusted": already, "covers_buffer": False}
+        unserved = f"it serves y.py, whose own folder {tmp_path / 'lib'} isn't trusted"
+        assert {n.text for n in api.notifications.history()} >= {
+            f"Trusted {a}; {unserved}", f"{a} was already trusted; {unserved}"}
         assert api.workspaces.trust_of(local(tmp_path / "lib")) is None  # the file's own place isn't
 
 
@@ -177,7 +182,8 @@ async def test_trust_after_a_project_moved_up_is_its_new_root_without_reopening(
         assert b.workspace_binding is not None and b.workspace_binding.kind is WorkspaceReasonKind.ADOPTED
         (inner / ".git").rename(outer / ".git")
         assert api.workspaces.trust_of(local(outer)) is None
-        await api.commands.run(TRUST_WORKSPACE, view=view(api))
+        assert await api.commands.run(TRUST_WORKSPACE, view=view(api)) == {
+            "root": local(outer).uri(), "already_trusted": False, "covers_buffer": True}
         assert b.workspace_binding.kind is WorkspaceReasonKind.OWN
         assert api.workspaces.trust_of(local(outer)) is not None
 

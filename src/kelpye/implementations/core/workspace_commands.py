@@ -12,7 +12,8 @@ data for an unattended run and shows a read-only Buffer for a person.
   becomes Current.
 - ``workspace-trust`` and ``workspace-untrust``: by default the Buffer's
   effective Workspace (``Buffer.workspace_binding``), so an adopted file's
-  is the project it was reached from.
+  is the project it was reached from. Both say what they changed, if
+  anything.
 - ``workspace-favorite-toggle``: a mark for ``workspace-list``; grants nothing.
 - ``buffer-workspace-set``: a CHOSEN binding, or "" to clear it. When the
   file's own Workspace is untrusted only the user's answer allows it, as
@@ -33,6 +34,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Any
 
 from kelpye.implementations.core.scopes import provider_path
+from kelpye.implementations.core.workspaces import where
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.core_defaults import (
     CURRENT_FROM_BUFFER,
@@ -45,7 +47,7 @@ from kelpye.interfaces.core_defaults import (
     UNTRUST_WORKSPACE,
 )
 from kelpye.interfaces.hosts.host import FileKind
-from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import (
     TrustOffer,
     TrustRecord,
@@ -70,10 +72,6 @@ CLEAR = ""
 """``buffer-workspace-set root=""``: drop the choice."""
 
 _HOST_FORM = re.compile(r"[^/~:]+:/")
-
-
-def where(location: Location) -> str:
-    return str(location.path) if location.host == LOCAL else f"{location.host}:{location.path}"
 
 
 def ago(when: datetime, now: datetime | None = None) -> str:
@@ -247,29 +245,41 @@ def register(core: Core) -> None:
 
     @command(TRUST_WORKSPACE, label="trust workspace",
              consequence="lets a Workspace's config files and programs act for you")
-    async def trust_workspace(ctx: CommandContext, root: str | None = None) -> str:
+    async def trust_workspace(ctx: CommandContext, root: str | None = None) -> dict[str, Any]:
         """Trust the Workspace at ``root`` (a Location; default: this
         Buffer's effective Workspace, so an adopted file's is the one it was
         reached from) and everything beneath it, across restarts: its config
         files' values apply, and its programs run without asking. Returns
-        the trusted root."""
-        record = await workspaces.trust(await default_root(ctx, root), TrustSource.COMMAND)
-        note(ctx, f"Trusted {record.root.uri()}")
-        return record.root.uri()
+        ``root``, ``already_trusted`` (nothing changed) and
+        ``covers_buffer``: whether this Buffer's directory lies beneath it."""
+        location = await default_root(ctx, root)
+        already = workspaces.trust_of(location) is not None
+        await workspaces.trust(location, TrustSource.COMMAND)
+        buffer = ctx.view.buffer
+        covers = buffer.directory.is_within(location)
+        text, level = f"{where(location)} was already trusted" if already else f"Trusted {where(location)}", Level.INFO
+        if root is None and not covers and workspaces.trust_of(buffer.directory) is None:
+            text += f"; it serves {buffer.name}, whose own folder {where(buffer.directory)} isn't trusted"
+            level = Level.WARNING
+        note(ctx, text, level)
+        return {"root": location.uri(), "already_trusted": already, "covers_buffer": covers}
 
     @command(UNTRUST_WORKSPACE, label="untrust workspace")
-    async def untrust_workspace(ctx: CommandContext, root: str | None = None) -> str:
+    async def untrust_workspace(ctx: CommandContext, root: str | None = None) -> dict[str, Any]:
         """Remove the saved trust of ``root`` (a Location; default: this
         Buffer's effective Workspace). Language servers started under it stop. A root
-        trusted through an ancestor stays trusted: untrust that one."""
+        trusted through an ancestor stays trusted: untrust that one. Returns
+        ``root``, ``was_trusted`` and ``trusted_through``, that ancestor or
+        None."""
         location = await default_root(ctx, root)
+        was = workspaces.trust_of(location) is not None
         covering = await workspaces.untrust(location)
         if covering is not None:
-            message, level = f"{location.uri()} is trusted through {covering.root.uri()}; untrust that", Level.WARNING
+            note(ctx, f"{where(location)} is still trusted through {where(covering.root)}; untrust that", Level.WARNING)
         else:
-            message, level = f"{location.uri()} isn't trusted", Level.INFO
-        note(ctx, message, level)
-        return message
+            note(ctx, f"{where(location)} {'is no longer' if was else 'was not'} trusted")
+        return {"root": location.uri(), "was_trusted": was,
+                "trusted_through": covering.root.uri() if covering is not None else None}
 
     @command(TOGGLE_FAVORITE_WORKSPACE, label="favorite workspace")
     async def toggle_favorite(ctx: CommandContext, root: str | None = None) -> bool:
