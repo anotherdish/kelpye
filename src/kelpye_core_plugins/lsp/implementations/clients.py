@@ -8,14 +8,20 @@ import itertools
 import logging
 import time
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
 from kelpye.interfaces.config.scope import GLOBAL, ScopePath, directory
 from kelpye.interfaces.hosts.host import Host, HostUnavailable
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.programs import ResolvedProgram
-from kelpye.interfaces.hosts.workspace import TrustChoice, Workspace, WorkspaceReasonKind, too_broad
+from kelpye.interfaces.hosts.workspace import (
+    TrustChoice,
+    Workspace,
+    WorkspaceBinding,
+    WorkspaceReasonKind,
+    too_broad,
+)
 from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.events import (
     BufferChanged,
@@ -90,6 +96,18 @@ class _Managed:
         self.host_lost = False
         self.idle = 0  # bumped to cancel a pending idle stop
         self.sent_settings: Json = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """What a Buffer's launch root is looked up from."""
+
+    location: Location | None
+    binding: WorkspaceBinding | None
+
+    @classmethod
+    def of(cls, buffer: Buffer) -> _Place:
+        return cls(buffer.location, buffer.workspace_binding)
 
 
 class LspClients(Clients):
@@ -192,10 +210,18 @@ class LspClients(Clients):
 
     async def _open_with(self, server: str, spec: ServerSpec, buffer: Buffer, view: View | None, *,
                          manual: bool) -> Gate:
+        place = _Place.of(buffer)
         result = await self._gate(server, spec, buffer, view, manual=manual)
-        if self.api.buffers.get(buffer.id) is buffer and server in self._servers(buffer):
+        if self._wanted(server, buffer, place):
             self._explained.setdefault(buffer.id, {})[server] = result
         return result
+
+    def _wanted(self, server: str, buffer: Buffer, place: _Place) -> bool:
+        """Whether, after waiting, ``buffer`` still belongs with ``server`` as
+        judged at ``place``. One that moved or was bound to another Workspace
+        meanwhile is evaluated again by that Event."""
+        return (self.api.buffers.get(buffer.id) is buffer and server in self._servers(buffer)
+                and _Place.of(buffer) == place)
 
     async def _gate(self, server: str, spec: ServerSpec, buffer: Buffer, view: View | None, *,
                     manual: bool) -> Gate:
@@ -212,7 +238,7 @@ class LspClients(Clients):
             if reason is NotStartedReason.LONE_CR:
                 self._lone_cr.add(buffer.id)
             return NotStarted(server, reason)
-        location = buffer.location
+        place, location = _Place.of(buffer), buffer.location
         assert location is not None
         host = await self.api.host(location.host)
         found = await self._launch_root(host, spec, buffer)
@@ -237,7 +263,7 @@ class LspClients(Clients):
                 return NotStarted(server, NotStartedReason.UNTRUSTED_DECLINED, root=root)
             self._allowed.add(key)
             self._declined.discard(key)
-        if self.api.buffers.get(buffer.id) is not buffer or server not in self._servers(buffer):
+        if not self._wanted(server, buffer, place):
             return key
         m = self._clients.get(key) or self._create(key, spec, single_file)
         m.client.command = program.argv

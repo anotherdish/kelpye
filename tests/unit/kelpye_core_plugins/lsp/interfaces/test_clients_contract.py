@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from kelpye.interfaces.core_defaults import TRUST_WORKSPACE
 from kelpye.interfaces.hosts import host as host_api
 from kelpye.interfaces.hosts.workspace import TrustChoice, TrustSource, Workspace, WorkspaceReasonKind
 from kelpye.interfaces.runtime.events import CommandInvoked, Event, EventRecord, HostConnected, HostDisconnected
@@ -784,6 +785,48 @@ async def test_a_changed_binding_moves_the_document_between_clients() -> None:
         assert uri("/lib/x.tl") not in ws_server.documents
         assert [c.key.root for c in clients(api).for_buffer(x)] == [at("/other")]
         assert x.workspace_binding is not None and x.workspace_binding.kind is WorkspaceReasonKind.CHOSEN
+
+
+@pytest.mark.security
+@async_test
+async def test_a_binding_changed_during_the_ask_opens_the_buffer_with_the_new_client_only() -> None:
+    host = LspHost(LIBS)
+
+    async def trust_other(api: UserApi) -> None:
+        await api.workspaces.trust(at("/other"), TrustSource.COMMAND)
+
+    async with core(lsp_setup(host, trusted=False, extra=trust_other)) as (api, d):
+        assert d is not None
+        a = await api.buffers.open(at("/ws/a.tl"))  # never shown: only x asks
+        x = await adopt(api, "/lib/x.tl", a)
+        assert "/ws" in (await asked(api)).label
+        api.buffers.set_workspace(x, Workspace(at("/other")))
+        assert (await running(api, x)).key.root == at("/other")
+        await answer(api, d, TrustChoice.START)  # to the question about /ws, asked before
+        await asyncio.sleep(0.1)
+        assert [c.key.root for c in clients(api).for_buffer(x)] == [at("/other")]
+        assert reasons(api, x) == [ClientKey(host.id, SERVER, at("/other"))]
+        assert all(uri("/lib/x.tl") not in s.documents for s in host.servers[1:])
+
+
+@async_test
+async def test_a_project_that_moved_up_runs_its_server_at_its_new_root_once_trusted() -> None:
+    host = LspHost({"/": None, "/ws": None, "/ws/a.tl": b"a\n", "/ws/data": None, "/ws/data/.git": None,
+                    "/ws/data/b.tl": b"b\n"})
+    async with core(lsp_setup(host, trusted=False)) as (api, d):
+        assert d is not None
+        data = Workspace(at("/ws/data"))
+        await api.workspaces.trust(data.root, TrustSource.COMMAND)
+        await running(api, await shown(api, "/ws/data/b.tl"))
+        a = await adopt(api, "/ws/a.tl", data)
+        assert (await running(api, a)).key.root == data.root
+        host.tree[ROOT.path / ".git"] = host.tree.pop(data.root.path / ".git")
+        await api.buffers.open(at("/ws/a.tl"))
+        await answer(api, d, TrustChoice.DONT)
+        await until(lambda: reasons(api, a) == [NotStartedReason.UNTRUSTED_DECLINED])
+        assert clients(api).for_buffer(a) == []
+        await api.commands.run(TRUST_WORKSPACE, view=view(api))
+        assert (await running(api, a)).key == ClientKey(host.id, SERVER, ROOT)
 
 
 @async_test
