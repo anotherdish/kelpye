@@ -3,13 +3,14 @@ owner ``core`` like ``builtins``. Each that changes state is an ordinary
 Agent Permission (``CORE_AGENT_PERMISSIONS``); each that describes returns
 data for an unattended run and shows a read-only Buffer for a person.
 
-- ``workspace-open``: opens a directory as a Workspace, offers to trust it
+- ``workspace-select``: opens a directory as a Workspace, offers to trust it
   once if it is untrusted (only the user answers; "not now" leaves each
-  program's own ask), makes it the Client's Current Workspace (CHOSEN),
-  saves the visit and runs ``workspace.open_command`` (a file picker rooted
-  there) as a chosen run.
-- ``workspace-current-from-buffer``: this Buffer's effective Workspace
-  becomes Current.
+  program's own ask), makes it the Client's Current Workspace (CHOSEN) and
+  saves the visit.
+- ``workspace-open``: the same, then runs ``workspace.open_command`` (a file
+  picker rooted there) as a chosen run.
+- ``workspace-current-from-buffer``: the same as select, for this Buffer's
+  effective Workspace.
 - ``workspace-trust`` and ``workspace-untrust``: by default the Buffer's
   effective Workspace (``Buffer.workspace_binding``), so an adopted file's
   is the project it was reached from. Both say what they changed, if
@@ -40,6 +41,7 @@ from kelpye.interfaces.core_defaults import (
     CURRENT_FROM_BUFFER,
     DESCRIBE_BUFFER_WORKSPACE,
     OPEN_WORKSPACE,
+    SELECT_WORKSPACE,
     SET_BUFFER_WORKSPACE,
     SHOW_WORKSPACES,
     TOGGLE_FAVORITE_WORKSPACE,
@@ -204,22 +206,13 @@ def register(core: Core) -> None:
 
     # --- changing state -----------------------------------------------------------
 
-    @command(OPEN_WORKSPACE, label="open workspace",
-             consequence="makes a directory your Current Workspace and opens its file picker")
-    async def open_workspace(ctx: CommandContext, root: Annotated[str, Ask("Open Workspace: ", using=ask_root)]) -> str:
-        """Open the directory ``root`` as a Workspace and make it this Client's
-        Current Workspace. If it is untrusted, ask once whether to trust it
-        ("not now" leaves each language server to ask when it would start); a
-        Host's root or a directory holding home is never offered. Then run
-        ``workspace.open_command`` (by default the files picker, rooted there).
-        Returns the root."""
-        if not ctx.has_client:
-            raise ValueError("workspace-open makes a Client's Current Workspace; no Client is attached")
-        ws = await workspaces.open(await directory(ctx, root))
+    async def make_current(ctx: CommandContext, ws: Workspace) -> str:
+        """Offer trust once if ``ws`` is untrusted, make it this Client's
+        Current Workspace, save the visit and say so. Returns its root."""
+        trusted = False
         if not ctx.unattended:
             try:
-                if await workspaces.offer_trust(ctx.prompt, ws) is TrustOffer.TRUST:
-                    ctx.notify(f"Trusted {where(ws.root)}")
+                trusted = await workspaces.offer_trust(ctx.prompt, ws) is TrustOffer.TRUST
             except OSError as e:
                 ctx.notify(f"Couldn't trust {where(ws.root)}: {e}", Level.ERROR)
         ctx.set_workspace(ws)
@@ -227,21 +220,41 @@ def register(core: Core) -> None:
             await workspaces.visited(ws.root)
         except OSError as e:
             ctx.notify(f"Couldn't save the visit to {where(ws.root)}: {e}", Level.WARNING)
+        ctx.notify(f"Current Workspace: {where(ws.root)}" + (", now trusted" if trusted else ""))
+        return ws.root.uri()
+
+    @command(SELECT_WORKSPACE, label="select workspace", consequence="makes a directory your Current Workspace")
+    async def select_workspace(ctx: CommandContext,
+                               root: Annotated[str, Ask("Select Workspace: ", using=ask_root)]) -> str:
+        """Make the directory ``root`` this Client's Current Workspace,
+        leaving what its Views show alone. If it is untrusted, ask once
+        whether to trust it ("not now" leaves each language server to ask
+        when it would start); a Host's root or a directory holding home is
+        never offered. Returns the root."""
+        if not ctx.has_client:
+            raise ValueError("no Client is attached to make a Workspace Current in")
+        return await make_current(ctx, await workspaces.open(await directory(ctx, root)))
+
+    @command(OPEN_WORKSPACE, label="open workspace",
+             consequence="makes a directory your Current Workspace and opens its file picker")
+    async def open_workspace(ctx: CommandContext, root: Annotated[str, Ask("Open Workspace: ", using=ask_root)]) -> str:
+        """``workspace-select``, then run ``workspace.open_command`` (by
+        default the files picker, rooted there). Returns the root."""
+        uri = await select_workspace(ctx, root)
         then = core.settings.get(core_settings.WORKSPACE_OPEN_COMMAND)
         if then and not ctx.unattended and core.commands.get(then) is not None:
             await core.commands.run(then, view=ctx.view, chosen=True)
-        return ws.root.uri()
+        return uri
 
     @command(CURRENT_FROM_BUFFER, label="current from buffer", consequence="moves your Current Workspace")
     async def current_from_buffer(ctx: CommandContext) -> str:
-        """Make this Buffer's effective Workspace this Client's Current Workspace. Returns its root."""
+        """Make this Buffer's effective Workspace this Client's Current
+        Workspace, asking about trust as ``workspace-select`` does. Returns
+        its root."""
         binding = await binding_now(ctx.view.buffer)
         if binding is None:
             raise ValueError(f"{ctx.view.buffer.name} has no Workspace")
-        ws = binding.workspace
-        ctx.set_workspace(ws)
-        note(ctx, f"Current Workspace: {where(ws.root)}")
-        return ws.root.uri()
+        return await make_current(ctx, binding.workspace)
 
     @command(TRUST_WORKSPACE, label="trust workspace",
              consequence="lets a Workspace's config files and programs act for you")
@@ -439,7 +452,7 @@ def register(core: Core) -> None:
                 "loose_buffers": [b.name for b in loose],
                 "records_file": str(file) if file is not None else None, "note": notice}
 
-    fns: Sequence[Any] = (open_workspace, current_from_buffer, trust_workspace, untrust_workspace, toggle_favorite,
-                          set_buffer_workspace, describe_buffer_workspace, show_workspaces)
+    fns: Sequence[Any] = (select_workspace, open_workspace, current_from_buffer, trust_workspace, untrust_workspace,
+                          toggle_favorite, set_buffer_workspace, describe_buffer_workspace, show_workspaces)
     for fn in fns:
         core.commands.register(fn, core.owner)

@@ -250,8 +250,8 @@ class Workspaces(Protocol):
         ...
 
     async def offer_trust(self, prompt: Prompt, workspace: Workspace) -> TrustOffer | None:
-        """Ask the user (only the user answers), as a Workspace is opened,
-        whether to trust the untrusted ``workspace``; TRUST saves
+        """Ask the user (only the user answers), as a Workspace is made
+        Current, whether to trust the untrusted ``workspace``; TRUST saves
         ``trust(root, PROMPT)``. NOT_NOW (also C-g) leaves each program's
         own ask (``ask_trust``) in place. None, asking nothing, when it is
         trusted already, is ``too_broad``, or ``prompt`` can't ask.
@@ -275,7 +275,7 @@ class Workspaces(Protocol):
         ...
 
     async def visited(self, root: Location) -> WorkspaceRecord:
-        """Save now as ``root``'s last visit (an explicit open). Raises
+        """Save now as ``root``'s last visit (the user made it Current). Raises
         OSError when it can't be saved."""
         ...
 

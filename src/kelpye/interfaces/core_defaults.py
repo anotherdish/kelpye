@@ -36,8 +36,9 @@ TOGGLE_VIEW_WRAP = "view-wrap-toggle"  # (mode=None: the next of off, word, char
 # Workspaces (hosts/workspace.py; implementations/core/workspace_commands.py).
 TRUST_WORKSPACE = "workspace-trust"  # (root=None: this Buffer's effective Workspace) trusts it and everything beneath
 UNTRUST_WORKSPACE = "workspace-untrust"  # (root=None: this Buffer's effective Workspace) removes its saved trust
-OPEN_WORKSPACE = "workspace-open"  # (root) makes it Current, offers trust once, runs workspace.open_command
-CURRENT_FROM_BUFFER = "workspace-current-from-buffer"  # this Buffer's effective Workspace becomes Current
+SELECT_WORKSPACE = "workspace-select"  # (root) offers trust once, makes it Current
+OPEN_WORKSPACE = "workspace-open"  # (root) workspace-select, then runs workspace.open_command
+CURRENT_FROM_BUFFER = "workspace-current-from-buffer"  # workspace-select for this Buffer's effective Workspace
 TOGGLE_FAVORITE_WORKSPACE = "workspace-favorite-toggle"  # (root=None: the Current Workspace)
 SHOW_WORKSPACES = "workspaces-show"  # Current per Client, records, open Workspaces, their tools and Buffers
 SET_BUFFER_WORKSPACE = "buffer-workspace-set"  # (root; "" clears) this Buffer's CHOSEN effective Workspace
@@ -74,7 +75,7 @@ GOTO = Keyspace("goto", "go to", "vim's g keys: definitions, motions, case opera
 VIEW = Keyspace("view", "scroll", "vim's z keys: where the View scrolls to.")
 TYPING = Keyspace("typing", "typing", "Keys while typing text, such as C-n for completion: init.py includes it in "
                   "a typing Key State.")
-PROJECT = Keyspace("project", "project", "Workspaces: open, list, make Current, trust, describe.")
+PROJECT = Keyspace("project", "project", "Workspaces: open, list, select as Current, trust, describe.")
 PLAIN = Keyspace("plain", "plain", "Single keys with no prefix, such as K (hover) and M-1 (first tab).")
 
 CORE_KEYS: tuple[KeyOffer, ...] = (
@@ -84,7 +85,7 @@ CORE_KEYS: tuple[KeyOffer, ...] = (
     KeyOffer(HELP, KeyBind("p", DESCRIBE_PLUGINS), KeyBind("P", DESCRIBE_PROVIDERS), KeyBind("e", SHOW_NOTIFICATIONS),
              KeyBind("r", RELOAD_CONFIG), KeyBind("m", SHOW_KEYS), KeyBind("l", RECENT_KEYS)),
     KeyOffer(TOGGLE, KeyBind("w", TOGGLE_VIEW_WRAP)),
-    KeyOffer(PROJECT, KeyBind("o", OPEN_WORKSPACE), KeyBind(".", CURRENT_FROM_BUFFER),
+    KeyOffer(PROJECT, KeyBind("o", OPEN_WORKSPACE), KeyBind("s", SELECT_WORKSPACE), KeyBind(".", CURRENT_FROM_BUFFER),
              KeyBind("t", TRUST_WORKSPACE), KeyBind("T", UNTRUST_WORKSPACE), KeyBind("i", SHOW_WORKSPACES),
              KeyBind("w", SET_BUFFER_WORKSPACE), KeyBind("d", DESCRIBE_BUFFER_WORKSPACE)),
 )
@@ -105,6 +106,7 @@ CORE_AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType({
     SHOW_BUFFER: "allow",
     TRUST_WORKSPACE: "prompt",      # lets the Workspace's config files and programs act for you
     UNTRUST_WORKSPACE: "allow",     # only takes trust away
+    SELECT_WORKSPACE: "prompt",     # moves your Current Workspace
     OPEN_WORKSPACE: "prompt",       # moves your Current Workspace and opens its file picker
     CURRENT_FROM_BUFFER: "prompt",  # moves your Current Workspace
     SET_BUFFER_WORKSPACE: "prompt",  # changes which tooling serves a Buffer; an untrusted file's asks you itself

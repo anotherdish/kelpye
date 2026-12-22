@@ -13,7 +13,12 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.core_defaults import TOGGLE_FAVORITE_WORKSPACE, TRUST_WORKSPACE
+from kelpye.interfaces.core_defaults import (
+    LIST_WORKSPACES,
+    SELECT_WORKSPACE,
+    TOGGLE_FAVORITE_WORKSPACE,
+    TRUST_WORKSPACE,
+)
 from kelpye.interfaces.core_settings import (
     AGENT_PERMISSIONS,
     WORKSPACE_MARKERS,
@@ -133,7 +138,7 @@ async def test_trust_actions_run_the_commands_so_an_agent_is_checked(tmp_path: P
     """The actions run inside the picker's own run (here ``t-pick``, allowed),
     where only a chosen run is checked again."""
     a = project(tmp_path / "src" / "a")
-    async with ready(tmp_path, denied=(TRUST_WORKSPACE,), allowed=("t-pick",)) as (api, ctx):
+    async with ready(tmp_path, denied=(TRUST_WORKSPACE, SELECT_WORKSPACE), allowed=("t-pick",)) as (api, ctx):
         picker = make(WorkspacesPicker)
         [entry] = await found(picker, ctx)
 
@@ -146,6 +151,8 @@ async def test_trust_actions_run_the_commands_so_an_agent_is_checked(tmp_path: P
         with s.acting():
             with pytest.raises(PermissionDenied):
                 await api.commands.run("t-pick", action="trust")
+            with pytest.raises(PermissionDenied):
+                await api.commands.run("t-pick", action="select")
             assert await api.commands.run("t-pick", action="favorite")  # allowed by the starter
         assert api.workspaces.trust_of(local(a)) is None
         assert api.workspaces.records()[local(a)].favorite
@@ -174,3 +181,25 @@ async def test_picking_one_makes_it_current_and_opens_its_files(tmp_path: Path) 
         assert await asyncio.wait_for(run, 5) is False
         record = api.workspaces.records()[local(a)]
         assert record.last_visited is not None
+
+
+@pytest.mark.parametrize("keys", ["M-s", "ESC s"])
+@async_test
+async def test_the_select_key_makes_it_current_and_closes_the_picker(tmp_path: Path, keys: str) -> None:
+    a = project(tmp_path / "src" / "a")
+
+    def setup(api: UserApi) -> None:
+        starter.activate(api)
+        api.values.set(WORKSPACE_MARKERS, (".git",))
+        api.values.set(WORKSPACE_SEARCH_ROOTS, (str(tmp_path / "src"),))
+
+    async with core(setup) as (api, d):
+        assert d is not None
+        await api.workspaces.trust(local(a), TrustSource.COMMAND)  # so nothing asks about trust
+        before, prompt = view(api).buffer, client(api).prompt
+        run = asyncio.ensure_future(api.commands.run(LIST_WORKSPACES, view=view(api)))
+        await until(lambda: prompt.active is not None and len(prompt.active.candidates) > 0)
+        await d.press(keys)
+        await asyncio.wait_for(run, 5)
+        assert client(api).workspace == Workspace(local(a))
+        assert prompt.active is None and view(api).buffer is before  # no file picker

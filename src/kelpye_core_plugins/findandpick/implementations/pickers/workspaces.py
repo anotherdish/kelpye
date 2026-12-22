@@ -1,7 +1,7 @@
 """The Workspace pickers: known Workspaces (saved records, open ones), then
 those ``Workspaces.scan`` finds beneath ``workspace.search_roots``; and the
-favorites alone. Picking runs ``workspace-open``; the favorite, trust and
-untrust actions run the core's Commands, each as a chosen run, so an Agent
+favorites alone. Picking runs ``workspace-open``; the select, favorite, trust
+and untrust actions run the core's Commands, each as a chosen run, so an Agent
 Session driving the picker is checked by its Agent Permissions for each."""
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from kelpye.interfaces.core_defaults import (
     LIST_FAVORITE_WORKSPACES,
     LIST_WORKSPACES,
     OPEN_WORKSPACE,
+    SELECT_WORKSPACE,
     TOGGLE_FAVORITE_WORKSPACE,
     TRUST_WORKSPACE,
     UNTRUST_WORKSPACE,
@@ -39,6 +40,8 @@ from kelpye_core_plugins.findandpick.interfaces import (
 
 ACTIONS = {"favorite": TOGGLE_FAVORITE_WORKSPACE, "trust": TRUST_WORKSPACE, "untrust": UNTRUST_WORKSPACE}
 """The actions that keep the picker open, and the Command each runs with ``root=``."""
+CLOSING = {"default": OPEN_WORKSPACE, "select": SELECT_WORKSPACE}
+"""The actions that close it, likewise."""
 
 
 def ago(when: datetime, now: datetime) -> str:
@@ -61,20 +64,22 @@ def shown(root: Location, home: PurePosixPath) -> str:
 
 @dataclass(frozen=True)
 class WorkspacesConfig(PickerConfig):
-    keys: KeyTable = keys_field({NORMAL: {"f": "favorite", "t": "trust", "T": "untrust"},  # noqa: RUF009 - a field()
-                                 INSERT: {"M-f": "favorite", "M-t": "trust", "M-u": "untrust"}})
+    keys: KeyTable = keys_field({NORMAL: {"s": "select", "f": "favorite", "t": "trust", "T": "untrust"},  # noqa: RUF009 - a field()
+                                 INSERT: {"M-s": "select", "M-f": "favorite", "M-t": "trust",
+                                          "M-u": "untrust"}})
 
 
 class WorkspacesPicker(Picker[Location]):
     """Workspaces: favorites, trusted, recently visited and open ones first,
     then those found beneath ``workspace.search_roots``, each with its state
-    (``★ trusted · 2d ago``). Picking one opens it (workspace-open); ``f``,
-    ``t`` and ``T`` (normal state; ``M-f``, ``M-t``, ``M-u`` while typing)
+    (``★ trusted · 2d ago``). Picking one opens it (workspace-open); ``s``
+    (normal state; ``M-s`` while typing) only makes it Current
+    (workspace-select); ``f``, ``t`` and ``T`` (``M-f``, ``M-t``, ``M-u``)
     toggle favorite, trust and untrust it."""
 
     name: ClassVar[str] = LIST_WORKSPACES
     short: ClassVar[str] = "workspaces"
-    description: ClassVar[str] = "Workspaces, known first then found; f favorite, t trust, T untrust"
+    description: ClassVar[str] = "Workspaces, known first then found; s select, f favorite, t trust, T untrust"
     answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_permissions.py)
     Config: ClassVar[type[PickerConfig]] = WorkspacesConfig
     favorites_only: ClassVar[bool] = False
@@ -141,7 +146,7 @@ class WorkspacesPicker(Picker[Location]):
         if record is not None and record.favorite:
             lines.append("A favorite.")
         if record is not None and record.last_visited is not None:
-            lines.append(f"Last opened {record.last_visited:%Y-%m-%d %H:%M}.")
+            lines.append(f"Last visited {record.last_visited:%Y-%m-%d %H:%M}.")
         buffers = [b.name for b in ctx.api.buffers.all()
                    if b.workspace_binding is not None and b.workspace_binding.workspace.root == root]
         if buffers:
@@ -155,9 +160,9 @@ class WorkspacesPicker(Picker[Location]):
             for e in entries:
                 await run(ACTIONS[action], view=view, chosen=True, root=e.value.uri())
             return True
-        if action != "default" or not entries:
+        if action not in CLOSING or not entries:
             raise ValueError(f"{self.name} can't {action}")
-        await run(OPEN_WORKSPACE, view=view, chosen=True, root=entries[-1].value.uri())
+        await run(CLOSING[action], view=view, chosen=True, root=entries[-1].value.uri())
         return False
 
 
@@ -166,5 +171,5 @@ class FavoriteWorkspacesPicker(WorkspacesPicker):
 
     name: ClassVar[str] = LIST_FAVORITE_WORKSPACES
     short: ClassVar[str] = "favorite-workspaces"
-    description: ClassVar[str] = "Favorite Workspaces; f unfavorite, t trust, T untrust"
+    description: ClassVar[str] = "Favorite Workspaces; s select, f unfavorite, t trust, T untrust"
     favorites_only: ClassVar[bool] = True

@@ -13,7 +13,8 @@ picker as it was. An agent running it unattended gets the ranked entries.
 ``findandpick picker=agent-permissions`` lists every Agent Permission with how
 ``agent.permissions`` decides it and which sessions hold it, and revokes.
 ``workspace-list`` lists Workspaces, known ones first, then those found
-beneath ``workspace.search_roots``; picking one runs ``workspace-open``.
+beneath ``workspace.search_roots``; picking one runs ``workspace-open``,
+and ``s`` (``M-s`` while typing) ``workspace-select``.
 
 Searching runs ``rg`` on the Buffer's Host (never through a shell), else
 ``git ls-files`` in a trusted Workspace, else a walk in Python; see

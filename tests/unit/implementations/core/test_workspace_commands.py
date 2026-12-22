@@ -16,15 +16,16 @@ from kelpye.interfaces.core_defaults import (
     CURRENT_FROM_BUFFER,
     DESCRIBE_BUFFER_WORKSPACE,
     OPEN_WORKSPACE,
+    SELECT_WORKSPACE,
     SET_BUFFER_WORKSPACE,
     SHOW_WORKSPACES,
     TOGGLE_FAVORITE_WORKSPACE,
     TRUST_WORKSPACE,
 )
-from kelpye.interfaces.core_settings import WORKSPACE_MARKERS
+from kelpye.interfaces.core_settings import WORKSPACE_MARKERS, WORKSPACE_OPEN_COMMAND
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.hosts.workspace import CurrentReason, TrustSource, Workspace, WorkspaceReasonKind
-from kelpye.interfaces.runtime.command import Unattended
+from kelpye.interfaces.runtime.command import Unattended, command
 from kelpye.interfaces.runtime.events import CurrentWorkspaceChanged
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.prompt import USER
@@ -113,10 +114,54 @@ async def test_open_runs_unattended_without_asking_and_refuses_a_file(tmp_path: 
 @async_test
 async def test_current_from_buffer_takes_its_effective_workspace(tmp_path: Path) -> None:
     a, b = project(tmp_path, "a"), project(tmp_path, "b")
-    async with core(setup, hello=replace(HELLO, cwd=str(a))) as (api, _):
+    async with core(setup, hello=replace(HELLO, cwd=str(a))) as (api, d):
+        assert d is not None
         view(api).show(await api.buffers.open(file(b, "src/x.py")))
         assert client(api).workspace == Workspace(local(a))  # showing never moves it
-        assert await api.commands.run(CURRENT_FROM_BUFFER, view=view(api)) == local(b).uri()
+        run = asyncio.ensure_future(api.commands.run(CURRENT_FROM_BUFFER, view=view(api)))
+        assert await answered(api, d, run, "RET") == local(b).uri()  # not now
+        assert client(api).workspace == Workspace(local(b))
+        assert api.workspaces.records()[local(b)].last_visited is not None
+        assert api.workspaces.trust_of(local(b)) is None
+
+
+@async_test
+async def test_select_is_open_without_the_open_command(tmp_path: Path) -> None:
+    a, b = project(tmp_path, "a"), project(tmp_path, "b")
+    ran: list[Location] = []
+
+    @command("t-opened")
+    async def t_opened() -> None:
+        current = client(api).workspace
+        assert current is not None
+        ran.append(current.root)
+
+    async with core(setup, hello=replace(HELLO, cwd=str(a))) as (api, d):
+        assert d is not None
+        api.register_command(t_opened)
+        api.values.set(WORKSPACE_OPEN_COMMAND, "t-opened")
+        before = view(api).buffer
+        run = asyncio.ensure_future(api.commands.run(SELECT_WORKSPACE, view=view(api), root=str(b)))
+        assert await answered(api, d, run, "C-n RET") == local(b).uri()  # trust it
+        assert client(api).workspace == Workspace(local(b))
+        assert logged(api, CurrentWorkspaceChanged)[-1].event.reason is CurrentReason.CHOSEN
+        assert api.workspaces.trust_of(local(b)) is not None
+        assert api.workspaces.records()[local(b)].last_visited is not None
+        assert [n.text for n in api.notifications.history()] == [f"Current Workspace: {b}, now trusted"]
+        assert ran == [] and view(api).buffer is before
+        await asyncio.wait_for(api.commands.run(OPEN_WORKSPACE, view=view(api), root=str(b)), 2)
+        assert ran == [local(b)]
+
+
+@async_test
+async def test_select_runs_unattended_without_asking_and_refuses_a_file(tmp_path: Path) -> None:
+    b = project(tmp_path, "b")
+    async with core(setup) as (api, _):
+        await api.commands.run(SELECT_WORKSPACE, view=view(api), unattended=True, root=str(b))
+        assert client(api).workspace == Workspace(local(b)) and api.workspaces.trust_of(local(b)) is None
+        f = file(tmp_path, "b/x.txt")
+        with pytest.raises(NotADirectoryError):
+            await api.commands.run(SELECT_WORKSPACE, view=view(api), unattended=True, root=str(f.path))
         assert client(api).workspace == Workspace(local(b))
 
 

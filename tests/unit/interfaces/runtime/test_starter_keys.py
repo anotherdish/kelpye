@@ -131,7 +131,7 @@ async def test_project_keys_are_spc_p_and_c_x_p_and_keys_show_lists_them() -> No
     from kelpye_core_plugins.evil.interfaces import EMACS
     from tests.unit.interfaces.harness import view
 
-    project = {"p": "workspace-list", "f": "workspace-favorite-list", "o": "workspace-open",
+    project = {"p": "workspace-list", "f": "workspace-favorite-list", "o": "workspace-open", "s": "workspace-select",
                ".": "workspace-current-from-buffer", "t": "workspace-trust", "T": "workspace-untrust",
                "i": "workspaces-show", "w": "buffer-workspace-set", "d": "buffer-workspace-describe"}
     async with core(starter.activate) as (api, _):
