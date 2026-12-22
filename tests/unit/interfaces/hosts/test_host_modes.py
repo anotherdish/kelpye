@@ -69,6 +69,19 @@ async def test_mkdir_sets_mode_on_an_existing_directory_and_leaves_parents_alone
 
 
 @async_test
+async def test_mkdir_without_a_mode_follows_the_umask_and_leaves_existing_alone(tmp_path: Path) -> None:
+    there = tmp_path / "there"
+    there.mkdir()
+    there.chmod(0o711)
+    with umask(0o022):
+        async with core() as (api, _):
+            host = await api.host(LOCAL)
+            await host.mkdir(P(there), mode=None)
+            await host.mkdir(P(there / "a" / "b"), mode=None)
+    assert [mode(p) for p in (there, there / "a", there / "a" / "b")] == [0o711, 0o755, 0o755]
+
+
+@async_test
 async def test_mkdir_over_a_file_raises_not_a_directory(tmp_path: Path) -> None:
     (tmp_path / "f").write_text("x")
     async with core() as (api, _):

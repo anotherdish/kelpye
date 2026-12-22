@@ -372,6 +372,51 @@ async def test_read_key_is_cancelled_by_c_g_and_by_a_focus_change():
         assert len(failed) == 2 and all(f.cancelled for f in failed)
 
 
+async def waiting_for_user(api, answer: asyncio.Future[str]) -> asyncio.Task:  # type: ignore[no-untyped-def]
+    began = asyncio.Event()
+
+    @command("t-wait")
+    async def t_wait(ctx: CommandContext) -> str:
+        began.set()
+        return await ctx.wait_for_user(answer)
+
+    api.register_command(t_wait)
+    api.keymap.bind(KeyBind("w", "t-wait"))
+    task = asyncio.create_task(began.wait())
+    return task
+
+
+@async_test
+async def test_wait_for_user_lets_later_input_through_to_finish_it():
+    async with core() as (api, d):
+        answer: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+
+        @command("t-answer")
+        def t_answer() -> None:
+            answer.set_result("yes")
+
+        api.register_command(t_answer)
+        api.keymap.bind(KeyBind("a", "t-answer"))
+        began = await waiting_for_user(api, answer)
+        await d.press("w")
+        await asyncio.wait_for(began, 5)
+        await d.press("a")
+        assert answer.result() == "yes"
+
+
+@async_test
+async def test_wait_for_user_is_cancelled_by_c_g_and_refused_unattended():
+    async with core() as (api, d):
+        answer: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        began = await waiting_for_user(api, answer)
+        await d.press("w")
+        await asyncio.wait_for(began, 5)
+        await d.press("C-g")
+        await until(lambda: any(r.event.command == "t-wait" and r.event.cancelled for r in logged(api, CommandFailed)))
+        with pytest.raises(Unattended):
+            await api.commands.run("t-wait", unattended=True)
+
+
 @async_test
 async def test_one_read_key_at_a_time():
     async with core() as (api, d):

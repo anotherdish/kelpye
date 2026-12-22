@@ -388,7 +388,7 @@ async def test_columns_in_units(tmp_path: Path) -> None:
 
 
 @async_test
-async def test_rename_relocates_open_buffer_unsaved(tmp_path: Path) -> None:
+async def test_rename_moves_open_buffer_unsaved(tmp_path: Path) -> None:
     root = files(tmp_path, {"a.txt": "a", "d/x.txt": "x"})
     async with core(setup) as (api, _):
         a = await opened(api, under(root, "a.txt"), modified=True)
@@ -400,6 +400,20 @@ async def test_rename_relocates_open_buffer_unsaved(tmp_path: Path) -> None:
         assert a.modified and str(a.text) == "unsaved a" and x.modified
         assert (disk(under(root, "a.txt")), disk(under(root, "b.txt")), disk(under(root, "e/x.txt"))) == (
             None, "a", "x")
+        await api.buffers.save(a)
+        assert disk(under(root, "b.txt")) == "unsaved a"
+
+
+@async_test
+async def test_refusal_says_why_and_changes_nothing(tmp_path: Path) -> None:
+    root = files(tmp_path, {"a.txt": "a"})
+    async with core(setup) as (api, _):
+        edits = api.service(WorkspaceEdits)
+        fine = WorkspaceEdit((insert(under(root, "a.txt"), "x"),))
+        outside = WorkspaceEdit((insert(under(root.parent, "b.txt"), "x"),))
+        assert await edits.refusal(fine, root=root) is None
+        assert "outside" in (await edits.refusal(outside, root=root) or "")
+        assert disk(under(root, "a.txt")) == "a" and api.buffers.find(under(root, "a.txt")) is None
 
 
 # --- confirming deletes ------------------------------------------------------------------

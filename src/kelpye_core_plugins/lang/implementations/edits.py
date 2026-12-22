@@ -113,6 +113,13 @@ class Edits(WorkspaceEdits):
         self._notify(edit, report, title)
         return report
 
+    async def refusal(self, edit: WorkspaceEdit, *, root: Location) -> str | None:
+        try:
+            await self._check(edit, root)
+        except _Refused as e:
+            return str(e)
+        return None
+
     # --- 1. checks -------------------------------------------------------------------------
 
     async def _check(self, edit: WorkspaceEdit, root: Location
@@ -260,21 +267,13 @@ class _Run:
                 raise _Failed("it exists") from None
 
     async def rename(self, op: RenameFile, overwrite: bool) -> None:
-        if overwrite:
-            self.close_under(op.target)
-        elif self.open_under(op.target):
+        if not overwrite and self.open_under(op.target):
             raise _Failed(f"{shown(op.target)} is open")
-        moving = self.open_under(op.source)
         try:
-            await self.host.rename(op.source.path, op.target.path, overwrite=overwrite)
+            await self.api.buffers.move(op.source, op.target, overwrite=overwrite)
         except FileExistsError:
-            if op.exists is IfExists.SKIP:
-                return
-            raise
-        for b in moving:
-            assert b.location is not None
-            to = Location(op.target.host, op.target.path / b.location.path.relative_to(op.source.path))
-            await self.api.buffers.relocate(b, to)
+            if op.exists is not IfExists.SKIP:
+                raise
 
     async def delete(self, op: DeleteFile) -> None:
         closing = self.open_under(op.location)

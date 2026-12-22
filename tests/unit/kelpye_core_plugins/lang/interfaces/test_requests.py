@@ -44,13 +44,14 @@ def request_types() -> list[type[Request[Any]]]:
 
 def test_request_names_unique_and_valid() -> None:
     names = [c.name for c in request_types()]
-    assert len(names) == len(set(names)) == 18
+    assert len(names) == len(set(names)) == 19
     assert all(REQUEST_NAME.fullmatch(n) for n in names)
 
 
 def test_edits_flags() -> None:
     assert {c.name for c in request_types() if c.edits} == {
-        "completion", "resolve-completion", "code-actions", "run-code-action", "format", "rename"}
+        "completion", "resolve-completion", "code-actions", "run-code-action", "format", "rename",
+        "file-move-edits"}
 
 
 def test_only_running_a_code_action_acts() -> None:

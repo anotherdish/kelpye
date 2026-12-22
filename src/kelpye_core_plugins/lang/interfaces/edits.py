@@ -50,7 +50,7 @@ class CreateFile:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RenameFile:
     """Move ``source`` (a file or directory) to ``target``. Open Buffers
-    under ``source`` are relocated with it, their unsaved changes kept.
+    under ``source`` move with it, their unsaved changes kept.
     """
 
     source: Location
@@ -146,6 +146,11 @@ class WorkspaceEdits(ABC):
         Ends with a notification listing the files: INFO when APPLIED,
         WARNING otherwise.
         """
+
+    @abstractmethod
+    async def refusal(self, edit: WorkspaceEdit, *, root: Location) -> str | None:
+        """Why ``apply`` would refuse ``edit`` now (its step 1), changing and
+        asking nothing; None if it wouldn't."""
 
 
 def provider_root(provider: ProviderRef, buffer: Buffer) -> Location:

@@ -52,6 +52,7 @@ from kelpye_core_plugins import (
     EditingPlugin,
     EvilPlugin,
     FileSyncPlugin,
+    FiledialPlugin,
     FindAndPickPlugin,
     ImagePlugin,
     LangPlugin,
@@ -85,6 +86,7 @@ PLUGINS = (
     CompletionPlugin,   # a prompt's candidates under it
     AgentPlugin,        # Agent Tools for Agent Sessions (kelpye-core mcp)
     FindAndPickPlugin,  # pickers: files, grep, buffers, commands, ...
+    FiledialPlugin,     # move this file by editing its path (SPC f m); walk directories (M--)
     LangPlugin,         # language features from Providers: diagnostics, hover, go to definition (SPC l)
     LspPlugin,          # language servers as those Providers (SPC l I lists them)
     AnnotationsPlugin,  # agents' notes on code and guided walkthroughs (SPC a)
@@ -157,7 +159,7 @@ def activate(api: UserApi) -> None:
     # In every state and Buffer, prompts aside: M-SPC is the leader too, C-h help, C-c this Buffer's actions.
     api.keymap.bind(KeyMount("M-SPC", LEADER), KeyMount("C-h", HELP), KeyMount("C-c", CTL_C))
     # api.keymap.bind(KeyMount("M-m", LEADER))  # a leader no terminal program wants, instead of M-SPC
-    api.at(PROMPT).keymap.hide("M-SPC")  # a prompt takes typing, not the leader (evil blocks SPC there)
+    api.at(PROMPT).keymap.hide("M-SPC", "M--")  # a prompt takes typing, not the leader (evil blocks SPC there)
     # A terminal sends every key to its program but M-x, C-v (paste), M-SPC (the leader) and C-\ (its
     # escape: C-\ C-v sends C-v, C-\ C-q any next key, C-\ C-n copy mode). C-h goes to the program, and
     # C-c too, but copies in copy mode (drag to select).

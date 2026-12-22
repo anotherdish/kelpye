@@ -65,10 +65,11 @@ async def test_read_text_returns_the_typed_input():
 
 @async_test
 async def test_read_text_starts_with_initial():
-    async with core(editing) as (api, _):
+    async with core(editing) as (api, d):
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Q: ", initial="abc"))
+        await d.type("d")
         client(api).prompt.accept()
-        assert await finish(task) == "abc"
+        assert await finish(task) == "abcd", "typing goes on after it"
 
 
 @async_test

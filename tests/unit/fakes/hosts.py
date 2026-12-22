@@ -252,7 +252,8 @@ class FakeHost:
         self.pty_processes.append(pty)
         return pty
 
-    async def mkdir(self, path: PurePosixPath, *, mode: int = 0o700) -> None:
+    async def mkdir(self, path: PurePosixPath, *, mode: int | None = 0o700) -> None:
+        made = path not in self.tree
         cur = P("/")
         for part in path.parts[1:]:
             cur = cur / part
@@ -261,8 +262,9 @@ class FakeHost:
                 raise NotADirectoryError(str(cur))
             if cur not in self.tree:
                 self.tree[cur] = None
-                self.modes[cur] = mode
-        self.modes[path] = mode
+                self.modes[cur] = 0o755 if mode is None else mode
+        if mode is not None or made:
+            self.modes[path] = 0o755 if mode is None else mode
 
     async def write(self, path: PurePosixPath, data: bytes, *, expect: Expect,
                     mode: int | None = None) -> FileStat:

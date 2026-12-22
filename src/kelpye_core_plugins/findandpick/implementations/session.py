@@ -41,6 +41,7 @@ from kelpye_core_plugins.findandpick.interfaces import (
     FindOptions,
     Picker,
     Preview,
+    Reroot,
     ResultMove,
     Results,
     bind_keys,
@@ -95,7 +96,7 @@ class State:
 
     picker: type[AnyPicker]
     query: str = ""
-    cwd: str | None = None
+    cwd: str | Location | None = None
     selected: AnyEntry | None = None
     marked: tuple[AnyEntry, ...] = ()
     refine: Refine | None = None
@@ -265,7 +266,8 @@ class Session:
         sel = active.candidates[active.selected].value if active.selected is not None else None
         st.selected = sel if isinstance(sel, Entry) else None
         st.marked = tuple(c.value for i, c in enumerate(active.candidates) if i in active.marked)
-        self.ui.show(active)
+        self.ui.show(active, Location(self.fctx.host.id, self.fctx.root) if self.cls.show_root else None,
+                     self.fctx.host.home)
         self.request_preview(st.selected)
 
     def on_key_state(self, record: EventRecord[KeyStateChanged]) -> None:
@@ -277,6 +279,15 @@ class Session:
     def again(self) -> None:
         """The next pick of this session starts in the Key State the last one ended in."""
         self.restore_key_state = self.state.key_state
+
+    def reroot(self, to: Reroot, fctx: FindContext) -> None:
+        """The next pick searches ``to.root``."""
+        st = self.state
+        self.fctx, st.cwd = fctx, to.root
+        st.refine, st.selected, st.marked = None, None, ()
+        if to.query is not None:
+            st.query = to.query
+        self.previewing = _NOTHING
 
     def navigate(self, action: str) -> None:
         prompt = self.ctx.prompt
@@ -340,7 +351,7 @@ class FindAndPick:
         """Every registered Picker, from any Plugin."""
         return list(self.api.extension_types(Picker))
 
-    async def available(self, ctx: CommandContext, cwd: str | None) -> list[type[AnyPicker]]:
+    async def available(self, ctx: CommandContext, cwd: str | Location | None) -> list[type[AnyPicker]]:
         """The Pickers that can run from ``ctx.view`` (marks and registers need
         evil; lines, marks and grep-word need a View)."""
         fctx = await self.context(ctx, cwd)
@@ -362,7 +373,7 @@ class FindAndPick:
                 values[f.name] = self.api.settings.get(setting)
         return cls(cls.Config(**values))
 
-    async def context(self, ctx: CommandContext, cwd: str | None) -> FindContext:
+    async def context(self, ctx: CommandContext, cwd: str | Location | None) -> FindContext:
         """Where pickers opened from ``ctx.view`` (or, from a prompt, the most
         recently active tree View) run; see ``FindContext``. A run without a
         Client (an agent) has no View, and reads Settings globally and the
@@ -370,10 +381,13 @@ class FindAndPick:
         client = ctx if ctx.has_client else None
         view = None if client is None else ctx.view if not ctx.view.prompt else ctx.layout.recent_view()
         workspace = client.workspace if client is not None else None
-        where, _ = await self.api.workspaces.working_root(client)
+        where = cwd if isinstance(cwd, Location) else (await self.api.workspaces.working_root(client))[0]
         host = await self.api.host(where.host)
-        root = parse_cwd(host.home, cwd) if cwd else where.path
+        root = parse_cwd(host.home, cwd) if cwd and isinstance(cwd, str) else where.path
         return FindContext(self.api, view, host, root, self._options(Location(host.id, root)), workspace=workspace)
+
+    async def _rerooted(self, fctx: FindContext, root: Location) -> FindContext:
+        return replace(fctx, host=await self.api.host(root.host), root=root.path, options=self._options(root))
 
     def _options(self, root: Location) -> FindOptions:
         """The search Settings at ``root``, trusted (``git`` may run there)
@@ -431,9 +445,9 @@ class FindAndPick:
                     continue
                 if action == "export":
                     entries = list(pick.values) if session.export_marked else session.results(pick.query)
-                    self.exports.create(ctx, state.picker.short, pick.query, entries, fctx.root)
+                    self.exports.create(ctx, state.picker.short, pick.query, entries, session.fctx.root)
                     return
-                if not pick.values:
+                if not pick.values and action in OPEN_ACTIONS:
                     if action == "default" and pick.query and await session.picker.act_on_query(pick.query,
                                                                                                session.fctx):
                         return
@@ -441,10 +455,13 @@ class FindAndPick:
                     continue
                 try:
                     keep = await session.picker.act(action, pick.values, session.fctx)
+                    if isinstance(keep, Reroot):
+                        session.reroot(keep, await self._rerooted(session.fctx, keep.root))
                 except ValueError as e:
                     self.report(ctx, str(e))
                     keep = True
-                session.chosen.extend(pick.values)
+                if not isinstance(keep, Reroot):
+                    session.chosen.extend(pick.values)
                 if not keep:
                     return
                 state.marked = ()
@@ -454,8 +471,8 @@ class FindAndPick:
             stack.remove(session)
             session.close()
 
-    async def unattended(self, ctx: CommandContext, cls: type[AnyPicker], query: str, cwd: str | None,
-                         limit: int) -> list[dict[str, Any]]:
+    async def unattended(self, ctx: CommandContext, cls: type[AnyPicker], query: str,
+                         cwd: str | Location | None, limit: int) -> list[dict[str, Any]]:
         """Ranked Entries for an agent, without opening anything."""
         fctx = await self.context(ctx, cwd)
         picker = self.build(cls)
@@ -489,7 +506,7 @@ class FindAndPick:
 
     # --- commands ---------------------------------------------------------------------
 
-    async def run(self, ctx: CommandContext, picker: str, query: str, cwd: str, limit: int,
+    async def run(self, ctx: CommandContext, picker: str, query: str, cwd: str | Location, limit: int,
                   dispatch: bool = False) -> Any:
         """What ``findandpick`` does (see its doc). With ``dispatch`` (the
         ``findandpick`` command), a picker with a command of its own is
@@ -501,6 +518,7 @@ class FindAndPick:
         async def dispatched(cls: type[AnyPicker]) -> tuple[bool, Any]:
             if not dispatch or api.commands.get(cls.name) is None:
                 return False, None
+            assert isinstance(cwd, str)  # a Location comes only from a Plugin's own command
             view = ctx.view if ctx.has_client else None
             return True, await api.commands.run(cls.name, view=view, chosen=True, query=query, cwd=cwd, limit=limit)
 
@@ -621,8 +639,8 @@ class PickersService(Pickers):
     def __init__(self, fap: FindAndPick) -> None:
         self._fap = fap
 
-    async def run(self, ctx: CommandContext, picker: type[AnyPicker], *, query: str = "", cwd: str = "",
-                  limit: int = DEFAULT_LIMIT) -> Any:
+    async def run(self, ctx: CommandContext, picker: type[AnyPicker], *, query: str = "",
+                  cwd: str | Location = "", limit: int = DEFAULT_LIMIT) -> Any:
         if picker not in self._fap.pickers():
             raise ValueError(f"{picker.name} isn't a registered picker")
         return await self._fap.run(ctx, picker.name, query, cwd, limit)

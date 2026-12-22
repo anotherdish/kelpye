@@ -164,7 +164,8 @@ async def test_moved_into_a_workspace_a_buffer_is_own(tmp_path: Path) -> None:
     async with core(attach=False) as (api, _):
         _, ws = await in_workspace(api, tmp_path)
         b = await api.buffers.open(file(tmp_path, "loose/x.py"), context=ws)
-        await api.buffers.relocate(b, at(tmp_path / "ws" / "x.py"))
+        assert b.location is not None
+        await api.buffers.move(b.location, at(tmp_path / "ws" / "x.py"))
         assert b.workspace_binding == WorkspaceBinding(ws, OWN, ws.root)
 
 

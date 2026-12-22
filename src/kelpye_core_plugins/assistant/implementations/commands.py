@@ -186,7 +186,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         """Open the file, or pick among the directory's files."""
         host = await api.host(m.location.host)
         if (await host.stat(m.location.path)).kind is FileKind.DIRECTORY:
-            await api.service(Pickers).run(ctx, FilesPicker, cwd=str(m.location.path))
+            await api.service(Pickers).run(ctx, FilesPicker, cwd=m.location)
             return
         b = await api.buffers.open(m.location, create=False)
         v = ctx.layout.show_buffer(b, view=assistant.asking_view(ctx.view))

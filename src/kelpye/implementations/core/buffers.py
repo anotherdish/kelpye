@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import errno
 import logging
+import os
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from itertools import count
@@ -22,7 +24,7 @@ from typing import TYPE_CHECKING
 from kelpye.implementations.core.buffer import BufferImpl
 from kelpye.implementations.core.owners import Owner, acting, actor, actor_name, run_as, running
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import GLOBAL, Provenance
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Provenance
 from kelpye.interfaces.hosts.host import ChangeKind, FileKind, FileStat, FsChange, Host
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import Workspace, WorkspaceBinding, WorkspaceReasonKind
@@ -35,6 +37,7 @@ from kelpye.interfaces.runtime.events import (
     BufferTypeChanged,
     BufferWorkspaceChanged,
     FileChangedOnDisk,
+    FileMoved,
 )
 from kelpye.interfaces.runtime.trace import Label
 from kelpye.interfaces.text.buffer import CLOSE_CHECK_SECONDS, Buffer, BufferId, DiskFile
@@ -77,8 +80,8 @@ class Buffers:
 
     # --- creating ------------------------------------------------------------------
 
-    def _unique(self, name: str) -> str:
-        taken = {b.name for b in self._buffers.values()}
+    def _unique(self, name: str, *, besides: BufferImpl | None = None) -> str:
+        taken = {b.name for b in self._buffers.values() if b is not besides}
         if name not in taken:
             return name
         n = 2
@@ -214,6 +217,8 @@ class Buffers:
             raise ValueError(f"{b.name} couldn't be decoded; save it with to=")
         if to is not None:
             self._check_free(b, to)
+        if b.moving:
+            raise ValueError(f"{b.name} is being moved")
         with b.group():
             for t in sorted(self._transforms, key=lambda t: (t.order, t.seq)):
                 with run_as(t.owner), self.core.tracer.span("save.transform", owner=t.owner.name):
@@ -224,6 +229,8 @@ class Buffers:
         target = to if to is not None else b.location
         assert target is not None
         host = await self.core.hosts.get(target.host)
+        if b.moving:  # since the transforms began
+            raise ValueError(f"{b.name} is being moved")
         data = self.core.codec.encode(str(b.text), b.codec or NEW_FILE_CODEC)
         expect = None if force or to is not None else (b.disk_stat if b.disk_stat is not None else "absent")
         b.saving = True
@@ -243,21 +250,56 @@ class Buffers:
             self._moved(b, previous_location, previous, adopt)
         self.core.publish(BufferSaved(scope=b.scope, buffer=b.id, location=target))
 
-    async def relocate(self, buffer: Buffer, to: Location) -> None:
-        b = self._impl(buffer)
-        if b.location is None:
-            raise ValueError(f"{b.name} has no Location")
-        if to.host != b.location.host:
-            raise ValueError(f"{b.name} is on {b.location.host}; a Buffer never changes Host")
-        self._check_free(b, to)
-        if to == b.location:
+    async def move(self, source: Location, target: Location, *, overwrite: bool = False) -> None:
+        if target.host != source.host:
+            raise ValueError(f"{source.uri()} can't move to {target.host}: a file never changes Host")
+        if target == source:
             return
-        previous_location, previous = b.location, b.directory
-        adopt = _moved_from(b)
-        b.disk_stat_ = await self._stat(await self.core.hosts.get(to.host), to)
-        b.disk_changed_ = None
-        await self._move_to(b, to)
-        self._moved(b, previous_location, previous, adopt)
+        moving = self._under(source)
+        replaced = [b for b in self._under(target) if b not in moving]
+        for b in replaced:
+            if not overwrite:
+                raise ValueError(f"{b.name} is already open at {target.uri()}")
+            if b.modified:
+                raise ValueError(f"{b.name}, open at {target.uri()}, has unsaved changes")
+        for b in (*moving, *replaced):
+            if b.saving or b.moving:
+                raise ValueError(f"{b.name} is being saved or moved")
+        host = await self.core.hosts.get(source.host)
+        for b in (*moving, *replaced):
+            b.moving = True  # until it is at ``target``: no save writes the old path, no watch reports it gone
+        try:
+            with self.core.tracer.span("buffers.move", buffers=len(moving)):
+                if await self._on_disk(host, source, moving):
+                    await host.rename(source.path, target.path, overwrite=overwrite)
+                elif await self._stat(host, target) is not None:
+                    raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(target.path))
+                for b in replaced:
+                    b.moving = False
+                    if not b.modified:
+                        self._close(b)
+                for b in moving:
+                    location = b.location
+                    if b.closed or location is None:
+                        continue
+                    previous, adopt = b.directory, _moved_from(b)
+                    to = Location(target.host, target.path / location.path.relative_to(source.path))
+                    await self._move_to(b, to)
+                    b.moving = False
+                    self._moved(b, location, previous, adopt)
+        finally:
+            for b in (*moving, *replaced):
+                b.moving = False
+        self.core.publish(FileMoved(scope=GLOBAL_PATH, source=source, target=target))
+
+    async def _on_disk(self, host: Host, source: Location, moving: Sequence[BufferImpl]) -> bool:
+        """Whether there is a file to rename: not for a new file's Buffer
+        that was never saved. A file that has gone is left to ``rename`` to report."""
+        new = any(b.location == source and b.disk_stat is None for b in moving)
+        return not new or await self._stat(host, source) is not None
+
+    def _under(self, location: Location) -> list[BufferImpl]:
+        return [b for b in self._buffers.values() if b.location is not None and b.location.is_within(location)]
 
     def _check_free(self, b: BufferImpl, to: Location) -> None:
         other = self.find(to)
@@ -265,10 +307,12 @@ class Buffers:
             raise ValueError(f"{other.name} is already open at {to.uri()}")
 
     async def _move_to(self, b: BufferImpl, to: Location) -> None:
-        """Point ``b`` at ``to``: its directory's Configs, the watch and the
+        """Point ``b`` at ``to``: its name, directory's Configs, watch and
         Buffer Type follow. The caller publishes ``BufferMoved``."""
         if to.parent != b.directory:
             await self._enter_directory(to)
+        if b.location is None or b.location.path.name != to.path.name:
+            b.name_ = self._unique(to.path.name or "/", besides=b)
         b.location_ = to
         self.watch(b)
         if not b.type_explicit:
@@ -457,10 +501,10 @@ class Buffers:
             return
 
         async def check() -> None:
-            if b.saving:
+            if b.saving or b.moving:
                 return
             kind = self._external(b, await self._stat(host, location))
-            if kind is None:
+            if kind is None or b.moving or b.location != location:
                 return
             b.disk_changed_ = kind
             self.core.invalidate()
@@ -638,7 +682,7 @@ def _adoption(context: Buffer | Workspace | None) -> WorkspaceBinding | None:
 
 
 def _moved_from(b: BufferImpl) -> WorkspaceBinding | None:
-    """What a file Buffer moved by ``save(to=)`` or ``relocate`` keeps if
+    """What a file Buffer moved by ``save(to=)`` or ``move`` keeps if
     it lands in no Workspace: the Workspace it had, through the same
     ``via``, and its ``referrer``. Moving is no reference, so one adopted
     by an open, or moved out of the Workspace it lay in, stays without

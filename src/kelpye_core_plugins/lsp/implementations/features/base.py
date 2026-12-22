@@ -76,6 +76,8 @@ FORMATTING: Method[lsp.DocumentFormattingParams, Sequence[lsp.TextEdit] | None] 
     lsp.TEXT_DOCUMENT_FORMATTING, lsp.DocumentFormattingResponse)
 RANGE_FORMATTING: Method[lsp.DocumentRangeFormattingParams, Sequence[lsp.TextEdit] | None] = Method(
     lsp.TEXT_DOCUMENT_RANGE_FORMATTING, lsp.DocumentRangeFormattingResponse)
+WILL_RENAME_FILES: Method[lsp.RenameFilesParams, lsp.WorkspaceEdit | None] = Method(
+    lsp.WORKSPACE_WILL_RENAME_FILES, lsp.WillRenameFilesResponse)
 COMPLETION: Method[lsp.CompletionParams, Sequence[lsp.CompletionItem] | lsp.CompletionList | None] = Method(
     lsp.TEXT_DOCUMENT_COMPLETION, lsp.CompletionResponse)
 COMPLETION_RESOLVE: Method[lsp.CompletionItem, lsp.CompletionItem] = Method(lsp.COMPLETION_ITEM_RESOLVE,

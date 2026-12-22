@@ -286,6 +286,21 @@ class Rename(BufferRequest[WorkspaceEdit]):
         _nonempty("new_name", self.new_name)
 
 
+@dataclass(frozen=True, kw_only=True)
+class FileMoveEdits(Request[WorkspaceEdit]):
+    """What moving the file or directory ``source`` to ``target`` calls for
+    elsewhere, such as imports of it; asked before it moves. The edits are
+    against the files as they are then, ``source`` still under its old
+    Location. A Provider raises for a result it can't use, so None means
+    there is nothing to change."""
+
+    name: ClassVar[str] = "file-move-edits"
+    edits: ClassVar[bool] = True
+    asked_by_agents: ClassVar[bool] = False  # an agent runs the command that moves
+    source: Location
+    target: Location
+
+
 # --- code actions ---------------------------------------------------------------------
 
 _KIND = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*")
@@ -470,11 +485,12 @@ class ResolveCompletion(Request[CompletionItem]):
 class Gap:
     """Why ``provider`` can't answer: ``reason`` reads after its name
     (``isn't running for /ws: declined this session``); ``hints`` are
-    commands that may close the gap."""
+    commands that may close the gap. ``starting``: it closes by itself soon."""
 
     provider: str
     reason: str
     hints: tuple[str, ...] = ()
+    starting: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

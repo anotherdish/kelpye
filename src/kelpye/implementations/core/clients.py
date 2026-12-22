@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.keyboard import KeyboardImpl, check_not_secret
 from kelpye.implementations.core.layout import LayoutImpl
-from kelpye.implementations.core.owners import actor
+from kelpye.implementations.core.owners import actor, check_may_ask
 from kelpye.implementations.core.prompt import PromptImpl
 from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
@@ -331,6 +331,10 @@ class ClientContextImpl:
         if len(text.encode("utf-8", "surrogatepass")) > MAX_CLIPBOARD_BYTES:
             raise ValueError("clipboard text is larger than MAX_CLIPBOARD_BYTES")
         self._client.output(Clipboard(text))
+
+    async def wait_for_user[T](self, waiting: Awaitable[T]) -> T:
+        check_may_ask()
+        return await self._client.park(waiting)
 
     async def read_clipboard(self) -> str | None:
         return await self._client.read_clipboard()

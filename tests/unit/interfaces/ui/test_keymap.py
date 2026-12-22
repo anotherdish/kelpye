@@ -414,6 +414,15 @@ async def test_describe_lists_next_chords_with_prefix_counts():
         assert choices[parse_keys("b")[0]] == KeyChoice(parse_keys("b")[0], None, 2)
 
 
+@async_test
+async def test_describe_lists_chords_in_the_order_they_were_bound():
+    async with core() as (api, _):
+        letters = "qwertyuiopasdfghjklzxcvbnm"
+        for c in letters:
+            api.keymap.bind(KeyBind(f"C-c {c}", "cmd"))
+        assert [c.chord for c in api.keys.describe(parse_keys("C-c"), view(api))] == list(parse_keys(" ".join(letters)))
+
+
 @pytest.mark.security
 @async_test
 async def test_an_agent_session_can_not_mount_keys():

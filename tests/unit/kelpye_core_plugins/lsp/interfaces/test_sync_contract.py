@@ -203,7 +203,7 @@ def test_moved_buffer_close_open_new_uri() -> None:
         async with core(lsp_setup(host), attach=False) as (api, _):
             b, server = await opened(api, host)
             b.apply([TextEdit(Range(Position(0, 0), Position(0, 0)), "moved ")])
-            await api.buffers.relocate(b, at("/ws/c.tl"))
+            await api.buffers.move(at("/ws/a.tl"), at("/ws/c.tl"))
             await server.until(lambda: uri("/ws/c.tl") in server.documents)
             [closed] = server.messages("textDocument/didClose")
             assert closed["params"]["textDocument"]["uri"] == uri("/ws/a.tl")

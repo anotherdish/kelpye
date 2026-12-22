@@ -20,6 +20,7 @@ from kelpye.interfaces.runtime.events import (
     BufferChanged,
     BufferClosed,
     BufferCreated,
+    BufferMoved,
     EventRecord,
     SelectionChanged,
     SettingChanged,
@@ -119,6 +120,7 @@ class AnnotationsStore(Annotations):
         self._resolving: set[BufferId] = set()
         api.subscribe(BufferChanged, self._edited)
         api.subscribe(BufferClosed, self._closed)
+        api.subscribe(BufferMoved, self._moved)
         api.subscribe(BufferCreated, self._opened)
         api.subscribe(AgentDetached, self._detached)
         api.subscribe(SelectionChanged, lambda r: self.render.cursor_moved(r.event.view))
@@ -376,6 +378,14 @@ class AnnotationsStore(Annotations):
             if e.buffer == record.event.buffer:
                 e.buffer, e.range = None, None
                 e.stale = Stale(StaleReason.CLOSED, "its Buffer was closed")
+
+    def _moved(self, record: EventRecord[BufferMoved]) -> None:
+        """Entries follow their file, so they are found again when it is reopened."""
+        if (location := record.event.location) is None:
+            return
+        for e in self.entries.values():
+            if e.buffer == record.event.buffer:
+                e.location = location
 
     def _opened(self, record: EventRecord[BufferCreated]) -> None:
         b = self.api.buffers.get(record.event.buffer)

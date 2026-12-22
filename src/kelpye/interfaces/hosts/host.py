@@ -262,10 +262,12 @@ class Host(Protocol):
         """
         ...
 
-    async def mkdir(self, path: PurePosixPath, *, mode: int = 0o700) -> None:
+    async def mkdir(self, path: PurePosixPath, *, mode: int | None = 0o700) -> None:
         """Create ``path`` and any missing parents. ``path`` ends up a
         directory with exactly ``mode``, even if it already existed; missing
         parents are created with ``mode`` and existing ones are untouched.
+        With ``mode`` None what is missing follows the umask, and an
+        existing ``path`` is untouched too.
 
         Raises NotADirectoryError if ``path`` or a parent exists and isn't a
         directory, and ValueError for a ``mode`` outside 0..0o777.

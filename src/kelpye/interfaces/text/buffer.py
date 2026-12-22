@@ -126,7 +126,7 @@ class Buffer(Protocol):
         2. OWN: ``Workspaces.workspace_of(directory)``, trusted or not.
         3. ADOPTED, only while it lies in no Workspace: kept once given,
            from an ``open(context=)`` on its Host (see ``Buffers.open``)
-           or from where ``save(to=)``/``relocate`` moved it from, keeping
+           or from where ``save(to=)``/``move`` moved it from, keeping
            that binding's ``referrer`` (a move is no reference).
         4. None.
 
@@ -400,7 +400,7 @@ class Buffers(Protocol):
            with no check if ``force`` is set.
 
         ``to`` saves under a new Location ("write file"). The Buffer moves
-        there, its Buffer Type is chosen again unless it was set explicitly,
+        there and takes the file's name, its Buffer Type is chosen again unless it was set explicitly,
         and Activation Rules run again. If that changes its ``directory``,
         its Scope path and Workspace change with it (a Workspace is
         discovered and config files read as by ``open``). ``BufferMoved``
@@ -413,15 +413,23 @@ class Buffers(Protocol):
         """
         ...
 
-    async def relocate(self, buffer: Buffer, to: Location) -> None:
-        """Move a Buffer with a Location to ``to`` without writing, e.g.
-        after its file was renamed. Undo history and modified state stay;
-        ``disk_stat`` becomes ``to``'s (None if absent). Buffer Type,
+    async def move(self, source: Location, target: Location, *, overwrite: bool = False) -> None:
+        """Rename the file or directory ``source`` to ``target`` on its Host
+        (``Host.rename``: atomic, a symlink itself), and every Buffer open at
+        or under it with it. Nothing is written: undo history, unsaved
+        changes, ``disk_stat`` and ``disk_changed`` stay. Name, Buffer Type,
         Activation Rules, directory and Workspace follow as for
-        ``save(to=)``, and ``BufferMoved`` is published.
+        ``save(to=)``. Publishes ``BufferMoved`` for each Buffer, then
+        ``FileMoved``. A Buffer whose file was never on disk just moves.
 
-        Raises ValueError if the Buffer has no Location, ``to`` is on
-        another Host, or another open Buffer has ``to``.
+        With ``overwrite`` an existing ``target`` is replaced, and the
+        Buffers open there are closed once it is.
+
+        Raises, with nothing changed: ValueError for another Host, a Buffer
+        open at ``target`` (with ``overwrite``: a modified one) or one being
+        saved; FileExistsError for an existing ``target`` without
+        ``overwrite``, or for a file never on disk; and what ``Host.rename``
+        raises. A save of a Buffer being moved raises ValueError.
         """
         ...
 

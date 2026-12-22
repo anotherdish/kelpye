@@ -36,6 +36,8 @@ from kelpye.implementations.core.owners import Owner, actor, check_may_ask, run_
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.runtime.events import PromptChanged
 from kelpye.interfaces.text.buffer_type import PROMPT
+from kelpye.interfaces.text.selection import SelectionSet
+from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.prompt import ANYONE, USER, ActivePrompt, Answerer, Candidate, Candidates, Pick, PromptCancelled
 
 if TYPE_CHECKING:
@@ -222,6 +224,7 @@ class PromptImpl:
         view.switch(buffer)
         state.buffer = buffer
         buffer.reset_text(initial)
+        view.select(SelectionSet.cursor(Position(initial.count("\n"), len(initial.rpartition("\n")[2]))))
         state.unlisten = buffer.add_listener(lambda batch: self._input_changed())
         buffer.edit_guard = lambda: self._guard(state)
         # Before the prompt shows, so the first key typed already meets this Key State.

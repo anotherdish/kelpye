@@ -232,6 +232,16 @@ class FindContext:
         return self.view
 
 
+@dataclass(frozen=True, slots=True)
+class Reroot:
+    """What ``Picker.act`` returns to keep the picker open at another
+    ``root``, whose search options and trust are read again. ``query``
+    replaces the query; None keeps it. Marks go."""
+
+    root: Location
+    query: str | None = None
+
+
 class Picker[T](Extension):
     """A source of Entries and the actions on them (see the module docstring).
 
@@ -248,7 +258,8 @@ class Picker[T](Extension):
     user may take, such as revoking Agent Permissions, so an Agent Session
     can't pick in it; ``SOURCE`` for a Picker whose picking runs a Command
     (a dispatcher, ``runtime/agent_permissions.py``): the ``findandpick`` run's
-    source (``AgentPermissions.answerer``).
+    source (``AgentPermissions.answerer``). ``show_root`` draws the search root in
+    a row above the results, for a Picker that moves it (``Reroot``).
     """
 
     name: ClassVar[str]
@@ -256,6 +267,7 @@ class Picker[T](Extension):
     description: ClassVar[str] = ""
     live: ClassVar[bool] = False
     answerer: ClassVar[Answerer] = ANYONE
+    show_root: ClassVar[bool] = False
     Config: ClassVar[type[PickerConfig]] = PickerConfig
     read_at: ClassVar[ReadAt] = "global"
     config: PickerConfig
@@ -293,10 +305,12 @@ class Picker[T](Extension):
         definitions) gives that Buffer."""
         return ctx.workspace
 
-    async def act(self, action: str, entries: Sequence[Entry[T]], ctx: FindContext) -> bool:
+    async def act(self, action: str, entries: Sequence[Entry[T]], ctx: FindContext) -> bool | Reroot:
         """Do ``action`` on ``entries`` (the marked ones in mark order, else the
-        selected one). Returns True to keep the picker open: it is reopened
-        with the same query and the finder runs again.
+        selected one; none when nothing matches, except for ``OPEN_ACTIONS``,
+        which then do nothing). Returns True to keep the picker open: it is
+        reopened with the same query and the finder runs again; or a
+        ``Reroot``, the same at another root.
 
         The default handles ``OPEN_ACTIONS`` for Entries with a ``location``:
         each is opened at its line and column in ``ctx.view`` (``default``),
@@ -344,9 +358,10 @@ class Pickers(ABC):
     """
 
     @abstractmethod
-    async def run(self, ctx: CommandContext, picker: type[Picker[Any]], *, query: str = "", cwd: str = "",
-                  limit: int = DEFAULT_LIMIT) -> Any:
-        """Raises ValueError when ``picker`` isn't registered or isn't available here."""
+    async def run(self, ctx: CommandContext, picker: type[Picker[Any]], *, query: str = "",
+                  cwd: str | Location = "", limit: int = DEFAULT_LIMIT) -> Any:
+        """``cwd`` is the search root: a directory's Location, or its path
+        on the working root's Host. Raises ValueError when ``picker`` isn't registered or isn't available here."""
 
 
 RESULTS = Activity("results", "results", "Stepping through exported picker results (C-q in a picker) from any "
@@ -424,6 +439,7 @@ __all__ = [
     "PickerConfig",
     "Pickers",
     "Preview",
+    "Reroot",
     "bind_keys",
     "check_keys",
     "entry_row",

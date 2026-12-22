@@ -26,6 +26,7 @@ from kelpye_core_plugins.editing.interfaces import Editing
 from kelpye_core_plugins.evil.interfaces import EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL, RegisterValue
 from kelpye.interfaces.runtime.command import CommandContext, Invocation, Next
 from kelpye.interfaces.text.buffer import Buffer, BufferId, UndoHold
+from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
 from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.keymap import KeyState
@@ -284,7 +285,7 @@ class EvilState:
         return session
 
     def _open_session(self, view: View, who: str, count: int = 1, record: Record | None = None) -> Session | None:
-        if view.prompt:
+        if view.buffer.type.is_a(PROMPT):
             return None
         session = Session(view, view.buffer.hold(view), who, max(count, 1), record)
         self.sessions[view.id] = session
@@ -336,7 +337,7 @@ class EvilState:
     def record(self, view: View, name: str, args: dict[str, Any]) -> Record | None:
         """Remember a change in ``view`` for ``.``; returned so an insert
         session can add its runs. Nothing done in a prompt View is kept."""
-        if self.replaying or view.prompt:
+        if self.replaying or view.buffer.type.is_a(PROMPT):
             return None
         rec = Record(name, {k: v for k, v in args.items() if v is not None})
         self.records[actor.get()] = rec

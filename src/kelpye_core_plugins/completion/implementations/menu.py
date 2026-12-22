@@ -34,6 +34,7 @@ from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.provider import Answer, Asking, ProviderGone, ProviderRef
 from kelpye.interfaces.runtime.trace import Label
 from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.keymap import C_G, Bound, KeyBind
@@ -168,7 +169,7 @@ class Menus:
     def typed(self, view: View) -> None:
         """The user typed text in ``view``."""
         head = view.selections.main.head
-        if view.prompt or not view.buffer.editable_at(head):
+        if view.buffer.type.is_a(PROMPT) or not view.buffer.editable_at(head):
             return
         menu = self.menus.get(view.id)
         line = view.buffer.text.line(head.line)
@@ -479,7 +480,7 @@ def register(api: PluginApi) -> Menus:
     api.register_extension(CompletionMenu)
 
     def usable(view: View) -> None:
-        if view.prompt:
+        if view.buffer.type.is_a(PROMPT):
             raise ValueError("completion works in a Buffer, not a prompt")
         if not view.buffer.editable_at(view.selections.main.head):
             raise ValueError("the buffer is read-only here")

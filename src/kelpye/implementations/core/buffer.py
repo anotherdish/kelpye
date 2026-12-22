@@ -170,6 +170,7 @@ class BufferImpl:
         self.untrack_owner: Callable[[], None] = lambda: None
         self.stop_watching: Callable[[], object] = lambda: None  # see ``Buffers.watch``
         self.saving = False
+        self.moving = False  # by ``Buffers.move``
         self._storage: TextStorage | MaskedStorage = (
             MaskedStorage(core.new_storage, text) if masked else core.new_storage(text=text)
         )

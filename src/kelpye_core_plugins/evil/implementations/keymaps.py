@@ -256,7 +256,8 @@ def ctl_x() -> Table:
 
 
 PROMPT_BLOCKED = ("SPC", ":", "/", "?", "@", "o", "O", "v", "V", "g v", "C-w", "C-z", "C-o", "Z", "m",
-                  ".", "*", "#", "g *", "g #", "<mouse-1-drag>", "<double-mouse-1>", "<triple-mouse-1>")
+                  ".", "*", "#", "g *", "g #", "]", "[", "<mouse-1-drag>", "<double-mouse-1>",
+                  "<triple-mouse-1>")
 """Normal-state keys that do nothing in a prompt: the leader, ex, search,
 macros, new lines, visual and emacs state, windows, jumps, marks and
 ``.`` would reach beyond the one-line input."""

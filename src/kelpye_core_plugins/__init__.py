@@ -15,6 +15,7 @@ from kelpye_core_plugins.completion import CompletionPlugin
 from kelpye_core_plugins.editing import EditingPlugin
 from kelpye_core_plugins.evil import EvilPlugin
 from kelpye_core_plugins.file_sync import FileSyncPlugin
+from kelpye_core_plugins.filedial import FiledialPlugin
 from kelpye_core_plugins.findandpick import (
     AgentPermissionsPicker,
     BuffersPicker,
@@ -59,6 +60,7 @@ __all__ = [
     "ExportKeys",
     "FavoriteWorkspacesPicker",
     "FileSyncPlugin",
+    "FiledialPlugin",
     "FilesPicker",
     "FindAndPickPlugin",
     "FindContext",

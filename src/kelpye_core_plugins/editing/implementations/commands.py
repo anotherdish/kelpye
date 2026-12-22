@@ -23,6 +23,7 @@ from kelpye.interfaces import core_settings
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.command import Ask, CommandContext, PendingArg, command
 from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.notification import Level
@@ -105,7 +106,7 @@ def resolve_path(buffer: Buffer, path: str) -> Location:
     return Location(host, PurePosixPath(posixpath.normpath(posixpath.join(base, path))))
 
 
-ONE_LINE = "a prompt's input is one line"
+ONE_LINE = "this input is one line"
 
 
 def register(api: PluginApi, service: EditingService) -> None:
@@ -155,7 +156,7 @@ def register(api: PluginApi, service: EditingService) -> None:
     @command("newline-insert", label="newline")
     def insert_newline(view: View, indent: bool = True) -> None:
         """Break the line at every cursor, copying the line's indentation."""
-        if view.prompt:
+        if view.buffer.type.is_a(PROMPT):
             raise ValueError(ONE_LINE)
         text = view.buffer.text
         edits = []
@@ -173,7 +174,7 @@ def register(api: PluginApi, service: EditingService) -> None:
     @command("line-open", label="open line")
     def open_line(view: View, above: bool = False, count: Count = None) -> None:
         """Open ``count`` new lines below (or above) each cursor's line, indented like it."""
-        if view.prompt:
+        if view.buffer.type.is_a(PROMPT):
             raise ValueError(ONE_LINE)
         text = view.buffer.text
         n = max(count or 1, 1)

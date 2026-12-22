@@ -43,6 +43,7 @@ import regex
 from kelpye.interfaces.hosts.host import FileKind, Host, HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye_core_plugins.findandpick.implementations.walk import WalkLimits, walk
+from kelpye_core_plugins.findandpick.interfaces import FindOptions
 
 MAX_QUERY = 1024
 MAX_STDERR = 4096
@@ -76,6 +77,12 @@ class SearchOptions:
     """Larger files are skipped by the ``regex`` fallback."""
     max_depth: int = 32
     max_dirs: int = 50_000
+
+
+def search_options(o: FindOptions, *, first: Sequence[str] = ()) -> SearchOptions:
+    """``first`` go before the user's ``rg_args``, so the user's win."""
+    return SearchOptions(hidden=o.hidden, follow_symlinks=o.follow_symlinks, max_results=o.max_results,
+                         rg_args=(*first, *o.rg_args), trusted=o.trusted)
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +130,16 @@ def clean(text: str) -> str:
 
 
 # -- root --------------------------------------------------------------------
+
+
+def shown(root: Location, home: PurePosixPath) -> str:
+    """``~/src/a`` for a local root under home, ``host:/p`` for a remote one."""
+    text = str(root.path)
+    if root.path.is_relative_to(home) and root.path != home:
+        text = "~/" + str(root.path.relative_to(home))
+    elif root.path == home:
+        text = "~"
+    return text if root.host == LOCAL else f"{root.host}:{text}"
 
 
 def parse_cwd(home: PurePosixPath, cwd: str) -> PurePosixPath:

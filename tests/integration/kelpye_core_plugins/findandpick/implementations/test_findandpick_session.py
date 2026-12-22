@@ -303,6 +303,7 @@ async def test_buffers_dd_kills_and_keeps_the_picker_open(tmp_path: Path) -> Non
 async def test_keymaps_picker_shows_where_keys_come_from(tmp_path: Path) -> None:
     async with picker_core(tmp_path) as (api, d, client, root):
         await d.press("SPC h b")
+        await d.type("SPC f f")  # there are more bindings than a prompt keeps
         await settled(client, lambda: any(c.label.startswith("SPC f f ") for c in active(client).candidates))
         [c] = [c for c in active(client).candidates if c.label.startswith("SPC f f ")]
         assert c.label == "SPC f f  findandpick-files"

@@ -88,7 +88,7 @@ def _client(api: PluginApi, q: ProviderGaps, status: ClientStatus) -> Gap | None
                 return Gap(server, f"is running but isn't asked for {q.request.name} ({info.excluded.value})")
             return None
         case ClientState.STARTING:
-            return Gap(server, "is starting")
+            return Gap(server, "is starting", starting=True)
         case ClientState.STOPPING | ClientState.STOPPED:
             return Gap(server, f"is stopped{reason}", (LSP_START,))
         case ClientState.FAILED:
@@ -107,7 +107,7 @@ def gaps(api: PluginApi, clients: Clients) -> Handler[tuple[Gap, ...]]:
         for server in servers:
             match explained.get(server):
                 case None:
-                    out.append(Gap(server, "is waiting to start"))
+                    out.append(Gap(server, "is waiting to start", starting=True))
                 case NotStarted() as n:
                     out.append(await _not_started(api, n, buffer))
                 case ClientKey() as key if (status := statuses.get(key)) is not None:

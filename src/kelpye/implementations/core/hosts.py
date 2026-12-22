@@ -268,7 +268,7 @@ def _write(path: str, data: bytes, expect: Expect, new_mode: int | None) -> File
     return _stat(os.stat(target), hashlib.sha256(data).hexdigest())
 
 
-def _mkdir(path: str, mode: int) -> None:
+def _mkdir(path: str, mode: int | None) -> None:
     missing: list[str] = []
     cur = path
     while True:
@@ -286,15 +286,15 @@ def _mkdir(path: str, mode: int) -> None:
         break
     for d in reversed(missing):
         try:
-            os.mkdir(d, mode)  # mode less the umask: never wider than mode
+            os.mkdir(d, 0o777 if mode is None else mode)  # less the umask: never wider than mode
         except FileExistsError:
             if not os.path.isdir(d):
                 raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), d) from None
             continue  # made by someone else meanwhile: leave it alone
-        if d != path:
+        if d != path and mode is not None:
             os.chmod(d, mode)
-    os.chmod(path, mode)
-
+    if mode is not None:
+        os.chmod(path, mode)
 
 
 _libc = ctypes.CDLL(None, use_errno=True)
@@ -523,8 +523,9 @@ class LocalHost:
         with self._span("realpath"):  # ALLOW_MISSING: only a missing component is tolerated, so loops raise
             return PurePosixPath(await asyncio.to_thread(os.path.realpath, str(path), strict=os.path.ALLOW_MISSING))
 
-    async def mkdir(self, path: PurePosixPath, *, mode: int = 0o700) -> None:
-        _check_mode(mode)
+    async def mkdir(self, path: PurePosixPath, *, mode: int | None = 0o700) -> None:
+        if mode is not None:
+            _check_mode(mode)
         with self._span("mkdir"):
             await asyncio.to_thread(_mkdir, str(path), mode)
 

@@ -30,7 +30,7 @@ def prompt(candidates: list[Candidate[Any]], selected: int | None, **kw: Any) ->
 
 def test_render_shows_status_marks_selection_and_matches() -> None:
     cands = [Candidate("src/a.py", 1, positions=(4,)), Candidate("b.py", 2, "detail\nmore")]
-    body, spans = render(prompt(cands, 1, marked=frozenset({0}), marks=1, loading=True, total=7), rows=5, width=40)
+    body, spans = render(prompt(cands, 1, marked=frozenset({0}), marks=1, loading=True, total=7), height=5, width=40)
     assert body.splitlines() == ["2/7  1 marked  …", "+ src/a.py", "  b.py  detail more"]
     faces = {(s.range.start.line, s.range.start.col, s.range.end.col, s.face) for s in spans}
     assert (1, 0, 1, "findandpick-marked") in faces
@@ -41,7 +41,7 @@ def test_render_shows_status_marks_selection_and_matches() -> None:
 def test_render_highlights_detail_matches_and_clips_them() -> None:
     cands = [Candidate("quit", 1, "to disk", detail_positions=(3, 4, 5, 6))]
     for width, end in ((40, 15), (13, 13)):
-        body, spans = render(prompt(cands, None), rows=5, width=width)
+        body, spans = render(prompt(cands, None), height=5, width=width)
         (match,) = [s.range for s in spans if s.face == "findandpick-match"]
         assert (match.start.col, match.end.col) == (11, end)
         assert body.splitlines()[1][11:end] == "disk"[: end - 11]
@@ -49,9 +49,17 @@ def test_render_highlights_detail_matches_and_clips_them() -> None:
 
 def test_render_scrolls_to_the_selection_and_cuts_to_width() -> None:
     cands = [Candidate(f"file-{i:02}-with-a-long-name.py", i) for i in range(30)]
-    body, _ = render(prompt(cands, 25), rows=4, width=12)
+    body, _ = render(prompt(cands, 25), height=5, width=12)
     lines = body.splitlines()
     assert len(lines) == 5 and lines[-1] == "  file-25-wi" and all(len(line) <= 12 for line in lines)
+
+
+def test_render_puts_the_root_above_the_status_within_the_height() -> None:
+    cands = [Candidate(f"{i}.py", i) for i in range(9)]
+    body, spans = render(prompt(cands, 4), height=4, width=20, root="~/src/")
+    assert body.splitlines() == ["~/src/", "9/9", "  3.py", "  4.py"]
+    faces = {(s.range.start.line, s.face) for s in spans}
+    assert {(0, "findandpick-root"), (1, "findandpick-status"), (3, "findandpick-selected")} <= faces
 
 
 def test_runs_merges_adjacent_positions() -> None:

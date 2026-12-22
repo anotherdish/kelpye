@@ -244,7 +244,7 @@ class BufferTypeChanged(BufferEvent):
 
 @dataclass(frozen=True, kw_only=True)
 class BufferMoved(BufferEvent):
-    """A Buffer's ``location`` or ``directory`` changed: ``Buffers.relocate``,
+    """A Buffer's ``location`` or ``directory`` changed: ``Buffers.move``,
     ``Buffers.save(to=)`` (before its BufferSaved) or ``Buffers.set_directory``.
     ``scope`` is the new path, so a Subscription at a DIRECTORY Scope it
     left doesn't get it.
@@ -254,6 +254,16 @@ class BufferMoved(BufferEvent):
     previous_location: Location | None
     directory: Location
     previous_directory: Location
+
+
+@dataclass(frozen=True, kw_only=True)
+class FileMoved(Event):
+    """``Buffers.move`` moved the file or directory ``source`` to ``target``
+    (or only the Buffer of a file never saved), after each Buffer's
+    ``BufferMoved``. A global Event."""
+
+    source: Location
+    target: Location
 
 
 @dataclass(frozen=True, kw_only=True)

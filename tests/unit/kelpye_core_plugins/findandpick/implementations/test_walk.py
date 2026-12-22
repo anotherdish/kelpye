@@ -7,7 +7,8 @@ from collections.abc import Mapping
 
 import pytest
 
-from kelpye_core_plugins.findandpick.implementations.walk import WalkLimits, walk
+from kelpye.interfaces.hosts.host import FileKind
+from kelpye_core_plugins.findandpick.implementations.walk import WalkLimits, children, walk
 from tests.unit.fakes.hosts import FakeHost, Link, P
 
 
@@ -101,3 +102,35 @@ def test_unreadable_directory_is_skipped() -> None:
         return [str(p) async for p in walk(host, P("/r"))]
 
     assert asyncio.run(go()) == ["a"]
+
+
+# --- children ----------------------------------------------------------------
+
+
+def listed(tree: Mapping[str, bytes | None | Link], directory: str = "/r", **kw: bool) -> list[tuple[str, bool]]:
+    host = FakeHost({"/r": None, **tree})
+    found = asyncio.run(children(host, P(directory), **kw))
+    return [(str(p), kind is FileKind.DIRECTORY) for p, kind in found]
+
+
+def test_children_lists_one_level_with_directories_even_empty() -> None:
+    tree = {"/r/b": b"", "/r/d": None, "/r/d/x": b"", "/r/empty": None, "/r/.h": b"", "/r/.git": None}
+    assert listed(tree) == [("/r/b", False), ("/r/d", True), ("/r/empty", True)]
+    assert ("/r/.h", False) in listed(tree, hidden=True) and ("/r/.git", True) not in listed(tree, hidden=True)
+
+
+def test_children_obeys_the_ignore_files_of_the_repository_above() -> None:
+    tree = {"/r/.git": None, "/r/.gitignore": b"__pycache__/\n/s/top\n", "/.gitignore": b"*\n",
+            "/r/s": None, "/r/s/.gitignore": b"local\n", "/r/s/__pycache__": None, "/r/s/top": b"", "/r/s/local": b"",
+            "/r/s/a.py": b""}
+    assert listed(tree, "/r/s") == [("/r/s/a.py", False)]
+
+
+def test_children_of_an_ignored_directory_are_listed() -> None:
+    tree = {"/r/.git": None, "/r/.gitignore": b"vendor/\n", "/r/vendor": None, "/r/vendor/x": b""}
+    assert listed(tree, "/r/vendor") == [("/r/vendor/x", False)]
+
+
+def test_children_of_no_directory_raises() -> None:
+    with pytest.raises(OSError):
+        listed({}, "/r/none")

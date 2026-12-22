@@ -4,24 +4,18 @@ from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from typing import Any, ClassVar
 
 from kelpye.interfaces.hosts.location import HostId, Location
-from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, FindOptions, Picker, Preview
+from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker, Preview
 from kelpye.interfaces.text.text import Position, Range
-from kelpye_core_plugins.findandpick.implementations.search import Hit, SearchOptions, find_files, grep
+from kelpye_core_plugins.findandpick.implementations.search import Hit, find_files, grep, search_options
 
 type GrepKey = tuple[str, int, int]
 """(label, line, col): equal for the same match from two searches."""
 
 _WORD = re.compile(r"\w+")
-
-
-def search_options(o: FindOptions, *, first: Sequence[str] = ()) -> SearchOptions:
-    """``first`` go before the user's ``rg_args``, so the user's win."""
-    return SearchOptions(hidden=o.hidden, follow_symlinks=o.follow_symlinks, max_results=o.max_results,
-                         rg_args=(*first, *o.rg_args), trusted=o.trusted)
 
 
 def grep_entry(host: HostId, hit: Hit) -> Entry[GrepKey]:

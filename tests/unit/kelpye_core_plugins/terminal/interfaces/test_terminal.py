@@ -2120,7 +2120,7 @@ async def test_plain_paths_are_refused_while_the_reported_directory_is_on_anothe
     start = files(tmp_path, "t-rel.txt", "t-abs.txt", under="start")
     out = f"\x1b]7;file://{ELSEWHERE}{start}\x07t-rel.txt {start / 't-abs.txt'}\r\n".encode()
     setup, _ = probe(tmp_path, out, **RIGHT)
-    async with core(setup) as (api, d):
+    async with core(setup, hello=WIDE) as (api, d):
         assert d is not None
         _, v = await new_terminal(api, cwd=str(start))
         await ready(d, v)

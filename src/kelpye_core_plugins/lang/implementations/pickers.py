@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.provider import ProviderRef
 from kelpye.interfaces.text.buffer import Buffer
-from kelpye_core_plugins.findandpick.interfaces import OPEN_ACTIONS, Entry, FindContext, Picker, Preview, go_to
+from kelpye_core_plugins.findandpick.interfaces import OPEN_ACTIONS, Entry, FindContext, Picker, Preview, Reroot, go_to
 from kelpye_core_plugins.lang.implementations import navigation
 from kelpye_core_plugins.lang.implementations.diagnostics import SEVERITY_NAME, first_line
 from kelpye_core_plugins.lang.implementations.navigation import Target, shown_path
@@ -69,7 +69,7 @@ class _InBuffer[T](_Referred[T]):
             return Preview(location=entry.location, line=entry.line)
         return Preview(buffer=ctx.need_view().buffer, line=entry.line)
 
-    async def act(self, action: str, entries: Sequence[Entry[T]], ctx: FindContext) -> bool:
+    async def act(self, action: str, entries: Sequence[Entry[T]], ctx: FindContext) -> bool | Reroot:
         view = ctx.need_view()
         if action == "default" and entries and all(e.location in (None, view.buffer.location) for e in entries):
             go_to(view, entries[-1].line, entries[-1].col)

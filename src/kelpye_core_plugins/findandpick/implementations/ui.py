@@ -10,17 +10,20 @@ from __future__ import annotations
 
 import collections
 from collections.abc import Callable, Sequence
+from pathlib import PurePosixPath
 from typing import Any
 
 from kelpye.interfaces.hosts.host import FileKind, FileTooLarge, HostError
 from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye_core_plugins.findandpick.implementations.search import clean, shown
 from kelpye_core_plugins.findandpick.interfaces import Preview
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.cells import cell_width
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.prompt import ActivePrompt
 from kelpye.interfaces.ui.view import AtCenter, AtCorner, Corner, Layout, View
@@ -29,6 +32,8 @@ NARROW = 100
 """Below this many columns a horizontal layout puts the preview below."""
 BINARY_SNIFF = 8192
 CACHE = 32
+MAX_LISTED = 500
+"""Names a directory's preview shows."""
 MARK = "+ "
 UNMARKED = "  "
 _ONE_LINE = str.maketrans({"\n": " ", "\r": " "})
@@ -54,21 +59,24 @@ def runs(positions: Sequence[int]) -> list[tuple[int, int]]:
     return out
 
 
-def render(active: ActivePrompt, rows: int, width: int) -> tuple[str, list[Span]]:
-    """The results pane: a status line, then the window of candidates around
-    the selection, each marked or not, cut to ``width``."""
+def render(active: ActivePrompt, height: int, width: int, root: str = "") -> tuple[str, list[Span]]:
+    """The results pane, ``height`` lines cut to ``width``: ``root`` if there
+    is one, a status line, then the window of candidates around the
+    selection, each marked or not."""
     width = max(width, 10)
-    rows = max(rows, 1)
     status = f"{len(active.candidates)}/{active.total}"
     if active.marks:
         status += f"  {active.marks} marked"
     if active.loading:
         status += "  …"
-    lines = [status[:width]]
-    spans = [Span(Range(Position(0, 0), Position(0, len(lines[0]))), "findandpick-status")]
+    head = [(root, "findandpick-root")] if root else []
+    head.append((status[:width], "findandpick-status"))
+    lines = [text for text, _ in head]
+    spans = [Span(Range(Position(row, 0), Position(row, len(text))), face) for row, (text, face) in enumerate(head)]
+    rows = max(height - len(head), 1)
     selected = active.selected
     start = selected - rows + 1 if selected is not None and selected >= rows else 0
-    for row, i in enumerate(range(start, min(start + rows, len(active.candidates))), start=1):
+    for row, i in enumerate(range(start, min(start + rows, len(active.candidates))), start=len(head)):
         c = active.candidates[i]
         label = c.label.translate(_ONE_LINE)
         text = label + (f"  {c.detail.translate(_ONE_LINE)}" if c.detail else "")
@@ -86,6 +94,13 @@ def render(active: ActivePrompt, rows: int, width: int) -> tuple[str, list[Span]
             if a < z:
                 spans.append(Span(Range(Position(row, a), Position(row, z)), "findandpick-match"))
     return "\n".join(lines), spans
+
+
+def shown_root(root: Location, home: PurePosixPath, width: int) -> str:
+    """``root`` as a directory, cut from the left to ``width`` so its own
+    name stays in sight."""
+    text = clean(shown(root, home)).rstrip("/") + "/"
+    return text if cell_width(text) <= width else "…" + text[-max(width - 1, 1):]
 
 
 class PickerUI:
@@ -126,9 +141,10 @@ class PickerUI:
 
     # --- results --------------------------------------------------------------------
 
-    def show(self, active: ActivePrompt) -> None:
+    def show(self, active: ActivePrompt, root: Location | None, home: PurePosixPath) -> None:
         """Draw ``active``'s candidates, first moving the preview below the
-        results if the screen is too narrow for side by side."""
+        results if the screen is too narrow for side by side, and ``root``
+        above them."""
         if not self.alive(self.results):
             return
         placed = "vertical" if self.mode == "horizontal" and 0 < active.view.width < NARROW else self.mode
@@ -139,10 +155,11 @@ class PickerUI:
                 self.placed = placed
             height = self.results.height or 20
             width = self.results.width or 80
-            rows = (height // 2 if self.placed == "vertical" else height) - 1
+            rows = height // 2 if self.placed == "vertical" else height
             if self.placed != "vertical":
                 width = width // 2 - 1
-            body, spans = render(active, rows, width)
+            body, spans = render(active, rows, width,
+                                 shown_root(root, home, max(width, 10)) if root is not None else "")
             b = self.results_buffer
             set_text(b, body)
             self.owner.decoration_layer(b, "findandpick-results").replace(spans, version=b.version)
@@ -182,6 +199,10 @@ class PickerUI:
         try:
             host = await self.api.host(location.host)
             stat = await host.stat(location.path)
+            if stat.kind == FileKind.DIRECTORY:
+                found = sorted(await host.list_dir(location.path), key=lambda e: e.name)
+                return "\n".join(clean(e.name) + ("/" if e.stat.kind == FileKind.DIRECTORY else "")
+                                 for e in found[:MAX_LISTED]) or "[empty]"
             if stat.kind != FileKind.FILE:
                 return f"[not a file: {stat.kind}]"
             key = (location, stat.mtime_ns, stat.size)
@@ -204,6 +225,11 @@ class PickerUI:
         before = self.api.buffers.find(preview.location)
         try:
             buffer = before or await self.api.buffers.open(preview.location, context=context)
+        except IsADirectoryError:
+            text = await self._read(preview.location)
+            if current():
+                self._text(text, None, ())
+            return
         except (HostError, OSError, ValueError) as e:
             self._text(f"[can't open: {e}]", None, ())
             return

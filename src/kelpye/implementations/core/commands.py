@@ -12,7 +12,7 @@ import asyncio
 import inspect
 import logging
 import types
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -499,6 +499,9 @@ class CommandContextImpl:
 
     def set_clipboard(self, text: str) -> None:
         self._need().context.set_clipboard(text)
+
+    async def wait_for_user[T](self, waiting: Awaitable[T]) -> T:
+        return await self._need().context.wait_for_user(waiting)
 
     async def read_clipboard(self) -> str | None:
         return await self._need().context.read_clipboard()

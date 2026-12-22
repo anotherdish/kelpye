@@ -26,7 +26,7 @@ from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.hosts.workspace import WorkspaceRecord
 from kelpye.interfaces.ui.prompt import Answerer
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
-from kelpye_core_plugins.findandpick.implementations.search import clean
+from kelpye_core_plugins.findandpick.implementations.search import clean, shown
 from kelpye_core_plugins.findandpick.interfaces import (
     SOURCE,
     Entry,
@@ -50,16 +50,6 @@ def ago(when: datetime, now: datetime) -> str:
         if seconds >= size:
             return f"{seconds // size}{unit} ago"
     return "just now"
-
-
-def shown(root: Location, home: PurePosixPath) -> str:
-    """``~/src/a`` for a local root under home, ``host:/p`` for a remote one."""
-    text = str(root.path)
-    if root.path.is_relative_to(home) and root.path != home:
-        text = "~/" + str(root.path.relative_to(home))
-    elif root.path == home:
-        text = "~"
-    return text if root.host == LOCAL else f"{root.host}:{text}"
 
 
 @dataclass(frozen=True)

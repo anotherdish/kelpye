@@ -260,6 +260,15 @@ class ClientContext(Protocol):
         """Ask the Client to put ``text`` on the system clipboard."""
         ...
 
+    async def wait_for_user[T](self, waiting: Awaitable[T]) -> T:
+        """Await ``waiting``, which the user will finish with later input
+        (accepting a path they edit in a float, say), as a prompt's answer
+        is awaited: this Client's input isn't held back until the run ends,
+        and C-g cancels the run. Raises Unattended in an unattended run,
+        and NoClient without a Client.
+        """
+        ...
+
     async def read_clipboard(self) -> str | None:
         """The system clipboard's text, or None if it holds no text or more
         than ``MAX_CLIPBOARD_BYTES``.

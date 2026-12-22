@@ -120,6 +120,7 @@ FACES: tuple[Setting[Style], ...] = (
                        "The characters of a result that the query matched, and matches in the preview."),
     core_settings.face("findandpick-preview-line", Style(inherit=("highlight",)), "The previewed result's line."),
     core_settings.face("findandpick-status", Style(inherit=("muted",)), "The picker's status line."),
+    core_settings.face("findandpick-root", Style(inherit=("muted",)), "The searched directory, above the results."),
 )
 
 

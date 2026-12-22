@@ -15,7 +15,7 @@ mount of it.
 from __future__ import annotations
 
 from bisect import insort
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 from typing import TYPE_CHECKING
@@ -120,7 +120,7 @@ class KeymapImpl:
         self.default_keys: DefaultKeys = "text"
         self.default_offered_by: str | None = None
         self._under: dict[KeySequence, int] = {}
-        self._next: dict[KeySequence, set[KeyChord]] = {}
+        self._next: dict[KeySequence, dict[KeyChord, None]] = {}  # in the order bound
 
     @property
     def state(self) -> KeyState | None:
@@ -166,7 +166,7 @@ class KeymapImpl:
                 for i in range(len(seq)):
                     p = seq[:i]
                     self._under[p] = self._under.get(p, 0) + 1
-                    self._next.setdefault(p, set()).add(seq[i])
+                    self._next.setdefault(p, {})[seq[i]] = None
             self.entries[seq] = _Entry(item, site, offered_by)
             if isinstance(item, KeyMount):
                 self._registry.mounted(self, item, replaced.item if replaced is not None else None)
@@ -206,7 +206,7 @@ class KeymapImpl:
                 del self._under[p]
             child = seq[: i + 1]
             if child not in self.entries and child not in self._under:
-                self._next[p].discard(seq[i])
+                self._next[p].pop(seq[i], None)
                 if not self._next[p]:
                     del self._next[p]
 
@@ -235,8 +235,9 @@ class KeymapImpl:
     def is_prefix(self, seq: KeySequence) -> bool:
         return seq in self._under
 
-    def after(self, prefix: KeySequence) -> set[KeyChord]:
-        return self._next.get(prefix, set())
+    def after(self, prefix: KeySequence) -> Mapping[KeyChord, None]:
+        """The chords that can follow ``prefix``, in the order they were bound."""
+        return self._next.get(prefix, {})
 
     def bound(self, seq: KeySequence, path: tuple[MountStep, ...] = ()) -> Bound | None:
         entry = self.entries.get(seq)
@@ -456,7 +457,7 @@ class KeyRegistry:
         stack order; ``resolve`` decides which of them stand."""
         for maps in self._positions(path, state, keyspace):
             for km in maps:
-                out.update(dict.fromkeys(km.after(seq)))
+                out.update(km.after(seq))
                 over = km.mount_over(seq)
                 if over is not None:
                     mount = over.item

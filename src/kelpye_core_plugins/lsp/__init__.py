@@ -34,6 +34,7 @@ class LspPlugin(Plugin):
             apply_edit,
             completion,
             diagnostics,
+            file_moves,
             format,
             hover,
             navigation,
@@ -56,5 +57,6 @@ class LspPlugin(Plugin):
             clients.add_feature(family_feature(api, family))
         clients.add_feature(diagnostics.feature(api))
         clients.add_feature(apply_edit.feature(api))
+        clients.add_feature(file_moves.feature(api))
         api.register_extension(ServersTool)
         api.add_provider(PLUGIN, gaps(api, clients), tooling(clients))

@@ -29,6 +29,8 @@ CLIENT_CAPABILITIES = lsp.ClientCapabilities(
         workspace_folders=True,
         did_change_configuration=lsp.DidChangeConfigurationClientCapabilities(dynamic_registration=False),
         symbol=lsp.WorkspaceSymbolClientCapabilities(dynamic_registration=True, symbol_kind=_SYMBOL_KINDS),
+        file_operations=lsp.FileOperationClientCapabilities(dynamic_registration=False, will_rename=True,
+                                                            did_rename=True),
         execute_command=lsp.ExecuteCommandClientCapabilities(dynamic_registration=True),
     ),
     text_document=lsp.TextDocumentClientCapabilities(
