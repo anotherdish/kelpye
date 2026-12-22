@@ -2,9 +2,8 @@
 append-only file per Thread, readable only by the user.
 
 Line 1 is ``{"v": 1, "type": "thread", "id", "server", "cwd",
-"acp_session", "created"}``; then ``entry`` records (the latest for an id
-wins), ``turn`` records (likewise), ``title`` and ``session`` (a new ACP
-session id). A file stops growing at ``MAX_FILE_BYTES``. A torn or unreadable
+"created"}``; then ``entry`` records (the latest for an id wins), ``turn``
+records (likewise), ``title`` and ``head`` (where the Thread stands). A file stops growing at ``MAX_FILE_BYTES``. A torn or unreadable
 line is skipped. What an LLM Context sent is never in an entry, so never
 here.
 """
@@ -16,10 +15,11 @@ import logging
 import os
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from kelpye.implementations.threads.model import FilesUndo, Place
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_threads import (
     AgentMessage,
@@ -28,6 +28,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     EntryBody,
     EntryId,
     EntryKind,
+    FileCheckpoint,
     ForkPoint,
     Notice,
     NoticeLevel,
@@ -44,6 +45,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     ToolKind,
     ToolLocation,
     ToolStatus,
+    TreeId,
     Turn,
     TurnId,
     UserMessage,
@@ -55,6 +57,7 @@ log = logging.getLogger("kelpye.threads")
 
 VERSION = 1
 MAX_FILE_BYTES = 16 * 1024 * 1024
+_TREE = re.compile(r"[0-9a-f]{40}")
 THREAD_ID = re.compile(r"t[0-9a-f]{12}")
 
 
@@ -103,12 +106,34 @@ def entry_record(entry: Entry) -> dict[str, Any]:
 def turn_record(turn: Turn) -> dict[str, Any]:
     return {"type": "turn", "id": turn.id, "started": turn.started, "ended": turn.ended,
             "stop": turn.stop.value if turn.stop is not None else None, "context": turn.context, "cause": turn.cause,
-            "parent": turn.parent, "acp_session": turn.acp_session, "fork": _fork(turn.fork)}
+            "parent": turn.parent, "acp_session": turn.acp_session, "fork": _fork(turn.fork),
+            "files_from": turn.files_from,
+            "files": asdict(turn.files) if turn.files is not None else None}
 
 
-def head_record(head: TurnId | None, acp_session: str | None, root_fork: ForkPoint | None) -> dict[str, Any]:
-    """Where the conversation stands, and the agent's session that ends there, if one does."""
-    return {"type": "head", "turn": head, "acp_session": acp_session, "root_fork": _fork(root_fork)}
+def head_record(place: Place) -> dict[str, Any]:
+    return {"type": "head", "turn": place.head, "acp_session": place.acp_session, "root_fork": _fork(place.root_fork),
+            "files_at": place.files_at, "undo": asdict(place.undo) if place.undo is not None else None}
+
+
+def _tree(value: Any) -> TreeId:
+    if not isinstance(value, str) or not _TREE.fullmatch(value):
+        raise ValueError("not a tree id")
+    return TreeId(value)
+
+
+def _read_files(value: Any) -> FileCheckpoint | None:
+    if value is None:
+        return None
+    end = value["end"]
+    return FileCheckpoint(_tree(value["start"]), _tree(end) if end is not None else None,
+                          tuple(map(_str, value["changed"])), tuple(map(_str, value["yours"])), value["shared"] is True)
+
+
+def _read_undo(value: Any) -> FilesUndo | None:
+    if value is None:
+        return None
+    return FilesUndo(_tree(value["before"]), _tree(value["after"]), _read_turn_id(value["files_at"]))
 
 
 def _fork(at: ForkPoint | None) -> list[str] | None:
@@ -190,7 +215,8 @@ def read_turn(r: Mapping[str, Any]) -> Turn:
     return Turn(TurnId(_str(r["id"])), _num(r["started"]), _num(ended) if ended is not None else None,
                 StopReason(stop) if stop is not None else None, _opt_str(r.get("context")),
                 EventId(cause) if isinstance(cause, int) else None, _read_turn_id(r.get("parent")),
-                _opt_str(r.get("acp_session")), _read_fork(r.get("fork")))
+                _opt_str(r.get("acp_session")), _read_fork(r.get("fork")), _read_turn_id(r.get("files_from")),
+                _read_files(r.get("files")))
 
 
 # --- files ---------------------------------------------------------------------------------
@@ -205,8 +231,7 @@ class Stored:
     cwd: Location
     created: float
     tips: dict[str, TurnId | None] = field(default_factory=dict)
-    head: TurnId | None = None
-    root_fork: ForkPoint | None = None
+    place: Place = field(default_factory=Place)
     title: str | None = None
     entries: dict[EntryId, Entry] = field(default_factory=dict)
     turns: dict[TurnId, Turn] = field(default_factory=dict)
@@ -300,7 +325,7 @@ class ThreadStore:
                             before = stored.turns.get(turn.id)
                             turn = replace(turn, parent=before.parent if before else next(reversed(stored.turns), None))
                         if turn.id not in stored.turns:
-                            stored.head = turn.id
+                            stored.place = replace(stored.place, head=turn.id, files_at=turn.id, undo=None)
                             if turn.acp_session is not None:
                                 stored.tips[turn.acp_session] = turn.id
                         stored.turns[turn.id] = turn
@@ -309,16 +334,17 @@ class ThreadStore:
                     case "session":
                         linear = _opt_str(r.get("acp_session"))
                     case "head":
-                        stored.head = _read_turn_id(r.get("turn"))
-                        stored.root_fork = _read_fork(r.get("root_fork"))
-                        if (session := _opt_str(r.get("acp_session"))) is not None:
+                        head, session = _read_turn_id(r.get("turn")), _opt_str(r.get("acp_session"))
+                        stored.place = Place(head, session, _read_fork(r.get("root_fork")),
+                                             _read_turn_id(r.get("files_at")), _read_undo(r.get("undo")))
+                        if session is not None:
                             stored.tips.pop(session, None)
-                            stored.tips[session] = stored.head
+                            stored.tips[session] = head
             except (ValueError, KeyError, TypeError, AttributeError):  # a torn or foreign line
                 if stored is None:
                     return None
         if stored is not None:
             stored.size = len(data)
             if linear is not None and not stored.tips:
-                stored.tips[linear] = stored.head
+                stored.tips[linear] = stored.place.head
         return stored

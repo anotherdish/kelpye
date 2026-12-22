@@ -88,6 +88,13 @@ class Steered:
 
 
 @dataclass(frozen=True)
+class Do:
+    """The agent does something itself, such as changing files."""
+
+    act: Callable[[], object]
+
+
+@dataclass(frozen=True)
 class Hang:
     """Wait until the turn is cancelled."""
 
@@ -110,7 +117,7 @@ class Crash:
     status: int = 1
 
 
-type Step = Say | Think | Tool | Ask | Plan | Title | Commands | Used | Steered | Hang | Stop | CallKelpye | Crash
+type Step = Say | Think | Tool | Ask | Plan | Title | Commands | Used | Steered | Do | Hang | Stop | CallKelpye | Crash
 STEPS: dict[str, type[Any]] = {c.__name__: c for c in (Say, Think, Tool, Ask, Plan, Title, Commands, Used, Steered, Hang, Stop, CallKelpye,
                                                          Crash)}
 
@@ -362,6 +369,8 @@ class ScriptedAgent:
                     w.cancel()
                 if self._cancelled[sid].is_set():
                     return "cancelled"
+            case Do(act):
+                act()
             case Hang():
                 await self._cancelled.setdefault(sid, asyncio.Event()).wait()
                 return "cancelled"

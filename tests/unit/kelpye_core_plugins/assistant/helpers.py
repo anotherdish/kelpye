@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
-from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.agent_threads import AgentThreads, ThreadId, ThreadInfo, ThreadState
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -95,7 +95,7 @@ class Env:
 @asynccontextmanager
 async def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *scripts: Script,
               permissions: Mapping[str, Policy] | None = None,
-              then: Callable[[UserApi], None] | None = None) -> AsyncIterator[Env]:
+              then: Callable[[UserApi], None] | None = None, disk: bool = False) -> AsyncIterator[Env]:
     def setup(api: UserApi) -> None:
         api.keymap.set_default(None)  # threads_core's stand-in self-insert would beat evil's states
         starter.activate(api)
@@ -103,10 +103,17 @@ async def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *scripts: Script,
         if then is not None:
             then(api)
 
-    async with threads_core(monkeypatch, tmp_path, *scripts, setup=setup) as t:
-        t.host.tree[PurePosixPath(CODE.path)] = CODE_TEXT.encode()
-        await t.api.workspaces.open(CODE.parent)  # shown, it is the Current Workspace, where Threads start
-        b = await t.api.buffers.open(CODE)
+    async with threads_core(monkeypatch, tmp_path, *scripts, setup=setup, disk=disk) as t:
+        code = CODE
+        if disk:  # tmp_path/"ws" stands for /ws
+            path = tmp_path / "ws" / "m.py"
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(CODE_TEXT)
+            code = Location(LOCAL, PurePosixPath(path))
+        else:
+            t.host.tree[PurePosixPath(CODE.path)] = CODE_TEXT.encode()
+        await t.api.workspaces.open(code.parent)  # shown, it is the Current Workspace, where Threads start
+        b = await t.api.buffers.open(code)
         v = client(t.api).layout.active
         v.show(b)
         yield Env(t, v)

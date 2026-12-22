@@ -5,7 +5,7 @@ bridge would, from a peer descending from the agent's process."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from kelpye.implementations.core.hosts import LocalHost
 from kelpye.interfaces.core_settings import AGENT_IDLE_SECONDS, AGENT_PERMISSIONS, AGENT_SERVERS
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.runtime.agent_permissions import Policy
@@ -39,6 +40,25 @@ class NamedHost(FakeHost):
     @property
     def id(self) -> HostId:
         return self._id
+
+
+class DiskHost(LocalHost):
+    """The local Host, but for ``PROGRAM``, the scripted agent, and its home directory."""
+
+    launch: Callable[[], AgentProcess]
+    home_dir: PurePosixPath
+
+    @property
+    def home(self) -> PurePosixPath:
+        return self.home_dir
+
+    async def which(self, name: str, *, env: Mapping[str, str] | None = None,
+                    exclude: PurePosixPath | None = None) -> PurePosixPath | None:
+        return PurePosixPath(PROGRAM) if name == "fake-acp" else await super().which(name, env=env, exclude=exclude)
+
+    async def spawn(self, argv: Sequence[str], *, cwd: PurePosixPath | None = None,
+                    env: Mapping[str, str] | None = None) -> Any:
+        return self.launch() if argv[0] == PROGRAM else await super().spawn(argv, cwd=cwd, env=env)
 
 
 @dataclass
@@ -97,9 +117,10 @@ def _bridge(api: UserApi, agent: ScriptedAgent) -> Callable[..., Any]:
 async def threads_core(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *scripts: Script, attach: bool = True,
     permissions: Mapping[str, Policy] | None = None, idle: int = 300, host: HostId = LOCAL,
-    setup: Callable[[UserApi], None] | None = None,
+    setup: Callable[[UserApi], None] | None = None, disk: bool = False,
 ) -> AsyncIterator[Threads]:
-    """Each launch plays the next of ``scripts`` (the last one repeats)."""
+    """Each launch plays the next of ``scripts`` (the last one repeats). With
+    ``disk``, files and programs are real, and ``tmp_path/"home"`` is the home directory."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     queue = list(scripts) or [Script()]
 
@@ -127,5 +148,10 @@ async def threads_core(
         t.launch = launch
         t.install(PROGRAM)
         api.core.hosts._hosts[host] = fake
+        if disk:
+            real = DiskHost(api.core)
+            real.launch, real.home_dir = launch, PurePosixPath(tmp_path / "home")
+            (tmp_path / "home").mkdir(exist_ok=True)
+            api.core.hosts._hosts[host] = real
         api.core.socket = SOCKET
         yield t

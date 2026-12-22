@@ -24,6 +24,15 @@ def key(c: Chunk) -> HunkKey:
     return (c.kind, c.base, c.mine, c.theirs)
 
 
+@dataclass(frozen=True, slots=True)
+class Given:
+    """A change to review that isn't the file's: from ``base`` to ``theirs``."""
+
+    title: str
+    base: str
+    theirs: str
+
+
 @dataclass(eq=False)
 class Review:
     """``decisions`` maps a Chunk index to True (take the file's lines),
@@ -39,6 +48,7 @@ class Review:
     view: Any = None  # the Floating View, while shown
     client: Any = None
     diff: Any = None  # the review Buffer
+    given: Given | None = None
     lines: list[int | None] = field(default_factory=list)  # review line -> 1-based hunk number
 
     @classmethod
@@ -89,10 +99,10 @@ class Review:
             out.append(text)
             self.lines.append(hunk)
 
-        put(f"{name} changed on disk: {_count(len(hunks), 'change')}"
-            + (f", {_count(conflicts, 'conflict')} with your unsaved edits" if conflicts else ""), None, HEADER)
-        put("a accept (take the file's)  r reject (keep yours)  A/R all  n/p next/previous  RET go to  q later",
-            None)
+        put(f"{name} {self.given.title if self.given is not None else 'changed on disk'}: {_count(len(hunks), 'change')}"
+            + (f", {_count(conflicts, 'conflict')} with your edits" if conflicts else ""), None, HEADER)
+        take = "take the file's" if self.given is None else "take it"
+        put(f"a accept ({take})  r reject (keep yours)  A/R all  n/p next/previous  RET go to  q later", None)
         for n, i in enumerate(hunks, 1):
             c = self.chunks[i]
             put("", None)
@@ -125,6 +135,6 @@ def _count(n: int, noun: str) -> str:
     return f"{n} {noun}{'' if n == 1 else 's'}"
 
 
-def summary(decisions: Sequence[bool | None]) -> str:
+def summary(decisions: Sequence[bool | None], *, disk: bool) -> str:
     took = sum(1 for d in decisions if d)
-    return f"took {took} of {_count(len(decisions), 'change')} from disk"
+    return f"took {took} of {_count(len(decisions), 'change')}{' from disk' if disk else ''}"

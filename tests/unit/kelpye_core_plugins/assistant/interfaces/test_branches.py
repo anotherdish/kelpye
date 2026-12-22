@@ -107,6 +107,7 @@ async def test_the_tree_shows_branches_and_goes_to_one(monkeypatch: pytest.Monke
 async def test_turns_are_listed_as_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path, asked=("first", "second")) as (e, id):
         await e.run(TURN_GOTO, turn="u1", thread=id)
+        assert all(t["files"] is None for t in await turns(e, id))
         got = [(t["id"], t["parent"], t["asked"], t["answered"], t["current"], t["head"], t["can_continue"])
                for t in await turns(e, id)]
         assert got == [("u1", None, "first", "answer 1", True, True, True),

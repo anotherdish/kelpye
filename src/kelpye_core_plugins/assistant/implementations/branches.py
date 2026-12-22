@@ -19,6 +19,7 @@ from kelpye_core_plugins.assistant.implementations import render
 from kelpye_core_plugins.assistant.interfaces import BRANCHES, FOLDED, HERE
 
 MAX_LABEL = 100
+MAX_FILES = 20
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +46,7 @@ def when(at: float) -> str:
     return time.strftime("%H:%M" if then[:3] == time.localtime()[:3] else "%Y-%m-%d %H:%M", then)
 
 
-def rows(turns: Mapping[TurnId, Turn], entries: Collection[Entry], head: TurnId | None,
+def rows(turns: Mapping[TurnId, Turn], entries: Collection[Entry], head: TurnId | None, files_at: TurnId | None,
          can_go: Callable[[TurnId | None], bool], unfolded: Collection[TurnId], label: str) -> list[Row]:
     """Oldest first. Turns that follow each other stand below each other; where the
     conversation branched, each branch is indented under the Turn it left."""
@@ -69,6 +70,11 @@ def rows(turns: Mapping[TurnId, Turn], entries: Collection[Entry], head: TurnId 
             notes.append(when(turn.started))
             if turn.stop not in (None, StopReason.END_TURN):
                 notes.append(turn.stop.value)
+            if turn.files is not None and turn.files.changed:
+                n = len(turn.files.changed)
+                notes.append(f"{n} file{'' if n == 1 else 's'}")
+        if id == files_at != head:
+            notes.append("the files are here")
         if id == head:
             notes.append("you are here")
         elif not can_go(id):
@@ -83,6 +89,11 @@ def rows(turns: Mapping[TurnId, Turn], entries: Collection[Entry], head: TurnId 
         after = children[id]
         if id in unfolded and id is not None:
             bar = below + ("│ " if after else "  ")
+            files = turns[id].files
+            if files is not None:
+                out.extend(Row(f"{bar}  changed {clean_title(p, 1000)}", id, False) for p in files.changed[:MAX_FILES])
+                if len(files.changed) > MAX_FILES:
+                    out.append(Row(f"{bar}  … and {len(files.changed) - MAX_FILES} more", id, False))
             for e in of[id]:
                 drawn = render.entry(e, label, folded=True)
                 who = "".join(run.text for run in drawn.header).strip()

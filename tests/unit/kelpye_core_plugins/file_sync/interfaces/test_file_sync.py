@@ -19,6 +19,7 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins import FileSyncPlugin
+from kelpye_core_plugins.file_sync.interfaces import DiskReviews
 from tests.unit.interfaces.harness import async_test, core, edit, file
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
@@ -212,3 +213,41 @@ def test_settings_are_read_per_buffer() -> None:
     from kelpye_core_plugins.file_sync.interfaces import MAX_DIFF_BYTES, PROMPT
 
     assert PROMPT.read_at == MAX_DIFF_BYTES.read_at == "buffer"
+
+
+# --- reviews for other Plugins ---------------------------------------------------------------
+
+
+@async_test
+async def test_a_given_change_is_decided_hunk_by_hunk_and_left_unsaved(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", A)
+    async with core(enable()) as (api, _):
+        b = await shown(api, loc)
+        edit(b, Position(0, 0), "my ")
+        await api.service(DiskReviews).review(b, A, "ONE\ntwo\nthree\nfour\nFIVE\n", title="goes back")
+        v = await reviewing(api)
+        assert "a.txt goes back: 2 changes, 1 conflict" in v.buffer.text.line(0)
+        await api.buffers.save(b)  # settles nothing: it isn't the file's change
+        await asyncio.sleep(0.05)
+        await api.commands.run("file-sync-hunk-reject", view=await reviewing(api), hunk=1)
+        await api.commands.run("file-sync-hunk-accept", view=await reviewing(api), hunk=2)
+        assert str(b.text) == "my one\ntwo\nthree\nfour\nFIVE\n" and b.modified
+        assert Path(loc.path).read_text() == "my " + A
+        await api.buffers.save(b)
+        assert Path(loc.path).read_text().endswith("FIVE\n")
+
+
+@async_test
+async def test_a_given_change_and_the_files_own_are_both_taken(tmp_path: Path) -> None:
+    loc = file(tmp_path, "a.txt", A)
+    async with core(enable()) as (api, _):
+        b = await shown(api, loc)
+        await api.service(DiskReviews).review(b, A, A.replace("one", "ONE"), title="goes back")
+        await reviewing(api)
+        await asyncio.sleep(0.1)  # the watch has its first look at the file only after the Buffer opens
+        write(loc, A.replace("five", "FIVE"))
+        await until(lambda: b.disk_changed is not None)
+        await asyncio.sleep(0.05)
+        assert "goes back" in (await reviewing(api)).buffer.text.line(0)
+        await api.commands.run("file-sync-hunks-accept", view=await reviewing(api))
+        await until(lambda: str(b.text) == A.replace("one", "ONE").replace("five", "FIVE"))

@@ -122,7 +122,7 @@ async def test_a_turn_that_doesnt_end_normally_places_nothing(monkeypatch: pytes
         id = await e.new()
         e.code.select(SelectionSet.cursor(Position(0, 4)))
         await e.run(EXPLAIN, e.code)
-        await e.t.until_state(id, ThreadState.RUNNING)
+        await until(lambda: bool(e.t.agent.seen["prompt"]))
         await e.run(CANCEL, thread=id)
         await e.t.until_state(id, ThreadState.IDLE)
         await e.run(EXPLAIN, e.code)

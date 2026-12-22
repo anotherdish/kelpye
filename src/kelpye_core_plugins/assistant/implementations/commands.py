@@ -31,12 +31,13 @@ from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.transcript import end_of
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.annotations.interfaces.models import MAX_QUOTE
-from kelpye_core_plugins.assistant.implementations import asking
+from kelpye_core_plugins.assistant.implementations import asking, going
 from kelpye_core_plugins.assistant.implementations.asking import refusal
 from kelpye_core_plugins.assistant.implementations.branches import said
 from kelpye_core_plugins.assistant.implementations.buffer import Assistant, ThreadView
 from kelpye_core_plugins.assistant.implementations.context import ContextPicker
 from kelpye_core_plugins.assistant.implementations.explain import Pending, selector_at
+from kelpye_core_plugins.assistant.implementations.going import Restore
 from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
 from kelpye_core_plugins.assistant.implementations.render import Link
 from kelpye_core_plugins.assistant.implementations.rewind import RewindPicker
@@ -53,6 +54,7 @@ from kelpye_core_plugins.assistant.interfaces import (
     DEFAULT_AGENT,
     DELETE,
     EXPLAIN,
+    FILES_UNDO,
     MOUSE,
     NEW,
     OPEN,
@@ -65,6 +67,7 @@ from kelpye_core_plugins.assistant.interfaces import (
     SUBMIT_NOW,
     THREADS,
     TOGGLE_ENTRY,
+    TURN_DIFF,
     TURN_GOTO,
     TURN_TOGGLE,
     TURNS,
@@ -72,6 +75,7 @@ from kelpye_core_plugins.assistant.interfaces import (
     TYPING,
 )
 from kelpye_core_plugins.evil.interfaces import NORMAL
+from kelpye_core_plugins.file_sync.interfaces import REVIEW_BUFFER
 from kelpye_core_plugins.findandpick import FilesPicker
 from kelpye_core_plugins.findandpick.interfaces import DEFAULT_LIMIT, Pickers, go_to
 from kelpye_core_plugins.llmcontext.interfaces.models import ItemRef, Question
@@ -405,11 +409,14 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         return tv, tree.at(ctx.view.selections.main.head.line)
 
     @command(TURN_GOTO, label="continue from turn",
-             consequence="Move the conversation to another point; nothing is lost")
-    async def assistant_turn_goto(ctx: CommandContext, turn: str = "", before: bool = False, thread: str = "") -> None:
+             consequence="Move the conversation to another point, and put files back as they were there")
+    async def assistant_turn_goto(ctx: CommandContext, turn: str = "", before: bool = False,
+                                  restore: Literal["ask", "both", "conversation", "files"] = "ask",
+                                  thread: str = "") -> None:
         """Continue the conversation after ``turn`` (default: the one at point among the branches), or with
         ``before`` from before it, with its message back in the input. The next message follows there; what
-        followed until now stays as a branch. A running turn must end first."""
+        followed until now stays as a branch. ``restore`` says what goes: the ``conversation``, the ``files`` its
+        turns changed, or ``both``; by default it asks if any files would change. A running turn must end first."""
         to: TurnId | None
         if turn:
             id, to = await thread_of(ctx, thread), TurnId(turn)
@@ -422,17 +429,41 @@ def register(api: PluginApi, assistant: Assistant) -> None:
             if to not in tv.turns:
                 raise ValueError(f"no turn {turn!r:.40}")
             message, to = said(tv.entries.values()).get(to), tv.turns[to].parent
+        went = await going.go(api, assistant, ctx, id, to, Restore(restore))
+        if went is Restore.FILES:
+            return
+        tv = assistant.view(id)
+        if message is not None:
+            tv.edit(message)
+        if ctx.has_client and not ctx.view.buffer.type.is_a(REVIEW_BUFFER):
+            show(ctx, id)
+
+    @command(FILES_UNDO, label="undo restored files",
+             consequence="Put the files back as they were before the last restore")
+    async def assistant_files_undo(ctx: CommandContext, thread: str = "") -> None:
+        """Put the files back as they were before the current Thread's last restore; again, to redo it."""
+        await going.undo(api, assistant, ctx, await thread_of(ctx, thread))
+
+    @command(TURN_DIFF, label="show turn's changes")
+    async def assistant_turn_diff(ctx: CommandContext, turn: str = "", thread: str = "") -> str:
+        """Show what changed in the files during ``turn`` (default: the one at point among the branches), by
+        whoever changed them, and return it as a unified diff."""
+        if turn:
+            id, at = await thread_of(ctx, thread), TurnId(turn)
+        else:
+            tv, point = turn_at_point(ctx)
+            if point is None:
+                raise ValueError("nothing ran before the start")
+            id, at = tv.id, point
         try:
-            threads.go(id, to)
+            text = await threads.diff(id, at)
         except CantGoBack as e:
             raise ValueError(str(e)) from None
         except KeyError:
             raise ValueError(f"no turn {turn!r:.40}") from None
-        tv = assistant.view(id)
-        if message is not None:
-            tv.edit(message)
         if ctx.has_client:
-            show(ctx, id)
+            going.show_text(api, ctx, "*turn changes*", text or "This turn changed no files.")
+        return text
 
     @command(BRANCHES_SHOW, label="assistant branches")
     async def assistant_branches(ctx: CommandContext, thread: str = "") -> None:
@@ -458,7 +489,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
     @command(TURNS, label="list turns")
     async def assistant_turns(ctx: CommandContext, thread: str = "") -> list[dict[str, Any]]:
         """Every Turn of the current Thread, on every branch, oldest first: its id, the ``parent`` it followed,
-        what was asked and answered, whether it is on the ``current`` branch and is its ``head``, and whether the
+        what was asked and answered, the ``files`` that changed (null: no checkpoint), whether it is on the ``current`` branch and is its ``head``, and whether the
         conversation can continue after it."""
         tv = assistant.view(await thread_of(ctx, thread))
         asked, path = said(tv.entries.values()), path_to(tv.turns, tv.info.head)
@@ -468,6 +499,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
                 answers[e.turn] = e.body.text
         return [{"id": t.id, "parent": t.parent, "started": t.started, "stop": t.stop.value if t.stop else None,
                  "asked": clip(asked[t.id].text) if t.id in asked else "", "answered": clip(answers.get(t.id, "")),
+                 "files": list(t.files.changed) if t.files is not None else None,
                  "current": t.id in path, "head": t.id == tv.info.head, "can_continue": threads.can_go(tv.id, t.id)}
                 for t in tv.turns.values()]
 
@@ -524,7 +556,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
 
     for fn in (assistant_new, assistant_ask, assistant_explain_at_point, assistant_submit, assistant_submit_now,
                assistant_recall, assistant_context, assistant_rewind, assistant_branches, assistant_turn_goto,
-               assistant_turn_toggle, assistant_turns,
+               assistant_turn_toggle, assistant_turns, assistant_files_undo, assistant_turn_diff,
                assistant_browse, assistant_type, assistant_mouse, assistant_open_entry,
                assistant_toggle_entry, assistant_open, assistant_cancel, assistant_close, assistant_resume,
                assistant_delete, assistant_set_option, assistant_threads):

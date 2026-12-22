@@ -16,7 +16,8 @@ names a file of the Workspace and ``/`` one of the agent's commands, with
 completion. While a turn runs ``RET`` queues; ``M-RET`` (``C-c C-n``)
 doesn't wait. ``SPC a c`` shows and trims what the next message is sent with.
 ``SPC a r`` goes back to before a message you pick, to edit it, and ``SPC a b``
-shows the Thread's branches: ``RET`` continues from one, ``TAB`` reads it.
+shows the Thread's branches: ``RET`` continues from one, ``TAB`` reads it,
+``d`` shows what it changed in the files and ``u`` undoes the last restore of them.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ from kelpye_core_plugins.assistant.interfaces import (
     SUBMIT,
     SUBMIT_NOW,
     THREADS,
+    TURN_DIFF,
     TURNS,
     TYPING,
     TYPING_KEYS,
@@ -57,6 +59,7 @@ from kelpye_core_plugins.editing import EditingPlugin
 from kelpye_core_plugins.editing.interfaces import LINE_KEYS
 from kelpye_core_plugins.evil import EvilPlugin
 from kelpye_core_plugins.evil.interfaces import NORMAL
+from kelpye_core_plugins.file_sync import FileSyncPlugin
 from kelpye_core_plugins.findandpick import FindAndPickPlugin
 from kelpye_core_plugins.llmcontext import LLMContextPlugin
 
@@ -64,7 +67,8 @@ from kelpye_core_plugins.llmcontext import LLMContextPlugin
 class AssistantPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     requires: ClassVar[tuple[type[Plugin], ...]] = (
-        EditingPlugin, EvilPlugin, CompletionPlugin, AnnotationsPlugin, LLMContextPlugin, FindAndPickPlugin)
+        EditingPlugin, EvilPlugin, CompletionPlugin, AnnotationsPlugin, LLMContextPlugin, FindAndPickPlugin,
+        FileSyncPlugin)
     keys: ClassVar[tuple[KeyOffer, ...]] = (
         KeyOffer(AGENTS, KeyBind("n", NEW), KeyBind("q", ASK), KeyBind("s", THREADS), KeyBind("o", OPEN),
                  KeyBind("k", CANCEL), KeyBind("e", EXPLAIN), KeyBind("c", CONTEXT),
@@ -75,11 +79,11 @@ class AssistantPlugin(Plugin):
         KeyOffer(None, *BROWSE_KEYS, at=ASSISTANT, state=NORMAL),
         KeyOffer(None, *BRANCHES_KEYS, at=BRANCHES),
     )
-    # Listing Threads and their Turns and opening what an entry points at change nothing. Prompting, cancelling and
+    # Listing Threads, their Turns and what those changed, and opening what an entry points at change nothing. Prompting, cancelling and
     # managing Threads stay with the user: AgentThreads refuses those calls from agents anyway. Going to
-    # another Turn loses nothing, so an agent may ask to.
+    # another Turn can be undone, files included, so an agent may ask to.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
-        dict.fromkeys((THREADS, TURNS, OPEN_ENTRY), "allow"))
+        dict.fromkeys((THREADS, TURNS, TURN_DIFF, OPEN_ENTRY), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

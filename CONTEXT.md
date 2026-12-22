@@ -379,8 +379,12 @@ One prompt in a Thread and the agent's work answering it, until the agent stops,
 _Avoid_: exchange, request
 
 **Branch**:
-One path through a Thread's Turns, from the start to a Turn nothing follows. Going back to an earlier Turn and sending a message starts another; the old one is kept and can be gone forward to. The agent's own session is forked for it where the agent allows that. Files are not part of it.
+One path through a Thread's Turns, from the start to a Turn nothing follows. Going back to an earlier Turn and sending a message starts another; the old one is kept and can be gone forward to. The agent's own session is forked for it where the agent allows that. The files can go along, by their File Checkpoints, or stay.
 _Avoid_: fork, checkpoint
+
+**File Checkpoint**:
+The files of a Thread's directory (its repository, if it lies in one) as a Turn started and as it ended, kept in a Git store of kelpye's own until the Thread is deleted or `agent.checkpoint_mb` is reached. It holds what Git would not ignore, so not nested repositories, nor untracked files over 2 MiB; the home directory and above have none. Restoring puts back only paths the Turns in between changed: the user's changes since are merged in, or left to review where they overlap.
+_Avoid_: snapshot, backup
 
 **Agent Connection**:
 One running process of an Agent Server on one Host, shared by that server's Threads there and stopped when none uses it or it has been idle for `agent.idle_seconds`.

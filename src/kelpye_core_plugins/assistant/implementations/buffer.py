@@ -189,7 +189,7 @@ class ThreadView:
 
     def _rows(self, unfolded: Collection[TurnId]) -> list[Row]:
         threads = self.api.agent_threads
-        return rows(self.turns, self.entries.values(), self.info.head, lambda turn: threads.can_go(self.id, turn),
+        return rows(self.turns, self.entries.values(), self.info.head, self.info.files_at, lambda turn: threads.can_go(self.id, turn),
                     unfolded, self.label)
 
     # --- the Buffer ---------------------------------------------------------------------------

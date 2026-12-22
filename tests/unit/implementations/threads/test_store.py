@@ -11,12 +11,14 @@ from pathlib import Path
 import pytest
 
 from kelpye.implementations.threads import store as store_module
+from kelpye.implementations.threads.model import FilesUndo, Place
 from kelpye.implementations.threads.store import ThreadStore, entry_record, head_record, header, turn_record
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_threads import (
     Diff,
     Entry,
     EntryId,
+    FileCheckpoint,
     ForkPoint,
     Notice,
     NoticeLevel,
@@ -31,6 +33,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     ToolKind,
     ToolLocation,
     ToolStatus,
+    TreeId,
     Turn,
     TurnId,
     UserMessage,
@@ -56,16 +59,19 @@ ENTRIES = [
 def test_records_round_trip_in_user_only_files(tmp_path: Path) -> None:
     s = ThreadStore(tmp_path / "threads")
     turn = Turn(TurnId("u1"), 1.0, 6.0, StopReason.END_TURN, "ctx-1", None, acp_session="s1", fork=ForkPoint("s1", "c"))
-    branch = Turn(TurnId("u2"), 7.0, 8.0, StopReason.END_TURN, parent=turn.id, acp_session="s2")
+    tree = TreeId("ab" * 20)
+    place = Place(turn.id, "s1", ForkPoint("s0", "r"), TurnId("u2"), FilesUndo(tree, TreeId("cd" * 20), None))
+    branch = Turn(TurnId("u2"), 7.0, 8.0, StopReason.END_TURN, parent=turn.id, acp_session="s2",
+                  files_from=turn.id, files=FileCheckpoint(TreeId("ab" * 20), None, ("a b.py",), ("a b.py",), True))
     size = s.append(ID, [header(ID, "fake", CWD, 0.5), *map(entry_record, ENTRIES), turn_record(turn),
-                         turn_record(branch), turn_record(turn), head_record(turn.id, "s1", ForkPoint("s0", "r")),
+                         turn_record(branch), turn_record(turn), head_record(place),
                          {"type": "title", "title": "Fixing"}], 0)
     assert size == os.path.getsize(s.path(ID))
     assert stat.S_IMODE(os.stat(tmp_path / "threads").st_mode) == 0o700
     assert stat.S_IMODE(os.stat(s.path(ID)).st_mode) == 0o600
     [got] = s.load()
     assert (got.id, got.server, got.cwd, got.title) == (ID, "fake", CWD, "Fixing")
-    assert (got.head, got.tips, got.root_fork) == ("u1", {"s1": "u1", "s2": "u2"}, ForkPoint("s0", "r"))
+    assert got.place == place and got.tips == {"s1": "u1", "s2": "u2"}
     assert list(got.entries.values()) == ENTRIES and list(got.turns.values()) == [turn, branch]
 
 
@@ -75,7 +81,7 @@ def test_a_record_from_before_branches_reads_as_one_line(tmp_path: Path) -> None
            for i in ("u1", "u2", "u1")]
     s.append(ID, [header(ID, "fake", CWD, 0.0) | {"acp_session": "s1"}, *old], 0)
     [got] = s.load()
-    assert [t.parent for t in got.turns.values()] == [None, "u1"] and (got.head, got.tips) == ("u2", {"s1": "u2"})
+    assert [t.parent for t in got.turns.values()] == [None, "u1"] and (got.place.head, got.tips) == ("u2", {"s1": "u2"})
 
 
 def test_the_latest_record_for_an_id_wins_and_a_torn_last_line_is_ignored(tmp_path: Path) -> None:

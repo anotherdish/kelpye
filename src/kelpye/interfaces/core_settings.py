@@ -567,6 +567,12 @@ AGENT_KEEP_THREADS: Setting[bool] = Setting(
     "agent.keep_threads", bool, True, "Whether Threads with launched agents are kept to resume after kelpye restarts.",
     read_at="global",
 )
+AGENT_CHECKPOINT_MB: Setting[int] = Setting(
+    "agent.checkpoint_mb", int, 1024,
+    "How many MiB of file checkpoints kelpye keeps for each directory launched agents work in, the oldest going "
+    "first; 0 takes none. They hold every file Git wouldn't ignore, readable only by you.",
+    read_at="global", validate=lambda v: _int_in(v, 0, 1024 * 1024),
+)
 AGENT_IDLE_SECONDS: Setting[int] = Setting(
     "agent.idle_seconds", int, 300,
     "Seconds a launched agent's process may sit idle before it is shut down, 0 for never. Only the process "

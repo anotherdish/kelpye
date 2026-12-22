@@ -89,10 +89,10 @@ PLUGINS = (
     LspPlugin,          # language servers as those Providers (SPC l I lists them)
     AnnotationsPlugin,  # agents' notes on code and guided walkthroughs (SPC a)
     LLMContextPlugin,   # what an assistant is sent with a question (llmcontext-show)
+    FileSyncPlugin,     # files changed outside kelpye
     AssistantPlugin,    # talk to the agents in agent.servers, one buffer per thread (SPC a)
     ReplPlugin,         # the Python Console and eval commands
     ImagePlugin,        # image-show
-    FileSyncPlugin,     # files changed outside kelpye
     TerminalPlugin,     # terminals (SPC o t; SPC o T the default one)
     BufferlinePlugin,   # a row of tabs
     PrettyviewPlugin,   # View chrome presets

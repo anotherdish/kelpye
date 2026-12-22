@@ -4,17 +4,16 @@ file-sync's commands, in normal state as well as without a Key State.
 
 from __future__ import annotations
 
-from kelpye_core_plugins import starter
-
 from pathlib import Path
 
 import pytest
 
-from kelpye_core_plugins.file_sync.interfaces import REVIEW_KEYS
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.keymap import Bound, parse_keys
+from kelpye_core_plugins import starter
 from kelpye_core_plugins.evil.interfaces import NORMAL
+from kelpye_core_plugins.file_sync.interfaces import REVIEW_KEYS
 from tests.unit.interfaces.harness import async_test, core, edit, file
 from tests.unit.interfaces.ui.ui_helpers import client, until
 

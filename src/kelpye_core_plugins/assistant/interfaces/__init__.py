@@ -31,7 +31,10 @@ one back to edit it.
 A Thread's Turns are a tree. Going back to one (``REWIND``, ``TURN_GOTO``)
 drops nothing: the next message starts a branch there, and what followed
 stays one, to go forward to again. A **Branches Buffer** (``BRANCHES``)
-shows the tree, and each Turn's conversation unfolded.
+shows the tree, and each Turn's conversation unfolded. The files go too, if
+the user wants: those the Turns in between changed are put back, with the
+user's own changes since merged in or, where they overlap, reviewed
+(file-sync's ``DiskReviews``). What was done is told in the transcript.
 
 The current Thread of a View is the Thread of the assistant (or Branches) Buffer it shows,
 else the most recently updated Thread whose working directory is the View's
@@ -89,7 +92,9 @@ DELETE = "assistant-delete"  # (thread?) after asking: forget it and its record
 SET_OPTION = "assistant-option-set"  # (option?, value?) e.g. the agent's mode
 REWIND = "assistant-rewind-pick"  # your messages: the picker (and its command) to go back to before one and edit it
 BRANCHES_SHOW = "assistant-branches-show"  # (thread?) the tree of its Turns
-TURN_GOTO = "assistant-turn-goto"  # (turn?, before?, thread?) continue after (or before) a Turn; default: at point
+TURN_GOTO = "assistant-turn-goto"  # (turn?, before?, restore?, thread?) go to after (or before) a Turn; default: at point
+TURN_DIFF = "assistant-turn-diff"  # (turn?, thread?) what a Turn changed in the files; default: at point
+FILES_UNDO = "assistant-files-undo"  # (thread?) put the files back as before the last restore
 TURN_TOGGLE = "assistant-turn-toggle"  # in BRANCHES: fold or unfold the conversation of the Turn at point
 TURNS = "assistant-turns-list"  # (thread?) every Turn of the tree, as data
 THREADS = "assistant-threads-pick"  # the Threads picker (and its command)
@@ -104,7 +109,7 @@ TYPING_KEYS = (  # offered for TYPING with editing's LINE_KEYS; typed text inser
     KeyBind("<mouse-1>", MOUSE, {"action": "click"}), KeyBind("<mouse-1-drag>", MOUSE, {"action": "drag"}),
     KeyBind("<wheel-up>", MOUSE, {"action": "wheel-up"}), KeyBind("<wheel-down>", MOUSE, {"action": "wheel-down"}),
 )
-BRANCHES_KEYS = (KeyBind("RET", TURN_GOTO), KeyBind("TAB", TURN_TOGGLE))
+BRANCHES_KEYS = (KeyBind("RET", TURN_GOTO), KeyBind("TAB", TURN_TOGGLE), KeyBind("d", TURN_DIFF), KeyBind("u", FILES_UNDO))
 BROWSE_KEYS = (  # offered for evil's NORMAL
     KeyBind("RET", OPEN_ENTRY), KeyBind("TAB", TOGGLE_ENTRY),
     *(KeyBind(k, TYPE, {"at": "here"}) for k in ("i", "I", "<insert>")),
@@ -185,6 +190,7 @@ __all__ = [
     "DELETE",
     "EXPLAIN",
     "FACES",
+    "FILES_UNDO",
     "FOLDED",
     "HERE",
     "MENTION",
@@ -205,6 +211,7 @@ __all__ = [
     "TOGGLE_ENTRY",
     "TOOL",
     "TURNS",
+    "TURN_DIFF",
     "TURN_GOTO",
     "TURN_TOGGLE",
     "TYPE",

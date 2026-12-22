@@ -14,6 +14,7 @@ from kelpye_core_plugins.assistant.interfaces import (
     CANCEL,
     DELETE,
     EXPLAIN,
+    FILES_UNDO,
     NEW,
     OPEN,
     OPEN_ENTRY,
@@ -21,6 +22,7 @@ from kelpye_core_plugins.assistant.interfaces import (
     SUBMIT,
     THREADS,
     TOGGLE_ENTRY,
+    TURN_DIFF,
     TURN_GOTO,
     TURNS,
     TYPE,
@@ -61,6 +63,6 @@ async def test_agents_may_list_threads_and_open_entries_and_are_asked_for_the_re
         def policy(name: str) -> Policy:
             return decide(name).policy
 
-        assert dict(AssistantPlugin.agent_permissions) == {THREADS: "allow", TURNS: "allow", OPEN_ENTRY: "allow"}
+        assert dict(AssistantPlugin.agent_permissions) == {THREADS: "allow", TURNS: "allow", TURN_DIFF: "allow", OPEN_ENTRY: "allow"}
         assert (policy(THREADS), policy(OPEN_ENTRY)) == ("allow", "allow")
-        assert {policy(c) for c in (NEW, ASK, EXPLAIN, SUBMIT, CANCEL, DELETE, TURN_GOTO, REWIND)} == {"prompt"}
+        assert {policy(c) for c in (NEW, ASK, EXPLAIN, SUBMIT, CANCEL, DELETE, TURN_GOTO, REWIND, FILES_UNDO)} == {"prompt"}

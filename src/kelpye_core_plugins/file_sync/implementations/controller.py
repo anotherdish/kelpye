@@ -9,20 +9,6 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from kelpye.interfaces.hosts.host import FileTooLarge, HostError, WriteConflict
-from kelpye_core_plugins.file_sync.interfaces import (
-    ACCEPT,
-    ACCEPT_ALL,
-    DEFER,
-    GOTO,
-    MAX_DIFF_BYTES,
-    NEXT_HUNK,
-    PREVIOUS_HUNK,
-    PROMPT,
-    REJECT,
-    REJECT_ALL,
-    REVIEW,
-    REVIEW_BUFFER,
-)
 from kelpye.interfaces.runtime.command import CommandContext, Invocation, command
 from kelpye.interfaces.runtime.events import (
     BufferChanged,
@@ -39,21 +25,37 @@ from kelpye.interfaces.text.buffer import Buffer, BufferId, DiskFile
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.decoration import Span
+from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import Candidate, PromptCancelled
 from kelpye.interfaces.ui.view import AtCenter, View
-from kelpye_core_plugins.file_sync.implementations.merge import HUNKS, Kind, merge3, resolve
-from kelpye_core_plugins.file_sync.implementations.review import Review, summary
-from kelpye.interfaces.ui.notification import Level
+from kelpye_core_plugins.file_sync.implementations.merge import HUNKS, Chunk, Kind, merge3, resolve
+from kelpye_core_plugins.file_sync.implementations.review import Given, Review, summary
+from kelpye_core_plugins.file_sync.interfaces import (
+    ACCEPT,
+    ACCEPT_ALL,
+    DEFER,
+    GOTO,
+    MAX_DIFF_BYTES,
+    NEXT_HUNK,
+    PREVIOUS_HUNK,
+    PROMPT,
+    REJECT,
+    REJECT_ALL,
+    REVIEW,
+    REVIEW_BUFFER,
+    DiskReviews,
+)
 
 DEBOUNCE = 0.3
 """Seconds a Buffer's file must be quiet before its change is handled."""
 
 
-class FileSync:
+class FileSync(DiskReviews):
     def __init__(self, api: PluginApi) -> None:
         self.api = api
         self.reviews: dict[BufferId, Review] = {}
         self._timers: dict[BufferId, asyncio.TimerHandle] = {}
+        self._own = api.child("reviews")
 
     # --- reacting -------------------------------------------------------------------
 
@@ -85,6 +87,9 @@ class FileSync:
         if b is None or b.location is None:
             return
         old = self.reviews.get(id)
+        if old is not None and old.given is not None:  # the file's own change waits until it is done
+            await self.give(b, old.given, old)
+            return
         mode = "always" if review else api.settings.get(PROMPT, b)
         try:
             try:
@@ -140,6 +145,39 @@ class FileSync:
         self.reviews[id] = new
         self.present(new, force=review)
 
+    async def review(self, buffer: Buffer, base: str, theirs: str, *, title: str) -> None:
+        if buffer.location is None or buffer.codec is None:
+            raise ValueError(f"{buffer.name} isn't a text file")
+        await self.handle(buffer.id)  # the file as it is now, if it just changed
+        self.drop(buffer.id)
+        await self.give(buffer, Given(title, base, theirs), None)
+
+    async def give(self, b: Buffer, given: Given, old: Review | None) -> None:
+        version = b.version
+        with self.api.span("file-sync.merge"):
+            chunks = await asyncio.to_thread(merge3, given.base, str(b.text), given.theirs)
+        if self.api.buffers.get(b.id) is not b or self.reviews.get(b.id) is not old:
+            return
+        if b.version != version:  # changed while merging
+            await self.give(b, given, old)
+            return
+        new = self._given(b, given, chunks, old)
+        if not new.hunks:
+            self.drop(b.id)
+            self.schedule(b.id)
+            return
+        self.reviews[b.id] = new
+        self.present(new)
+
+    @staticmethod
+    def _given(b: Buffer, given: Given, chunks: list[Chunk], old: Review | None) -> Review:
+        disk = DiskFile(str(b.disk_text) if b.disk_text is not None else "", b.disk_stat, b.codec)
+        new = Review.of(b, disk, b.version, chunks, preset=False, carry=old.carried() if old is not None else {})
+        new.given = given
+        if old is not None:
+            new.view, new.client, new.diff, new.deferred = old.view, old.client, old.diff, old.deferred
+        return new
+
     async def ask_reload(self, b: Buffer, disk: DiskFile) -> None:
         """A modified Buffer whose file is too large to diff."""
         client = self.api.active_client()
@@ -169,12 +207,13 @@ class FileSync:
             return
         if not force and (r.deferred or client.prompt.active is not None or client.view.buffer is not r.buffer):
             n = len(r.hunks)
-            self.say(f"{r.buffer.name} changed on disk: {n} change{'' if n == 1 else 's'} to review ({REVIEW})",
+            self.say(f"{r.buffer.name} {r.given.title if r.given is not None else 'changed on disk'}: {n} change{'' if n == 1 else 's'} to review ({REVIEW})",
                      Level.WARNING)
             return
         r.deferred = False
-        r.diff = self.api.buffers.create(f"*disk changes: {r.buffer.name}*", type=REVIEW_BUFFER, listed=False,
-                                         read_only=True)
+        with self._own.acting():  # whoever asked for the review
+            r.diff = self.api.buffers.create(f"*disk changes: {r.buffer.name}*", type=REVIEW_BUFFER, listed=False,
+                                             read_only=True)
         self.render(r)
         r.client = client
         r.view = client.layout.float(r.diff, AtCenter(), width=0.8, height=0.7, focus=True)
@@ -189,7 +228,8 @@ class FileSync:
             span.set("hunks", len(r.hunks))
         t = diff.text
         last = t.line_count - 1
-        diff.apply([TextEdit(Range(Position(0, 0), Position(last, len(t.line(last)))), text)])
+        with self._own.acting():
+            diff.apply([TextEdit(Range(Position(0, 0), Position(last, len(t.line(last)))), text)])
         t = diff.text
         spans = [Span(Range(Position(line, 0), Position(line, len(t.line(line)))), face) for line, face in faces]
         self.api.decoration_layer(diff, "diff").replace(spans, version=diff.version)
@@ -233,7 +273,11 @@ class FileSync:
                 self.close_view(r)
 
     def on_buffer_gone(self, rec: EventRecord[BufferSaved] | EventRecord[BufferClosed]) -> None:
-        """A save or close settles the Buffer's review."""
+        """A save or close settles the review of the file's changes; only a close, one another Plugin asked for."""
+        r = self.reviews.get(rec.event.buffer)
+        if r is not None and r.given is not None and isinstance(rec.event, BufferSaved):
+            self.schedule(rec.event.buffer)
+            return
         self.drop(rec.event.buffer)
         timer = self._timers.pop(rec.event.buffer, None)
         if timer is not None and isinstance(rec.event, BufferClosed):
@@ -295,9 +339,12 @@ class FileSync:
     def finish(self, ctx: CommandContext, r: Review) -> None:
         b = r.buffer
         if b.version != r.version:  # edited since: merge again, keeping decisions
-            chunks = merge3(str(b.disk_text) if b.disk_text is not None else "", str(b.text), r.disk.text)
-            fresh = Review.of(b, r.disk, b.version, chunks, preset=False, carry=r.carried())
-            fresh.view, fresh.client, fresh.diff = r.view, r.client, r.diff
+            if r.given is not None:
+                fresh = self._given(b, r.given, merge3(r.given.base, str(b.text), r.given.theirs), r)
+            else:
+                chunks = merge3(str(b.disk_text) if b.disk_text is not None else "", str(b.text), r.disk.text)
+                fresh = Review.of(b, r.disk, b.version, chunks, preset=False, carry=r.carried())
+                fresh.view, fresh.client, fresh.diff = r.view, r.client, r.diff
             self.reviews[b.id] = r = fresh
             if r.undecided():
                 self.render(r)
@@ -310,7 +357,9 @@ class FileSync:
             span.set("conflicts", sum(1 for i in r.hunks if r.chunks[i].kind is Kind.CONFLICT))
             self.drop(b.id)
             self.api.buffers.sync(b, r.disk, resolve(r.chunks, lambda i: bool(r.decisions.get(i))))
-        ctx.notify(f"{b.name}: {summary(decisions)}")
+            if r.given is not None:
+                self.schedule(b.id)  # the file may have changed meanwhile
+        ctx.notify(f"{b.name}: {summary(decisions, disk=r.given is None)}")
 
     def commands(self) -> list[Callable[..., Any]]:
         @command(REVIEW, label="review disk changes")

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from itertools import count
 
 from kelpye.implementations.threads.backend import ToolPatch
@@ -21,6 +21,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     EntryBody,
     EntryId,
     EntryKind,
+    FileCheckpoint,
     ForkPoint,
     Notice,
     NoticeLevel,
@@ -38,6 +39,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     ToolCall,
     ToolKind,
     ToolStatus,
+    TreeId,
     Turn,
     TurnId,
     Usage,
@@ -50,6 +52,27 @@ _MESSAGES: dict[EntryKind, Callable[[str], EntryBody]] = {
 _UNFINISHED = frozenset({ToolStatus.PENDING, ToolStatus.IN_PROGRESS, ToolStatus.PAUSED})
 
 type Changed = Callable[[ThreadModel, Sequence[Entry], Sequence[Turn]], None]
+
+
+@dataclass(frozen=True, slots=True)
+class FilesUndo:
+    """The last restore: the files ``before`` and ``after`` it, and the Turn they stood after."""
+
+    before: TreeId
+    after: TreeId
+    files_at: TurnId | None
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """Where a Thread stands: its conversation after ``head``, where ``acp_session`` ends if one does, and
+    its files after ``files_at``."""
+
+    head: TurnId | None = None
+    acp_session: str | None = None
+    root_fork: ForkPoint | None = None
+    files_at: TurnId | None = None
+    undo: FilesUndo | None = None
 
 
 class ThreadModel:
@@ -66,6 +89,8 @@ class ThreadModel:
         self.tips: dict[str, TurnId | None] = {acp_session: None} if acp_session is not None else {}
         self.head: TurnId | None = None
         self.root_fork: ForkPoint | None = None  # where replayed history ends
+        self.files_at: TurnId | None = None
+        self.undo: FilesUndo | None = None
         self.title = title
         self.state = ThreadState.ENDED
         self.session: str | None = None
@@ -90,7 +115,8 @@ class ThreadModel:
 
     def info(self) -> ThreadInfo:
         return ThreadInfo(self.id, self.server, self.cwd, self.state, self.created, self.updated, self.title,
-                          self.session, self.label, tuple(self.tips), len(self.turns), self.head, self.options,
+                          self.session, self.label, tuple(self.tips), len(self.turns), self.head,
+                          self.files_at, self.undo is not None, self.options,
                           self.capabilities, self.commands, self.usage, self.queue)
 
     def snapshot(self, seq: int) -> ThreadUpdate:
@@ -174,6 +200,10 @@ class ThreadModel:
         return self.turns[at].fork if at is not None else self.root_fork
 
     @property
+    def place(self) -> Place:
+        return Place(self.head, self.session_at(self.head), self.root_fork, self.files_at, self.undo)
+
+    @property
     def replayed(self) -> bool:
         """Whether history from before kelpye's first turn stands at the start."""
         return any(e.turn is None and e.after is None and e.kind is not EntryKind.NOTICE for e in self.entries.values())
@@ -217,7 +247,8 @@ class ThreadModel:
         self._fresh = False
 
     def begin(self, turn: Turn) -> None:
-        self.turn = self.head = turn.id
+        self.turn = self.head = self.files_at = turn.id
+        self.undo = None
         self._answered = self._fresh = False
         self.turns[turn.id] = turn
         if turn.acp_session is not None:
@@ -244,12 +275,23 @@ class ThreadModel:
         self._changed(self, (), (turn,))
         return turn
 
+    def moved_files(self, at: TurnId | None, undo: FilesUndo | None) -> None:
+        self.files_at = at
+        self.undo = undo
+        self._changed(self, (), ())
+
+    def checkpoint(self, turn: TurnId, files: FileCheckpoint) -> None:
+        self.turns[turn] = replace(self.turns[turn], files=files)
+        self._changed(self, (), (self.turns[turn],))
+
     def restore(self, entries: Iterable[Entry], turns: Iterable[Turn], tips: Mapping[str, TurnId | None],
-                head: TurnId | None, root_fork: ForkPoint | None) -> None:
+                place: Place) -> None:
         """What the store kept, without reporting it."""
         self.tips = dict(tips)
-        self.head = head
-        self.root_fork = root_fork
+        self.head = place.head
+        self.root_fork = place.root_fork
+        self.files_at = place.files_at
+        self.undo = place.undo
         for turn in turns:
             self.turns[turn.id] = turn
         for entry in entries:

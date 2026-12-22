@@ -37,7 +37,10 @@ from kelpye.implementations.threads.backend import (
     BackendSession,
     ToolPatch,
 )
-from kelpye.implementations.threads.model import ThreadModel
+from kelpye.implementations.threads.checkpoints import CheckpointFailed, Checkpoints
+from kelpye.implementations.threads.files import FilesOf
+from kelpye.implementations.threads.model import FilesUndo, Place, ThreadModel
+from kelpye.implementations.threads.restoring import PathChange
 from kelpye.implementations.threads.store import (
     ThreadStore,
     entry_record,
@@ -60,6 +63,9 @@ from kelpye.interfaces.runtime.agent_threads import (
     Entry,
     EntryId,
     EntryKind,
+    FileAction,
+    FileCheckpoint,
+    FilePlan,
     ForkPoint,
     LaunchRefusal,
     LaunchRefused,
@@ -72,6 +78,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     Queued,
     QueueFull,
     RemotePage,
+    Restored,
     StopReason,
     ThreadCommand,
     ThreadId,
@@ -82,6 +89,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     ToolCall,
     ToolKind,
     ToolStatus,
+    TreeId,
     Turn,
     TurnId,
     Usage,
@@ -90,7 +98,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     clean_title,
     permission_of,
 )
-from kelpye.interfaces.runtime.events import EventId, EventRecord, WorkspaceTrustChanged
+from kelpye.interfaces.runtime.events import BufferSaved, EventId, EventRecord, WorkspaceTrustChanged
 from kelpye.interfaces.runtime.trace import Label
 from kelpye.interfaces.ui.client import default_state_dir
 
@@ -101,6 +109,8 @@ if TYPE_CHECKING:
 log = logging.getLogger("kelpye.threads")
 
 FLUSH_SECONDS = 2.0
+CHECKPOINT_SECONDS = 10.0
+"""How long a turn waits for the checkpoint of its files."""
 CONTEXT_META = "io.github.anotherdish.kelpye/llm-context"
 """The prompt's ``_meta`` key for the LLM Context id (reverse-DNS, per ACP's extensibility rules)."""
 TRACEPARENT_META = "traceparent"
@@ -139,7 +149,7 @@ class _Record:
     full: bool = False
     size: int = 0
     title: str | None = None
-    head: tuple[TurnId | None, str | None, ForkPoint | None] = (None, None, None)
+    place: Place = field(default_factory=Place)
     entries: dict[EntryId, Entry] = field(default_factory=dict)
     turns: dict[TurnId, Turn] = field(default_factory=dict)
 
@@ -166,8 +176,14 @@ class _Thread:
         self.lock = asyncio.Lock()
         self.record = _Record()
         self.no_bridge_told = False
+        self.no_checkpoint_told = False
         self.queue: list[_Waiting] = []
         self.opening: list[tuple[str, bool]] | None = None  # cursors named while its session is opened
+        self.root: PurePosixPath | None = None  # what its checkpoints hold
+        self.saved: set[PurePosixPath] = set()  # by others, while its turn runs
+        self.shared = False  # another Thread's turn ran in the same root meanwhile
+        self.prompted = asyncio.Event()  # the running turn's prompt went to the agent
+        self.cancelled = False
         self.advance = False  # send the next one queued however the turn ends
 
     # --- BackendSink -------------------------------------------------------------------------
@@ -210,8 +226,16 @@ class _Thread:
         return await self.manager._ask(self, call_id, args, kelpye_tool)
 
 
-def _place(model: ThreadModel) -> tuple[TurnId | None, str | None, ForkPoint | None]:
-    return model.head, model.session_at(model.head), model.root_fork
+def _restored(done: Restored) -> str:
+    failed = dict(done.failed)
+    kept = (FileAction.REVIEW, FileAction.LEAVE)
+    changed = [c for c in done.changes if c.action not in kept and c.location not in failed]
+    lines = [f"Files put back: {len(changed)}"]
+    lines += [f"  {c.action.value} {clean_title(str(c.location.path), 1000)}" for c in changed]
+    lines += [f"  not {clean_title(str(c.location.path), 1000)}: {failed.get(c.location, c.why)}"
+              + (" (to review)" if c.action is FileAction.REVIEW else "")
+              for c in done.changes if c.action in kept or c.location in failed]
+    return "\n".join(lines)
 
 
 def _message(prompt: Prompt) -> UserMessage:
@@ -250,9 +274,11 @@ class AgentThreadsImpl(AgentThreads):
         self._loaded = False
         self._flush_at: asyncio.TimerHandle | None = None
         self._prompts = count(1)
+        self._files = FilesOf(core, lambda: set(self._threads))
         registrar = RegistrarImpl(core, core.owner, GLOBAL)
         registrar.subscribe(AgentDetached, self._detached)
         registrar.subscribe(WorkspaceTrustChanged, self._trust_changed)
+        registrar.subscribe(BufferSaved, self._saved)
 
     # --- reading ---------------------------------------------------------------------------
 
@@ -340,6 +366,7 @@ class AgentThreadsImpl(AgentThreads):
         backend, session, task = thread.backend, thread.session, thread.task
         if task is not None and backend is not None and not w.prompt.command:
             self._queue(thread, rest)  # the turn may end meanwhile, and send the next
+            await thread.prompted.wait()
             with self.core.tracer.span("agent.thread.steer", owner="core", event=w.cause):
                 taken = await backend.steer(w.prompt.parts)
             if taken:
@@ -372,6 +399,7 @@ class AgentThreadsImpl(AgentThreads):
         thread.advance = False
         if thread.task is None:
             return False
+        thread.cancelled = True
         for ask in list(thread.asks):
             ask.cancel()
         if thread.backend is not None:
@@ -387,8 +415,7 @@ class AgentThreadsImpl(AgentThreads):
         model = thread.model
         if turn is not None and turn not in model.turns:
             raise KeyError(f"thread {id} has no turn {turn!r:.40}")
-        if self._busy(thread) or thread.lock.locked():
-            raise CantGoBack("its turn is still running: cancel it first")
+        self._refuse_busy(thread)
         if turn == model.head:
             return
         if not model.can_go(turn):
@@ -398,6 +425,68 @@ class AgentThreadsImpl(AgentThreads):
         model.set_info(head=turn, usage=None)
         if backend is not None:
             self.core.spawn_detached(backend.close(), name=f"thread {id} branch left")
+
+    def _refuse_busy(self, thread: _Thread) -> None:
+        if self._busy(thread) or thread.lock.locked():
+            raise CantGoBack("its turn is still running: cancel it first" if self._busy(thread) else
+                             "its files are being restored")
+
+    async def plan_files(self, id: ThreadId, turn: TurnId | None, *, undo: bool = False) -> FilePlan:
+        thread = self._thread(id)
+        self._refuse_busy(thread)
+        with self.core.tracer.span("agent.thread.files.plan", owner="core"):
+            store, _, changes = await self._work_out(thread, turn, undo)
+        return self._files.plan(thread.model, turn, undo, store.root, changes)
+
+    async def restore_files(self, plan: FilePlan) -> Restored:
+        thread = self._thread(plan.thread)
+        self._refuse_busy(thread)
+        model = thread.model
+        async with thread.lock:  # a message sent meanwhile waits for the files
+            with self.core.tracer.span("agent.thread.files.restore", owner="core") as span:
+                store, before, changes = await self._work_out(thread, plan.to, plan.undo)
+                done = await self._files.restore(store, model, changes)
+                span.set("files", len(changes))
+                span.set("failed", len(done.failed))
+                to = model.undo.files_at if plan.undo and model.undo is not None else plan.to
+                try:
+                    undo = FilesUndo(before, await store.capture(model.id, "restored"), model.files_at)
+                except CheckpointFailed as e:
+                    log.warning("the restore of thread %s can't be undone: %s", model.id, e)
+                    undo = None
+                model.moved_files(model.files_at if done.failed else to, undo)
+                if done.changes:
+                    model.notice(NoticeLevel.WARNING if done.failed else NoticeLevel.INFO, _restored(done))
+        return done
+
+    async def _work_out(self, thread: _Thread, turn: TurnId | None,
+                        undo: bool) -> tuple[Checkpoints, TreeId, list[PathChange]]:
+        """Capture the files, and work out what becomes of them."""
+        model = thread.model
+        if turn is not None and turn not in model.turns:
+            raise KeyError(f"thread {model.id} has no turn {turn!r:.40}")
+        try:
+            store = await self._files.store(model.cwd)
+            if store is None:
+                raise CantGoBack(f"there are no checkpoints of the files in {model.cwd.path}")
+            steps = await self._files.steps(store, model, turn, undo)
+            now = await store.capture(model.id, "before")
+            return store, now, await self._files.changes(store, steps, now)
+        except CheckpointFailed as e:
+            raise CantGoBack(str(e)) from None
+
+    async def diff(self, id: ThreadId, turn: TurnId) -> str:
+        model = self._thread(id).model
+        if turn not in model.turns:
+            raise KeyError(f"thread {id} has no turn {turn!r:.40}")
+        files = model.turns[turn].files
+        try:
+            store = await self._files.store(model.cwd)
+            if store is None or files is None or files.end is None:
+                raise CantGoBack("no checkpoint was taken of that turn")
+            return await store.patch(files.start, files.end)
+        except CheckpointFailed as e:
+            raise CantGoBack(str(e)) from None
 
     async def close(self, id: ThreadId) -> None:
         self._refuse_agent("close")
@@ -428,6 +517,8 @@ class AgentThreadsImpl(AgentThreads):
                 log.warning("deleting the agent's sessions of thread %s failed: %s", id, e)
         del self._threads[id]
         self._store_of().remove(id)
+        if any(t.files is not None for t in model.turns.values()):
+            self.core.spawn_detached(self._files.drop(model), name=f"thread {id} checkpoints dropped")
         self._seq += 1
         gone = ThreadUpdate(self._seq, replace(model.info(), state=ThreadState.ENDED), removed=True)
         self._removed[id] = gone
@@ -532,7 +623,10 @@ class AgentThreadsImpl(AgentThreads):
         model, session, backend = thread.model, thread.session, thread.backend
         assert session is not None and backend is not None
         turn = Turn(TurnId(f"u{len(model.turns) + 1}"), time.time(), context=prompt.context, cause=cause,
-                    parent=model.head, acp_session=backend.acp_session)
+                    parent=model.head, acp_session=backend.acp_session, files_from=model.files_at)
+        thread.saved.clear()
+        thread.prompted.clear()
+        thread.cancelled = thread.shared = False
         model.begin(turn)
         model.add(_message(prompt))
         session.turn = turn.id
@@ -608,6 +702,7 @@ class AgentThreadsImpl(AgentThreads):
                 await self._keep_options(thread, backend, options)
             self._state(thread, ThreadState.IDLE)
             self._idle(conn)
+            self.core.spawn_detached(self._files.warm(model.cwd), name=f"thread {model.id} files taken in")
             if not queued:
                 self._advance(thread)  # what was queued meanwhile, unless the caller sends something first
 
@@ -761,7 +856,10 @@ class AgentThreadsImpl(AgentThreads):
                 if (traceparent := getattr(self.core.tracer, "traceparent", lambda: None)()) is not None:
                     meta[TRACEPARENT_META] = traceparent
                 try:
-                    stop = await backend.prompt(prompt.parts, meta)
+                    await self._turn_files(thread, turn, start=True)
+                    if thread.backend is backend:
+                        thread.prompted.set()
+                        stop = StopReason.CANCELLED if thread.cancelled else await backend.prompt(prompt.parts, meta)
                 except asyncio.CancelledError:
                     stop = StopReason.CANCELLED if thread.backend is backend else StopReason.DISCONNECTED
                     raise
@@ -770,14 +868,57 @@ class AgentThreadsImpl(AgentThreads):
                 except Exception:  # a broken agent ends its turn, never the core
                     log.warning("thread %s turn %s failed", thread.model.id, turn, exc_info=True)
                     stop = StopReason.ERROR
+                await self._turn_files(thread, turn, start=False)
                 if span.recording:
                     span.set("stop", Label(stop.value))
                     span.set("entries", sum(1 for e in thread.model.entries.values() if e.turn == turn))
         finally:
             self._turn_ended(thread, turn, stop)
 
+    async def _turn_files(self, thread: _Thread, turn: TurnId, *, start: bool) -> None:
+        """Take the checkpoint of ``turn``'s start or end. Without one the turn goes on."""
+        model = thread.model
+        files = model.turns[turn].files
+        if not start and files is None:
+            return
+        try:
+            async with asyncio.timeout(CHECKPOINT_SECONDS):
+                store = await self._files.store(model.cwd)
+                if store is None:
+                    return
+                if start:
+                    thread.root = store.root
+                    for other in self._threads.values():
+                        if other is not thread and other.root == store.root and other.model.cwd.host == model.cwd.host:
+                            other.shared = thread.shared = True
+                with self.core.tracer.span("agent.thread.checkpoint", owner="core"):
+                    tree = await store.capture(model.id, f"{turn}-{'start' if start else 'end'}")
+                    if files is None:
+                        model.checkpoint(turn, FileCheckpoint(tree))
+                        return
+                    changed = tuple(await store.changes(files.start, tree)) if tree != files.start else ()
+                    saved = {await store.host.realpath(p) for p in thread.saved}
+                    model.checkpoint(turn, FileCheckpoint(
+                        files.start, tree, changed, tuple(p for p in changed if store.root / p in saved), thread.shared))
+            self.core.spawn_detached(self._files.trim(store), name="checkpoints trimmed")
+        except (CheckpointFailed, TimeoutError, OSError, HostError) as e:
+            log.warning("no checkpoint of thread %s: %s", model.id, e or "it took too long")
+            if not thread.no_checkpoint_told:
+                thread.no_checkpoint_told = True
+                model.notice(NoticeLevel.WARNING, "The files weren't checkpointed, so what this turn does to them can't "
+                                                  f"be taken back here: {e if str(e) else 'it took too long'}")
+
+    def _saved(self, record: EventRecord[BufferSaved]) -> None:
+        for thread in self._threads.values():
+            at = record.event.location
+            if thread.root is not None and at.host == thread.model.cwd.host and (
+                    thread.session is None or record.source != thread.session.owner.name):
+                thread.saved.add(at.path)
+
     def _turn_ended(self, thread: _Thread, turn: TurnId, stop: StopReason) -> None:
         thread.task = None
+        thread.prompted.set()  # whoever waits for it finds the turn over
+        thread.root = None
         for ask in list(thread.asks):
             ask.cancel()
         thread.model.end(stop)
@@ -892,14 +1033,14 @@ class AgentThreadsImpl(AgentThreads):
             model = ThreadModel(stored.id, stored.server, stored.cwd, stored.created, self._changed, title=stored.title)
             turns = [t if t.ended is not None else replace(t, ended=t.started, stop=StopReason.DISCONNECTED, fork=None)
                      for t in stored.turns.values()]
-            model.restore(stored.entries.values(), turns, stored.tips, stored.head, stored.root_fork)
+            model.restore(stored.entries.values(), turns, stored.tips, stored.place)
             model.updated = max([stored.created, *(e.at for e in stored.entries.values()),
                                  *(t.ended or t.started for t in turns)])
             thread = self._threads[model.id] = _Thread(self, model)
             self._seq += 1
             thread.seq = self._seq
             thread.record = _Record(written=True, size=stored.size, title=stored.title,
-                                    head=_place(model),
+                                    place=model.place,
                                     turns={t.id: t for t in turns if t != stored.turns[t.id]})
 
     def _flush(self) -> None:
@@ -915,7 +1056,7 @@ class AgentThreadsImpl(AgentThreads):
                 continue
             model = thread.model
             if record.full or (record.written and not record.entries and not record.turns
-                               and record.title == model.title and record.head == _place(model)):
+                               and record.title == model.title and record.place == model.place):
                 continue
             lines: list[dict[str, Any]] = []
             if not record.written:
@@ -926,9 +1067,9 @@ class AgentThreadsImpl(AgentThreads):
                 lines.append({"type": "title", "title": model.title})
             lines += [turn_record(t) for t in record.turns.values()]
             lines += [entry_record(e) for e in record.entries.values()]
-            place = _place(model)
-            if not record.written or record.head != place or record.turns:  # reading a new Turn moves the head there
-                lines.append(head_record(*place))
+            place = model.place
+            if not record.written or record.place != place or record.turns:  # reading a new Turn moves the head there
+                lines.append(head_record(place))
             try:
                 size = self._store_of().append(model.id, lines, record.size)
             except OSError:
@@ -939,6 +1080,6 @@ class AgentThreadsImpl(AgentThreads):
                 model.notice(NoticeLevel.WARNING, "kelpye stopped keeping this Thread: its record is full.")
                 continue
             record.size, record.written = size, True
-            record.title, record.head = model.title, place
+            record.title, record.place = model.title, place
             record.entries.clear()
             record.turns.clear()

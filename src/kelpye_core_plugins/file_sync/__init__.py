@@ -40,7 +40,6 @@ class FileSyncPlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
-        from kelpye_core_plugins.file_sync.interfaces import MAX_DIFF_BYTES, PROMPT
         from kelpye.interfaces.runtime.events import (
             BufferChanged,
             BufferClosed,
@@ -53,6 +52,7 @@ class FileSyncPlugin(Plugin):
         from kelpye.interfaces.ui.style import Style
         from kelpye_core_plugins.file_sync.implementations import review
         from kelpye_core_plugins.file_sync.implementations.controller import FileSync
+        from kelpye_core_plugins.file_sync.interfaces import MAX_DIFF_BYTES, PROMPT, DiskReviews
 
         api.declare_setting(PROMPT)
         api.declare_setting(MAX_DIFF_BYTES)
@@ -67,6 +67,7 @@ class FileSyncPlugin(Plugin):
         sync = FileSync(api)
         for fn in sync.commands():
             api.register_command(fn)
+        api.provide(DiskReviews, sync)
         api.add_middleware(sync.guard_save)
         api.subscribe(FileChangedOnDisk, sync.on_file_changed)
         api.subscribe(BufferChanged, sync.on_buffer_changed)

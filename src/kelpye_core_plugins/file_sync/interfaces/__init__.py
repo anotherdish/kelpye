@@ -33,6 +33,9 @@ reopens it, and so does a save the change made fail. If the file or the
 Buffer changes while a review is open, it is recomputed, keeping the
 decisions on hunks that didn't change.
 
+Another Plugin can have the user review a change of its own the same way,
+through the ``DiskReviews`` Service, such as putting back a file they edited since.
+
 Every key is a Command, so an agent can drive a review: the hunk commands
 take an optional 1-based ``hunk`` number, else they act on the hunk at the
 review's cursor.
@@ -40,14 +43,27 @@ review's cursor.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from typing import Any
 
 from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
 
 PLUGIN = "file-sync"
 REVIEW_BUFFER = BufferType("file-sync-review", "Disk changes", parent=SPECIAL,
                            doc="A review of a file's changes on disk, hunk by hunk.")
+
+class DiskReviews(ABC):
+    """A Service at GLOBAL."""
+
+    @abstractmethod
+    async def review(self, buffer: Buffer, base: str, theirs: str, *, title: str) -> None:
+        """Have the user decide, hunk by hunk, which changes from ``base`` to
+        ``theirs`` ``buffer`` takes; ``title`` says what they are. The result
+        is an unsaved edit. It opens as a review of disk changes does, and
+        outlasts a save. Raises ValueError for a Buffer that isn't text with a Location."""
+
 
 PROMPTS = ("on-conflict", "always", "never")
 

@@ -314,6 +314,7 @@ async def test_submit_returns_once_accepted_and_the_turn_folds_into_entries(
         [started] = logged(t.api, TurnStarted)
         assert started.cause == cause and started.event.turn == turn and started.event.thread == info.id
         assert started.event.session == info.session
+        await until(lambda: bool(t.agent.seen["prompt"]))
         assert t.threads.cancel(info.id)
         [ended] = await turn_ended(t)
         assert ended.stop is StopReason.CANCELLED and t.agent.seen["cancel"] == ["s1"]
@@ -834,6 +835,17 @@ async def test_the_queue_is_bounded(monkeypatch: pytest.MonkeyPatch, tmp_path: P
         id = await running(t, *map(str, range(MAX_QUEUED)))
         with pytest.raises(QueueFull):
             await t.threads.submit(id, Prompt.plain("more"), cause=None)
+
+
+@async_test
+async def test_a_turn_cancelled_before_the_agent_has_it_never_reaches_it(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with threads_core(monkeypatch, tmp_path, Script(turns=[[Say("a")]])) as t:
+        id = (await t.threads.start(SERVER, cwd=CWD)).id
+        await t.threads.submit(id, Prompt.plain("no"), cause=None)
+        assert t.threads.cancel(id)
+        [ended] = await turn_ended(t)
+        assert ended.stop is StopReason.CANCELLED and not t.agent.seen["prompt"]
 
 
 # --- branches ------------------------------------------------------------------------------

@@ -391,13 +391,33 @@ class ForkPoint:
     cursor: str
 
 
+TreeId = NewType("TreeId", str)
+"""The files of a directory at a moment, in kelpye's checkpoint store."""
+
+
+@dataclass(frozen=True, slots=True)
+class FileCheckpoint:
+    """The files under a Thread's root when a Turn started and ended (None:
+    unknown). ``changed`` are the paths that differ, relative to that root:
+    ``yours`` were also saved by someone else meanwhile, and if ``shared``,
+    another Thread worked there at the same time."""
+
+    start: TreeId
+    end: TreeId | None = None
+    changed: tuple[str, ...] = ()
+    yours: tuple[str, ...] = ()
+    shared: bool = False
+
+
 @dataclass(frozen=True, slots=True)
 class Turn:
     """One prompt and the agent's work on it. ``cause`` is the Event that
     submitted it; ``context`` the LLM Context id sent with it. ``parent`` is
     the Turn it followed (None: the start), so a Thread's Turns are a tree;
     it ran in the agent's session ``acp_session``, and another can continue
-    from its end at ``fork``."""
+    from its end at ``fork``. It found the files as they were after
+    ``files_from``, which differs from ``parent`` when only the conversation
+    or only the files went back."""
 
     id: TurnId
     started: float
@@ -408,6 +428,8 @@ class Turn:
     parent: TurnId | None = None
     acp_session: str | None = None
     fork: ForkPoint | None = None
+    files_from: TurnId | None = None
+    files: FileCheckpoint | None = None
 
 
 def path_to(turns: Mapping[TurnId, Turn], head: TurnId | None) -> tuple[TurnId, ...]:
@@ -499,7 +521,7 @@ class ThreadInfo:
     ``label`` its Owner Label while open; ``acp_sessions`` are the agent's own
     sessions behind it, one per branch. ``title`` is the agent's (cleaned).
     ``turns`` counts its turns, and the conversation stands after ``head``
-    (None: at the start); ``capabilities`` say what a prompt may carry. ``commands`` and
+    (None: at the start), the files after ``files_at``; ``capabilities`` say what a prompt may carry. ``commands`` and
     ``usage`` are as the agent last reported them; ``queue`` is in sending order."""
 
     id: ThreadId
@@ -514,6 +536,8 @@ class ThreadInfo:
     acp_sessions: tuple[str, ...] = ()
     turns: int = 0
     head: TurnId | None = None
+    files_at: TurnId | None = None
+    can_undo_files: bool = False
     options: tuple[ThreadOption, ...] = ()
     capabilities: Capabilities = field(default_factory=Capabilities)
     commands: tuple[ThreadCommand, ...] = ()
@@ -577,7 +601,50 @@ class RemotePage:
 
 
 class CantGoBack(RuntimeError):
-    """The conversation can't continue from there: a turn runs, or the agent can't fork its session there."""
+    """The conversation can't continue from there: a turn runs, or the agent
+    can't fork its session there. Or the files can't be restored: no checkpoint."""
+
+
+class FileAction(StrEnum):
+    WRITE = "write"
+    DELETE = "delete"
+    MERGE = "merge"  # written with what changed since kept, as nothing overlaps
+    REVIEW = "review"  # not written: for the user to merge (``FileReview``)
+    LEAVE = "leave"  # not touched, for the reason given
+
+
+@dataclass(frozen=True, slots=True)
+class FileChange:
+    location: Location
+    action: FileAction
+    why: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class FilePlan:
+    """What ``restore_files`` would do to take the files to after ``to``
+    (None: before the first Turn), or, with ``undo``, to before the last restore."""
+
+    thread: ThreadId
+    to: TurnId | None
+    undo: bool
+    changes: tuple[FileChange, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FileReview:
+    """A file both sides changed: going from ``base`` to ``theirs`` is what was asked for."""
+
+    location: Location
+    base: str
+    theirs: str
+
+
+@dataclass(frozen=True, slots=True)
+class Restored:
+    changes: tuple[FileChange, ...]  # as done
+    reviews: tuple[FileReview, ...]
+    failed: tuple[tuple[Location, str], ...]  # with why; restoring again goes on with these
 
 
 class QueueFull(RuntimeError):
@@ -585,7 +652,7 @@ class QueueFull(RuntimeError):
 
 
 class AgentThreads(ABC):
-    """The core's Threads. Mutating methods but ``go`` raise PermissionError when the
+    """The core's Threads. Mutating methods but ``go`` and ``restore_files`` raise PermissionError when the
     actor is, or acts for, an Agent Session, and KeyError for an unknown
     Thread."""
 
@@ -615,8 +682,8 @@ class AgentThreads(ABC):
 
     @abstractmethod
     async def submit(self, id: ThreadId, prompt: Prompt, *, cause: EventId | None, now: bool = False) -> TurnId | None:
-        """Start a turn and return once the agent has it; ``TurnStarted``
-        is published with ``cause``. Resumes a Thread that isn't open first.
+        """Start a turn; the agent gets it once the files have a checkpoint.
+        ``TurnStarted`` is published with ``cause``. Resumes a Thread that isn't open first.
 
         While a turn runs, ``prompt`` joins the queue (None is returned), or
         with ``now`` goes as ``send_now`` does. A turn that ends
@@ -653,6 +720,24 @@ class AgentThreads(ABC):
 
         Allowed to an Agent Session: the Commands calling it have Permissions
         of their own. Raises CantGoBack, KeyError for an unknown Turn."""
+
+    @abstractmethod
+    async def plan_files(self, id: ThreadId, turn: TurnId | None, *, undo: bool = False) -> FilePlan:
+        """What it would take for the files to be as after ``turn``: only
+        paths changed by the Turns in between, and by nobody else. With
+        ``undo``, as before the last restore. Raises CantGoBack when a turn
+        runs, or one in between has no checkpoint."""
+
+    @abstractmethod
+    async def restore_files(self, plan: FilePlan) -> Restored:
+        """Do ``plan``, worked out again if files changed since. The files as
+        they were are kept, for ``undo``. A file changed while it runs is
+        left and reported ``failed``. Allowed to an Agent Session as ``go`` is."""
+
+    @abstractmethod
+    async def diff(self, id: ThreadId, turn: TurnId) -> str:
+        """What changed in the files during ``turn``, as a unified diff.
+        Raises CantGoBack when it has no checkpoint."""
 
     @abstractmethod
     async def close(self, id: ThreadId) -> None:
@@ -702,6 +787,11 @@ __all__ = [
     "EntryBody",
     "EntryId",
     "EntryKind",
+    "FileAction",
+    "FileChange",
+    "FileCheckpoint",
+    "FilePlan",
+    "FileReview",
     "ForkPoint",
     "LaunchRefusal",
     "LaunchRefused",
@@ -719,6 +809,7 @@ __all__ = [
     "Queued",
     "RemotePage",
     "RemoteSession",
+    "Restored",
     "StopReason",
     "Thought",
     "ThreadCommand",
@@ -732,6 +823,7 @@ __all__ = [
     "ToolKind",
     "ToolLocation",
     "ToolStatus",
+    "TreeId",
     "Turn",
     "TurnId",
     "Usage",
