@@ -209,7 +209,7 @@ class BufferImpl:
 
     @property
     def containing_workspace(self) -> Workspace | None:
-        return self.core.workspaces.containing(self.directory)
+        return self.core.workspaces.workspace_of(self.directory)
 
     @property
     def workspace_binding(self) -> WorkspaceBinding | None:

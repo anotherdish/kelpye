@@ -102,7 +102,7 @@ async def test_a_hosts_root_and_home_are_never_trusted_or_found_by_markers(
         assert b.containing_workspace is None
         assert await api.workspaces.discover(at(home / "notes.txt")) is None
         ws = await api.workspaces.open(at(home))  # only explicitly
-        assert api.workspaces.containing(at(home / "notes.txt")) == ws
+        assert api.workspaces.workspace_of(at(home / "notes.txt")) == ws
 
 
 @async_test

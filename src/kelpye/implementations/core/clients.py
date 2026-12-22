@@ -97,7 +97,7 @@ class ClientState:
 
     def focused(self, buffer: BufferImpl) -> None:
         """``buffer`` is now in the focused View: it fills a missing Current
-        Workspace with the open one its file lies in, trusted or not."""
+        Workspace with the one its file lies in, trusted or not."""
         if self.current is None and buffer.location is not None:
             workspace = buffer.containing_workspace
             if workspace is not None:

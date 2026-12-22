@@ -104,7 +104,7 @@ class CurrentReason(StrEnum):
     """Why a Client's Current Workspace changed (``CurrentWorkspaceChanged``)."""
 
     INITIAL = "initial"  # discovered from Hello.cwd as the Client attached
-    FILLED = "filled"  # it had none: the first file Buffer focused lying in an open one
+    FILLED = "filled"  # it had none: the first file Buffer focused lying in one
     CHOSEN = "chosen"  # ClientContext.set_workspace
 
 
@@ -194,10 +194,6 @@ class Workspaces(Protocol):
         by them, for as long as it holds one. None if there is none. A Host's root and directories
         holding its home never count.
         """
-        ...
-
-    def containing(self, location: Location) -> Workspace | None:
-        """The open Workspace with the deepest root that contains ``location``."""
         ...
 
     def workspace_of(self, location: Location) -> Workspace | None:

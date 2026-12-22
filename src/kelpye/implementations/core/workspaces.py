@@ -268,13 +268,6 @@ class WorkspacesImpl:
             watch.cancel()
         self.core.settings.set_config(_settings_file(dir).uri(), directory(dir.host, dir.path), {})
 
-    def containing(self, location: Location) -> Workspace | None:
-        best: Workspace | None = None
-        for ws in self._open.values():
-            if location.is_within(ws.root) and (best is None or len(ws.root.path.parts) > len(best.root.path.parts)):
-                best = ws
-        return best
-
     def all(self) -> Sequence[Workspace]:
         return list(self._open.values())
 

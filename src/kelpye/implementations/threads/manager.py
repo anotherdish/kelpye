@@ -461,7 +461,7 @@ class AgentThreadsImpl(AgentThreads):
     async def _acquire(self, server: str, host: Host, cwd: Location) -> _Conn:
         key = (server, host.id)
         workspaces = self.core.workspaces
-        workspace = workspaces.containing(cwd) or workspaces.workspace_of(cwd)
+        workspace = workspaces.workspace_of(cwd)
         async with self._conn_locks.setdefault(key, asyncio.Lock()):
             conn = self._conns.get(key)
             if conn is not None and not conn.stopping:

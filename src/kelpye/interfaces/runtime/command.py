@@ -213,7 +213,7 @@ class ClientContext(Protocol):
         annotation paths (``Workspaces.working_root``). It grants nothing,
         so it may be untrusted. Set as the Client attaches to
         ``Workspaces.discover(Hello.cwd)``; while None, the first file
-        Buffer focused in the Client that lies in an open Workspace fills
+        Buffer focused in the Client that lies in a Workspace fills
         it. Otherwise only ``set_workspace`` changes it: opening files,
         navigating and Visits never do. Each change publishes
         ``CurrentWorkspaceChanged``. Raises NoClient without a Client.
