@@ -144,6 +144,10 @@ class Buffers:
         pending = self._opening.get(location)
         if existing is None and pending is not None:
             existing = await asyncio.shield(pending)
+        elif existing is not None:  # before ``adopt``: it may lie in a Workspace by now
+            await self.core.workspaces.look_again(existing.directory)
+            if existing.closed:
+                return await self.open(location, type=type, force_large=force_large, create=create, context=context)
         if existing is not None:
             if given is not None:
                 self.set_type(existing, given)
@@ -373,7 +377,8 @@ class Buffers:
 
     def rebind_within(self, root: Location) -> None:
         """A Workspace opened at ``root``: the Buffers beneath it may now lie
-        in it, an ADOPTED one becoming OWN."""
+        in it, an ADOPTED one becoming OWN. Or its markers came or went:
+        the Buffers beneath may lie in another one, or in none."""
         for b in list(self._buffers.values()):
             if b.directory.is_within(root):
                 self._announce(b, self._rebind(b, b.binding_, None))

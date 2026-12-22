@@ -1,7 +1,9 @@
 """Workspaces, directory config files and Workspace Trust.
 
 A Workspace is found by its markers (``workspace.markers``) or opened
-explicitly; it isn't a Scope. Directory config files follow
+explicitly; it isn't a Scope. The disk says which directories hold a
+marker: ``_look`` asks it again for a whole chain and keeps the answers for
+``workspace_of``, which can't wait. Directory config files follow
 ``hosts/workspace.py``: on each open or save beneath a directory, the
 chain is walked (``scope.config_files``); a file found is read once as
 config values at its directory's Scope, then watched through its Host
@@ -21,8 +23,8 @@ import asyncio
 import logging
 import tomllib
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Generator, Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Iterator, Mapping, Sequence
+from contextlib import ExitStack, asynccontextmanager, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,7 +34,7 @@ from kelpye.implementations.core.scopes import location_of
 from kelpye.implementations.core.trust_store import FILE, Records, TrustStore
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import ScopeRef, directory
-from kelpye.interfaces.hosts.host import FileKind, Host
+from kelpye.interfaces.hosts.host import FileKind, Host, HostError
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.programs import ResolvedProgram
 from kelpye.interfaces.hosts.workspace import (
@@ -81,11 +83,16 @@ class WorkspacesImpl:
         self.store = TrustStore(core.state_dir, self._report)
         self._open: dict[Location, Workspace] = {}
         self._files: dict[Location, asyncio.Task[None] | None] = {}  # directory with a loaded file -> its watch
-        self._marked: dict[Location, bool] = {}  # directory -> holds one of ``_markers``
+        self._explicit: set[Location] = set()  # opened by ``open``: Workspaces with or without markers
+        self._marked: set[Location] = set()  # directories that held a marker when last looked at
         self._asking = asyncio.Lock()  # one trust question at a time
-        self._markers: tuple[str, ...] = ()
 
     async def open(self, root: Location) -> Workspace:
+        self._explicit.add(root)
+        async with self._looked(root, await self.core.hosts.get(root.host)):
+            return await self._opened(root)
+
+    async def _opened(self, root: Location) -> Workspace:
         existing = self._open.get(root)
         if existing is not None:
             return existing
@@ -106,24 +113,69 @@ class WorkspacesImpl:
         except FileNotFoundError:
             path = path.parent
         start = Location(location.host, path)
-        await self._scan_markers(start, host)
-        for d in _chain(start):
-            if self._marked.get(d):
-                return await self.open(d)
-        return None
+        async with self._looked(start, host):
+            return await self._open_nearest(start)
+
+    async def look_again(self, dir: Location) -> None:
+        """``dir``'s Workspace and config files as they are on disk now, for
+        what is already open there. An unreachable Host leaves them as they
+        were."""
+        try:
+            await self.discover(dir)
+            await self.read_directories(dir)
+        except (HostError, OSError):
+            log.warning("couldn't look for the Workspace of %s", dir.uri(), exc_info=True)
+
+    async def _open_nearest(self, dir: Location) -> Workspace | None:
+        ws = self.workspace_of(dir)
+        return await self._opened(ws.root) if ws is not None else None
+
+    @asynccontextmanager
+    async def _looked(self, dir: Location, host: Host) -> AsyncGenerator[None]:
+        """``_look``, then bind the Buffers beneath what changed again on
+        leaving, so the body can read their config files first. Even when it
+        fails: the next look won't see that change."""
+        changed = await self._look(dir, host)
+        try:
+            yield
+        finally:
+            if changed is not None:
+                self.core.buffers.rebind_within(changed)
+
+    async def _look(self, dir: Location, host: Host) -> Location | None:
+        """Ask the disk which directories of ``dir``'s chain hold a marker.
+        Those that no longer do are no longer open, unless opened explicitly.
+        Returns the outermost directory whose answer changed."""
+        markers = tuple(self.core.settings.get(core_settings.WORKSPACE_MARKERS))
+        chain = tuple(_chain(dir))
+        with self.core.tracer.span("workspace.look", owner="core") as span:
+            held = await asyncio.gather(*(_marks_workspace(host, d, markers) for d in chain))
+            changed: Location | None = None
+            for d, holds in zip(chain, held, strict=True):
+                if holds is not (d in self._marked):
+                    changed = d
+                if holds:
+                    self._marked.add(d)
+                else:
+                    self._marked.discard(d)
+                    if d not in self._explicit:
+                        self._open.pop(d, None)
+            span.set("dirs", len(chain))
+            span.set("changed", changed is not None)
+        return changed
 
     # --- directory config files ----------------------------------------------------
 
     async def read_directories(self, dir: Location) -> None:
         """Before a file comes to be in ``dir`` (open, save, a Workspace
         opening): read the config files of its chain not loaded yet, as
-        ``scope.config_files`` allows; markers first, so trust is known
-        when values land."""
+        ``scope.config_files`` allows."""
         await self._walk(dir, again=None)
 
     async def reread(self) -> None:
-        """``config-reload``: read the trust store again, then every loaded
-        file, and the chains of open file Buffers and Workspaces as
+        """``config-reload``: read the trust store again, look for the
+        Workspaces of open file Buffers again, then read every loaded file,
+        and the chains of open file Buffers and Workspaces as
         ``scope.config_files`` now allows; files it no longer allows lose
         their values."""
         self.load(publish=True)
@@ -132,7 +184,9 @@ class WorkspacesImpl:
         again: set[Location] = set()
         for d in sorted(dirs, key=lambda d: d.uri()):
             try:
-                await self._walk(d, again=again)
+                async with self._looked(d, await self.core.hosts.get(d.host)):
+                    await self._walk(d, again=again)
+                    await self._open_nearest(d)
             except Exception:  # noqa: BLE001 - an unreachable Host must not stop the Reload
                 log.warning("couldn't read the config files above %s", d.uri(), exc_info=True)
         for d in [d for d in self._files if d not in again]:
@@ -143,7 +197,6 @@ class WorkspacesImpl:
         loaded files are read again once each."""
         with self.core.tracer.span("workspace.config_files", owner="core"):
             host = await self.core.hosts.get(dir.host)
-            await self._scan_markers(dir, host)
             nearest = self.core.settings.get(core_settings.SCOPE_CONFIG_FILES) == "nearest"
             for d in _chain(dir):
                 if d.path == d.path.parent:
@@ -211,15 +264,6 @@ class WorkspacesImpl:
             watch.cancel()
         self.core.settings.set_config(_settings_file(dir).uri(), directory(dir.host, dir.path), {})
 
-    async def _scan_markers(self, dir: Location, host: Host) -> None:
-        markers = tuple(self.core.settings.get(core_settings.WORKSPACE_MARKERS))
-        if markers != self._markers:
-            self._marked.clear()
-            self._markers = markers
-        for d in _chain(dir):
-            if d not in self._marked:
-                self._marked[d] = not too_broad(d.path, host.home) and await _holds_any(host, d, markers)
-
     def containing(self, location: Location) -> Workspace | None:
         best: Workspace | None = None
         for ws in self._open.values():
@@ -257,7 +301,7 @@ class WorkspacesImpl:
 
     def workspace_of(self, location: Location) -> Workspace | None:
         for d in _chain(location):
-            if d in self._open or self._marked.get(d):
+            if d in self._open or d in self._marked:
                 return self._open.get(d) or Workspace(d)
         return None
 
@@ -424,7 +468,9 @@ class WorkspacesImpl:
             yield
 
 
-async def _holds_any(host: Host, dir: Location, markers: tuple[str, ...]) -> bool:
+async def _marks_workspace(host: Host, dir: Location, markers: tuple[str, ...]) -> bool:
+    if too_broad(dir.path, host.home):
+        return False
     for marker in markers:
         try:
             await host.stat(dir.path / marker)

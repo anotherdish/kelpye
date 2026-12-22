@@ -228,6 +228,18 @@ async def test_a_file_created_in_a_directory_already_read_is_picked_up_by_reload
         assert api.settings.get(ALWAYS, b) == 2
 
 
+@async_test
+async def test_reload_config_looks_for_markers_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    no_installed_plugins(monkeypatch)
+    root = workspace(tmp_path)
+    async with core(declare, attach=False) as (api, _):
+        b = await api.buffers.open(file(root, "d/a.txt"))
+        (root / ".git").rename(root / "d" / ".git")
+        await api.commands.run("config-reload")
+        assert b.workspace_binding is not None and b.workspace_binding.workspace.root == local(root / "d")
+        assert [w.root for w in api.workspaces.all()] == [local(root / "d")]
+
+
 # --- ConfigFileLoaded --------------------------------------------------------------------------
 
 

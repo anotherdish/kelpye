@@ -132,7 +132,7 @@ class Buffer(Protocol):
         4. None.
 
         Set before ``BufferCreated``, and derived again when a Workspace
-        opens and when it moves (``BufferMoved``); each change publishes
+        opens, when markers are found to have come or gone and when it moves (``BufferMoved``); each change publishes
         ``BufferWorkspaceChanged`` and checks Activation Rules again, so
         rules testing the Workspace read this.
         """
@@ -361,6 +361,9 @@ class Buffers(Protocol):
         - Undecodable content opens read-only with ``codec=None``, its bytes
           decoded with U+FFFD for each invalid sequence. Such a Buffer can't
           be saved in place (see ``save``), so the file is never mangled.
+        - A Buffer already open has its Workspace discovered again, before
+          ``context`` applies; if its Host can't be reached it is returned
+          as it was.
         - Workspace discovery, reading the directory config files not read
           yet (``ConfigFileLoaded``), choosing the Buffer Type and
           Activation Rules run before ``open`` returns.

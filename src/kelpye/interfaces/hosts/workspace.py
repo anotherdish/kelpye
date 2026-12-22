@@ -1,8 +1,13 @@
 """Workspaces, Workspace Trust and directory config files (CONTEXT.md).
 
 A directory's Workspace is its nearest ancestor (itself included) that
-holds a ``workspace.markers`` entry, as ``Workspaces.discover`` finds it,
-open or not, or that was opened explicitly as a Workspace. A Host's root
+holds a ``workspace.markers`` entry, open or not, or that was opened
+explicitly as a Workspace (``Workspaces.open``). Markers are looked for
+again by ``Buffers.open`` (a Buffer already open included), ``discover``,
+``config-reload`` and the Commands acting on a Buffer's Workspace: a
+directory that lost its markers stops being a Workspace unless it was
+opened explicitly, and the Buffers beneath are bound again. That never
+gives or takes trust, nor moves a Client's Current Workspace. A Host's root
 and any directory holding the Host's home (a dotfiles ``.git`` in ``~``)
 are Workspaces only when opened explicitly, never by their markers.
 
@@ -171,7 +176,8 @@ def too_broad(path: PurePosixPath, home: PurePosixPath) -> bool:
 
 class Workspaces(Protocol):
     async def open(self, root: Location) -> Workspace:
-        """Open the Workspace, read its root's ``.kelpye/settings.toml`` if
+        """Open the Workspace explicitly, so it stays one whatever markers
+        its root holds, read its root's ``.kelpye/settings.toml`` if
         not read yet (see the module docstring), and publish
         ``WorkspaceOpened``. The file's values land at ``directory(root)``.
 
@@ -183,9 +189,9 @@ class Workspaces(Protocol):
         ...
 
     async def discover(self, location: Location) -> Workspace | None:
-        """Find the nearest directory, ``location`` itself or an ancestor,
-        that contains a root marker (Setting ``workspace.markers``), and
-        open it. None if there is none. A Host's root and directories
+        """Look on disk for the root markers (Setting ``workspace.markers``)
+        of ``location`` and its ancestors, and open the Workspace it lies in
+        by them, for as long as it holds one. None if there is none. A Host's root and directories
         holding its home never count.
         """
         ...
@@ -196,8 +202,8 @@ class Workspaces(Protocol):
 
     def workspace_of(self, location: Location) -> Workspace | None:
         """The Workspace ``location`` lies in on disk: its nearest ancestor
-        (itself included) that is open or was found holding a marker, open
-        or not. Ask this, not a Buffer, which Workspace a file belongs to
+        (itself included) that was opened explicitly or held a marker when
+        last looked at (see the module docstring), open or not. Ask this, not a Buffer, which Workspace a file belongs to
         for a trust decision."""
         ...
 

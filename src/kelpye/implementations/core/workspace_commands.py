@@ -163,10 +163,15 @@ def register(core: Core) -> None:
             raise NotADirectoryError(f"{where(location)} isn't a directory")
         return location
 
-    def default_root(ctx: CommandContext, root: str | None) -> Location:
+    async def binding_now(buffer: Buffer) -> WorkspaceBinding | None:
+        """Its effective Workspace, by the markers on disk now."""
+        await workspaces.look_again(buffer.directory)
+        return buffer.workspace_binding
+
+    async def default_root(ctx: CommandContext, root: str | None) -> Location:
         if root is not None:
             return Location.parse(root)
-        binding = ctx.view.buffer.workspace_binding
+        binding = await binding_now(ctx.view.buffer)
         if binding is None:
             raise ValueError("this Buffer has no Workspace: name the root")
         return binding.workspace.root
@@ -232,10 +237,10 @@ def register(core: Core) -> None:
     @command(CURRENT_FROM_BUFFER, label="current from buffer", consequence="moves your Current Workspace")
     async def current_from_buffer(ctx: CommandContext) -> str:
         """Make this Buffer's effective Workspace this Client's Current Workspace. Returns its root."""
-        binding = ctx.view.buffer.workspace_binding
+        binding = await binding_now(ctx.view.buffer)
         if binding is None:
             raise ValueError(f"{ctx.view.buffer.name} has no Workspace")
-        ws = await workspaces.open(binding.workspace.root)
+        ws = binding.workspace
         ctx.set_workspace(ws)
         note(ctx, f"Current Workspace: {where(ws.root)}")
         return ws.root.uri()
@@ -248,7 +253,7 @@ def register(core: Core) -> None:
         reached from) and everything beneath it, across restarts: its config
         files' values apply, and its programs run without asking. Returns
         the trusted root."""
-        record = await workspaces.trust(default_root(ctx, root), TrustSource.COMMAND)
+        record = await workspaces.trust(await default_root(ctx, root), TrustSource.COMMAND)
         note(ctx, f"Trusted {record.root.uri()}")
         return record.root.uri()
 
@@ -257,7 +262,7 @@ def register(core: Core) -> None:
         """Remove the saved trust of ``root`` (a Location; default: this
         Buffer's effective Workspace). Language servers started under it stop. A root
         trusted through an ancestor stays trusted: untrust that one."""
-        location = default_root(ctx, root)
+        location = await default_root(ctx, root)
         covering = await workspaces.untrust(location)
         if covering is not None:
             message, level = f"{location.uri()} is trusted through {covering.root.uri()}; untrust that", Level.WARNING
@@ -299,6 +304,7 @@ def register(core: Core) -> None:
         untrusted only you can allow it, as that tooling would then read the
         file. Returns the effective Workspace's root, or "" for none."""
         buffer = ctx.view.buffer
+        await workspaces.look_again(buffer.directory)
         if root == CLEAR:
             core.buffers.set_workspace(buffer, None)
         else:
@@ -324,7 +330,7 @@ def register(core: Core) -> None:
         the Workspace its file lies in and the trust covering it, and the tools
         serving it. Shown in a read-only Buffer; returned as data."""
         b = buffer_named(ctx, buffer)
-        binding = b.workspace_binding
+        binding = await binding_now(b)
         own = workspaces.workspace_of(b.directory)
         trust = workspaces.trust_of(b.directory)
         served = workspaces.trust_of(binding.workspace.root) if binding is not None else None

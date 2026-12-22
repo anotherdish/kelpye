@@ -165,6 +165,35 @@ async def test_trust_defaults_to_an_adopted_buffers_workspace(tmp_path: Path) ->
 
 
 @async_test
+async def test_trust_after_a_project_moved_up_is_its_new_root_without_reopening(tmp_path: Path) -> None:
+    inner = project(tmp_path, "outer/data")
+    outer = inner.parent
+    async with core(setup) as (api, _):
+        ws = await api.workspaces.discover(local(inner))
+        assert ws is not None
+        await api.workspaces.trust(ws.root, TrustSource.COMMAND)
+        b = await api.buffers.open(file(outer, "analysis.py"), context=ws)
+        view(api).show(b)
+        assert b.workspace_binding is not None and b.workspace_binding.kind is WorkspaceReasonKind.ADOPTED
+        (inner / ".git").rename(outer / ".git")
+        assert api.workspaces.trust_of(local(outer)) is None
+        await api.commands.run(TRUST_WORKSPACE, view=view(api))
+        assert b.workspace_binding.kind is WorkspaceReasonKind.OWN
+        assert api.workspaces.trust_of(local(outer)) is not None
+
+
+@async_test
+async def test_the_current_workspace_outlives_its_markers(tmp_path: Path) -> None:
+    a = project(tmp_path, "a")
+    async with core(setup, hello=replace(HELLO, cwd=str(a))) as (api, _):
+        b = await api.buffers.open(file(a, "x.py"))
+        (a / ".git").rmdir()
+        await api.buffers.open(local(a / "x.py"))
+        assert b.workspace_binding is None
+        assert client(api).workspace == Workspace(local(a))
+
+
+@async_test
 async def test_describe_buffer_workspace(tmp_path: Path) -> None:
     a = project(tmp_path, "a")
     async with core(setup) as (api, _):

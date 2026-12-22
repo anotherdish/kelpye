@@ -469,7 +469,7 @@ A Host together with an absolute path on that Host.
 _Avoid_: path, filename, URI (a URI is only how a Location is written)
 
 **Workspace**:
-A project: a root directory on a Host, found by its markers (`workspace.markers`) or opened explicitly. A Host's root, or a directory holding the Host's home, is one only when opened explicitly. Not a Scope: its Directory Config sets values at its root directory.
+A project: a root directory on a Host, found by its markers (`workspace.markers`) or opened explicitly. One found by its markers stops being one when they go; markers are looked for again when a file is opened, on Reload and by the Commands acting on a Buffer's Workspace. A Host's root, or a directory holding the Host's home, is one only when opened explicitly. Not a Scope: its Directory Config sets values at its root directory.
 _Avoid_: folder, repo
 
 **Current Workspace**:
