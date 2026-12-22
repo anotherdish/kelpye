@@ -200,6 +200,58 @@ def test_ranker_narrows_and_stays_correct() -> None:
     assert labels(r("abc", other, 10)) == []
 
 
+def described(*rows: tuple[str, str]) -> list[Candidate[Any]]:
+    return [Candidate(label, i, detail, match_detail=True) for i, (label, detail) in enumerate(rows)]
+
+
+def test_detail_matches_rank_below_label_matches() -> None:
+    pool = described(("quit", "Save the disk"), ("buffer-write", "To disk"), ("save-disk", ""), ("other", "Nothing"))
+    assert labels(rank("save disk", pool, 10)) == ["save-disk", "quit"]
+    assert labels(rank("disk", pool, 10)) == ["save-disk", "quit", "buffer-write"]
+    # Terms split between label and detail beat terms all in the detail.
+    pool = described(("quit", "Write a buffer to disk"), ("buffer-save", "Write it to disk"), ("buffer-disk", ""))
+    assert labels(rank("buffer disk", pool, 10)) == ["buffer-disk", "buffer-save", "quit"]
+
+
+def test_detail_matches_only_with_the_flag() -> None:
+    assert rank("disk", [Candidate("quit", 0, "Write to disk")], 10) == []
+
+
+@pytest.mark.parametrize(
+    ("query", "matches"),
+    [
+        ("over", True),  # the start of a word
+        ("OVER", False),  # smart case
+        ("write", False),  # inside a word
+        ("ovw", False),  # a subsequence
+        ("'write", True),
+        ("^over", False),  # anchors are about the label
+        ("file$", False),
+        ("^x$", True),
+        ("!write", False),
+        ("!^over", True),
+        ("!file$", True),
+        ("x !zzz", True),
+    ],
+)
+def test_terms_in_a_detail(query: str, matches: bool) -> None:
+    assert bool(rank(query, described(("x", "overwrites a file")), 10)) is matches
+
+
+def test_detail_positions() -> None:
+    (c,) = rank("x file", described(("x", "\u0130 a File")), 10)
+    assert (c.positions, c.detail_positions) == ((0,), (4, 5, 6, 7))
+
+
+def test_ranker_narrows_details_correctly() -> None:
+    pool = described(("bfr", ""), ("x", "the buffer"), ("y", "xabc abcd"), ("z", "xabc"), ("abc", "buffer"))
+    r = Ranker()
+    for q in ["b", "bfr", "buffer", "bu", "abc", "'abc", "abcd", "abc", "abc !buf", "x", "x buf", "buf"]:
+        assert list(r(q, pool, 10)) == list(rank(q, pool, 10)), q
+    pool.append(Candidate("w", 9, "buf", match_detail=True))
+    assert list(r("buf", pool, 10)) == list(rank("buf", pool, 10))
+
+
 def test_literal_mode() -> None:
     """Literal: the whole query is one subsequence, operators and spaces included."""
     assert score("!im", "!important", literal=True) is not None
@@ -217,6 +269,8 @@ def test_narrows() -> None:
     assert fuzzy.narrows(parse("abc"), parse("ab"))
     assert fuzzy.narrows(parse("ab$"), parse("ab"))
     assert fuzzy.narrows(parse("ab x"), parse("ab"))
+    assert not fuzzy.narrows(parse("buffer"), parse("bfr"))
+    assert not fuzzy.narrows(parse("'abc"), parse("abc"))
     assert not fuzzy.narrows(parse("ab$"), parse("abc$"))
     assert not fuzzy.narrows(parse("!abc"), parse("!ab"))
     assert not fuzzy.narrows(parse("abC"), parse("ab"))

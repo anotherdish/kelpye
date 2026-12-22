@@ -25,7 +25,7 @@
 - Agressively delete stale tests and code that are no longer needed
 ## Models
 
-- Use opus 5.5 for subagents 
+- Use opus 5.6 for subagents 
 
 
 # interface engineering conventions

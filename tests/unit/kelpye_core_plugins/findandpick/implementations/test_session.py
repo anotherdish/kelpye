@@ -38,6 +38,15 @@ def test_render_shows_status_marks_selection_and_matches() -> None:
     assert (2, 0, len("  b.py  detail more"), "findandpick-selected") in faces
 
 
+def test_render_highlights_detail_matches_and_clips_them() -> None:
+    cands = [Candidate("quit", 1, "to disk", detail_positions=(3, 4, 5, 6))]
+    for width, end in ((40, 15), (13, 13)):
+        body, spans = render(prompt(cands, None), rows=5, width=width)
+        (match,) = [s.range for s in spans if s.face == "findandpick-match"]
+        assert (match.start.col, match.end.col) == (11, end)
+        assert body.splitlines()[1][11:end] == "disk"[: end - 11]
+
+
 def test_render_scrolls_to_the_selection_and_cuts_to_width() -> None:
     cands = [Candidate(f"file-{i:02}-with-a-long-name.py", i) for i in range(30)]
     body, _ = render(prompt(cands, 25), rows=4, width=12)

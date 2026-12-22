@@ -29,6 +29,7 @@ from kelpye_core_plugins.terminal.interfaces import (
     PLUGIN,
     TERMINAL,
     TERMINAL_COPY_MODE,
+    TERMINAL_DEFAULT,
     TERMINAL_ESCAPE,
     TERMINAL_INPUT,
     TERMINAL_KEYS,
@@ -48,7 +49,7 @@ class TerminalPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     requires: ClassVar[tuple[type[Plugin], ...]] = (EvilPlugin,)  # copy mode is evil's normal state
     keys: ClassVar[tuple[KeyOffer, ...]] = (
-        KeyOffer(OPEN, KeyBind("t", TERMINAL_NEW)),
+        KeyOffer(OPEN, KeyBind("t", TERMINAL_NEW), KeyBind("T", TERMINAL_DEFAULT)),
         KeyOffer(None, *_binds(TERMINAL_KEYS), KeyDefault(TERMINAL_INPUT, keys="all"), at=TERMINAL_TYPE,
                  state=TERMINAL),
         KeyOffer(None, *_binds(COPY_MODE_KEYS), at=TERMINAL_TYPE, state=NORMAL),
@@ -67,10 +68,11 @@ class TerminalPlugin(Plugin):
         from kelpye.interfaces import core_settings
         from kelpye_core_plugins.terminal.interfaces import SETTINGS, CommandOutput
         from kelpye.interfaces.runtime.agent import AgentDetached
-        from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, KeyStateChanged
+        from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, KeyStateChanged, ViewCreated, ViewSwitched
         from kelpye.interfaces.ui.style import StyledRun
-        from kelpye.interfaces.ui.view import Region, View
+        from kelpye.interfaces.ui.view import View
         from kelpye_core_plugins.terminal.implementations import commands, llm_context
+        from kelpye_core_plugins.terminal.implementations.default_terminal import DefaultTerminal
         from kelpye_core_plugins.terminal.implementations.par_term import FACTORY
         from kelpye_core_plugins.terminal.implementations.terminals import Terminals
         from kelpye_core_plugins.terminal.implementations.tools import make_tools
@@ -79,10 +81,10 @@ class TerminalPlugin(Plugin):
             api.declare_setting(setting)
         api.register_buffer_type(TERMINAL_TYPE)
         terms = Terminals(api, FACTORY)
+        default = DefaultTerminal(api, terms)
 
         at = api.at(TERMINAL_TYPE)
         at.values.set(core_settings.INITIAL_KEY_STATE, TERMINAL)
-        at.values.set(core_settings.REGION, Region.BOTTOM)
 
         def title(view: View) -> tuple[StyledRun, ...]:
             s = terms.of(view.buffer)
@@ -93,7 +95,7 @@ class TerminalPlugin(Plugin):
         at.add_provider(PLUGIN, CommandOutput.answered_by(terms.command_output))
         at.add_provider("view", llm_context.source(terms))  # shadows the generic LLM Context view source
 
-        commands.register(api, terms)
+        commands.register(api, terms, default)
         for tool in make_tools(terms):
             api.register_extension(tool)
 
@@ -103,5 +105,7 @@ class TerminalPlugin(Plugin):
                 terms.sync(view)
 
         api.subscribe(KeyStateChanged, on_state)
+        api.subscribe(ViewCreated, default.on_shown)
+        api.subscribe(ViewSwitched, default.on_shown)
         api.subscribe(BufferClosed, lambda r: terms.closed(r.event.buffer))
         api.subscribe(AgentDetached, lambda r: terms.agent_gone(r.event.session))

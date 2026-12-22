@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Iterable
 from pathlib import PurePosixPath
 from kelpye.interfaces.hosts.host import Host, HostError
 from kelpye.interfaces.hosts.location import HostId
+from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_TYPE, CommandOutput, CommandSpan
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
@@ -86,17 +87,11 @@ class Terminals:
         """A new terminal Buffer running the shell, for ``agent`` (an Agent
         Session's label) or the user (None), named ``name`` (default: the
         next free ``*terminal<n>*``). Runs as the Plugin, so the Buffer is
-        the Plugin's whoever asked. If a terminal named ``name`` exists by
-        then, returns it instead; raises ValueError if another Buffer has
-        that name."""
+        the Plugin's whoever asked."""
         return await self.as_plugin(self._start(host, cwd, agent, size, name))
 
     async def _start(self, host: HostId, cwd: PurePosixPath | None, agent: str | None,
                      size: tuple[int, int] | None, name: str | None) -> Session:
-        if name is not None and (taken := self.api.buffers.named(name)) is not None:
-            if (existing := self.of(taken)) is not None:
-                return existing  # started while this one awaited its directory
-            raise ValueError(f"{name!r:.80} is open and isn't a terminal")
         b = self.api.buffers.create(name or self._free_name(), type=TERMINAL_TYPE, read_only=True)
         s = Session(self, b, host, agent, size or DEFAULT_SIZE)
         self.sessions[b.id] = s
@@ -107,6 +102,13 @@ class Terminals:
             self.api.buffers.close(b)
             raise
         return s
+
+    async def restart(self, s: Session) -> None:
+        """Start a new shell in an ended terminal, its Views back from copy mode."""
+        await self.as_plugin(s.start(None))
+        for v in list(s.views()):
+            if v.key_state == NORMAL:
+                s.leave_copy(v)
 
     def _free_name(self) -> str:
         """``*terminal*``, else ``*terminal<n>*`` for the lowest free n."""

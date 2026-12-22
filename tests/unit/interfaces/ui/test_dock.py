@@ -463,3 +463,14 @@ async def test_place_from_a_dock_places_a_main_buffer_beside_mains_recent_view()
         api.at(tool).values.set(cs.REGION, Region.LEFT)
         docked = layout.place(tool, "right", beside=v)
         assert layout.region_of(docked) is Region.LEFT and layout.active is docked
+
+
+@async_test
+async def test_closing_a_buffer_doesnt_show_a_docked_one_in_main():
+    async with core() as (api, _):
+        layout, main = client(api).layout, client(api).view
+        doc, tool = api.buffers.create("t-doc"), api.buffers.create("t-tool")
+        main.show(doc)
+        docked = layout.open(tool, region=Region.RIGHT)
+        api.buffers.close(doc)
+        assert main.buffer not in (doc, tool) and docked.buffer is tool

@@ -93,7 +93,7 @@ PLUGINS = (
     ReplPlugin,         # the Python Console and eval commands
     ImagePlugin,        # image-show
     FileSyncPlugin,     # files changed outside kelpye
-    TerminalPlugin,     # terminals (SPC o t)
+    TerminalPlugin,     # terminals (SPC o t; SPC o T the default one)
     BufferlinePlugin,   # a row of tabs
     PrettyviewPlugin,   # View chrome presets
     ThemePlugin,        # colours (theme.name, default gruvbox-dark)
@@ -130,8 +130,9 @@ def activate(api: UserApi) -> None:
     #     "copilot": AgentServer(("copilot", "--acp")),  # GitHub Copilot CLI
     # })
 
-    # Docks: assistant Threads and Walkthrough outlines open in the right dock, terminals in the
-    # bottom one, everything else in the main area (ui.region at each Buffer Type). C-w d (SPC w d)
+    # Docks: assistant Threads and Walkthrough outlines open in the right dock, everything
+    # else in the main area (ui.region at each Buffer Type); the default terminal (SPC o T) moves to
+    # the bottom dock while the main area shows text. C-w d (SPC w d)
     # toggles, focuses and moves between them. Sizes are Cells, drawn at most 40% of the window.
     # api.at(ASSISTANT).values.set(REGION, Region.LEFT)
     # api.values.set(DOCK_RIGHT_SIZE, 100)

@@ -65,8 +65,12 @@ Where a tree View sits: the main area (MAIN), freely tiled, or one of the Docks.
 _Avoid_: area, zone
 
 **Dock**:
-A fixed-size Region beside (LEFT, RIGHT) or under (BOTTOM) the main area, sized by its Setting and holding a flat list of Views, such as an assistant Thread or a terminal. It exists while it holds a View and can be hidden.
+A fixed-size Region beside (LEFT, RIGHT) or under (BOTTOM) the main area, sized by its Setting and holding a flat list of Views, such as assistant Threads. It exists while it holds a View and can be hidden.
 _Avoid_: sidebar, panel, drawer
+
+**Default terminal**:
+The one terminal every Client shares, reached by `terminal-default`. It sits in the main area until text is shown there, then gives way to the bottom Dock. Other terminals open in the main area.
+_Avoid_: main terminal, terminal panel
 
 **Container**:
 A node of the Layout that arranges its children side by side, one above the other, as tabs, or as a stack of titles. A child has a fixed size in cells or a share of the remaining space.

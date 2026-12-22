@@ -522,10 +522,10 @@ class Buffers(Protocol):
         the calling command's job.
 
         Every View in the tree showing it switches to the most recently
-        shown other listed Buffer, or to a new ``*scratch*`` Buffer if
-        there is none, publishing ``ViewSwitched``; a dedicated one
-        (``ui.dedicated``) closes instead, unless it is the last focusable
-        View in its tree. Floating Views showing it close. Closing a closed Buffer
-        does nothing.
+        shown other listed Buffer not in one of its Client's docks, or to a
+        new ``*scratch*`` Buffer if there is none, publishing
+        ``ViewSwitched``; a dedicated one (``ui.dedicated``) closes instead,
+        unless it is the last focusable View in its tree. Floating Views
+        showing it close. Closing a closed Buffer does nothing.
         """
         ...

@@ -142,7 +142,8 @@ class PickerConfig:
 class Entry[T]:
     """One thing a Picker found.
 
-    ``label`` is what is shown and matched; ``positions`` are code-point
+    ``label`` is what is shown and matched, and with ``match_detail`` so is
+    ``detail``, below label matches; ``positions`` are code-point
     indices into it to highlight, for a live Picker whose finder already
     matched (``rg`` submatches); a non-live Picker's Entries are ranked by
     the prompt, which finds its own. ``location`` with ``line`` and ``col``
@@ -159,6 +160,7 @@ class Entry[T]:
     col: int | None = None
     positions: tuple[int, ...] = ()
     text: str = ""
+    match_detail: bool = False
 
 
 @dataclass(frozen=True, slots=True)

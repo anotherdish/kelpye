@@ -434,6 +434,25 @@ async def test_an_agent_runs_a_picker_with_no_client_attached(monkeypatch: pytes
         assert commands[0]["label"] == "findandpick-resume"
 
 
+@async_test
+async def test_commands_are_found_by_description_but_not_in_m_x(tmp_path: Path) -> None:
+    async with picker_core(tmp_path) as (api, d, client, _):
+        rows = await api.commands.run("findandpick", picker="commands", query="buffer disk", unattended=True)
+        found = [r["label"] for r in rows]
+        assert "buffer-save" in found
+        await d.press("SPC h a")
+        await settled(client)
+        await d.press("b u f f e r SPC d i s k")
+        await settled(client, lambda: active(client).total > len(labels(client)))
+        await until(lambda: labels(client)[: len(found)] == found)
+        await d.press("C-g")
+        await d.press("M-x")
+        await until(lambda: client.prompt.active is not None)
+        await d.press("b u f f e r SPC d i s k")
+        await until(lambda: "buffer-save" not in labels(client))
+        await d.press("C-g")
+
+
 @needs_rg
 @async_test
 async def test_wide_screens_put_the_preview_beside_and_ctrl_v_opens_beside(tmp_path: Path) -> None:

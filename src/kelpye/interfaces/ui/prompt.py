@@ -45,6 +45,10 @@ class Candidate[T]:
     """Code-point indices into ``label`` that the input matched, for
     highlighting. The ranker sets them on the copies it returns; with
     ``pick(filter=False)`` the source sets them itself."""
+    match_detail: bool = False
+    """The input may match ``detail`` as well as ``label``."""
+    detail_positions: tuple[int, ...] = ()
+    """``positions``, into ``detail``."""
 
 
 type CandidateStream[T] = AsyncIterable[Candidate[T]]

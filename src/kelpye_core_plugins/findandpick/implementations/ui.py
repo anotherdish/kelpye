@@ -79,7 +79,9 @@ def render(active: ActivePrompt, rows: int, width: int) -> tuple[str, list[Span]
             spans.append(Span(Range(Position(row, 0), Position(row, len(line))), "findandpick-selected"))
         if marked:
             spans.append(Span(Range(Position(row, 0), Position(row, 1)), "findandpick-marked"))
-        for a, z in runs([p for p in c.positions if p < len(label)]):
+        detail_at = len(label) + 2
+        matched = [p for p in c.positions if p < len(label)] + [detail_at + p for p in c.detail_positions]
+        for a, z in runs(matched):
             a, z = a + len(MARK), min(z + len(MARK), len(line))
             if a < z:
                 spans.append(Span(Range(Position(row, a), Position(row, z)), "findandpick-match"))

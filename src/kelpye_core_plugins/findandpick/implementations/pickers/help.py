@@ -73,11 +73,11 @@ def _cannot(picker: Picker[Any], action: str) -> ValueError:
 
 class CommandsPicker(Picker[str]):
     """Every command available where the picker was opened, with its summary
-    and keys; picking one runs it."""
+    and keys, found by any of them; picking one runs it."""
 
     name: ClassVar[str] = "findandpick-commands"
     short: ClassVar[str] = "commands"
-    description: ClassVar[str] = "Commands, with their documentation and keys; picking one runs it"
+    description: ClassVar[str] = "Commands, searched by name, summary and keys; picking one runs it"
     answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_permissions.py)
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
@@ -87,7 +87,7 @@ class CommandsPicker(Picker[str]):
             keys = ctx.api.keys.where_is(spec.name, ctx.view, _key_state(ctx))
             shown = ", ".join(format_keys(k) for k in keys[:3])
             detail = _summary(spec.doc) + (f"  [{shown}]" if shown else "")
-            yield Entry(spec.name, spec.name, detail=clean(detail))
+            yield Entry(spec.name, spec.name, detail=clean(detail), match_detail=True)
 
     def preview(self, entry: Entry[str], ctx: FindContext) -> Preview | None:
         spec = ctx.api.commands.get(entry.value)

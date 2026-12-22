@@ -10,11 +10,11 @@ from urllib.parse import urlsplit
 
 from kelpye.interfaces.hosts.location import LOCAL, HostId, host_id
 from kelpye_core_plugins.editing.interfaces import Editing
-from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.interfaces import (
     OPEN_FILE_IN,
     TERMINAL,
     TERMINAL_COPY_MODE,
+    TERMINAL_DEFAULT,
     TERMINAL_INPUT,
     TERMINAL_MODE,
     TERMINAL_MOUSE,
@@ -38,6 +38,7 @@ from kelpye.interfaces.ui.keymap import Key, Mod, parse_keys
 from kelpye.interfaces.ui.prompt import USER, PromptCancelled
 from kelpye.interfaces.ui.view import Direction, View, ViewId
 from kelpye_core_plugins.terminal.implementations import policy
+from kelpye_core_plugins.terminal.implementations.default_terminal import DefaultTerminal
 from kelpye_core_plugins.terminal.implementations.session import AGENT, Session
 from kelpye_core_plugins.terminal.implementations.links import resolve_link
 from kelpye_core_plugins.terminal.implementations.terminals import Terminals
@@ -50,10 +51,11 @@ _WORD = re.compile(r"\S+")
 
 # Commands that start a terminal or send its program input: run for an Agent Session, they set
 # ``session.AGENT`` to its label.
-_DRIVING = frozenset({TERMINAL_NEW, TERMINAL_INPUT, TERMINAL_SEND_KEY, TERMINAL_QUOTE, TERMINAL_PASTE, TERMINAL_MOUSE})
+_DRIVING = frozenset({TERMINAL_NEW, TERMINAL_DEFAULT, TERMINAL_INPUT, TERMINAL_SEND_KEY, TERMINAL_QUOTE, TERMINAL_PASTE,
+                      TERMINAL_MOUSE})
 
 
-def register(api: PluginApi, terms: Terminals) -> None:
+def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None:
     browsers: dict[ViewId, tuple[Any, Embed[Browser]]] = {}
 
     def session(ctx: CommandContext, terminal: str | None = None) -> Session:
@@ -84,33 +86,26 @@ def register(api: PluginApi, terms: Terminals) -> None:
             AGENT.reset(token)
 
     @command(TERMINAL_NEW, label="terminal")
-    async def terminal_new(ctx: CommandContext, host: str | None = None, cwd: str | None = None,
-                           name: str | None = None) -> str:
+    async def terminal_new(ctx: CommandContext, host: str | None = None, cwd: str | None = None) -> str:
         """Start a terminal running ``terminal.shell`` on ``host`` in ``cwd``
         (default: ``Workspaces.working_root``, the Current Workspace's root,
-        else home), go to it and return its name.
-
-        With ``name``, the terminal's Buffer is named exactly that, and if
-        that terminal exists it is gone to instead (``host`` and ``cwd``
-        ignored), its shell restarted first if it ended."""
+        else home), go to it and return its name."""
         view = ctx.view if ctx.has_client else None
-        existing = api.buffers.named(name) if name is not None else None
-        if existing is not None:
-            s = terms.of(existing)
-            if s is None:
-                raise ValueError(f"{name!r:.80} is open and isn't a terminal")
-            if s.state == "ended":
-                await restart(s)
-        else:
-            root, _ = await api.workspaces.working_root(ctx if ctx.has_client else None,
-                                                        host_id(host) if host is not None else None)
-            where = root.host
-            start = await _cwd(api, where, cwd) if cwd is not None else root.path
-            size = (view.width, view.height) if view is not None and view.width > 0 and view.height > 0 else None
-            s = await terms.start(where, start, AGENT.get(), size, name)
+        root, _ = await api.workspaces.working_root(ctx if ctx.has_client else None,
+                                                    host_id(host) if host is not None else None)
+        start = await _cwd(api, root.host, cwd) if cwd is not None else root.path
+        size = (view.width, view.height) if view is not None and view.width > 0 and view.height > 0 else None
+        s = await terms.start(root.host, start, AGENT.get(), size)
         if view is not None:
             terms.sync(ctx.layout.show_buffer(s.buffer, view=view))
         return s.buffer.name
+
+    @command(TERMINAL_DEFAULT, label="default terminal")
+    async def terminal_default(ctx: CommandContext) -> str:
+        """Go to the default terminal, starting it (or its ended shell) if
+        needed, and return its name. It opens in the main area, or in the
+        bottom dock while the main area shows a file or other text."""
+        return await default.go(ctx)
 
     @command(TERMINAL_INPUT, label="to the program", internal=True)
     def terminal_input(ctx: CommandContext, text: str | None = None, terminal: str | None = None) -> None:
@@ -185,13 +180,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
         s = of_view(view)
         if s.state != "ended":
             raise ValueError(f"{s.buffer.name}: the shell is still running")
-        await restart(s)
-
-    async def restart(s: Session) -> None:
-        await terms.as_plugin(s.start(None))
-        for v in list(s.views()):
-            if v.key_state == NORMAL:
-                s.leave_copy(v)
+        await terms.restart(s)
 
     @command(TERMINAL_READ_ONLY, label="read-only", internal=True)
     def terminal_read_only(ctx: CommandContext) -> None:
@@ -337,7 +326,8 @@ def register(api: PluginApi, terms: Terminals) -> None:
 
     api.add_middleware(which_agent)
     api.subscribe(ViewClosed, on_closed)
-    for fn in (terminal_new, terminal_input, terminal_send_key, terminal_quote, terminal_paste, terminal_copy_mode, terminal_mode,
+    for fn in (terminal_new, terminal_default, terminal_input, terminal_send_key, terminal_quote, terminal_paste,
+               terminal_copy_mode, terminal_mode,
                terminal_restart, terminal_read_only, terminal_open_link, terminal_mouse):
         api.register_command(fn)
 

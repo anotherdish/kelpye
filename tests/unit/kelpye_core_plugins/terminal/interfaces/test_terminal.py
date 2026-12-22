@@ -53,6 +53,7 @@ from kelpye_core_plugins.terminal.interfaces import (
     AGENT_OUTPUT_MAX,
     TERMINAL,
     TERMINAL_COPY_MODE,
+    TERMINAL_DEFAULT,
     TERMINAL_INPUT,
     TERMINAL_KEYS,
     TERMINAL_NEW,
@@ -65,13 +66,14 @@ from kelpye_core_plugins.terminal.interfaces import (
 from kelpye.interfaces.runtime.agent import AgentTool
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.buffer_type import TEXT
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import AgentChannel, TextContent, ToolResult
 from kelpye.interfaces.ui.client import Clipboard, Mouse, MouseKind
 from kelpye.interfaces.ui.embed import Terminal
 from kelpye.interfaces.ui.keymap import Bound, Mod, parse_keys
-from kelpye.interfaces.ui.view import Direction, Leaf, Mode, Region, View
+from kelpye.interfaces.ui.view import AtCenter, Direction, Leaf, Mode, Region, View
 from tests.unit.interfaces.harness import (
     HELLO,
     Driver,
@@ -334,6 +336,7 @@ async def test_the_starter_places_its_keys_under_the_leader() -> None:
         choices = api.keys.describe(parse_keys("SPC o"), v, NORMAL)
         [t] = [c for c in choices if c.chord == parse_keys("t")[0]]
         assert t.bound is not None and t.bound.command == TERMINAL_NEW
+        assert parse_keys("SPC o T") in [tuple(s) for s in api.keys.where_is(TERMINAL_DEFAULT, v, NORMAL)]
 
 
 @async_test
@@ -403,64 +406,189 @@ async def test_terminal_new_shows_a_terminal_embed_in_terminal_state() -> None:
 
 
 @async_test
-async def test_terminal_new_opens_in_the_bottom_dock_and_focuses_it() -> None:
+async def test_terminal_new_opens_in_the_current_main_view() -> None:
     async with core(sh()) as (api, _):
         layout = client(api).layout
         before = client(api).view
         count = len(layout.views())
-        name = await api.commands.run(TERMINAL_NEW)
-        v = client(api).view
-        assert v.buffer.name == name and before.buffer.name != name
-        assert layout.region_of(v) is Region.BOTTOM
-        assert len(layout.views()) == count + 1
+        name, v = await new_terminal(api)
+        assert v is before and v.buffer.name == name
+        assert layout.region_of(v) is Region.MAIN and len(layout.views()) == count
 
 
 @async_test
-async def test_init_py_can_open_terminals_in_main_instead() -> None:
-    def setup(api: UserApi) -> None:
-        sh()(api)
-        api.at(TERMINAL_TYPE).values.set(REGION, Region.MAIN)  # the user's value outranks the Plugin's
+async def test_init_py_can_open_terminals_in_a_dock_instead() -> None:
+    async with core(sh(then=lambda api: api.at(TERMINAL_TYPE).values.set(REGION, Region.BOTTOM))) as (api, _):
+        _, v = await new_terminal(api)
+        assert client(api).layout.region_of(v) is Region.BOTTOM
 
-    async with core(setup) as (api, _):
-        before = client(api).view
-        count = len(client(api).layout.views())
-        name = await api.commands.run(TERMINAL_NEW)
-        assert client(api).view.id == before.id and before.buffer.name == name
-        assert len(client(api).layout.views()) == count
+
+# --- terminal-default ---------------------------------------------------------------------------
+
+
+async def settle(d: Driver) -> None:
+    """Wait for a Frame, by which Event callbacks have run."""
+    await d.press("C-g")
+
+
+async def default_terminal(api: PluginApi) -> View:
+    """Run ``terminal-default``; the active View, which shows it."""
+    name = await api.commands.run(TERMINAL_DEFAULT)
+    v = client(api).view
+    assert v.buffer.name == name and v.buffer.type == TERMINAL_TYPE
+    return v
+
+
+def placed(api: PluginApi, buffer: Buffer) -> list[Region | None]:
+    """The Regions of the Views showing ``buffer``."""
+    layout = client(api).layout
+    return [layout.region_of(v) for v in layout.views() if v.buffer is buffer]
+
+
+async def file(api: PluginApi, tmp_path: Path, name: str = "t-file.txt") -> Buffer:
+    path = tmp_path / name
+    path.write_text("t-text\n", encoding="utf-8")
+    return await api.buffers.open(Location(LOCAL, PurePosixPath(path)))
 
 
 @async_test
-async def test_terminal_new_with_a_name_starts_it_once_then_goes_to_it() -> None:
+async def test_the_default_terminal_opens_in_main_over_an_untouched_scratch() -> None:
     async with core(sh()) as (api, _):
-        layout = client(api).layout
-        name, v = await new_terminal(api, name="*main-term*")
-        assert name == "*main-term*"
-        other = layout.split(v)
-        other.show(api.buffers.create("t-other"))
-        assert await api.commands.run(TERMINAL_NEW, name="*main-term*") == name
-        assert layout.active.id == v.id
-        assert [b.name for b in api.buffers.all()].count(name) == 1
+        v = await default_terminal(api)
+        assert placed(api, v.buffer) == [Region.MAIN]
+        assert await default_terminal(api) is v  # one terminal, gone to again
+        assert placed(api, v.buffer) == [Region.MAIN]
 
 
+@pytest.mark.parametrize("what", ["file", "scratch"])
 @async_test
-async def test_terminal_new_with_a_name_restarts_an_ended_shell() -> None:
+async def test_the_default_terminal_opens_in_the_bottom_dock_while_main_shows_text(tmp_path: Path, what: str) -> None:
     async with core(sh()) as (api, d):
         assert d is not None
-        _, v = await new_terminal(api, name="*main-term*")
+        main = client(api).view
+        if what == "file":
+            main.show(await file(api, tmp_path))
+        else:
+            await d.press("i")
+            await d.type("t-notes")
+        shown = main.buffer
+        v = await default_terminal(api)
+        assert placed(api, v.buffer) == [Region.BOTTOM] and main.buffer is shown
+
+
+@pytest.mark.parametrize("how", ["replace", "split", "tab"])
+@async_test
+async def test_a_file_shown_in_main_moves_the_default_terminal_to_the_dock(tmp_path: Path, how: str) -> None:
+    async with core(sh()) as (api, d):
+        assert d is not None
+        layout = client(api).layout
+        v = await default_terminal(api)
+        terminal = v.buffer
+        pid = await shell_pid(d, v)
+        b = await file(api, tmp_path)
+        opened = (layout.show_buffer(b, view=v) if how == "replace"
+                  else layout.open(b, beside=v) if how == "split" else layout.open_tab(b, beside=v))
+        await until(lambda: placed(api, terminal) == [Region.BOTTOM])
+        assert layout.active is opened and placed(api, b) == [Region.MAIN]
+        docked = await default_terminal(api)
+        assert docked.buffer is terminal and placed(api, terminal) == [Region.BOTTOM]
+        assert alive(pid) and await shell_pid(d, docked) == pid
+
+
+@async_test
+async def test_a_file_split_without_focus_leaves_focus_in_the_default_terminal(tmp_path: Path) -> None:
+    async with core(sh()) as (api, _):
+        layout = client(api).layout
+        v = await default_terminal(api)
+        layout.open(await file(api, tmp_path), beside=v, focus=False)
+        await until(lambda: layout.region_of(v) is Region.BOTTOM)
+        assert layout.active is v
+
+
+@async_test
+async def test_closing_the_last_file_leaves_the_terminal_docked_until_the_next_command(tmp_path: Path) -> None:
+    async with core(sh()) as (api, d):
+        assert d is not None
+        layout = client(api).layout
+        main = client(api).view
+        b = await file(api, tmp_path)
+        main.show(b)
+        v = await default_terminal(api)
+        terminal = v.buffer
+        api.buffers.close(b)
+        await settle(d)
+        assert placed(api, terminal) == [Region.BOTTOM] and main.buffer.type == TEXT
+        assert await default_terminal(api) is main
+        assert placed(api, terminal) == [Region.MAIN] and not layout.docks()
+
+
+@async_test
+async def test_the_default_terminal_stays_in_a_dock_the_user_moved_it_to(tmp_path: Path) -> None:
+    async with core(sh()) as (api, d):
+        assert d is not None
+        layout = client(api).layout
+        layout.show_buffer(await file(api, tmp_path))
+        v = await default_terminal(api)
+        layout.move_to_region(v, Region.LEFT)
+        layout.show_buffer(await file(api, tmp_path, "t-other.txt"))
+        await settle(d)
+        assert await default_terminal(api) is v and layout.region_of(v) is Region.LEFT
+        for b in [b for b in api.buffers.all() if b.location is not None]:
+            api.buffers.close(b)
+        assert await default_terminal(api) is v and layout.region_of(v) is Region.LEFT
+
+
+@async_test
+async def test_floats_reports_and_other_terminals_dont_dock_the_default_terminal(tmp_path: Path) -> None:
+    async with core(sh()) as (api, d):
+        assert d is not None
+        layout = client(api).layout
+        v = await default_terminal(api)
+        layout.float(await file(api, tmp_path), anchor=AtCenter(), width=20, height=4, focus=False)
+        layout.open(api.buffers.create("t-report", text="t-text", read_only=True), beside=v, focus=False)
+        await settle(d)
+        assert layout.region_of(v) is Region.MAIN
+        await new_terminal(api)
+        await settle(d)
+        assert not layout.docks()
+
+
+@async_test
+async def test_an_ended_default_terminal_restarts_and_a_closed_one_starts_afresh() -> None:
+    async with core(sh()) as (api, d):
+        assert d is not None
+        v = await default_terminal(api)
+        first = v.buffer
         await shows(d, v, r"\S")
         await command(d, "exit")
         await until(lambda: v.key_state == NORMAL)
-        await api.commands.run(TERMINAL_NEW, name="*main-term*")
+        assert (await default_terminal(api)).buffer is first
         await until(lambda: v.key_state == TERMINAL)
+        api.buffers.close(first)
+        assert (await default_terminal(api)).buffer is not first
 
 
 @async_test
-async def test_terminal_new_refuses_a_name_a_non_terminal_buffer_has() -> None:
+async def test_concurrent_runs_start_one_default_terminal() -> None:
     async with core(sh()) as (api, _):
-        api.buffers.create("t-notes")
-        with pytest.raises(ValueError):
-            await api.commands.run(TERMINAL_NEW, name="t-notes")
-        assert len(api.buffers.all()) == len({b.name for b in api.buffers.all()})
+        names = await asyncio.gather(*(api.commands.run(TERMINAL_DEFAULT) for _ in range(3)))
+        assert len(set(names)) == 1
+        assert len([b for b in api.buffers.all() if b.type == TERMINAL_TYPE]) == 1
+
+
+@async_test
+async def test_each_client_places_the_default_terminal_by_its_own_main_area(tmp_path: Path) -> None:
+    async with core(sh()) as (api, _):
+        v = await default_terminal(api)
+        second = Driver(await api.core.attach(HELLO))
+        try:
+            one, two = (c.layout for c in api.clients())
+            two.show_buffer(await file(api, tmp_path))
+            await settle(second)
+            assert one.region_of(v) is Region.MAIN
+            assert [two.region_of(x) for x in two.views() if x.buffer is v.buffer] == [Region.BOTTOM]
+        finally:
+            await second.close()
 
 
 @async_test
@@ -1222,7 +1350,7 @@ async def test_the_agent_tools_are_their_own_permissions_and_the_plugin_adds_no_
     async with core(lambda api: api.enable(cls)) as (api, _):  # no starter: no agent.permissions keys
         names = {t.name for t in api.extension_types(AgentTool)}
         assert {AGENT_RUN, AGENT_HISTORY, AGENT_SEND_KEYS, AGENT_READ_SCREEN} <= names
-        commands = (TERMINAL_NEW, TERMINAL_INPUT, TERMINAL_PASTE, TERMINAL_RESTART, TERMINAL_OPEN_LINK)
+        commands = (TERMINAL_NEW, TERMINAL_DEFAULT, TERMINAL_INPUT, TERMINAL_PASTE, TERMINAL_RESTART, TERMINAL_OPEN_LINK)
         for name in (AGENT_RUN, AGENT_HISTORY, AGENT_SEND_KEYS, AGENT_READ_SCREEN, *commands):
             assert api.agent_permissions.decide(name).policy == "prompt", name
 
@@ -2057,7 +2185,7 @@ async def test_open_file_in_places_the_file_and_focuses_it(tmp_path: Path, place
         await open_link_at(api, d, v, "t-open.txt")
         new = layout.active
         assert new.buffer.location == local(w / "t-open.txt")
-        assert layout.region_of(new) is Region.MAIN  # placed relative to MAIN's View, not the docked terminal
+        assert layout.region_of(new) is Region.MAIN
         if placement == "replace":
             assert new is main and len(layout.views()) == views
         else:

@@ -34,7 +34,8 @@ type Ranker = Callable[[str, Sequence[Candidate[Any]], int], Sequence[Candidate[
 """``rank(input, candidates, limit)``: at most ``limit`` of ``candidates``
 that match ``input``, best first. Each returned candidate is one of
 ``candidates`` or a copy of it (``dataclasses.replace``) with ``positions``
-set, so positions are only computed for what is kept."""
+and ``detail_positions`` set, so positions are only computed for what is kept.
+A ranker may ignore ``Candidate.match_detail`` and match labels only."""
 
 
 

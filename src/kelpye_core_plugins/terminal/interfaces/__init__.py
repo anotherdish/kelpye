@@ -21,14 +21,22 @@ directory, else home. The shell gets ``TERM=xterm-256color``,
 ``terminal.editor`` when its program is on ``PATH``; then ``terminal.env``.
 A local shell also inherits the core's ``KELPYE_SOCKET``, so ``kelpye
 FILE`` there opens FILE beside the terminal (a Visit).
-It shows the new Buffer in the current View and returns its name. With
-``name``, the Buffer is named exactly that, and a later ``terminal-new``
-with the same ``name`` goes to that terminal instead (``Layout.show_buffer``),
-restarting its shell first if it ended; ``host`` and ``cwd`` are then
-ignored. A non-terminal Buffer with that name is a ValueError. With ``terminal.shell_integration`` on, bash,
+It goes to the new Buffer where ``ui.region`` says (the main area) and
+returns its name. With ``terminal.shell_integration`` on, bash,
 zsh and fish start through wrapper startup files that load the user's own
 first, then report prompts, commands, exit codes and the working directory
 (OSC 133 and OSC 7); the user's dotfiles are never edited.
+
+The default terminal: ``terminal-default()`` goes to the one terminal every
+Client shares, starting it in the Workspace root if it isn't open and its
+shell again if it ended, and returns its name. Text below is a file, or a
+writable text Buffer that isn't empty (so not an untouched ``*scratch*``).
+
+- It opens in the main area, or in the bottom dock while the main area shows
+  text. Where a Client already shows it, it is focused there, except that it
+  returns from the bottom dock once the main area shows only empty text Buffers.
+- Text shown in the main area moves it from there to the bottom dock,
+  leaving focus as it was. Nothing else moves it.
 
 Directory: the Buffer's ``directory`` starts as the directory the shell
 started in and follows the directory the program reports (OSC 7, through
@@ -166,7 +174,8 @@ TERMINAL = KeyState("terminal")
 TERMINAL_ESCAPE = Keyspace("terminal-escape", "terminal escape",
                            "Keys after C-\\ in a terminal: copy mode, and keys kelpye would take sent to the program.")
 
-TERMINAL_NEW = "terminal-new"  # (host: str | None, cwd: str | None, name: str | None) -> Buffer name
+TERMINAL_NEW = "terminal-new"  # (host: str | None, cwd: str | None) -> Buffer name
+TERMINAL_DEFAULT = "terminal-default"  # () -> Buffer name
 TERMINAL_INPUT = "terminal--input"  # the TERMINAL Keymap's default: the key or text, to the program
 TERMINAL_SEND_KEY = "terminal-keys-send"  # (keys: str) Emacs notation, to the program
 TERMINAL_QUOTE = "terminal-key-quote"  # the next key typed, to the program as it is

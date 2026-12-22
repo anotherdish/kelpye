@@ -78,7 +78,7 @@ def span_name(what: str, cls: type[AnyPicker]) -> str:
 
 
 def candidate(entry: AnyEntry) -> Candidate[AnyEntry]:
-    return Candidate(entry.label, entry, entry.detail, entry.positions)
+    return Candidate(entry.label, entry, entry.detail, entry.positions, match_detail=entry.match_detail)
 
 
 @dataclass(frozen=True, slots=True)

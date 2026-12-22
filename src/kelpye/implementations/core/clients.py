@@ -39,7 +39,7 @@ from kelpye.interfaces.ui.client import (
 from kelpye.interfaces.ui.embed import EmbedId
 from kelpye.interfaces.ui.keymap import ArgValue
 from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
-from kelpye.interfaces.ui.view import View, ViewId
+from kelpye.interfaces.ui.view import DOCKS, View, ViewId
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
@@ -186,11 +186,12 @@ class ClientState:
     # --- Views -------------------------------------------------------------------------
 
     def show_other(self, view: ViewImpl, *, excluding: BufferImpl | None) -> None:
-        """Show the most recently shown other listed Buffer in ``view``, or a
-        new ``*scratch*``.
+        """Show the most recently shown other listed Buffer that isn't in a
+        dock in ``view``, or a new ``*scratch*``.
         """
+        docked = {v.buffer for v in self.layout.views() if self.layout.region_of(v) in DOCKS}
         for b in self.core.buffers.all():
-            if b is not excluding and b is not view.buffer:
+            if b is not excluding and b is not view.buffer and b not in docked:
                 view.switch(b)
                 return
         view.switch(self.core.buffers.create_unowned(SCRATCH))

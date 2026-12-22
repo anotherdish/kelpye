@@ -23,6 +23,12 @@ A label's score is the sum over its positive terms; its positions are the
 union of theirs. Ranking orders by score, then shorter label, then the
 original order.
 
+A term that a ``match_detail`` candidate's label doesn't match may match its
+detail instead: ``abc`` literally at the start of a word (a subsequence of a
+sentence matches nearly anything), ``'abc`` anywhere. ``!abc`` also rejects a
+detail containing it; ``^`` and ``$`` are about the label only. The fewer
+terms a candidate needed its detail for, the higher it ranks, before score.
+
 Performance: each term rejects non-matching labels with one C-level test
 (a compiled regex for fuzzy terms, ``in``/``startswith``/``endswith`` for
 the rest), only survivors are scored, the dynamic program visits only the
@@ -350,13 +356,54 @@ def _prefilter(t: Term) -> Callable[[str], object]:
     return lambda hay: hay == t.text
 
 
+def _detail_pattern(t: Term, ignore_case: bool) -> re.Pattern[str] | None:
+    """Finds ``t`` in a detail as written, or None if ``t`` is about the label only."""
+    if t.kind not in (Kind.FUZZY, Kind.EXACT):
+        return None
+    start = r"(?<!\w)" if t.kind is Kind.FUZZY else ""
+    return re.compile(start + re.escape(t.text), re.IGNORECASE if ignore_case else 0)
+
+
+@dataclass(frozen=True, slots=True)
+class _Row:
+    """How a ``match_detail`` candidate matched."""
+
+    described: int  # terms only its detail matched
+    score: int  # of the terms its label matched
+    positions: tuple[int, ...]
+    detail_positions: tuple[int, ...]
+
+
+def _match_row(terms: Sequence[tuple[Term, re.Pattern[str] | None]], hay: str, c: Candidate[Any],
+               want_positions: bool) -> _Row | None:
+    described = total = 0
+    found: set[int] = set()
+    detail_found: set[int] = set()
+    for t, pattern in terms:
+        if t.negate:
+            if _rejects(t, hay) or (pattern is not None and pattern.search(c.detail)):
+                return None
+            continue
+        r = _term(t, hay, c.label, want_positions)
+        if r is not None:
+            total += r[0]
+            found.update(r[1])
+            continue
+        m = pattern.search(c.detail) if pattern is not None else None
+        if m is None:
+            return None
+        described += 1
+        detail_found.update(range(*m.span()))
+    return _Row(described, total, tuple(sorted(found)), tuple(sorted(detail_found)))
+
+
 def _implies(new: Term, old: Term) -> bool:
     """Whether every label matching ``new`` also matches ``old``."""
     if old.negate or new.negate:
         return new == old
     if old.kind is Kind.FUZZY:
-        it = iter(new.text)
-        return all(c in it for c in old.text)  # a subsequence of new's text
+        # In a detail, abc matches at the start of a word: a subsequence or 'abc doesn't imply that.
+        return new.kind is not Kind.EXACT and new.text.startswith(old.text)
     if new.kind is Kind.FUZZY:
         return False
     if old.kind is Kind.EXACT:
@@ -425,18 +472,35 @@ def _rank(q: Query, candidates: Sequence[Candidate[Any]], hays: Sequence[str], p
     """All of ``pool`` that match, in order, and the best ``limit`` of
     them with positions."""
     tests = [_prefilter(t) for t in sorted(q.terms, key=lambda t: t.kind is Kind.FUZZY)]
-    matched = [i for i in pool if all(test(hays[i]) for test in tests)]
+    terms = [(t, _detail_pattern(t, q.ignore_case)) for t in q.terms]
+    rows: dict[int, _Row] = {}
+    matched = []
+    for i in pool:
+        if candidates[i].match_detail:
+            row = _match_row(terms, hays[i], candidates[i], False)
+            if row is not None:
+                rows[i] = row
+                matched.append(i)
+        elif all(test(hays[i]) for test in tests):
+            matched.append(i)
     if not q.positive:
         return matched, [candidates[i] for i in matched[:limit]]
     scored = []
     for i in matched:
-        r = _matches(q, hays[i], candidates[i].label, False)
-        if r is not None:
-            scored.append((-r[0], len(candidates[i].label), i))
+        size = len(candidates[i].label)
+        if (row := rows.get(i)) is not None:
+            scored.append((row.described, -row.score, size, i))
+        elif (r := _matches(q, hays[i], candidates[i].label, False)) is not None:
+            scored.append((0, -r[0], size, i))
     best = heapq.nsmallest(limit, scored)
     kept = []
-    for _, _, i in best:
+    for _, _, _, i in best:
         c = candidates[i]
+        if i in rows:
+            row = _match_row(terms, hays[i], c, True)
+            assert row is not None
+            kept.append(replace(c, positions=row.positions, detail_positions=row.detail_positions))
+            continue
         r = _matches(q, hays[i], c.label, True)
         assert r is not None
         kept.append(replace(c, positions=r[1]))
