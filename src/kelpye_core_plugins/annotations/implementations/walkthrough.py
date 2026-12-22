@@ -22,12 +22,12 @@ from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.cells import wrap
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.prompt import USER
-from kelpye.interfaces.ui.view import Direction, Initial, View
+from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.annotations.implementations.files import current_of
 from kelpye_core_plugins.annotations.implementations.llm_context import Items, walkthrough_step
 from kelpye_core_plugins.annotations.implementations.render import follow_ups_for
 from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
-from kelpye_core_plugins.annotations.interfaces import OUTLINE, OUTLINE_PLACEMENT, POPUP_ON_CURSOR, WALKTHROUGH
+from kelpye_core_plugins.annotations.interfaces import OUTLINE, POPUP_ON_CURSOR, WALKTHROUGH
 from kelpye_core_plugins.annotations.interfaces.follow_ups import NO_ASSISTANT, FollowUp
 from kelpye_core_plugins.annotations.interfaces.models import Annotation, Walkthrough, WalkthroughDraft
 from kelpye_core_plugins.annotations.interfaces.service import (
@@ -43,10 +43,8 @@ from kelpye_core_plugins.annotations.interfaces.service import (
 )
 from kelpye_core_plugins.llmcontext.interfaces.models import LLMContextRequest
 
-SIDE_CELLS = 40
-STACK_CELLS = 10
-WRAP_CELLS = SIDE_CELLS - 2
-"""Where outline lines wrap: inside a side outline, with a Cell to spare."""
+WRAP_CELLS = 38
+"""Where outline lines wrap."""
 MAX_STEP_TEXT = 60
 
 
@@ -143,10 +141,8 @@ class WalkthroughRun(WalkthroughControl):
             if focus:
                 client.layout.focus(shown)
             return shown
-        side = self.api.settings.get(OUTLINE_PLACEMENT)
-        size = Initial(SIDE_CELLS if side in (Direction.LEFT, Direction.RIGHT) else STACK_CELLS)
         with self.ui.acting():
-            return client.layout.open(self.outline, beside=self.store.render.work_view(client), side=side, size=size, focus=focus)
+            return client.layout.open(self.outline, focus=focus)
 
     def step_at(self, line: int) -> int:
         step = self.drawn.steps[line] if 0 <= line < len(self.drawn.steps) else None

@@ -368,7 +368,7 @@ class FindAndPick:
         Client (an agent) has no View, and reads Settings globally and the
         search Settings at the root."""
         client = ctx if ctx.has_client else None
-        view = None if client is None else ctx.view if not ctx.view.prompt else ctx.layout.recent_tree_view()
+        view = None if client is None else ctx.view if not ctx.view.prompt else ctx.layout.recent_view()
         workspace = client.workspace if client is not None else None
         where, _ = await self.api.workspaces.working_root(client)
         host = await self.api.host(where.host)

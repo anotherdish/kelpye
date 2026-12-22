@@ -16,7 +16,7 @@ from kelpye_core_plugins.evil.implementations.state import (
 )
 from kelpye_core_plugins.editing.interfaces import CannotMove
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL, OPERATOR_PENDING, STATES, VISUAL, MotionKind, RegisterValue
-from kelpye.interfaces.runtime.command import CommandContext, PendingArg, Region, command
+from kelpye.interfaces.runtime.command import CommandContext, PendingArg, MouseRegion, command
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.keymap import KeyState
@@ -897,7 +897,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             if view.key_state == NORMAL:
                 ev.clamp(view)
             return
-        if target_.region is not Region.TEXT or target_.pos is None:
+        if target_.region is not MouseRegion.TEXT or target_.pos is None:
             return
         pos = target_.pos
         text = view.buffer.text

@@ -1,8 +1,5 @@
-"""One Client's Layout: the Container tree, floats, focus history and the
-prompt View (WP5, clients and interaction).
-
-Status: implemented.
-"""
+"""One Client's Layout: MAIN's Container tree, the docks, floats, focus
+history and the prompt View (WP5, clients and interaction)."""
 
 from __future__ import annotations
 
@@ -18,21 +15,24 @@ from kelpye.implementations.core.view import ViewImpl
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.runtime.events import ViewClosed, ViewCreated, ViewFocused, ZoomChanged
 from kelpye.interfaces.ui.view import (
+    DOCKS,
     Anchor,
     AtCenter,
     AtCorner,
     AtPosition,
     Axis,
     Beside,
+    Cells,
     Container,
     Direction,
+    Dock,
     Extent,
     Flex,
-    Initial,
     LayoutNode,
     Leaf,
     Mode,
     Placement,
+    Region,
 )
 
 if TYPE_CHECKING:
@@ -52,6 +52,13 @@ _SPLITS = (Mode.SPLIT_H, Mode.SPLIT_V)
 _ALONG = {Axis.WIDTH: Mode.SPLIT_H, Axis.HEIGHT: Mode.SPLIT_V}
 _TINY = 1e-6  # the least grow a flexible child is given, so it stays flexible
 _SIDES = {"right": Direction.RIGHT, "left": Direction.LEFT, "below": Direction.DOWN, "above": Direction.UP}
+_DOCK_MODE = {Region.LEFT: Mode.SPLIT_V, Region.RIGHT: Mode.SPLIT_V, Region.BOTTOM: Mode.SPLIT_H}
+_ACROSS: dict[Region, dict[Direction, Region]] = {  # the Region beyond each edge of a Region
+    Region.MAIN: {Direction.LEFT: Region.LEFT, Direction.RIGHT: Region.RIGHT, Direction.DOWN: Region.BOTTOM},
+    Region.LEFT: {Direction.RIGHT: Region.MAIN},
+    Region.RIGHT: {Direction.LEFT: Region.MAIN},
+    Region.BOTTOM: {Direction.UP: Region.MAIN, Direction.LEFT: Region.LEFT, Direction.RIGHT: Region.RIGHT},
+}
 
 
 @dataclass(eq=False)
@@ -107,7 +114,8 @@ class LayoutImpl:
     def __init__(self, core: Core, client: ClientState) -> None:
         self.core = core
         self.client = client
-        self._root: _Node | None = None
+        self._roots: dict[Region, _Node] = {}  # MAIN's tree, and each dock's flat Container
+        self._hidden: set[Region] = set()  # docks that exist but aren't drawn
         self._leaf: dict[ViewImpl, _Node] = {}
         self._floats: list[ViewImpl] = []
         self.prompt_view: ViewImpl | None = None
@@ -118,13 +126,15 @@ class LayoutImpl:
 
     @property
     def root(self) -> LayoutNode:
-        assert self._root is not None
-        return self._root.snapshot()
+        return self._main.snapshot()
 
     @property
-    def root_node(self) -> _Node:
-        assert self._root is not None
-        return self._root
+    def _main(self) -> _Node:
+        return self._roots[Region.MAIN]
+
+    def shown_roots(self) -> dict[Region, _Node]:
+        """Each drawn Region's root (MAIN, and the docks not hidden)."""
+        return {r: n for r, n in self._roots.items() if r not in self._hidden}
 
     @property
     def active(self) -> ViewImpl:
@@ -132,7 +142,24 @@ class LayoutImpl:
         return self._active
 
     def views(self) -> Sequence[ViewImpl]:
-        return self._root.leaves() if self._root is not None else []
+        return [v for r in Region if (n := self._roots.get(r)) is not None for v in n.leaves()]
+
+    def docks(self) -> Sequence[Dock]:
+        settings = self.core.settings
+        return [Dock(r, Cells(settings.get(core_settings.DOCK_SIZE[r])), r not in self._hidden, n.snapshot())
+                for r in DOCKS if (n := self._roots.get(r)) is not None]
+
+    def region_of(self, view: Any) -> Region | None:
+        node = self._leaf.get(view)
+        if node is None:
+            return None
+        while node.parent is not None:
+            node = node.parent
+        return next(r for r, n in self._roots.items() if n is node)
+
+    def _region_for(self, buffer: BufferImpl) -> Region:
+        """Where a new View of ``buffer`` opens (``ui.region``)."""
+        return self.core.settings.get(core_settings.REGION, buffer)
 
     def floats(self) -> Sequence[ViewImpl]:
         return list(self._floats)
@@ -169,8 +196,7 @@ class LayoutImpl:
         """
         self.prompt_view = self._new_view(prompt_buffer, silent=True, prompt=True)
         first = self._new_view(buffer)
-        self._root = _Node(view=first)
-        self._leaf[first] = self._root
+        self._roots[Region.MAIN] = self._leaf[first] = _Node(view=first)
         self._set_active(first)
         return first
 
@@ -184,52 +210,61 @@ class LayoutImpl:
         self,
         buffer: Any,
         *,
+        region: Region | None = None,
         beside: Any = None,
         side: Direction = Direction.RIGHT,
-        size: Flex | Initial | None = None,
+        size: Flex | None = None,
         focus: bool = True,
     ) -> ViewImpl:
-        return self._open(buffer, beside, side, size, focus=focus)
+        return self._open(buffer, region, beside, side, size, focus=focus)
 
     def open_tab(self, buffer: Any, *, beside: Any, focus: bool = True) -> ViewImpl:
         if beside is None:
             raise ValueError("beside must be a View in this Layout's tree")
-        return self._open(buffer, beside, Direction.RIGHT, None, focus=focus, tab=True)
+        if self.region_of(beside) in DOCKS:
+            raise ValueError("a dock has no tabs")
+        return self._open(buffer, Region.MAIN, beside, Direction.RIGHT, None, focus=focus, tab=True)
 
-    def _open(self, buffer: Any, beside: Any, side: Direction, size: Flex | Initial | None, *, focus: bool,
-              tab: bool = False) -> ViewImpl:
+    def _open(self, buffer: Any, region: Region | None, beside: Any, side: Direction, size: Flex | None, *,
+              focus: bool, tab: bool = False) -> ViewImpl:
         b = self._check_buffer(buffer)
         if beside is not None and (beside not in self._leaf or beside.closed):
             raise ValueError("beside must be a View in this Layout's tree")
+        target = Region(region) if region is not None else self._region_for(b)
+        if beside is not None and self.region_of(beside) is not target:
+            beside = self.recent_view() if target is Region.MAIN else None
         view = self._new_view(b)
-        self._insert(view, beside, side, size, tab=tab)
+        if target is Region.MAIN:
+            self._insert(view, beside, side, size, tab=tab)
+        else:
+            self._dock_insert(view, target, beside, side, size)
+        self._hidden.discard(target)
         self._set_zoom(self._hiding(view), False, view)
         if focus and view.focusable:
             self._set_active(view)
         self.core.invalidate()
         return view
 
-    def _insert(self, view: ViewImpl, beside: ViewImpl | None, side: Direction, size: Flex | Initial | None,
+    def _insert(self, view: ViewImpl, beside: ViewImpl | None, side: Direction, size: Flex | None,
                 *, tab: bool = False) -> None:
-        """Put ``view``'s leaf on ``side`` of ``beside`` (the whole tree if
-        None): into ``beside``'s Container if it runs along that axis, else
-        in a new Container wrapping ``beside`` alone. With ``tab`` the
-        Container is TABBED and the leaf goes right after ``beside``.
+        """Put ``view``'s leaf in MAIN on ``side`` of ``beside`` (the whole
+        tree if None): into ``beside``'s Container if it runs along that
+        axis, else in a new Container wrapping ``beside`` alone. With
+        ``tab`` the Container is TABBED and the leaf goes right after
+        ``beside``.
         """
-        assert self._root is not None
         leaf = _Node(view=view)
         self._leaf[view] = leaf
         after = tab or side in (Direction.RIGHT, Direction.DOWN)
-        target = self._leaf[beside] if beside is not None else self._root
+        target = self._leaf[beside] if beside is not None else self._main
         parent = target.parent
         joins = parent is not None and (parent.mode == Mode.TABBED if tab else parent.mode in _AXIS[side])
         mode = Mode.TABBED if tab else _AXIS[side][0]
-        taken = self._taken(target, mode, size, wraps=not joins) if isinstance(size, Initial) else 0.5
         if parent is not None and joins:
             donor = parent.children.index(target)
             i = donor + (1 if after else 0)
             parent.children.insert(i, leaf)
-            parent.flex.insert(i, self._new_flex(parent, donor, size, taken))
+            parent.flex.insert(i, self._new_flex(parent, donor, size))
             if parent.focused >= i:
                 parent.focused += 1  # the shown child stays shown
             leaf.parent = parent
@@ -239,45 +274,47 @@ class LayoutImpl:
         if parent is not None:
             parent.children[parent.children.index(target)] = wrapper
         else:
-            self._root = wrapper
+            self._roots[Region.MAIN] = wrapper
         wrapper.children = [target, leaf] if after else [leaf, target]
         wrapper.flex = [Flex(), Flex()]
         donor = 0 if after else 1
-        wrapper.flex[1 - donor] = self._new_flex(wrapper, donor, size, taken)
+        wrapper.flex[1 - donor] = self._new_flex(wrapper, donor, size)
         target.parent = wrapper
         leaf.parent = wrapper
         wrapper.normalize()
 
-    def _taken(self, target: _Node, mode: Mode, size: Initial, *, wraps: bool) -> builtins.float:
-        """The fraction of ``target``'s length along ``mode``'s axis that
-        ``size`` takes, leaving it at least one Cell (half when it has
-        none to spare). Read before the tree changes."""
-        area = geometry.compute(self.client).areas.get(target)
-        if area is None:
-            return 0.5
-        horizontal = mode is Mode.SPLIT_H
-        length = area.width if horizontal else area.height
-        if wraps:  # the new Container puts a gap between them
-            gx, gy = self.core.settings.get(core_settings.VIEW_GAP)
-            length -= gx if horizontal else gy
-        if length <= 1:
-            return 0.5
-        return min(size.cells, length - 1) / length
+    def _dock_insert(self, view: ViewImpl, region: Region, beside: ViewImpl | None, side: Direction,
+                     size: Flex | None) -> None:
+        """Put ``view``'s leaf in the dock at ``region``, making the dock:
+        after ``beside`` (before it on LEFT or UP), else last."""
+        root = self._roots.get(region)
+        if root is None:
+            root = self._roots[region] = _Node(mode=_DOCK_MODE[region])
+        leaf = self._leaf[view] = _Node(view=view, parent=root)
+        before = side in (Direction.LEFT, Direction.UP)
+        i = len(root.children) if beside is None else root.children.index(self._leaf[beside]) + (0 if before else 1)
+        flexible = root.flexible()
+        grow = sum(root.flex[k].grow for k in flexible) / len(flexible) if flexible else 1.0
+        root.children.insert(i, leaf)
+        root.flex.insert(i, size if size is not None else Flex(grow))
+        if len(root.children) > 1 and root.focused >= i:
+            root.focused += 1
+        root.normalize()
 
     @staticmethod
-    def _new_flex(parent: _Node, donor: int, size: Flex | Initial | None, taken: builtins.float) -> Flex:
+    def _new_flex(parent: _Node, donor: int, size: Flex | None) -> Flex:
         """The new child's Flex, beside ``parent``'s child ``donor``: a Flex
-        as given, else ``taken`` of the donor's grow (which it gives up).
-        A fixed donor has none to give: the new child gets the mean grow
-        of the flexible ones."""
-        if isinstance(size, Flex):
+        as given, else half of the donor's grow (which it gives up). A
+        fixed donor has none to give: the new child gets the mean grow of
+        the flexible ones."""
+        if size is not None:
             return size
         given = parent.flex[donor]
         if given.grow <= 0:
             flexible = parent.flexible()
             return Flex(sum(parent.flex[i].grow for i in flexible) / len(flexible) if flexible else 1.0)
-        parent.flex[donor] = replace(given, grow=given.grow * (1 - taken))
-        return Flex(given.grow * taken)
+        parent.flex[donor] = replace(given, grow=given.grow / 2)
+        return Flex(given.grow / 2)
 
     def place(self, buffer: Any, placement: Placement, *, beside: Any) -> ViewImpl:
         b = self._check_buffer(buffer)
@@ -286,26 +323,37 @@ class LayoutImpl:
         shown = [v for v in self.views() if v.buffer is b and v.focusable and not v.closed]
         if shown:
             target = max(shown, key=lambda v: v.focused_at)
-        elif placement == "tab":
+        elif (region := self._region_for(b)) is not Region.MAIN:
+            return self.open(b, region=region)
+        else:
+            if self.region_of(beside) is not Region.MAIN:
+                beside = self.recent_view()
+            return self._place_in_main(b, placement, beside)
+        if target.focusable:
+            self._set_active(target)
+        return target
+
+    def _place_in_main(self, b: BufferImpl, placement: Placement, beside: ViewImpl) -> ViewImpl:
+        if placement == "tab":
             return self.open_tab(b, beside=beside)
         elif placement in _SIDES:
-            return self.open(b, beside=beside, side=_SIDES[placement])
+            return self.open(b, region=Region.MAIN, beside=beside, side=_SIDES[placement])
         elif placement == "replace" and not beside.dedicated:
             target = beside
             target.show(b)
         else:
-            others = [*self._history, *self.views()]
-            target = next((v for v in others if v is not beside and v in self._leaf and not v.closed
+            main = self._main.leaves()
+            target = next((v for v in [*self._history, *main] if v is not beside and v in main and not v.closed
                            and v.focusable and not v.dedicated), None)
             if target is None:
-                return self.open(b, beside=beside, side=Direction.RIGHT)
+                return self.open(b, region=Region.MAIN, beside=beside, side=Direction.RIGHT)
             target.show(b)
         if target.focusable:
             self._set_active(target)
         return target
 
     def split(self, view: Any, side: Direction = Direction.RIGHT, *, focus: bool = True) -> ViewImpl:
-        new = self.open(view.buffer, beside=view, side=side, focus=False)
+        new = self.open(view.buffer, region=self.region_of(view), beside=view, side=side, focus=False)
         new.set_selections_silently(view.selections)
         if focus and new.focusable:
             self._set_active(new)
@@ -372,8 +420,11 @@ class LayoutImpl:
             if target in self._floats:  # drawn last is on top
                 self._floats.remove(target)
                 self._floats.append(target)
+        elif (region := self._region_for(buffer)) is not Region.MAIN:
+            return self.open(buffer, region=region)
         else:
-            target = view if view is not None and view is not self.prompt_view else self._history_view()
+            in_main = view is not None and view is not self.prompt_view and self.region_of(view) not in DOCKS
+            target = view if in_main else self.recent_view()
             target.show(buffer)
         self.focus(target)
         return target
@@ -389,6 +440,8 @@ class LayoutImpl:
             self._set_active(target)
 
     def _set_active(self, view: ViewImpl) -> None:
+        if (region := self.region_of(view)) in self._hidden:
+            self._hidden.discard(region)
         if view in self._history:
             self._history.remove(view)
         self._history.insert(0, view)
@@ -422,32 +475,37 @@ class LayoutImpl:
         """A prompt ended: give focus back to ``view``, unless it already left the prompt View."""
         if self._active is not self.prompt_view:
             return
-        if view is not None and self.contains(view) and view.focusable:
+        if view is not None and self.contains(view) and view.focusable and self.region_of(view) not in self._hidden:
             self._set_active(view)
         elif self._active is self.prompt_view:
             self._set_active(self._history_view())
 
-    def recent_tree_view(self) -> ViewImpl:
-        """The most recently active focusable tree View (see ``_history_view``)."""
-        return self._history_view()
+    def recent_view(self, region: Region = Region.MAIN) -> ViewImpl:
+        root = self._roots.get(Region(region))
+        if root is None:
+            raise ValueError(f"there is no {region} dock")
+        views = root.leaves()
+        found = next((v for v in self._history if v in views and not v.closed and v.focusable), None)
+        return found or next((v for v in views if v.focusable), views[0])
 
     def _history_view(self) -> ViewImpl:
-        """The most recently active focusable tree View; else any focusable
-        one; else the first (Settings made none focusable)."""
+        """The most recently active focusable tree View outside hidden
+        docks; else ``recent_view()``."""
         for v in self._history:
-            if v in self._leaf and not v.closed and v.focusable:
+            if v in self._leaf and not v.closed and v.focusable and self.region_of(v) not in self._hidden:
                 return v
-        views = self.views()
-        return next((v for v in views if v.focusable), views[0])
+        return self.recent_view()
 
     # --- arranging ----------------------------------------------------------------------
 
     def set_mode(self, view: Any, mode: Mode) -> None:
         leaf = self._tree_leaf(view)
+        if self.region_of(view) is not Region.MAIN:
+            raise ValueError("a dock's Views are always split, never tabbed or stacked")
         if leaf.parent is None:
             wrapper = _Node(mode=mode, children=[leaf], flex=[Flex()])
             leaf.parent = wrapper
-            self._root = wrapper
+            self._roots[Region.MAIN] = wrapper
         else:
             leaf.parent.mode = mode
         self.core.invalidate()
@@ -497,8 +555,7 @@ class LayoutImpl:
             for c in node.children:
                 even(c)
 
-        if self._root is not None:
-            even(self._root)
+        even(self._main)
         self.core.invalidate()
 
     def _tree_leaf(self, view: Any) -> _Node:
@@ -566,9 +623,19 @@ class LayoutImpl:
         found = self._next_leaf(view, direction)
         while found is not None and not found.focusable:
             found = self._next_leaf(found, direction)
+        if found is None:
+            found = self._across(self.region_of(view), direction)
         if found is None and direction is Direction.DOWN and self.prompt_view is not None and self.prompt_view.focusable:
             return self.prompt_view
         return found
+
+    def _across(self, region: Region | None, direction: Direction) -> ViewImpl | None:
+        """The View focus crosses to from ``region``'s edge in ``direction``, if any."""
+        beyond = _ACROSS[region].get(direction) if region is not None else None
+        if beyond is None or beyond not in self._roots or beyond in self._hidden:
+            return None
+        found = self.recent_view(beyond)
+        return found if found.focusable else None
 
     def _next_leaf(self, view: ViewImpl, direction: Direction) -> ViewImpl | None:
         step = 1 if direction in (Direction.RIGHT, Direction.DOWN) else -1
@@ -611,9 +678,48 @@ class LayoutImpl:
                     break
             node = parent
         else:
-            return  # the edge of the tree
+            return  # the edge of its Region
         if self._active is not None:
             self._mark_focused(self._active)
+        self.core.invalidate()
+
+    def move_to_region(self, view: Any, region: Region) -> None:
+        region = Region(region)
+        leaf = self._tree_leaf(view)
+        if self.region_of(view) is region:
+            return
+        if not self._closable(view):
+            raise ValueError("moving it would leave MAIN without a focusable View")
+        self._set_zoom(self._zoom_lost(leaf), False, view)
+        self._detach(leaf)
+        del self._leaf[view]
+        if region is Region.MAIN:
+            self._insert(view, self.recent_view(), Direction.RIGHT, None)
+        else:
+            self._dock_insert(view, region, None, Direction.RIGHT, None)
+        self._hidden.discard(region)
+        if self._active is view:
+            self._set_active(view)
+        self.core.invalidate()
+
+    def set_dock_shown(self, region: Region, shown: bool) -> None:
+        region = Region(region)
+        root = self._roots.get(region) if region is not Region.MAIN else None
+        if root is None:
+            raise ValueError(f"there is no {region} dock")
+        if shown is (region not in self._hidden):
+            return
+        if shown:
+            self._hidden.discard(region)
+            self.core.invalidate()
+            return
+        self._hidden.add(region)
+        views = root.leaves()
+        ids = {v.id for v in views}
+        for f in [f for f in self._floats if isinstance(f.anchor, (AtPosition, Beside)) and f.anchor.view in ids]:
+            self._remove(f)
+        if self._active in views:
+            self._set_active(self.recent_view())
         self.core.invalidate()
 
     # --- closing ---------------------------------------------------------------------------
@@ -628,11 +734,11 @@ class LayoutImpl:
         self._remove(view)
 
     def _closable(self, view: ViewImpl) -> bool:
-        """Whether removing ``view`` keeps a View in the tree, and a
-        focusable one if it is one."""
-        if view not in self._leaf:
+        """Whether removing ``view`` keeps a View in MAIN, and a focusable
+        one if it is one."""
+        if self.region_of(view) is not Region.MAIN:
             return True
-        others = [v for v in self._leaf if v is not view]
+        others = [v for v in self._main.leaves() if v is not view]
         return bool(others) and (not view.focusable or any(v.focusable for v in others))
 
     def _remove(self, view: ViewImpl) -> None:
@@ -657,8 +763,9 @@ class LayoutImpl:
         self.core.invalidate()
 
     def _detach(self, leaf: _Node) -> None:
-        """Take ``leaf`` out of its Container, collapsing a Container left
-        with one child into that child.
+        """Take ``leaf`` out of its Container: in MAIN, collapsing a
+        Container left with one child into that child; a dock left empty
+        goes.
         """
         parent = leaf.parent
         if parent is None:
@@ -670,13 +777,19 @@ class LayoutImpl:
         leaf.parent = None
         if parent.focused > i:
             parent.focused -= 1
-        parent.focused = min(parent.focused, len(parent.children) - 1)
+        parent.focused = max(min(parent.focused, len(parent.children) - 1), 0)
+        dock = next((r for r in DOCKS if self._roots.get(r) is parent), None)
+        if dock is not None:
+            if not parent.children:
+                del self._roots[dock]
+                self._hidden.discard(dock)
+            return
         if len(parent.children) == 1:
             only = parent.children[0]
             grand = parent.parent
             only.parent = grand
             if grand is None:
-                self._root = only
+                self._roots[Region.MAIN] = only
             else:
                 grand.children[grand.children.index(parent)] = only
 
@@ -695,7 +808,7 @@ class LayoutImpl:
         for f in [f for f in self._floats if f.buffer is buffer]:
             self._remove(f)
         for v in [v for v in self._leaf if v.buffer is buffer]:
-            if v.dedicated and self._closable(v):
+            if self.region_of(v) is not Region.MAIN or (v.dedicated and self._closable(v)):
                 self._remove(v)
             else:
                 self.client.show_other(v, excluding=buffer)

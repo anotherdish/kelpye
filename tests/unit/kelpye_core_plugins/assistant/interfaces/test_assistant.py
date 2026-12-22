@@ -22,7 +22,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.decoration import GutterMark, VirtualText
-from kelpye.interfaces.ui.view import View, Wrap
+from kelpye.interfaces.ui.view import Region, View, Wrap
 from kelpye_core_plugins.assistant.implementations.picker import More, Remote, ThreadsPicker
 from kelpye_core_plugins.assistant.implementations.render import GUTTER
 from kelpye_core_plugins.assistant.interfaces import (
@@ -110,6 +110,20 @@ async def test_a_reload_rebuilds_the_buffer_while_a_turn_runs(
         assert "running" in mode_line(e, e.view_of(id))
         await e.run(CANCEL, thread=id)
         await e.t.until_state(id, ThreadState.IDLE)
+
+
+@async_test
+async def test_a_threads_buffer_opens_in_the_right_dock_leaving_main(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path) as e:
+        layout = client(e.api).layout
+        main = layout.root
+        first = await e.new()
+        second = await e.new()
+        assert layout.root == main
+        [dock] = layout.docks()
+        assert dock.region is Region.RIGHT
+        assert [layout.region_of(e.view_of(i)) for i in (first, second)] == [Region.RIGHT, Region.RIGHT]
 
 
 # --- prompting -------------------------------------------------------------------------------

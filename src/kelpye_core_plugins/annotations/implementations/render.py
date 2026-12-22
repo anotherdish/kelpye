@@ -27,7 +27,7 @@ from kelpye.interfaces.ui.cells import wrap
 from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.decoration import Decoration, GutterMark, Placement, Span, VirtualText
 from kelpye.interfaces.ui.style import StyledRun
-from kelpye.interfaces.ui.view import AtCorner, AtPosition, Corner, Side, View, ViewId
+from kelpye.interfaces.ui.view import AtCorner, AtPosition, Corner, Region, Side, View, ViewId
 from kelpye_core_plugins.annotations.interfaces import (
     LABEL_TEXT,
     OUTLINE,
@@ -221,17 +221,18 @@ class Renderer:
         return view.prompt or view.buffer.type.is_a(OUTLINE) or any(b is view.buffer for b in self._buffers.values())
 
     def work_view(self, client: ClientContext) -> View:
-        """The View annotations are shown in for ``client``: the active one,
-        unless that is an outline, a popup or the prompt; else the most
-        recently active other."""
+        """The View annotations are shown in for ``client``: the active one
+        if it is in MAIN and not an outline or popup; else the most recently
+        active other in MAIN."""
+        layout = client.layout
         v = client.view
-        if not self.is_ours(v) and v not in client.layout.floats():
+        if not self.is_ours(v) and layout.region_of(v) is Region.MAIN:
             return v
-        v = client.layout.recent_tree_view()
+        v = layout.recent_view()
         if not self.is_ours(v):
             return v
-        other = next((x for x in client.layout.views()
-                      if not self.is_ours(x) and self.api.settings.get(FOCUSABLE, x)), None)
+        other = next((x for x in layout.views() if layout.region_of(x) is Region.MAIN
+                      and not self.is_ours(x) and self.api.settings.get(FOCUSABLE, x)), None)
         return other if other is not None else v
 
     def cursor_moved(self, id: ViewId) -> None:

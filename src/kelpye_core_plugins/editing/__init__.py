@@ -1,7 +1,10 @@
 """The ``editing`` Plugin: named, typed editing commands and the
 ``editing`` Service. Keymap Plugins such as ``evil`` and agents share its
 vocabulary. It offers its file, buffer, window and help commands in the core
-Keyspaces, and ``q`` (view-close) in ``SPECIAL`` Buffers.
+Keyspaces, and ``q`` (view-close) in ``SPECIAL`` Buffers. In ``WINDOW``,
+``d`` leads the dock keys: ``d h``/``d l``/``d j`` toggle the left, right and
+bottom docks, ``d H``/``d L``/``d J`` focus them, ``d m`` moves this View to
+a Region it asks for.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.editing.interfaces import Editing
 
 _DIRECTIONS = {"h": "left", "j": "down", "k": "up", "l": "right"}
+_DOCKS = {"h": "left", "j": "bottom", "l": "right"}
 
 
 class EditingPlugin(Plugin):
@@ -39,7 +43,10 @@ class EditingPlugin(Plugin):
                  KeyBind("<", "view-resize", {"axis": "width", "by": -1}),
                  KeyBind("+", "view-resize", {"axis": "height", "by": 1}),
                  KeyBind("-", "view-resize", {"axis": "height", "by": -1}),
-                 KeyBind("=", "view-balance")),
+                 KeyBind("=", "view-balance"),
+                 *(KeyBind(f"d {k}", "dock-toggle", {"region": r}) for k, r in _DOCKS.items()),
+                 *(KeyBind(f"d {k.upper()}", "dock-focus", {"region": r}) for k, r in _DOCKS.items()),
+                 KeyBind("d m", "view-region-move")),
         KeyOffer(HELP, KeyBind("k", "key-describe"), KeyBind("f", "command-describe"),
                  KeyBind("v", "setting-describe"), KeyBind("F", "face-describe"), KeyBind("A", "activities-show")),
         KeyOffer(None, KeyBind("q", "view-close"), at=SPECIAL),  # Buffers a Plugin owns: image, review, Console
@@ -59,7 +66,8 @@ class EditingPlugin(Plugin):
             "move", "view-move", "argument-negative", "buffer-next", "line-open", "buffer-previous", "recenter",
             "redo", "range-replace", "scroll", "page-scroll", "buffer-select", "object-select", "ranges-select",
             "lines-shift", "view-split", "buffer-switch", "view-zoom-toggle", "chars-transpose", "undo",
-            "undo-travel", "argument-universal", "view-resize", "view-balance",
+            "undo-travel", "argument-universal", "view-resize", "view-balance", "view-region-move", "dock-toggle",
+            "dock-focus",
         ), "allow"),
     })
 

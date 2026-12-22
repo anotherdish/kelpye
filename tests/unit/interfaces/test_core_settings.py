@@ -143,7 +143,7 @@ VIEW_READ = {
                      cs.WRAP, *FACES)
 } - {f.name for f in GLOBAL_FACES}
 BUFFER_READ = {s.name for s in (cs.TAB_WIDTH, cs.INDENT_FUNCTION, cs.PROVIDERS_ORDER, cs.PROVIDERS_DISABLED,
-                                cs.PROVIDERS_TIMEOUT)}
+                                cs.PROVIDERS_TIMEOUT, cs.REGION)}
 DIRECTORY_READ = {cs.TYPE_FILES.name}  # read at a file's directory, before its type is known
 
 

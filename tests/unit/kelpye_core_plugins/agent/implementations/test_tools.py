@@ -10,17 +10,19 @@ import json
 import os
 from typing import Annotated, Any
 
+from kelpye.interfaces.core_settings import DOCK_LEFT_SIZE
 from kelpye.interfaces.runtime.command import Ask, command
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import AgentChannel, ImageContent, Peer, TextContent, ToolResult
 from kelpye.interfaces.ui.embed import EmbedKind, Image
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.prompt import PromptCancelled
+from kelpye.interfaces.ui.view import Region
 from kelpye_core_plugins import starter
 from kelpye_core_plugins.agent.interfaces import command_schema
 from tests.unit.interfaces.harness import HELLO, WIRE, Driver, agent, allow_agents, async_test, core, register, view
 from tests.unit.interfaces.ui.test_read_embed import PNG
-from tests.unit.interfaces.ui.ui_helpers import until
+from tests.unit.interfaces.ui.ui_helpers import client, until
 
 EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})  # the core draws Terminals
 
@@ -89,15 +91,32 @@ async def test_get_state_describes_clients_views_buffers_targets_and_its_own_pee
         assert got["view"] == v.id and got["client"] == got["clients"][0]["id"]
         c = got["clients"][0]
         assert c["active"] is True and c["focus"] == v.id
-        assert c["layout"]["mode"] == "split-v" and c["layout"]["children"][-1] == {"view": v.id}  # under the bufferline
-        assert c["layout"]["flex"] == [{"grow": 0.0, "shrink": 0.0, "basis": {"cells": 1}},
-                                       {"grow": 1.0, "shrink": 1.0, "basis": {"cells": 0}}]
+        main = c["layout"]["main"]
+        assert main["mode"] == "split-v" and main["children"][-1] == {"view": v.id}  # under the bufferline
+        assert main["flex"] == [{"grow": 0.0, "shrink": 0.0, "basis": {"cells": 1}},
+                                {"grow": 1.0, "shrink": 1.0, "basis": {"cells": 0}}]
+        assert c["layout"]["docks"] == []
         shown = next(x for x in c["views"] if x["id"] == v.id)
-        assert shown["buffer"] == b.id and shown["selections"]["selections"] == [{"anchor": [1, 1], "head": [1, 1]}]
+        assert shown["region"] == "main" and shown["buffer"] == b.id and shown["selections"]["selections"] == [{"anchor": [1, 1], "head": [1, 1]}]
         assert {"id": b.id, "name": "t-state", "location": None, "type": "text", "modified": False, "read_only": False,
                 "lines": 2, "workspace": None} in got["buffers"]
         [me] = got["agent_sessions"]
         assert me["you"] is True and me["label"] == channel.label and me["peer"]["cwd"] == cwd
+
+
+@async_test
+async def test_get_state_lists_each_dock_with_its_size_shown_flag_and_tree() -> None:
+    async with core(setup) as (api, d):
+        channel = await attached(api, d)
+        layout = client(api).layout
+        panel = layout.open(api.buffers.create("t-panel"), region=Region.LEFT, focus=False)
+        layout.set_dock_shown(Region.LEFT, False)
+        c = payload(await channel.call("agent-state-get", {}))["clients"][0]
+        assert c["layout"]["docks"] == [{"region": "left", "size": DOCK_LEFT_SIZE.default, "shown": False,
+                                         "tree": {"mode": "split-v", "focused": 0, "zoomed": False,
+                                                  "children": [{"view": panel.id}],
+                                                  "flex": [{"grow": 1.0, "shrink": 1.0, "basis": {"cells": 0}}]}}]
+        assert next(x for x in c["views"] if x["id"] == panel.id)["region"] == "left"
 
 
 @async_test

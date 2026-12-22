@@ -27,6 +27,7 @@ import pytest
 
 from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, DEDICATED, FOCUSABLE, SHOW_MODE_LINE
+from kelpye.interfaces.ui.view import Region
 from kelpye_core_plugins.bufferline.interfaces import (
     AGENT_LIST,
     AUTO_HIDE,
@@ -331,6 +332,26 @@ async def test_enabling_opens_a_one_row_bar_at_the_top_that_never_takes_focus() 
         await until(lambda: (vf := d.view_frame(bar.id)) is not None and vf.mode_line is None)
         vf = d.view_frame(bar.id)
         assert vf is not None and vf.area.top == 0 and vf.area.height == 1 and vf.gutter_width == 0
+
+
+@async_test
+async def test_the_bar_spans_main_only_and_a_docked_view_never_becomes_the_active_tab() -> None:
+    async with core(with_bufferline(then=coloured)) as (api, d):
+        assert d is not None
+        layout = client(api).layout
+        bar = await drawn(d, api, lambda _: True)
+        work = layout.active
+        work.show(api.buffers.create("t-work"))
+        docked = layout.open(api.buffers.create("t-docked"), region=Region.LEFT)
+        assert layout.region_of(bar) is Region.MAIN and layout.active is docked
+
+        def placed() -> bool:
+            b, m = d.view_frame(bar.id), d.view_frame(docked.id)
+            return b is not None and m is not None and b.area.left > m.area.left + m.area.width - 1
+
+        await until(placed)
+        await drawn(d, api, lambda got: sorted(got) == ["t-docked", "t-work"])
+        assert (fg_at(d, bar, "t-work"), fg_at(d, bar, "t-docked")) == (RED, GREEN)  # active, visible
 
 
 @async_test

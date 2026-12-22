@@ -1,4 +1,4 @@
-"""Views and the Layout, a tiling tree of Containers plus Floating Views (CONTEXT.md).
+"""Views and the Layout: a tiled main area, docks around it, and Floating Views (CONTEXT.md).
 
 Four Settings, read at each View's Scope path, shape how a View behaves
 (``core_settings``); the prompt View ignores them:
@@ -15,7 +15,11 @@ Four Settings, read at each View's Scope path, shape how a View behaves
 - ``ui.wrap``: see ``core_settings.WRAP``.
 - ``ui.dedicated``: True makes a View that keeps its Buffer (``show``
   raises ``ViewDedicated``) and closes when that Buffer closes
-  (``Buffers.close``), unless it is the last focusable View in its tree.
+  (``Buffers.close``), unless it is the last focusable View in MAIN.
+  A View in a dock always closes with its Buffer.
+
+``ui.region``, read at a Buffer, is the Region a new View of it opens in
+(``Layout.open``).
 
 Prefer a View's own Scope (``api.at(view)``) for ``ui.focusable`` and
 ``ui.dedicated``, e.g. for a tab bar: set at a Buffer Type, they lock every
@@ -317,19 +321,6 @@ class Flex:
 
 
 @dataclass(frozen=True, slots=True)
-class Initial:
-    """A size for ``Layout.open``: about ``cells`` along the axis now, kept
-    as a ratio after (a ``Flex`` with basis 0). Never stored in the tree.
-    ValueError if below 1."""
-
-    cells: int
-
-    def __post_init__(self) -> None:
-        if isinstance(self.cells, bool) or not isinstance(self.cells, int) or self.cells < 1:
-            raise ValueError(f"Initial.cells must be an int >= 1, not {self.cells!r}")
-
-
-@dataclass(frozen=True, slots=True)
 class Leaf:
     view: ViewId
 
@@ -351,6 +342,32 @@ class Container:
 
 
 type LayoutNode = Leaf | Container
+
+
+class Region(StrEnum):
+    """Where a tree View sits: the main area, or a dock around it
+    (``ui.region``). The screen is ``LEFT | (MAIN over BOTTOM) | RIGHT``."""
+
+    MAIN = "main"
+    LEFT = "left"
+    RIGHT = "right"
+    BOTTOM = "bottom"
+
+
+DOCKS = (Region.LEFT, Region.RIGHT, Region.BOTTOM)
+
+
+@dataclass(frozen=True, slots=True)
+class Dock:
+    """A dock as ``Layout.docks`` sees it. ``size`` is its ``ui.dock.*.size``
+    Setting; the drawn size may be smaller (``Layout``). ``root`` is a
+    Container whose leaves are the dock's Views, in order: SPLIT_V for a
+    side dock, SPLIT_H for the bottom one."""
+
+    region: Region
+    size: Cells
+    shown: bool
+    root: LayoutNode
 
 
 class Corner(StrEnum):
@@ -421,18 +438,26 @@ text area for an Anchor with a ``view``, and the screen otherwise. Always clampe
 
 class Layout(Protocol):
     """One Client's arrangement of Views, modelled on a tiling window
-    manager: a tree of Containers whose leaves are Views, plus Floating
-    Views drawn over it. Every UI element is a View placed in one of the
-    two: a side panel is a child of the root, a set of tabs is a
-    TABBED Container, a popup is a float.
+    manager: tree Views in Regions, plus Floating Views drawn over them.
 
-    Methods take a View and act on it or on its parent Container, so
-    callers never handle Container identities. The prompt View lives in the
-    Echo Area and isn't part of the tree or the floats. The tree always
-    contains at least one View, and a focusable one (``ui.focusable``)
-    unless Settings made every View unfocusable. Exactly one View (in the
-    tree, floating or the prompt) is active: a focusable one whenever one
-    exists.
+    - MAIN is a tree of Containers whose leaves are Views, tiled freely;
+      a set of tabs is a TABBED Container.
+    - LEFT, RIGHT and BOTTOM are docks around it (``Region``), each a flat
+      list of Views (``Dock``). A dock exists while it holds a View and
+      can be hidden. Its size is ``ui.dock.left.size``, ``.right.size``
+      or ``.bottom.size``, drawn no wider than 40% of the screen (MAIN
+      keeps at least a third of it) or, for BOTTOM, no taller than 40% of
+      MAIN's column.
+    - Where a new View goes is ``open``'s ``region``, else ``ui.region``
+      read at its Buffer.
+
+    Methods take a View and act on it or its parent Container, so callers
+    never handle Container identities; splits, ``move`` and zoom stay in
+    the View's Region. The prompt View lives in the Echo Area, in no
+    Region. MAIN always holds a focusable View (``ui.focusable``) unless
+    Settings made every View unfocusable. Exactly one View (tree, floating
+    or the prompt) is active: a focusable one whenever one exists, never
+    one in a hidden dock (focusing one shows its dock).
 
     Children of a split are sized by their ``Flex``; a View with
     ``Flex.fixed`` keeps its Cells as the window resizes, and the others
@@ -442,28 +467,49 @@ class Layout(Protocol):
     """
 
     @property
-    def root(self) -> LayoutNode: ...
+    def root(self) -> LayoutNode:
+        """MAIN's tree."""
+        ...
 
     @property
     def active(self) -> View: ...
 
     def views(self) -> Sequence[View]:
-        """Views in the tree, depth first, in child order, including those
-        hidden behind a tab or by a zoom. Excludes floats.
+        """Tree Views: MAIN's depth first in child order, then each dock's
+        (LEFT, RIGHT, BOTTOM), including those hidden behind a tab, a zoom
+        or a hidden dock. Excludes floats.
         """
         ...
 
+    def docks(self) -> Sequence[Dock]:
+        """The docks that exist, in LEFT, RIGHT, BOTTOM order."""
+        ...
+
+    def region_of(self, view: View) -> Region | None:
+        """The Region holding ``view``; None for a float or the prompt View."""
+        ...
+
+    def recent_view(self, region: Region = Region.MAIN) -> View:
+        """The most recently active focusable View in ``region``: where a
+        command run from the prompt, a dock or a float acts in MAIN. Else
+        any focusable View there; else its first, which may be chrome such
+        as a tab bar. ValueError for a dock that doesn't exist."""
+        ...
+
     def focus(self, view: View) -> None:
-        """Make ``view`` active. Publishes ``ViewFocused``. Raises
-        ValueError for a View that isn't focusable (``ui.focusable``)."""
+        """Make ``view`` active, showing its dock if hidden. Publishes
+        ``ViewFocused``. Raises ValueError for a View that isn't focusable
+        (``ui.focusable``)."""
         ...
 
     def show_buffer(self, buffer: Buffer, *, view: View | None = None) -> View:
         """Go to ``buffer``: focus the most recently focused focusable View
-        of this Layout showing it (in the tree, behind a tab, or floating;
-        never the prompt), bringing it forward; else show it in ``view``
-        (default: the most recently focused tree View) and focus that.
-        Returns the focused View. Raises ViewDedicated as ``View.show``.
+        of this Layout showing it (in the tree, behind a tab, in a hidden
+        dock or floating; never the prompt), bringing it forward. Else a
+        Buffer whose ``ui.region`` is a dock opens there, and one in MAIN
+        is shown in ``view``, or ``recent_view()`` when ``view`` is None,
+        the prompt or in a dock. Returns the focused View. Raises
+        ViewDedicated as ``View.show``.
         """
         ...
 
@@ -471,28 +517,34 @@ class Layout(Protocol):
         self,
         buffer: Buffer,
         *,
+        region: Region | None = None,
         beside: View | None = None,
         side: Direction = Direction.RIGHT,
-        size: Flex | Initial | None = None,
+        size: Flex | None = None,
         focus: bool = True,
     ) -> View:
-        """Open a new View of ``buffer`` in the tree, on ``side`` of ``beside``.
+        """Open a new View of ``buffer`` in ``region`` (None: ``ui.region``
+        read at ``buffer``), showing a hidden dock.
+
+        In MAIN, on ``side`` of ``beside``:
 
         - If ``beside``'s Container already runs along that axis (SPLIT_H or
           TABBED for LEFT/RIGHT, SPLIT_V or STACKED for UP/DOWN), the new
           View becomes its sibling.
         - Otherwise ``beside`` is wrapped in a new SPLIT_H or SPLIT_V
           Container together with the new View.
-        - ``beside=None`` places it at that edge of the whole tree, which is
-          how a docked panel is made.
+        - ``beside=None`` places it at that edge of MAIN's tree; a
+          ``beside`` in another Region means ``recent_view()``.
+
+        In a dock it goes after ``beside`` (before it for LEFT or UP) when
+        ``beside`` is in that dock, else last.
 
         ``size`` is taken from ``beside`` (the whole tree when None), so
-        its siblings keep their sizes: None takes half of its share,
-        ``Initial(n)`` up to ``n`` Cells of it (leaving it at least one),
-        and a ``Flex`` is stored as given. With ``focus`` the new
-        View becomes active, unless it isn't focusable (``ui.focusable``,
-        read once it shows ``buffer``). Raises ValueError if ``beside`` is a
-        float or isn't in this Layout.
+        its siblings keep their sizes: None takes half of its share, and a
+        ``Flex`` is stored as given. In a dock None is an equal share. With
+        ``focus`` the new View becomes active, unless it isn't focusable
+        (``ui.focusable``, read once it shows ``buffer``). Raises
+        ValueError if ``beside`` is a float or isn't in this Layout.
         """
         ...
 
@@ -508,16 +560,18 @@ class Layout(Protocol):
         With ``focus`` the new View becomes active and its tab shown, unless
         it isn't focusable (``ui.focusable``); otherwise the shown tab and
         the active View don't change. Raises ValueError if ``beside`` is a
-        float or isn't in this Layout.
+        float, in a dock (docks have no tabs) or isn't in this Layout.
         """
         ...
 
     def place(self, buffer: Buffer, placement: Placement, *, beside: View) -> View:
         """Show ``buffer`` relative to ``beside`` and focus it. A focusable
-        tree View already showing it is focused instead.
+        tree View already showing it is focused instead; else a Buffer
+        whose ``ui.region`` is a dock opens there. For a MAIN Buffer,
+        ``beside`` in a dock means ``recent_view()``:
 
         - ``other``: in the most recently focused other focusable,
-          undedicated tree View, else a new View right of ``beside``.
+          undedicated View in MAIN, else a new View right of ``beside``.
         - ``replace``: in ``beside``; as ``other`` when ``beside`` is
           dedicated.
         - ``tab``: ``open_tab``. ``right``, ``below``, ``left``, ``above``:
@@ -529,14 +583,15 @@ class Layout(Protocol):
         ...
 
     def split(self, view: View, side: Direction = Direction.RIGHT, *, focus: bool = True) -> View:
-        """``open`` the same Buffer beside ``view``, with a copy of its
-        Selections. Raises like ``open``.
+        """``open`` the same Buffer beside ``view`` in its Region, with a
+        copy of its Selections. Raises like ``open``.
         """
         ...
 
     def set_mode(self, view: View, mode: Mode) -> None:
         """Change how ``view``'s parent Container arranges its children. A
         View that is the whole tree is first wrapped in a Container.
+        ValueError for a View in a dock.
         """
         ...
 
@@ -582,15 +637,18 @@ class Layout(Protocol):
         ...
 
     def balance(self) -> None:
-        """Give the children with grow > 0 of every split an equal share."""
+        """Give the children with grow > 0 of every split in MAIN an equal share."""
         ...
 
     def neighbor(self, view: View, direction: Direction) -> View | None:
         """The View that focus would move to from ``view`` in that
         direction, or None at the edge. In TABBED and STACKED Containers
         this steps through the tabs. Views that aren't focusable
-        (``ui.focusable``) are skipped. From a float, in any direction, it
-        is the most recently active focusable View in the tree: floats are
+        (``ui.focusable``) are skipped. At a Region's edge it crosses to the
+        Region beyond (MAIN and LEFT or RIGHT side by side, BOTTOM below
+        MAIN and between LEFT and RIGHT), skipping hidden docks, landing on
+        that Region's ``recent_view``. From a float, in any direction, it
+        is the most recently active focusable tree View: floats are
         reached by opening them with ``focus``, not by moving. While a
         prompt is active, down from the bottom of the tree is the prompt
         View, and up from it is the most recently active tree View.
@@ -600,8 +658,24 @@ class Layout(Protocol):
     def move(self, view: View, direction: Direction) -> None:
         """Move ``view`` one step in that direction: past a sibling, or out
         of its Container into the parent when it is at the edge. Containers
-        left with one child collapse. Does nothing at the edge of the tree.
+        left with one child collapse. Does nothing at the edge of its
+        Region (``move_to_region`` changes Region).
         """
+        ...
+
+    def move_to_region(self, view: View, region: Region) -> None:
+        """Move ``view`` into ``region``: last in a dock, showing it if
+        hidden, or beside ``recent_view()`` in MAIN. Its old dock goes when
+        it empties. Does nothing in its own Region. Raises ValueError for a
+        float or the prompt, and when MAIN would be left without a
+        focusable View."""
+        ...
+
+    def set_dock_shown(self, region: Region, shown: bool) -> None:
+        """Show or hide the dock at ``region``. Hiding the dock holding the
+        active View focuses ``recent_view()``; floats ``AtPosition`` or
+        ``Beside`` one of its Views close. Raises ValueError for MAIN or a
+        dock that doesn't exist."""
         ...
 
     def float(
@@ -658,19 +732,13 @@ class Layout(Protocol):
         """Floating Views, bottom-most first."""
         ...
 
-    def recent_tree_view(self) -> View:
-        """The most recently active focusable View in the tree (never a float
-        or the prompt): where a command run from the prompt acts. Else any
-        focusable tree View; else the first, which may be chrome such as a
-        tab bar when Settings made every View unfocusable."""
-        ...
-
     def close(self, view: View) -> None:
-        """Remove ``view``. In the tree, Containers left with one child collapse.
-        If the closed View was active, the most recently active focusable
-        View in the tree becomes active.
+        """Remove ``view``. In MAIN, Containers left with one child
+        collapse; a dock left with no View goes. If the closed View was
+        active, the most recently active focusable tree View in a shown
+        Region becomes active.
 
         Raises ValueError when ``view`` is the prompt View, or when closing
-        it would leave the tree without a focusable View.
+        it would leave MAIN without a focusable View.
         """
         ...

@@ -26,7 +26,7 @@ from kelpye_core_plugins.terminal.interfaces import (
     TERMINAL_QUOTE,
     TERMINAL_SEND_KEY,
 )
-from kelpye.interfaces.runtime.command import CommandContext, Invocation, Region, command
+from kelpye.interfaces.runtime.command import CommandContext, Invocation, MouseRegion, command
 from kelpye.interfaces.runtime.events import EventRecord, ViewClosed
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer_type import SPECIAL
@@ -216,7 +216,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
         if row is not None and col is not None:
             at = (row, col)
         elif m is not None and view.key_state == TERMINAL:
-            if m.region is not Region.TEXT:
+            if m.region is not MouseRegion.TEXT:
                 raise ValueError("no link here")
             at = (m.row, m.col)
         elif m is not None:
@@ -291,7 +291,7 @@ def register(api: PluginApi, terms: Terminals) -> None:
         click, button, suffix, wheel = found.groups()
         view = m.view
         if view.key_state == TERMINAL:
-            if s.alive and s.engine is not None and m.region is Region.TEXT:
+            if s.alive and s.engine is not None and m.region is MouseRegion.TEXT:
                 kind = (MouseKind(f"wheel-{wheel}") if wheel else MouseKind.RELEASE if suffix == "-release"
                         else MouseKind.DRAG if suffix == "-drag" else MouseKind.PRESS)
                 data = s.engine.encode_mouse(kind, int(button or 0), m.row, m.col, key.chord.mods & ~Mod.SHIFT)

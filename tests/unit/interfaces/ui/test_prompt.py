@@ -143,7 +143,7 @@ async def test_an_ask_replaces_a_prompt_focus_has_left_but_not_one_that_has_focu
         first = await start_prompt(api, cancellable(seen))
         with pytest.raises(RuntimeError):
             await c.prompt.read_text("Nested: ")
-        c.layout.focus(c.layout.recent_tree_view())
+        c.layout.focus(c.layout.recent_view())
         second = asyncio.create_task(api.commands.run(asking(api, lambda ctx: ctx.prompt.read_text("Second: "))))
         await until(lambda: c.prompt.active is not None and c.prompt.active.label == "Second: ")
         assert await finish(first) is None and seen == ["cancelled"]

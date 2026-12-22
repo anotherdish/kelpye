@@ -27,7 +27,7 @@ from kelpye.interfaces.text.selection import Selection, SelectionSet, map_positi
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import Candidate
-from kelpye.interfaces.ui.view import Axis, Direction, View
+from kelpye.interfaces.ui.view import DOCKS, Axis, Direction, Region, View
 from kelpye_core_plugins.editing.implementations import text as _text
 from kelpye_core_plugins.editing.implementations.service import PROMPT_HISTORY
 from kelpye_core_plugins.editing.interfaces import INDENT_UNIT, CannotMove, CannotResize, TextObject, Unit
@@ -121,6 +121,22 @@ def register(api: PluginApi, service: EditingService) -> None:
         names = [b.name for b in api.buffers.all() if b is not ctx.view.buffer] + [ctx.view.buffer.name]
         value = await ctx.prompt.choose(label, [Candidate(n, n) for n in names], require_match=False)
         return value
+
+    async def choose_region(ctx: CommandContext, label: str, regions: Sequence[Region] = tuple(Region)) -> Region:
+        return Region(await ctx.prompt.choose(label, [Candidate(r.value, r) for r in regions]))
+
+    async def choose_dock(ctx: CommandContext, label: str) -> Region:
+        return await choose_region(ctx, label, DOCKS)
+
+    def show_in(ctx: CommandContext, view: View, buffer: Buffer) -> None:
+        """Show ``buffer`` in ``view``; from a dock, a Buffer of another
+        Region goes where ``Layout.show_buffer`` puts it (MAIN's
+        ``recent_view``, or its own dock)."""
+        region = ctx.layout.region_of(view) if ctx.has_client else None
+        if region in DOCKS and api.settings.get(core_settings.REGION, buffer) is not region:
+            ctx.layout.show_buffer(buffer, view=view)
+        else:
+            view.show(buffer)
 
     history: dict[str, list[str]] = {}
     browsing: dict[str, int] = {}  # prompt label: index into its history while walking it
@@ -429,7 +445,7 @@ def register(api: PluginApi, service: EditingService) -> None:
         """Open ``path`` (relative to the Buffer's directory, on the same Host) in this View; a file lying in
         no Workspace adopts the Current one."""
         buffer = await api.buffers.open(resolve_path(view.buffer, path), context=ctx.workspace)
-        view.show(buffer)
+        show_in(ctx, view, buffer)
 
     @command("buffer-save", label="save buffer")
     async def save_buffer(ctx: CommandContext, buffer: Buffer, force: bool = False) -> None:
@@ -463,12 +479,13 @@ def register(api: PluginApi, service: EditingService) -> None:
         await api.buffers.revert(buffer)
 
     @command("buffer-switch", label="switch buffer")
-    def switch_buffer(view: View, name: Annotated[str, Ask("Switch to buffer: ", using=choose_buffer)]) -> None:
-        """Show the Buffer named ``name`` in this View."""
+    def switch_buffer(ctx: CommandContext, view: View,
+                      name: Annotated[str, Ask("Switch to buffer: ", using=choose_buffer)]) -> None:
+        """Show the Buffer named ``name`` in this View (from a dock, see ``show_in``)."""
         found = api.buffers.named(name)
         if found is None:
             raise ValueError(f"no buffer named {name!r}")
-        view.show(found)
+        show_in(ctx, view, found)
 
     @command("buffer-kill", label="kill buffer")
     async def kill_buffer(ctx: CommandContext, name: str | None = None, force: bool = False) -> None:
@@ -482,23 +499,23 @@ def register(api: PluginApi, service: EditingService) -> None:
                 return
         api.buffers.close(b)
 
-    def _cycle(view: View, step: int) -> None:
+    def _cycle(ctx: CommandContext, view: View, step: int) -> None:
         listed = list(api.buffers.all())
         if len(listed) < 2:
             raise CannotMove("no other buffer")
         ordered = sorted(listed, key=lambda b: b.name)
         i = next((k for k, b in enumerate(ordered) if b is view.buffer), 0)
-        view.show(ordered[(i + step) % len(ordered)])
+        show_in(ctx, view, ordered[(i + step) % len(ordered)])
 
     @command("buffer-next", label="next buffer")
-    def next_buffer(view: View) -> None:
+    def next_buffer(ctx: CommandContext, view: View) -> None:
         """Show the next Buffer, by name."""
-        _cycle(view, 1)
+        _cycle(ctx, view, 1)
 
     @command("buffer-previous", label="previous buffer")
-    def previous_buffer(view: View) -> None:
+    def previous_buffer(ctx: CommandContext, view: View) -> None:
         """Show the previous Buffer, by name."""
-        _cycle(view, -1)
+        _cycle(ctx, view, -1)
 
     # --- Views --------------------------------------------------------------------------------
 
@@ -514,10 +531,13 @@ def register(api: PluginApi, service: EditingService) -> None:
 
     @command("view-others-close", label="close other views")
     def close_other_views(ctx: CommandContext) -> None:
-        """Close every other View in the tree, except dedicated ones (``ui.dedicated``), such as a tab bar."""
-        for v in list(ctx.layout.views()):
-            if v is not ctx.view and not api.settings.get(core_settings.DEDICATED, v):
-                ctx.layout.close(v)
+        """Close every other View in this View's Region (main or a dock), except dedicated ones
+        (``ui.dedicated``), such as a tab bar."""
+        layout = ctx.layout
+        region = layout.region_of(ctx.view) or Region.MAIN
+        for v in list(layout.views()):
+            if v is not ctx.view and layout.region_of(v) is region and not api.settings.get(core_settings.DEDICATED, v):
+                layout.close(v)
 
     @command("view-zoom-toggle", label="toggle zoom view")
     def toggle_zoom_view(ctx: CommandContext, count: Count = None) -> None:
@@ -556,6 +576,29 @@ def register(api: PluginApi, service: EditingService) -> None:
     def balance_views(ctx: CommandContext) -> None:
         """Give the flexible Views of every split an equal share."""
         ctx.layout.balance()
+
+    @command("view-region-move", label="move view to region")
+    def move_view_to_region(ctx: CommandContext,
+                            region: Annotated[Region, Ask("Move View to: ", using=choose_region)]) -> None:
+        """Move this View to ``region``: main, or the left, right or bottom dock."""
+        ctx.layout.move_to_region(ctx.view, Region(region))
+
+    @command("dock-toggle", label="toggle dock")
+    def toggle_dock(ctx: CommandContext, region: Annotated[Region, Ask("Toggle dock: ", using=choose_dock)]) -> None:
+        """Hide the dock at ``region`` (left, right or bottom), or show it again."""
+        region = Region(region)
+        dock = next((d for d in ctx.layout.docks() if d.region is region), None)
+        if dock is None:
+            raise CannotMove(f"no {region} dock")
+        ctx.layout.set_dock_shown(region, not dock.shown)
+
+    @command("dock-focus", label="focus dock")
+    def focus_dock(ctx: CommandContext, region: Annotated[Region, Ask("Focus dock: ", using=choose_dock)]) -> None:
+        """Focus the most recently active View of the dock at ``region``, showing it if hidden."""
+        region = Region(region)
+        if region not in DOCKS or all(d.region is not region for d in ctx.layout.docks()):
+            raise CannotMove(f"no {region} dock")
+        ctx.layout.focus(ctx.layout.recent_view(region))
 
     # --- arguments -----------------------------------------------------------------------------
 
@@ -695,7 +738,7 @@ def register(api: PluginApi, service: EditingService) -> None:
                collapse_selections, goto_line, scroll, scroll_page, recenter, undo, redo, undo_travel, find_file,
                save_buffer, write_file, save_all, revert_buffer, switch_buffer, kill_buffer, next_buffer,
                previous_buffer, split_view, close_view, close_other_views, toggle_zoom_view, focus_view, move_view,
-               resize_view, balance_views,
+               resize_view, balance_views, move_view_to_region, toggle_dock, focus_dock,
                digit_argument, negative_argument, universal_argument, prompt_accept, prompt_cancel,
                prompt_history_previous, prompt_history_next, prompt_next, prompt_previous, prompt_select,
                prompt_toggle_mark, ignore):

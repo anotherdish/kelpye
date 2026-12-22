@@ -211,7 +211,7 @@ class PluginManager:
         outcome: Outcome = "ok"
         if error is not None:
             log.error("init failed:\n%s", error)
-            self._reset_user()
+            await self._reset_user()
             await self._fallback("init.py failed")
             outcome = "starter"
         self._hashes = self._config_hashes(rule)
@@ -306,7 +306,7 @@ class PluginManager:
         old_good, self._good = self._good, None
         old_classes = [cls for cls, _ in self._enabled.values()]
         with tracer.span("reload.teardown", owner="core"):
-            self._reset_user()
+            await self._reset_user()
         with tracer.span("reload.activate", owner="core"):
             error = await self._activate(load)
         hashes = self._config_hashes(rule)
@@ -323,7 +323,7 @@ class PluginManager:
 
         log.error("config-reload failed:\n%s", error)
         with tracer.span("reload.rollback", owner="core"):
-            self._reset_user()
+            await self._reset_user()
             snapshot.restore()
             self._entry_points = old_entry_points
             outcome: Outcome = "rolled back"
@@ -331,7 +331,7 @@ class PluginManager:
                 self._good = old_good
             else:
                 if old_good is not None:
-                    self._reset_user()
+                    await self._reset_user()
                 await self._fallback("the previous configuration failed too" if old_good is not None
                                      else "init.py failed")
                 outcome = "starter"
@@ -423,10 +423,9 @@ class PluginManager:
         if error is not None:
             log.error("the starter configuration failed:\n%s", error)
 
-    def _reset_user(self) -> None:
+    async def _reset_user(self) -> None:
         """Unload every Plugin and the ``user`` Plugin, and start a fresh one."""
-        self._unload_all()
-        self.user.close()
+        await self.close()
         self.user = Owner("user", layer="user")
         self.user_api = UserApiImpl(self.core, self.user, GLOBAL)
 
@@ -662,14 +661,14 @@ class PluginManager:
         _, owner = self._enabled.pop(name)
         owner.close()
 
-    def _unload_all(self) -> None:
+    async def close(self) -> None:
+        """Unload every Plugin and the ``user`` Plugin: their tasks are
+        cancelled and awaited while all of them are still loaded, then they
+        are closed newest first, the ``user`` Plugin last."""
+        await self.core.stop_tasks([*(owner for _, owner in self._enabled.values()), self.user])
         for name in reversed(list(self._enabled)):
             _, owner = self._enabled.pop(name)
             owner.close()
-
-    def close(self) -> None:
-        """Unload Plugins newest first, then the ``user`` Plugin."""
-        self._unload_all()
         self.user.close()
 
     # --- patches -----------------------------------------------------------------

@@ -15,7 +15,7 @@ import asyncio
 import contextvars
 import inspect
 import logging
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +66,9 @@ log = logging.getLogger("kelpye.core")
 
 EVENT_LOG_SIZE = 10_000
 
+TASK_GRACE = 2.0
+"""How long ``stop_tasks`` waits for cancelled tasks to finish their cleanup."""
+
 
 class Core:
     """Implements ``kelpye.interfaces.ui.client.Core``."""
@@ -86,7 +89,8 @@ class Core:
         """Owns the core's own Commands (``builtins``)."""
         self.disk = self.owner.child("disk")
         """The actor of Edit Groups that take in a changed file (``Buffers.sync``)."""
-        self._tasks: set[asyncio.Task[Any]] = set()
+        self._tasks: dict[asyncio.Task[Any], Owner | None] = {}
+        """Every running task, with the owner it was spawned for."""
         self._drain_pending = False
         self.closed = False
         """Set once ``close`` starts: teardown doesn't choose Buffer Types again."""
@@ -199,18 +203,41 @@ class Core:
         return task
 
     def _track_task(self, task: asyncio.Task[Any], owner: Owner | None) -> None:
-        self._tasks.add(task)
+        self._tasks[task] = owner
         untrack = owner.track(task.cancel) if owner is not None else None
         owner_name = owner.name if owner is not None else "core"
 
         def done(t: asyncio.Task[Any]) -> None:
-            self._tasks.discard(t)
+            self._tasks.pop(t, None)
             if untrack is not None:
                 untrack()
             if not t.cancelled() and t.exception() is not None:
                 log.warning("task %r of %s failed", t.get_name(), owner_name, exc_info=t.exception())
 
         task.add_done_callback(done)
+
+    async def stop_tasks(self, owners: Sequence[Owner] | None = None) -> None:
+        """Cancel the tasks of ``owners`` and their descendants (None:
+        every task), and wait up to ``TASK_GRACE`` seconds for them, and
+        any their cleanup starts, to end. Unloading a Plugin waits for this
+        first, so cleanup still sees what the Plugin declared. A task still
+        running after that is logged and left behind."""
+        loop = asyncio.get_running_loop()
+        grace = TASK_GRACE
+        deadline = loop.time() + grace
+        me = asyncio.current_task()
+
+        def mine(owner: Owner | None) -> bool:
+            return owners is None or (owner is not None and any(owner.within(w) for w in owners))
+
+        while tasks := [t for t, o in self._tasks.items() if t is not me and not t.done() and mine(o)]:
+            for t in tasks:
+                t.cancel()
+            _, pending = await asyncio.wait(tasks, timeout=max(deadline - loop.time(), 0))
+            if pending:
+                log.warning("tasks still running %.1fs after they were cancelled: %s", grace,
+                            ", ".join(sorted(t.get_name() for t in pending)))
+                return
 
     def _spawn_callback(self, owner: Owner, coro: Coroutine[Any, Any, None]) -> asyncio.Task[Any]:
         # Called by the bus inside the delivery, so the task inherits the
@@ -280,13 +307,8 @@ class Core:
         await self.clients.close_all()
         await self.agent_threads.shutdown()
         self.agents.close_all()
-        self.plugins.close()
-        while self._tasks:
-            tasks = list(self._tasks)
-            for t in tasks:
-                t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            self._tasks.difference_update(tasks)
+        await self.plugins.close()
+        await self.stop_tasks()
         await self.tunnels.close()
         await self.hosts.close()
         self.python.close()

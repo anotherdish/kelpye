@@ -144,7 +144,7 @@ def setting_stack(r: Resolved[Any], setting: Setting[Any]) -> list[str]:
 def target_view(ctx: CommandContext) -> View:
     """The View a dispatcher's Command runs at, and where its availability is
     judged: the run's View, never the prompt View (runtime/command.py)."""
-    return ctx.layout.recent_tree_view() if ctx.view.prompt else ctx.view
+    return ctx.layout.recent_view() if ctx.view.prompt else ctx.view
 
 
 def register(api: PluginApi) -> None:

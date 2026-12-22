@@ -72,6 +72,10 @@ from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_ESCAPE, T
 # For the language-server lines in activate:
 from kelpye_core_plugins.lang.interfaces.buffer_types import CPP, GO, JAVASCRIPT, PYTHON, RUST, TYPESCRIPT, C  # noqa: F401
 from kelpye_core_plugins.lsp.interfaces import LANGUAGE_SERVERS  # noqa: F401
+# For the dock lines in activate:
+from kelpye.interfaces.core_settings import DOCK_RIGHT_SIZE, REGION  # noqa: F401
+from kelpye.interfaces.ui.view import Region  # noqa: F401
+from kelpye_core_plugins.assistant.interfaces import ASSISTANT  # noqa: F401
 
 PLUGINS = (
     EditingPlugin,      # editing commands; q closes Plugin-owned Buffers (image, review, Console)
@@ -125,6 +129,12 @@ def activate(api: UserApi) -> None:
     #     "gemini": AgentServer(("gemini", "--experimental-acp")),  # Gemini CLI
     #     "copilot": AgentServer(("copilot", "--acp")),  # GitHub Copilot CLI
     # })
+
+    # Docks: assistant Threads and Walkthrough outlines open in the right dock, terminals in the
+    # bottom one, everything else in the main area (ui.region at each Buffer Type). C-w d (SPC w d)
+    # toggles, focuses and moves between them. Sizes are Cells, drawn at most 40% of the window.
+    # api.at(ASSISTANT).values.set(REGION, Region.LEFT)
+    # api.values.set(DOCK_RIGHT_SIZE, 100)
 
     # Keys: what the core and each Plugin offer, a later Plugin's winning where two offer the same
     # keys (the Init Report lists each such conflict). Then where each Keyspace is reached from.

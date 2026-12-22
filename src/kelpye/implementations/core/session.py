@@ -54,7 +54,7 @@ from kelpye.implementations.core.owners import Owner, secret_input
 from kelpye.implementations.core.pointer import Pointer
 from kelpye.implementations.textsafe import safe_output
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.runtime.command import MouseTarget, Region
+from kelpye.interfaces.runtime.command import MouseTarget, MouseRegion
 from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.runtime.events import (
     AppearanceChanged,
@@ -697,8 +697,8 @@ def _target(view: ViewImpl, box: ViewBox, m: Mouse) -> MouseTarget:
         m = replace(m, row=min(max(m.row, t.top), t.top + max(t.height, 1) - 1),
                     col=min(max(m.col, t.left), t.left + max(t.width, 1) - 1))
     row, col = m.row - a.top, m.col - a.left
-    region = Region.MODE_LINE if box.mode_line and row == a.height - 1 else Region.TEXT
-    pos = _text_position(view, box, m) if region is Region.TEXT else None
+    region = MouseRegion.MODE_LINE if box.mode_line and row == a.height - 1 else MouseRegion.TEXT
+    pos = _text_position(view, box, m) if region is MouseRegion.TEXT else None
     return MouseTarget(view, region, pos, row, col)
 
 

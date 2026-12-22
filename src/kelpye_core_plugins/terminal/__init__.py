@@ -69,7 +69,7 @@ class TerminalPlugin(Plugin):
         from kelpye.interfaces.runtime.agent import AgentDetached
         from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, KeyStateChanged
         from kelpye.interfaces.ui.style import StyledRun
-        from kelpye.interfaces.ui.view import View
+        from kelpye.interfaces.ui.view import Region, View
         from kelpye_core_plugins.terminal.implementations import commands, llm_context
         from kelpye_core_plugins.terminal.implementations.par_term import FACTORY
         from kelpye_core_plugins.terminal.implementations.terminals import Terminals
@@ -82,6 +82,7 @@ class TerminalPlugin(Plugin):
 
         at = api.at(TERMINAL_TYPE)
         at.values.set(core_settings.INITIAL_KEY_STATE, TERMINAL)
+        at.values.set(core_settings.REGION, Region.BOTTOM)
 
         def title(view: View) -> tuple[StyledRun, ...]:
             s = terms.of(view.buffer)

@@ -57,8 +57,16 @@ One Buffer shown with its own Selection Set and scroll position. Several Views c
 _Avoid_: window, pane, editor
 
 **Layout**:
-One Client's arrangement of Views, modelled on a tiling window manager: a tree of Containers whose leaves are Views, plus any Floating Views drawn over it. Every UI element is a View somewhere in the Layout.
+One Client's arrangement of Views, modelled on a tiling window manager: the main area's tree of Containers whose leaves are Views, the Docks around it, plus any Floating Views drawn over them. Every UI element is a View somewhere in the Layout.
 _Avoid_: frame, window tree
+
+**Region**:
+Where a tree View sits: the main area (MAIN), freely tiled, or one of the Docks. A Buffer's `ui.region` Setting picks where its new Views open.
+_Avoid_: area, zone
+
+**Dock**:
+A fixed-size Region beside (LEFT, RIGHT) or under (BOTTOM) the main area, sized by its Setting and holding a flat list of Views, such as an assistant Thread or a terminal. It exists while it holds a View and can be hidden.
+_Avoid_: sidebar, panel, drawer
 
 **Container**:
 A node of the Layout that arranges its children side by side, one above the other, as tabs, or as a stack of titles. A child has a fixed size in cells or a share of the remaining space.

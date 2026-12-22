@@ -1,7 +1,7 @@
 """The ``assistant`` Plugin: talk to launched agents (``agent.servers``) in
 assistant Buffers, one per Thread (``assistant/interfaces``).
 
-``SPC a n`` starts a Thread beside the current View, ``SPC a q`` asks the
+``SPC a n`` starts a Thread (in the right dock), ``SPC a q`` asks the
 current Thread with the LLM Context of the View you ask from, ``SPC a e``
 asks it to explain the selection or word at point (the answer is placed as
 an annotation there), ``SPC a o``
@@ -59,9 +59,9 @@ class AssistantPlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
-        from kelpye.interfaces.runtime.events import BufferClosed, ViewFocused
+        from kelpye.interfaces.runtime.events import BufferClosed
         from kelpye.interfaces.ui.transcript import Transcript
-        from kelpye.interfaces.ui.view import Wrap
+        from kelpye.interfaces.ui.view import Region, Wrap
         from kelpye_core_plugins.annotations.interfaces.follow_ups import FollowUps
         from kelpye_core_plugins.assistant.implementations import commands
         from kelpye_core_plugins.assistant.implementations.buffer import Assistant
@@ -78,12 +78,12 @@ class AssistantPlugin(Plugin):
         at.values.set(core_settings.MODE_LINE, mode_line(assistant))
         at.values.set(core_settings.INITIAL_KEY_STATE, NORMAL)  # evil's keys: you write prose here
         at.values.set(core_settings.WRAP, Wrap.WORD)  # agents write long paragraphs
+        at.values.set(core_settings.REGION, Region.RIGHT)
         at.view_decorator(assistant.decorate)
         api.provide(AssistantThreads, assistant)
         api.provide(FollowUps, ThreadFollowUps(api, assistant))
         api.add_middleware(Transcript.middleware(assistant.transcript_of))
         api.subscribe(BufferClosed, assistant.on_closed)
-        api.subscribe(ViewFocused, assistant.on_focused)
         api.spawn_task(assistant.follow(), name="assistant threads")
         commands.register(api, assistant)
         api.register_extension(ThreadsPicker)

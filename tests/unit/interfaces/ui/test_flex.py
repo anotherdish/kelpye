@@ -1,4 +1,4 @@
-"""Flex, Cells and Initial (ui/view.py): the sizes of a split's children."""
+"""Flex and Cells (ui/view.py): the sizes of a split's children."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from kelpye.interfaces.ui.view import Cells, Flex, Initial
+from kelpye.interfaces.ui.view import Cells, Flex
 
 
 def test_flex_defaults_to_a_ratio_with_no_basis():
@@ -38,8 +38,3 @@ def test_cells_rejects_anything_but_an_int_at_least_0(bad):
 def test_cells_allows_0():
     assert Cells(0).n == 0
 
-
-@pytest.mark.parametrize("bad", [0, -3, 2.0, False])
-def test_initial_rejects_anything_but_an_int_at_least_1(bad):
-    with pytest.raises(ValueError):
-        Initial(bad)

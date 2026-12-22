@@ -1,9 +1,10 @@
-"""The bar: one ``BUFFERLINE`` View at the top of each Client's tree, kept in
-step with the strip and drawn by a View decorator each Frame.
+"""The bar: one ``BUFFERLINE`` View at the top of each Client's main area
+(``Region.MAIN``), kept in step with the strip and drawn by a View decorator
+each Frame.
 
 Everything here is pull-based: tab states are read from the Layouts when a
 Frame is built. The only state kept is what Layouts can't say: each
-Client's ``shown`` flag and most recently active tree View, the Client
+Client's ``shown`` flag and most recently active View in MAIN, the Client
 picking, and each bar's last drawn row (for clicks and pick letters).
 """
 
@@ -20,7 +21,7 @@ from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.decoration import Decoration, VirtualText
-from kelpye.interfaces.ui.view import Direction, Flex, View, ViewId
+from kelpye.interfaces.ui.view import Direction, Flex, Region, View, ViewId
 from kelpye_core_plugins.bufferline.implementations.strip import Drawn, Strip, TabCell, draw, tab_cells
 
 BAR_NAME = "*bufferline*"
@@ -37,7 +38,7 @@ class Bars:
         self.shown: dict[ClientId, bool] = {}
         self.picking: set[ClientId] = set()
         self.drawn: dict[ViewId, Drawn] = {}
-        self._recent: dict[ClientId, ViewId] = {}  # most recently active tree View
+        self._recent: dict[ClientId, ViewId] = {}  # most recently active View in MAIN
         # The active tab of the most recently active Client, as of the Events
         # delivered so far, for bufferline.insert = "after-current".
         self._current_view: ViewId | None = None
@@ -57,11 +58,17 @@ class Bars:
         found = self.bars(client)
         return found[0] if found else None
 
-    def tree_active(self, client: ClientContext) -> View:
-        """The Client's active View, or its most recently active tree View
-        while a Floating View or the prompt is active."""
+    @staticmethod
+    def main_views(client: ClientContext) -> list[View]:
+        """The Client's Views in MAIN, its bar left out."""
         layout = client.layout
-        tree = [v for v in layout.views() if v.buffer.type != BUFFERLINE]
+        return [v for v in layout.views() if layout.region_of(v) is Region.MAIN and v.buffer.type != BUFFERLINE]
+
+    def tree_active(self, client: ClientContext) -> View:
+        """The Client's active View if it is in MAIN, else its most recently
+        active View there."""
+        layout = client.layout
+        tree = self.main_views(client)
         active = layout.active
         if any(v.id == active.id for v in tree):
             return active
@@ -92,7 +99,7 @@ class Bars:
         client = self._api.client_for(view) if view is not None else None
         if view is None or client is None or view.buffer.type == BUFFERLINE:
             return
-        if any(v.id == view_id for v in client.layout.views()):
+        if any(v.id == view_id for v in self.main_views(client)):
             self._recent[client.client_id] = view_id
             self._current_view, self.current = view_id, view.buffer.id
 

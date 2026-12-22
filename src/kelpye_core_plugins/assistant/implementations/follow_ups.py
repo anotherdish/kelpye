@@ -27,7 +27,7 @@ class ThreadFollowUps(FollowUps):
         id = ThreadId(origin.thread)
         with self.api.span("assistant.follow-up"):
             if follow_up.client is not None:
-                asking.show(self.api, self.assistant, follow_up.client, id, focus=False)
+                asking.show(self.assistant, follow_up.client, id, focus=False)
             question = Question(follow_up.question, follow_up.view, follow_up.client, follow_up.about,
                                 follow_up.cause)
             await asking.submit(self.api, self.assistant, id, question)

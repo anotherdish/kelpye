@@ -25,7 +25,7 @@ from kelpye.interfaces.ui.agent import Json
 from kelpye.interfaces.ui.client import Frame, safe_text
 from kelpye.interfaces.ui.embed import Browser, Embed, EmbedKind, Image, Page
 from kelpye.interfaces.ui.prompt import ActivePrompt
-from kelpye.interfaces.ui.view import Container, LayoutNode, View
+from kelpye.interfaces.ui.view import Container, Layout, LayoutNode, View
 
 MAX_CANDIDATES = 50
 """A prompt's candidates listed; ``total`` says how many there are."""
@@ -53,9 +53,10 @@ def embed_kind(embed: Embed[Any]) -> str:
     return EmbedKind.SCREENCAST.value
 
 
-def view(v: View) -> Json:
+def view(v: View, layout: Layout) -> Json:
+    region = layout.region_of(v)
     out: dict[str, Json] = {
-        "id": v.id, "buffer": v.buffer.id, "buffer_name": safe_text(v.buffer.name), "key_state": v.key_state.name if v.key_state else None,
+        "id": v.id, "region": region.value if region is not None else None, "buffer": v.buffer.id, "buffer_name": safe_text(v.buffer.name), "key_state": v.key_state.name if v.key_state else None,
         "selections": selections(v.selections),
         "scroll": {"top_line": v.top_line + 1, "left_col": v.left_col, "height": v.height, "width": v.width},
     }
@@ -64,11 +65,18 @@ def view(v: View) -> Json:
     return out
 
 
-def layout(node: LayoutNode) -> Json:
+def tree(node: LayoutNode) -> Json:
     if isinstance(node, Container):
-        return {"mode": node.mode.value, "focused": node.focused, "zoomed": node.zoomed, "children": [layout(c) for c in node.children],
+        return {"mode": node.mode.value, "focused": node.focused, "zoomed": node.zoomed, "children": [tree(c) for c in node.children],
                 "flex": [{"grow": f.grow, "shrink": f.shrink, "basis": {"cells": f.basis.n}} for f in node.flex]}
     return {"view": node.view}
+
+
+def regions(layout: Layout) -> Json:
+    """MAIN's tree and each dock, with its Setting's size and whether it is shown."""
+    return {"main": tree(layout.root),
+            "docks": [{"region": d.region.value, "size": d.size.n, "shown": d.shown, "tree": tree(d.root)}
+                      for d in layout.docks()]}
 
 
 def prompt(p: ActivePrompt | None) -> Json:
@@ -107,8 +115,8 @@ def client(api: PluginApi, c: ClientContext, active: bool) -> Json:
     out: dict[str, Json] = {
         "id": c.client_id, "name": safe_text(c.client_name), "active": active, "current": current(api, c),
         "focus": c.layout.active.id,
-        "size": None, "layout": layout(c.layout.root), "floats": [v.id for v in c.layout.floats()],
-        "views": [view(v) for v in (*c.layout.views(), *c.layout.floats())],
+        "size": None, "layout": regions(c.layout), "floats": [v.id for v in c.layout.floats()],
+        "views": [view(v, c.layout) for v in (*c.layout.views(), *c.layout.floats())],
         "prompt": prompt(c.prompt.active), "echo": echo(frame) if frame is not None else "",
         "pass_through": None,
     }

@@ -12,6 +12,7 @@ import pytest
 from kelpye.interfaces.runtime.events import ActivityEnded
 from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.view import Region
 from kelpye_core_plugins.annotations.interfaces import OUTLINE, WALKTHROUGH, WALKTHROUGH_GOTO
 from kelpye_core_plugins.annotations.interfaces.service import (
     WalkthroughControl,
@@ -55,6 +56,7 @@ async def test_start_shows_the_outline_and_step_one(tmp_path: Path) -> None:
         assert outline.buffer.text.line(0) == "Tour"
         assert outline.buffer.text.line(2).startswith("▶ 1.")
         assert client(e.api).view is e.view  # the outline doesn't take focus
+        assert client(e.api).layout.region_of(outline) is Region.RIGHT
         [stepped] = logged(e.api, WalkthroughStepped)
         assert (stepped.event.walkthrough, stepped.event.step) == (state.id, 1)
 

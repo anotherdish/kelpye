@@ -17,15 +17,14 @@ from collections.abc import Sequence
 from pathlib import PurePosixPath
 
 from kelpye.interfaces.runtime.agent_threads import Entry, EntryId, ThreadId, ThreadInfo, ThreadState, ThreadUpdate
-from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, ViewFocused
+from kelpye.interfaces.runtime.events import BufferClosed, EventRecord
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range
-from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.decoration import Decoration, DecorationLayer, GutterMark, Span, VirtualText
 from kelpye.interfaces.ui.style import StyledRun
 from kelpye.interfaces.ui.transcript import Transcript, end_of
-from kelpye.interfaces.ui.view import View, ViewId
+from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.assistant.implementations import render
 from kelpye_core_plugins.assistant.implementations.explain import Explains
 from kelpye_core_plugins.assistant.interfaces import AGENT, ASSISTANT, PROMPT, AssistantThreads
@@ -184,7 +183,6 @@ class Assistant(AssistantThreads):
     def __init__(self, api: PluginApi) -> None:
         self.api = api
         self.views: dict[ThreadId, ThreadView] = {}
-        self.asked_from: dict[ClientId, ViewId] = {}  # each Client's last focused View outside an assistant Buffer
         self.explains = Explains(api)
 
     async def follow(self) -> None:
@@ -243,19 +241,12 @@ class Assistant(AssistantThreads):
 
     def asking_view(self, view: View) -> View:
         """The View a question from ``view`` is about: ``view``, or, from an
-        assistant Buffer, the last View focused outside one on its Client."""
+        assistant Buffer, its Client's ``recent_view()`` in MAIN."""
         if not view.buffer.type.is_a(ASSISTANT):
             return view
         client = self.api.client_for(view)
-        last = self.asked_from.get(client.client_id) if client is not None else None
-        found = self.api.view(last) if last is not None else None
-        return found if found is not None and not found.buffer.type.is_a(ASSISTANT) else view
-
-    def on_focused(self, record: EventRecord[ViewFocused]) -> None:
-        view = self.api.view(record.event.view)
-        client = self.api.client_for(view) if view is not None else None
-        if view is not None and client is not None and not view.prompt and not view.buffer.type.is_a(ASSISTANT):
-            self.asked_from[client.client_id] = view.id
+        found = client.layout.recent_view() if client is not None else view
+        return found if not found.buffer.type.is_a(ASSISTANT) else view
 
     def on_closed(self, record: EventRecord[BufferClosed]) -> None:
         """Closing a Thread's Buffer closes the Thread."""

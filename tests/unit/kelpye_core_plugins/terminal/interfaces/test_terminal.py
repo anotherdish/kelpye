@@ -30,7 +30,7 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.config.scope import directory
-from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, INITIAL_KEY_STATE, VIEW_TITLE
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, INITIAL_KEY_STATE, REGION, VIEW_TITLE
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL
 from kelpye_core_plugins.terminal.interfaces import (
@@ -71,7 +71,7 @@ from kelpye.interfaces.ui.agent import AgentChannel, TextContent, ToolResult
 from kelpye.interfaces.ui.client import Clipboard, Mouse, MouseKind
 from kelpye.interfaces.ui.embed import Terminal
 from kelpye.interfaces.ui.keymap import Bound, Mod, parse_keys
-from kelpye.interfaces.ui.view import Direction, Leaf, Mode, View
+from kelpye.interfaces.ui.view import Direction, Leaf, Mode, Region, View
 from tests.unit.interfaces.harness import (
     HELLO,
     Driver,
@@ -403,13 +403,29 @@ async def test_terminal_new_shows_a_terminal_embed_in_terminal_state() -> None:
 
 
 @async_test
-async def test_terminal_new_shows_the_buffer_in_the_current_view() -> None:
+async def test_terminal_new_opens_in_the_bottom_dock_and_focuses_it() -> None:
     async with core(sh()) as (api, _):
+        layout = client(api).layout
+        before = client(api).view
+        count = len(layout.views())
+        name = await api.commands.run(TERMINAL_NEW)
+        v = client(api).view
+        assert v.buffer.name == name and before.buffer.name != name
+        assert layout.region_of(v) is Region.BOTTOM
+        assert len(layout.views()) == count + 1
+
+
+@async_test
+async def test_init_py_can_open_terminals_in_main_instead() -> None:
+    def setup(api: UserApi) -> None:
+        sh()(api)
+        api.at(TERMINAL_TYPE).values.set(REGION, Region.MAIN)  # the user's value outranks the Plugin's
+
+    async with core(setup) as (api, _):
         before = client(api).view
         count = len(client(api).layout.views())
         name = await api.commands.run(TERMINAL_NEW)
-        assert client(api).view.id == before.id
-        assert before.buffer.name == name
+        assert client(api).view.id == before.id and before.buffer.name == name
         assert len(client(api).layout.views()) == count
 
 
@@ -2034,16 +2050,18 @@ async def test_open_file_in_places_the_file_and_focuses_it(tmp_path: Path, place
     async with core(setup) as (api, d):
         assert d is not None
         layout = client(api).layout
+        main = layout.recent_view()
         _, v = await new_terminal(api, cwd=str(w))
         await ready(d, v)
         views = len(layout.views())
         await open_link_at(api, d, v, "t-open.txt")
         new = layout.active
         assert new.buffer.location == local(w / "t-open.txt")
+        assert layout.region_of(new) is Region.MAIN  # placed relative to MAIN's View, not the docked terminal
         if placement == "replace":
-            assert new is v and len(layout.views()) == views
+            assert new is main and len(layout.views()) == views
         else:
-            assert around(layout.root, v.id, new.id) == PLACEMENT_SHAPES[placement](v, new)
+            assert around(layout.root, main.id, new.id) == PLACEMENT_SHAPES[placement](main, new)
 
 
 @async_test

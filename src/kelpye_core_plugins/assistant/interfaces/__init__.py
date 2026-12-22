@@ -27,7 +27,7 @@ from kelpye.interfaces.runtime.agent_threads import ThreadId
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
 from kelpye.interfaces.ui.style import Style
-from kelpye.interfaces.ui.view import Direction, View
+from kelpye.interfaces.ui.view import View
 
 PLUGIN = "assistant"
 
@@ -36,7 +36,7 @@ ASSISTANT = BufferType("assistant", "Assistant", parent=SPECIAL,
 
 # --- commands (thread: a ThreadId; default the current Thread) -------------------------
 
-NEW = "assistant-new"  # (agent?) a new Thread in the View's Workspace, shown beside it
+NEW = "assistant-new"  # (agent?) a new Thread in the View's Workspace, shown in its ui.region
 ASK = "assistant-ask"  # (question) the current Thread, with the LLM Context of the asking View
 EXPLAIN = "assistant-explain-at-point"  # ask the current Thread about the selection or word at point; annotate it
 SUBMIT = "assistant-submit"  # the input region of an assistant Buffer
@@ -69,24 +69,11 @@ class AssistantThreads(ABC):
 # --- settings --------------------------------------------------------------------------
 
 
-def _width(value: object) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or not 20 <= value <= 400:
-        raise ValueError("expected a width of 20 to 400 cells")
-    return value
-
-
 DEFAULT_AGENT: Setting[str] = Setting(
     f"{PLUGIN}.default_agent", str, "",
     "The agent.servers name assistant-new and assistant-ask start; empty: the only one, else ask.",
     read_at="global")
-SIDE: Setting[Direction] = Setting(
-    f"{PLUGIN}.side", Direction, Direction.RIGHT,
-    "Which side of the View an assistant Buffer opens on: right, left, up or down.",
-    read_at="global", validate=Direction)
-WIDTH: Setting[int] = Setting(
-    f"{PLUGIN}.width", int, 80, "About how many Cells across (or rows, opened up or down) an assistant Buffer takes when opened.",
-    read_at="global", validate=_width)
-SETTINGS = (DEFAULT_AGENT, SIDE, WIDTH)
+SETTINGS = (DEFAULT_AGENT,)
 
 # --- faces -----------------------------------------------------------------------------
 
@@ -109,6 +96,6 @@ FACES = (
 
 __all__ = [
     "AGENT", "ASK", "ASSISTANT", "CANCEL", "CLOSE", "DEFAULT_AGENT", "DELETE", "EXPLAIN", "FACES", "FOLDED", "NEW", "OPEN",
-    "OPEN_ENTRY", "PLUGIN", "PROMPT", "RESUME", "RETURN", "SETTINGS", "SET_OPTION", "SIDE", "SUBMIT", "THREADS",
-    "TOGGLE_ENTRY", "TOOL", "WAITING", "WIDTH", "YOU", "AssistantThreads",
+    "OPEN_ENTRY", "PLUGIN", "PROMPT", "RESUME", "RETURN", "SETTINGS", "SET_OPTION", "SUBMIT", "THREADS",
+    "TOGGLE_ENTRY", "TOOL", "WAITING", "YOU", "AssistantThreads",
 ]

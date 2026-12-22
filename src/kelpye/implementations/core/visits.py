@@ -169,7 +169,7 @@ class Visits:
         client = clients.active()
         if client is None:
             return None, None, terminal
-        return client, client.layout.recent_tree_view(), terminal
+        return client, client.layout.recent_view(), terminal
 
     def wait(self, client: ClientState, opened: Any) -> Wait:
         """Start waiting for what ``files-visit`` returned (``opened``)."""

@@ -109,7 +109,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         return await start(ctx, server)
 
     def show(ctx: CommandContext, id: ThreadId, *, focus: bool = True) -> View:
-        return asking.show(api, assistant, ctx, id, focus=focus)
+        return asking.show(assistant, ctx, id, focus=focus)
 
     async def submit(ctx: CommandContext, id: ThreadId, text: str, view: View) -> TurnId:
         """Send ``text`` with the LLM Context of ``view``."""
@@ -151,7 +151,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
     @command(NEW, label="new assistant thread")
     async def assistant_new(ctx: CommandContext, agent: str = "") -> str:
         """Start a Thread with ``agent`` (an agent.servers name; default: assistant.default_agent, the only
-        one, else asks) in this View's Workspace, and show it beside this View. Returns its id."""
+        one, else asks) in this View's Workspace, and show it (ui.region: the right dock by default). Returns its id."""
         id = await start(ctx, await server_of(ctx, agent))
         show(ctx, id)
         return id

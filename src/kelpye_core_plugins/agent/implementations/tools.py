@@ -85,7 +85,7 @@ def target_view(ctx: ToolContext) -> View | None:
     never the prompt View (runtime/command.py)."""
     view = ctx.view
     if view is not None and view.prompt and ctx.client is not None:
-        view = ctx.client.layout.recent_tree_view()
+        view = ctx.client.layout.recent_view()
     return view
 
 
@@ -107,8 +107,9 @@ class GetState(AgentTool):
     description: ClassVar[str] = (
         "Describe kelpye now. Returns clients (id, name, size, current: the Current Workspace, the user's chosen "
         "project, null or root, trusted and trust_root: the saved trust covering it; focus: the active View id, "
-        "layout: the tree of "
-        "Containers and Views, floats, views with their buffer, key_state, selections as 1-based [line, col] "
+        "layout: main, the main area's tree of Containers and Views, and docks, each with region (left, right, "
+        "bottom), size (its ui.dock.*.size Setting), shown and tree; floats, views with their region (main, a dock, "
+        "or null for a float), buffer, key_state, selections as 1-based [line, col] "
         "anchor/head, scroll and embed, the active prompt with label, candidates, selected and input unless "
         "secret, echo: the Echo Area text, pass_through), buffers (id, name, location, type: its Buffer Type, "
         "modified, read_only, lines, workspace: the Workspace whose tooling serves it, null or kind "

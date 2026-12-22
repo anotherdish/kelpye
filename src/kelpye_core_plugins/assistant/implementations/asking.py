@@ -9,9 +9,9 @@ from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.ui.transcript import end_of
-from kelpye.interfaces.ui.view import Initial, View
+from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.assistant.implementations.buffer import BUSY, Assistant
-from kelpye_core_plugins.assistant.interfaces import ASSISTANT, CANCEL, SIDE, WIDTH
+from kelpye_core_plugins.assistant.interfaces import ASSISTANT, CANCEL
 from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Question
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 
@@ -37,19 +37,17 @@ def refusal(server: str, e: LaunchRefused) -> str:
             return f"{server} couldn't be started: {e}"
 
 
-def show(api: PluginApi, assistant: Assistant, client: ClientContext, id: ThreadId, *, focus: bool = True) -> View:
-    """Show ``id``'s Buffer in ``client``: where it is shown, else in an assistant View, else beside its View."""
+def show(assistant: Assistant, client: ClientContext, id: ThreadId, *, focus: bool = True) -> View:
+    """Show ``id``'s Buffer in ``client``: where it is shown, else in an assistant View, else in a new View
+    in its ``ui.region`` (the right dock by default)."""
     b = assistant.view(id).open()
     layout = client.layout
-    tiled = layout.views()
-    v = next((v for v in tiled if v.buffer.id == b.id), None)
+    v = next((v for v in layout.views() if v.buffer.id == b.id), None)
     if v is None and client.view.buffer.type.is_a(ASSISTANT) and not client.view.prompt:
         v = client.view
         v.show(b)
     if v is None:
-        beside = client.view if any(t.id == client.view.id for t in tiled) else None
-        v = layout.open(b, beside=beside, side=api.settings.get(SIDE), size=Initial(api.settings.get(WIDTH)),
-                        focus=focus)
+        v = layout.open(b, focus=focus)
         end = end_of(b.text)
         v.select(SelectionSet.cursor(end))
         v.reveal(end)

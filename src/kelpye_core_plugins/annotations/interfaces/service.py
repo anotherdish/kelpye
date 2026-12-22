@@ -222,8 +222,8 @@ class WalkthroughControl(ABC):
 
     @abstractmethod
     def show_outline(self, client: ClientContext, *, focus: bool = True) -> View:
-        """Show the outline in ``client`` beside the View being worked in
-        (``annotations.outline_placement``), or go to where it shows."""
+        """Show the outline in ``client``, in its ``ui.region`` (the right
+        dock by default), or go to where it shows."""
 
     @abstractmethod
     def step_at(self, line: int) -> int:

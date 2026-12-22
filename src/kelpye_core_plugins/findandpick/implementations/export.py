@@ -126,7 +126,7 @@ class Exports:
         run.at(buffer).provide(Results, results)
         self._runs[buffer.id] = run
         self.api.attach(ExportKeys, buffer)
-        target = ctx.view if not ctx.view.prompt else ctx.layout.recent_tree_view()
+        target = ctx.view if not ctx.view.prompt else ctx.layout.recent_view()
         ctx.layout.open(buffer, beside=target, side=Direction.DOWN)
         return buffer
 
@@ -138,7 +138,7 @@ class Exports:
             raise ValueError(f"{entry.label!r} has no location")
         view = ctx.view
         if self.shows_results(view) or view.prompt:
-            others = [v for v in (ctx.layout.recent_tree_view(), *ctx.layout.views())
+            others = [v for v in (ctx.layout.recent_view(), *ctx.layout.views())
                       if not self.shows_results(v) and self.api.settings.get(FOCUSABLE, v)]
             buffer = await self.api.buffers.open(entry.location, create=False)
             if others:

@@ -19,7 +19,7 @@ from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.agent_threads import SERVER_NAME, AgentServer
 from kelpye.interfaces.runtime.provider import DisabledProvider
 from kelpye.interfaces.runtime.trace import LABEL
-from kelpye.interfaces.ui.view import PLACEMENTS, Placement, View, Wrap
+from kelpye.interfaces.ui.view import PLACEMENTS, Placement, Region, View, Wrap
 
 type ModeLine = Callable[[View], tuple[StyledRun, ...]]
 type ViewTitle = Callable[[View], tuple[StyledRun, ...]]
@@ -365,6 +365,42 @@ DEDICATED: Setting[bool] = Setting(
     "Whether a View keeps its Buffer: showing another Buffer in it raises ViewDedicated (ui/view.py), closing "
     "its Buffer closes it, and commands that close other Views leave it. The prompt View ignores it.",
     read_at="view", workspace="never",
+)
+
+REGION: Setting[Region] = Setting(
+    "ui.region", Region, Region.MAIN,
+    "The Region a new View of a Buffer opens in: main, or the left, right or bottom dock (ui/view.py Layout). "
+    "Set it at a Buffer Type, e.g. api.at(ASSISTANT).values.set(REGION, Region.LEFT).",
+    read_at="buffer", validate=Region,
+)
+
+
+def _dock_cols(value: Any) -> int:
+    from kelpye.interfaces.ui.client import MAX_COLS
+
+    return _int_in(value, 1, MAX_COLS)
+
+
+def _dock_rows(value: Any) -> int:
+    from kelpye.interfaces.ui.client import MAX_ROWS
+
+    return _int_in(value, 1, MAX_ROWS)
+
+
+DOCK_LEFT_SIZE: Setting[int] = Setting(
+    "ui.dock.left.size", int, 40, "Columns the left dock takes, drawn at most 40% of the window.",
+    read_at="global", validate=_dock_cols,
+)
+DOCK_RIGHT_SIZE: Setting[int] = Setting(
+    "ui.dock.right.size", int, 80, "Columns the right dock takes, drawn at most 40% of the window.",
+    read_at="global", validate=_dock_cols,
+)
+DOCK_BOTTOM_SIZE: Setting[int] = Setting(
+    "ui.dock.bottom.size", int, 15, "Rows the bottom dock takes, drawn at most 40% of the main area's height.",
+    read_at="global", validate=_dock_rows,
+)
+DOCK_SIZE: Mapping[Region, Setting[int]] = MappingProxyType(
+    {Region.LEFT: DOCK_LEFT_SIZE, Region.RIGHT: DOCK_RIGHT_SIZE, Region.BOTTOM: DOCK_BOTTOM_SIZE}
 )
 
 

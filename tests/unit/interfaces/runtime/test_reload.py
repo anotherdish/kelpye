@@ -39,6 +39,7 @@ from tests.unit.interfaces.harness import (
     file,
     view,
 )
+from tests.unit.interfaces.runtime.test_plugin import reads_its_setting_on_cancel
 from tests.unit.interfaces.runtime.trace_harness import named
 
 
@@ -395,6 +396,22 @@ async def test_a_second_reload_while_one_runs_raises(no_plugins: None) -> None:
         gate.set()
         await first
         assert api.core.plugins.report.outcome == "ok"
+
+
+@async_test
+async def test_a_reload_cancels_plugin_tasks_while_the_plugin_is_loaded(no_plugins: None) -> None:
+    seen: list[int] = []
+    p = reads_its_setting_on_cancel(seen)
+    loads: list[UserApi] = []
+
+    def init(api: UserApi) -> None:  # the reloaded configuration no longer enables it
+        loads.append(api)
+        if len(loads) == 1:
+            api.enable(p)
+
+    async with core(init) as (api, _):
+        await api.commands.run("config-reload")
+        assert seen == [7] and api.core.plugins.report.outcome == "ok"
 
 
 @async_test

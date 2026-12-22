@@ -10,9 +10,10 @@ it are exact.
 ======================  ======================================  ========================================
 tool                    arguments                               result
 ======================  ======================================  ========================================
-agent-state-get         (targets)                               clients (id, name, size, focus, layout
-                                                                tree, floats, Views with Buffer, Key
-                                                                State, Selections, scroll, Embed),
+agent-state-get         (targets)                               clients (id, name, size, focus, layout:
+                                                                main tree and docks, floats, Views with
+                                                                Region, Buffer, Key State, Selections,
+                                                                scroll, Embed),
                                                                 active prompt (label, owner label,
                                                                 answerer, input unless secret,
                                                                 candidates, selected, marks), Echo Area

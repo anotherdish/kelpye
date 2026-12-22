@@ -5,8 +5,12 @@ nothing, so ``View.height`` and ``View.width`` can use it before any Frame
 exists.
 
 - The screen is the Client's size (at most ``MAX_COLS`` by ``MAX_ROWS``)
-  minus one Echo Area row. The Container tree is inset from it by
+  minus one Echo Area row. The tree is inset from it by
   ``ui.view.margin``; Floating Views use the whole screen.
+- The tree is ``LEFT | (MAIN over BOTTOM) | RIGHT`` (``_regions``), hidden
+  docks left out, each dock fixed at its ``ui.dock.*.size`` clamped for
+  this screen: a side dock to 40% of the width, both to leave MAIN a third
+  of it, BOTTOM to 40% of the height.
 - A View in the tree has a mode line as its last row, unless
   ``ui.show_mode_line`` is off. Neighbouring children of a split are
   ``ui.view.gap`` apart (``Gap``).
@@ -76,6 +80,7 @@ from kelpye.interfaces.ui.view import (
     Corner,
     Flex,
     Mode,
+    Region,
     Side,
     ViewId,
     Wrap,
@@ -468,7 +473,8 @@ def compute(client: ClientState) -> Geometry:
         layout = client.layout
         views: dict[ViewId, ViewBox] = {}
         areas: dict[_Node, Rect] = {}
-        titles, gaps = _tile(layout.root_node, tree, settings.get(core_settings.VIEW_GAP), views, areas)
+        gap = settings.get(core_settings.VIEW_GAP)
+        titles, gaps = _tile(_regions(client, tree, gap), tree, gap, views, areas)
         for f in layout.floats():
             box = _float(f, screen, views)
             if box is not None:
@@ -477,6 +483,36 @@ def compute(client: ClientState) -> Geometry:
         if layout.prompt_view is not None:
             views[layout.prompt_view.id] = ViewBox(echo, echo)
         return Geometry(views, titles, gaps, echo, areas)
+
+
+def _regions(client: ClientState, tree: Rect, gap: tuple[int, int]) -> _Node:
+    """MAIN's tree with the shown docks around it, in new Containers that
+    are only laid out (no View's parent is one)."""
+    from kelpye.implementations.core.layout import _Node
+
+    roots = client.layout.shown_roots()
+    settings = client.core.settings
+    size = {r: settings.get(core_settings.DOCK_SIZE[r]) for r in roots if r is not Region.MAIN}
+    node = roots[Region.MAIN]
+    if Region.BOTTOM in size:
+        rows = min(size[Region.BOTTOM], tree.height * 2 // 5)
+        node = _Node(mode=Mode.SPLIT_V, children=[node, roots[Region.BOTTOM]], flex=[Flex(), Flex.fixed(rows)])
+    sides = [r for r in (Region.LEFT, Region.RIGHT) if r in size]
+    if not sides:
+        return node
+    cols = {r: min(size[r], tree.width * 2 // 5) for r in sides}
+    room = max(tree.width - -(-tree.width // 3) - gap[0] * len(sides), 0)  # MAIN keeps a third
+    total = sum(cols.values())
+    if total > room:
+        cols = {r: n * room // total for r, n in cols.items()}
+    children = [roots[Region.LEFT]] if Region.LEFT in cols else []
+    flex = [Flex.fixed(cols[Region.LEFT])] if Region.LEFT in cols else []
+    children.append(node)
+    flex.append(Flex())
+    if Region.RIGHT in cols:
+        children.append(roots[Region.RIGHT])
+        flex.append(Flex.fixed(cols[Region.RIGHT]))
+    return _Node(mode=Mode.SPLIT_H, children=children, flex=flex)
 
 
 def _tile(root: _Node, tree: Rect, gap: tuple[int, int], views: dict[ViewId, ViewBox],

@@ -29,7 +29,7 @@ from kelpye.interfaces.ui.embed import (
 )
 from kelpye.interfaces.hosts.host import PTY_MAX
 from kelpye.interfaces.ui.style import Style
-from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.view import Region, View
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
@@ -289,6 +289,21 @@ async def test_on_resize_follows_the_most_recently_focused_view() -> None:
         await until(lambda: sizes.sizes[-1] == (other.width, other.height))
         layout.focus(v)
         await until(lambda: sizes.sizes[-1] == (v.width, v.height))
+
+
+@async_test
+async def test_a_view_in_a_hidden_dock_never_sizes_the_terminal() -> None:
+    async with core() as (api, _):
+        sizes = Sizes()
+        v, term = placed(api, sizes)
+        layout = client(api).layout
+        await until(lambda: len(sizes.sizes) >= 1)
+        docked = layout.open(v.buffer, region=Region.BOTTOM)
+        docked.set_embed(term)
+        await until(lambda: sizes.sizes[-1] == (docked.width, docked.height))
+        layout.set_dock_shown(Region.BOTTOM, False)
+        await until(lambda: sizes.sizes[-1] == (v.width, v.height))
+        assert all(c > 0 and r > 0 for c, r in sizes.sizes)
 
 
 @async_test

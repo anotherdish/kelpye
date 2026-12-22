@@ -87,7 +87,7 @@ class CommandUnavailable(Exception):
         self.view = view
 
 
-class Region(StrEnum):
+class MouseRegion(StrEnum):
     TEXT = "text"
     MODE_LINE = "mode-line"
 
@@ -103,7 +103,7 @@ class MouseTarget:
     """
 
     view: View
-    region: Region
+    region: MouseRegion
     pos: Position | None
     row: int
     col: int

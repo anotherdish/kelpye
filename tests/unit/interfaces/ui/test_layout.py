@@ -20,7 +20,6 @@ from kelpye.interfaces.ui.view import (
     Corner,
     Direction,
     Flex,
-    Initial,
     Leaf,
     Mode,
     Side,
@@ -103,7 +102,7 @@ async def test_open_with_no_beside_docks_at_the_edge_of_the_tree():
     async with core() as (api, d):
         layout, v = client(api).layout, view(api)
         b = layout.open(api.buffers.create("b"), beside=v, side=Direction.DOWN)
-        panel = layout.open(api.buffers.create("panel"), side=Direction.LEFT, size=Initial(20))
+        panel = layout.open(api.buffers.create("panel"), side=Direction.LEFT, size=Flex.fixed(20))
         root = layout.root
         assert isinstance(root, Container)
         assert shape(root) == (Mode.SPLIT_H, (panel.id, (Mode.SPLIT_V, (v.id, b.id))))
@@ -194,33 +193,33 @@ async def test_split_without_focus_keeps_the_active_view():
         assert layout.active.id == v.id
 
 
-# --- recent_tree_view -----------------------------------------------------------------
+# --- recent_view -----------------------------------------------------------------
 
 
 @async_test
-async def test_recent_tree_view_is_the_last_active_tree_view_while_a_prompt_is_open():
+async def test_recent_view_is_the_last_active_tree_view_while_a_prompt_is_open():
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
         bar = layout.open(api.buffers.create("bar"), beside=None, side=Direction.UP, focus=False)
         api.at(bar).values.set(FOCUSABLE, False)
         right = layout.split(v)
-        assert layout.recent_tree_view().id == right.id
+        assert layout.recent_view().id == right.id
         layout.focus(v)
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Q: "))
         assert layout.active.prompt
-        assert layout.recent_tree_view().id == v.id  # not the prompt, nor the first (the bar)
+        assert layout.recent_view().id == v.id  # not the prompt, nor the first (the bar)
         client(api).prompt.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
 
 @async_test
-async def test_recent_tree_view_skips_unfocusable_and_floating_views():
+async def test_recent_view_skips_unfocusable_and_floating_views():
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
         other = layout.split(v)
         layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=5, max_height=5)
         api.at(other).values.set(FOCUSABLE, False)
-        assert layout.recent_tree_view().id == v.id
+        assert layout.recent_view().id == v.id
 
 
 # --- place ------------------------------------------------------------------------
@@ -1248,27 +1247,6 @@ def flexible_sums(node) -> list[float]:
 
 
 @async_test
-async def test_an_initial_size_keeps_its_ratio_when_the_window_resizes():
-    async with core() as (api, d):
-        layout, v = client(api).layout, view(api)
-        panel = layout.open(api.buffers.create("panel"), beside=v, size=Initial(20))
-        assert await width(d, panel) == 20
-        await window(d, 160, 24)
-        assert abs(await width(d, panel) - 40) <= 1
-        await window(d, 40, 24)
-        assert abs(await width(d, panel) - 10) <= 1
-
-
-@async_test
-async def test_an_initial_size_larger_than_beside_leaves_it_one_cell():
-    async with core() as (api, d):
-        layout, v = client(api).layout, view(api)
-        panel = layout.open(api.buffers.create("panel"), beside=v, size=Initial(500))
-        assert (await width(d, panel), await width(d, v)) == (SCREEN.width - 2, 1)
-        assert all(g > 0 for g in grows(layout.root))
-
-
-@async_test
 async def test_a_fixed_view_keeps_its_cells_when_the_window_resizes():
     async with core() as (api, d):
         layout, v = client(api).layout, view(api)
@@ -1293,7 +1271,7 @@ async def test_flexible_grows_sum_to_1_after_any_change():
     async with core() as (api, _):
         layout, v, b, c = nested(api)
         layout.open(api.buffers.create("bar"), side=Direction.UP, size=Flex.fixed(1), focus=False)
-        layout.open(api.buffers.create("e"), beside=c, size=Initial(3))
+        layout.open(api.buffers.create("e"), beside=c, size=Flex(0.1))
         layout.move(c, Direction.RIGHT)
         layout.close(b)
         layout.resize_to(v, Axis.WIDTH, 0.7)

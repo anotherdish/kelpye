@@ -28,7 +28,6 @@ from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
 from kelpye.interfaces.ui.style import Style, UnderlineStyle
 from kelpye.interfaces.ui.keymap import Keyspace
-from kelpye.interfaces.ui.view import Direction
 
 PLUGIN = "annotations"
 
@@ -118,11 +117,7 @@ POPUP_ON_CURSOR: Setting[bool] = Setting(
     "Open an annotation's popup when the cursor enters it; off, only annotations-show and stepping a "
     "Walkthrough open it.",
     read_at="global")
-OUTLINE_PLACEMENT: Setting[Direction] = Setting(
-    f"{PLUGIN}.outline_placement", Direction, Direction.RIGHT,
-    "Which side of the View a Walkthrough's outline opens on: right, left, up or down.",
-    read_at="global", validate=Direction)
-SETTINGS = (AGENT_FILES, LABEL_TEXT, POPUP_ON_CURSOR, OUTLINE_PLACEMENT)
+SETTINGS = (AGENT_FILES, LABEL_TEXT, POPUP_ON_CURSOR)
 
 # --- faces -----------------------------------------------------------------------------
 

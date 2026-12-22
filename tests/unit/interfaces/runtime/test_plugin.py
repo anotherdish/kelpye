@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 
 import pytest
 
+from kelpye.implementations.core import core as core_module
 from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.command import Invocation, Next, command
@@ -342,6 +343,56 @@ async def test_core_close_unloads_plugins() -> None:
     await c.attach(HELLO)
     await c.close()
     assert closed == ["p"]
+
+
+SEEN = Setting("seen.x", int, 7, "", read_at="global")
+
+
+def reads_its_setting_on_cancel(seen: list[int]) -> type[Plugin]:
+    """A Plugin whose task's cancellation cleanup reads the Plugin's own Setting."""
+
+    def activate(api: PluginApi) -> None:
+        api.declare_setting(SEEN)
+
+        async def wait() -> None:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                seen.append(api.settings.get(SEEN))
+
+        api.spawn_task(wait(), name="wait")
+
+    return plugin("seen", activate)
+
+
+@async_test
+async def test_close_cancels_plugin_tasks_while_the_plugin_is_loaded() -> None:
+    seen: list[int] = []
+    p = reads_its_setting_on_cancel(seen)
+    c = await start_core(config_dir=None, init=lambda api: api.enable(p))
+    await asyncio.sleep(0)  # the task starts
+    await c.close()
+    assert seen == [7]
+
+
+@async_test
+async def test_a_task_ignoring_cancellation_holds_close_only_for_the_grace(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(core_module, "TASK_GRACE", 0.1)
+    release = asyncio.Event()
+
+    async def stubborn() -> None:
+        while not release.is_set():
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                pass
+
+    c = await start_core(config_dir=None, init=lambda api: api.enable(
+        plugin("stubborn", lambda api: api.spawn_task(stubborn(), name="stubborn"))))
+    async with asyncio.timeout(2):
+        await c.close()
+    release.set()
+    await asyncio.sleep(0)
 
 
 # --- finding Views and Clients ------------------------------------------------------------------

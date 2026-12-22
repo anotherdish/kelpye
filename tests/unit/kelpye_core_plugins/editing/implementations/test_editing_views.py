@@ -6,17 +6,22 @@ unavailable; ``scroll``, ``page-scroll`` and ``recenter`` count rows.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from kelpye.interfaces.core_settings import COMMANDS_DISABLED, DEDICATED, WRAP
+from kelpye.interfaces.core_defaults import WINDOW
+from kelpye.interfaces.core_settings import COMMANDS_DISABLED, DEDICATED, REGION, WRAP
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.decoration import EmbedBlock
 from kelpye.interfaces.ui.embed import Image
-from kelpye.interfaces.ui.view import Axis, Container, Direction, Flex, Wrap
+from kelpye.interfaces.ui.keymap import KeyBind, format_keys
+from kelpye.interfaces.ui.view import Axis, Container, Direction, Flex, Region, Wrap
 from kelpye_core_plugins import EditingPlugin
-from kelpye_core_plugins.editing.interfaces import CannotResize
+from kelpye_core_plugins.editing.implementations.help import HELP
+from kelpye_core_plugins.editing.interfaces import CannotMove, CannotResize
 from tests.unit.implementations.core.presentation_helpers import client as client_with_embeds, png
 from tests.unit.interfaces.harness import async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import client
@@ -179,3 +184,99 @@ async def test_balance_views_evens_the_splits() -> None:
         await api.commands.run("view-resize", view=v, axis=Axis.WIDTH, to=0.8)
         await api.commands.run("view-balance", view=v)
         assert grows(api) == pytest.approx([0.5, 0.5])
+
+
+# --- docks ----------------------------------------------------------------------------------------
+
+
+@async_test
+async def test_dock_toggle_hides_and_shows_a_dock_and_fails_for_none() -> None:
+    async with core(setup) as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.open(api.buffers.create("p"), region=Region.RIGHT, focus=False)
+        await api.commands.run("dock-toggle", view=v, region="right")
+        assert [d.shown for d in layout.docks()] == [False]
+        await api.commands.run("dock-toggle", view=v, region="right")
+        assert [d.shown for d in layout.docks()] == [True]
+        with pytest.raises(CannotMove):
+            await api.commands.run("dock-toggle", view=v, region="left")
+
+
+@async_test
+async def test_dock_focus_focuses_the_docks_recent_view_showing_it() -> None:
+    async with core(setup) as (api, _):
+        layout, v = client(api).layout, view(api)
+        panel = layout.open(api.buffers.create("p"), region=Region.BOTTOM, focus=False)
+        layout.set_dock_shown(Region.BOTTOM, False)
+        await api.commands.run("dock-focus", view=v, region="bottom")
+        assert layout.active is panel and layout.docks()[0].shown
+        with pytest.raises(CannotMove):
+            await api.commands.run("dock-focus", view=v, region="main")
+
+
+@async_test
+async def test_view_region_move_moves_this_view() -> None:
+    async with core(setup) as (api, _):
+        layout, v = client(api).layout, view(api)
+        w = layout.split(v)
+        await api.commands.run("view-region-move", view=w, region="left")
+        assert layout.region_of(w) is Region.LEFT
+
+
+@async_test
+async def test_close_other_views_stays_in_this_views_region() -> None:
+    async with core(setup) as (api, _):
+        layout, v = client(api).layout, view(api)
+        w = layout.split(v, focus=False)
+        a = layout.open(api.buffers.create("a"), region=Region.RIGHT)
+        b = layout.open(api.buffers.create("b"), region=Region.RIGHT)
+        await api.commands.run("view-others-close", view=a)
+        assert b.closed and not w.closed
+        await api.commands.run("view-others-close", view=v)
+        assert w.closed and not a.closed
+
+
+@async_test
+async def test_buffer_switch_and_next_from_a_dock_show_a_main_buffer_in_main() -> None:
+    async with core(setup) as (api, _):
+        layout, v = client(api).layout, view(api)
+        panel = layout.open(api.buffers.create("p"), region=Region.LEFT)
+        doc = api.buffers.create("doc")
+        await api.commands.run("buffer-switch", view=panel, name="doc")
+        assert v.buffer is doc and panel.buffer.name == "p" and layout.active is v
+        docked = api.buffers.create("q")
+        api.at(docked).values.set(REGION, Region.LEFT)
+        await api.commands.run("buffer-switch", view=panel, name="q")
+        assert panel.buffer is docked  # a Buffer of the same dock: shown in place
+        layout.focus(panel)
+        await api.commands.run("buffer-next", view=panel)
+        assert panel.buffer is docked and layout.region_of(layout.active) is Region.MAIN
+
+
+@async_test
+async def test_find_file_from_a_dock_opens_in_main(tmp_path: Path) -> None:
+    async with core(setup) as (api, _):
+        (tmp_path / "f.txt").write_text("hi")
+        layout, v = client(api).layout, view(api)
+        panel = layout.open(api.buffers.create("p"), region=Region.BOTTOM)
+        await api.commands.run("file-open", view=panel, path=str(tmp_path / "f.txt"))
+        assert v.buffer.name == "f.txt" and panel.buffer.name == "p"
+
+
+@async_test
+async def test_help_asked_from_a_dock_opens_in_main() -> None:
+    async with core(setup) as (api, _):
+        layout = client(api).layout
+        panel = layout.open(api.buffers.create("p"), region=Region.RIGHT)
+        await api.commands.run("command-describe", view=panel, name="view-split")
+        shown = next(x for x in layout.views() if x.buffer.name == HELP)
+        assert layout.region_of(shown) is Region.MAIN
+
+
+def test_the_window_keyspace_binds_the_dock_keys() -> None:
+    [window] = [o for o in EditingPlugin.keys if o.keyspace is WINDOW]
+    bound = {(format_keys(e.keys), e.command, dict(e.args).get("region")) for e in window.entries
+             if isinstance(e, KeyBind)}
+    assert {("d h", "dock-toggle", "left"), ("d l", "dock-toggle", "right"), ("d j", "dock-toggle", "bottom"),
+            ("d H", "dock-focus", "left"), ("d L", "dock-focus", "right"), ("d J", "dock-focus", "bottom"),
+            ("d m", "view-region-move", None)} <= bound
