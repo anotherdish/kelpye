@@ -80,25 +80,13 @@ CONSOLE_CANCEL = "repl-eval-cancel"  # the running Evaluation, whoever started i
 CONSOLE_HISTORY = "repl-console-history-move"  # (delta: int) -1 older, +1 newer
 CONSOLE_COMPLETE = "repl-console-complete"
 
-CONSOLE_KEYS = {  # offered for IPYTHON at REPL; typed text inserts (the Keymap's default)
+CONSOLE_KEYS = {  # offered for IPYTHON at REPL with editing's LINE_KEYS; typed text inserts (the Keymap's default)
     "RET": CONSOLE_SUBMIT,
     "TAB": CONSOLE_COMPLETE,
     "<up>": (CONSOLE_HISTORY, {"delta": -1}), "C-p": (CONSOLE_HISTORY, {"delta": -1}),
     "M-p": (CONSOLE_HISTORY, {"delta": -1}),
     "<down>": (CONSOLE_HISTORY, {"delta": 1}), "C-n": (CONSOLE_HISTORY, {"delta": 1}),
     "M-n": (CONSOLE_HISTORY, {"delta": 1}),
-    # IPython's line editing, through the editing Plugin's commands
-    "<left>": ("move", {"unit": "char", "count": -1}), "C-b": ("move", {"unit": "char", "count": -1}),
-    "<right>": ("move", {"unit": "char"}), "C-f": ("move", {"unit": "char"}),
-    "M-b": ("move", {"unit": "word-start", "count": -1}), "M-f": ("move", {"unit": "word-end"}),
-    "<home>": ("move", {"unit": "line-start"}), "C-a": ("move", {"unit": "line-start"}),
-    "<end>": ("move", {"unit": "line-end"}), "C-e": ("move", {"unit": "line-end"}),
-    "DEL": ("delete", {"unit": "char", "count": -1}),
-    "<delete>": ("delete", {"unit": "char"}), "C-d": ("delete", {"unit": "char"}),
-    "C-w": ("delete", {"unit": "word-start", "count": -1}), "M-DEL": ("delete", {"unit": "word-start", "count": -1}),
-    "M-d": ("delete", {"unit": "word-end"}),
-    "C-k": ("delete", {"unit": "line-end"}), "C-u": ("delete", {"unit": "line-start"}),
-    "C-/": "undo", "C-_": "undo",
 }
 
 

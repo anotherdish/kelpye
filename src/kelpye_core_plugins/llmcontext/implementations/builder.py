@@ -53,6 +53,7 @@ class _Gated:
     why: Why
     decision: Decision | None
     untrusted: bool
+    uri: str
     title: str = ""
     body: str | None = None
     facts: tuple[tuple[str, str], ...] = ()
@@ -61,7 +62,7 @@ class _Gated:
 
     def sendable(self, inclusion: Inclusion) -> Sendable:
         it = self.item
-        return Sendable(reason=it.reason, priority=it.priority, title=self.title, uri=it.target.uri(),
+        return Sendable(reason=it.reason, priority=it.priority, title=self.title, uri=self.uri,
                         name=it.target.name(), inclusion=inclusion, untrusted=self.untrusted,
                         origin=it.text_origin, body=self.body, mime=it.mime, facts=self.facts)
 
@@ -148,7 +149,8 @@ class Builder(LLMContextBuilder):
     async def _gate(self, question: Question, session: AgentSessionInfo) -> tuple[list[_Gated], tuple[SourceMiss, ...]]:
         api = self.api
         view = question.view
-        asking = api.ask(LLMContextRequest(view=view, about=question.about), at=view, timeout=ASK_SECONDS)
+        asking = api.ask(LLMContextRequest(view=view, about=question.about, mentions=question.mentions,
+                                           reader=question.reader), at=view, timeout=ASK_SECONDS)
         answers = await asking.collect()
         misses = tuple(SourceMiss(p.name, p.provenance, m) for p, m in asking.misses.items())
         permissions = api.agent_permissions
@@ -178,7 +180,8 @@ class Builder(LLMContextBuilder):
                     and (buffer is None or buffer.id != view.buffer.id))
                 inclusion, why = gate(it, facts)
                 out.append(_Gated(answer.provider, it, inclusion, why,
-                                  title if why is Why.TITLE_DENIED else decision, untrusted(it.text_origin, trusted)))
+                                  title if why is Why.TITLE_DENIED else decision, untrusted(it.text_origin, trusted),
+                                  it.target.uri(question.reader)))
         return out, misses
 
     def _redact(self, gated: list[_Gated]) -> int:

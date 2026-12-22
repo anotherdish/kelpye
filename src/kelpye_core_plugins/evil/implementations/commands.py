@@ -55,6 +55,10 @@ def _line_indent(line: str) -> str:
     return line[: len(line) - len(line.lstrip(" \t"))]
 
 
+def editable(view: View) -> bool:
+    return all(view.buffer.editable_at(s.range.start) for s in view.selections.selections)
+
+
 def register(api: PluginApi, ev: EvilState) -> None:
     # --- states ------------------------------------------------------------------------------
 
@@ -281,7 +285,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             raise ValueError("no operator is pending")
         if (motion is None) == (object is None):
             raise ValueError("give exactly one of motion and object")
-        if view.buffer.read_only and operator != "yank":
+        if operator != "yank" and not editable(view):
             ev.set_state(view, NORMAL)
             raise ValueError(f"{view.buffer.name} is read-only")
         if operator in CASE_OPERATORS and ev.secret(view):
@@ -561,7 +565,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
     def evil_insert(view: View, at: Literal["here", "after", "indent", "line-end", "line-start", "last-insert"] = "here",
                     count: Count = None) -> None:
         """Enter insert state at a place relative to each cursor (``i a I A gI gi``)."""
-        if view.buffer.read_only:
+        if not editable(view):
             raise ValueError(f"{view.buffer.name} is read-only")
         text = view.buffer.text
         positions = []
@@ -589,7 +593,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
     @command("evil-line-open", label="open line")
     async def evil_open_line(view: View, above: bool = False, count: Count = None) -> None:
         """Open a line below (``o``) or above (``O``) and insert there."""
-        if view.buffer.read_only:
+        if not editable(view):
             raise ValueError(f"{view.buffer.name} is read-only")
         rec = ev.record(view, "evil-line-open", {"above": above, "count": count})
         ev.start_session(view, count or 1, rec)

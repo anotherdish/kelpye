@@ -8,12 +8,12 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.hosts.location import LOCAL, Location, host_id
+from kelpye.interfaces.runtime.content import Lines
 from kelpye.interfaces.runtime.provider import REQUEST_NAME, BufferRequest
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye_core_plugins.llmcontext.interfaces import MAX_TITLE
 from kelpye_core_plugins.llmcontext.interfaces.models import (
-    Lines,
     LLMContextItem,
     LLMContextRequest,
     Priority,
@@ -37,7 +37,7 @@ def test_request_is_named_frozen_hidden_from_agents_and_not_about_a_buffer() -> 
     assert not issubclass(LLMContextRequest, BufferRequest)
     assert LLMContextRequest.asked_by_agents is False and LLMContextRequest.labelled_providers is False
     assert not LLMContextRequest.edits and not LLMContextRequest.acts
-    assert {f.name for f in dataclasses.fields(LLMContextRequest)} == {"view", "about"}
+    assert {f.name for f in dataclasses.fields(LLMContextRequest)} == {"view", "about", "mentions", "reader"}
 
 
 @pytest.mark.parametrize("title", ["", " padded", "two\nlines", "tab\there", "bell\x07", "x" * (MAX_TITLE + 1),
@@ -75,4 +75,12 @@ def test_priority_orders_and_reason_order_is_render_order() -> None:
     assert Priority.LOW < Priority.NORMAL < Priority.HIGH < Priority.REQUIRED
     assert [r.name for r in Reason] == [
         "PREAMBLE", "WORKSPACE", "TRAIL", "VISIBLE_VIEW", "ANNOTATIONS", "WALKTHROUGH", "DIAGNOSTICS",
-        "ACTIVE_VIEW", "SELECTION", "ANCHOR", "THREAD", "OTHER"]
+        "ACTIVE_VIEW", "SELECTION", "MENTION", "ANCHOR", "THREAD", "OTHER"]
+
+
+@pytest.mark.parametrize(("target", "reader", "uri"), [
+    ("/p/m.py", "local", "file:///p/m.py"), ("box:/p/m.py", "box", "file:///p/m.py"),
+    ("box:/p/m.py", "local", "ssh://box/p/m.py"), ("/p/m.py", "box", "kelpye:local/p/m.py"),
+])
+def test_a_file_uri_is_always_one_the_reader_can_open(target: str, reader: str, uri: str) -> None:
+    assert Target(Location.parse(target)).uri(host_id(reader)) == uri

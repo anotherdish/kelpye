@@ -58,7 +58,7 @@ from types import MappingProxyType
 from typing import Any, ClassVar, NewType, Self
 
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.content import Capabilities, Part, TextPart
+from kelpye.interfaces.runtime.content import Capabilities, Mention, Part, TextPart
 from kelpye.interfaces.runtime.events import EventId
 from kelpye.interfaces.ui.agent import TOKEN_BYTES, TOKEN_ENV
 
@@ -300,6 +300,7 @@ class UserMessage:
     text: str
     context: str | None = None
     context_titles: tuple[str, ...] = ()
+    mentions: tuple[Mention, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -457,12 +458,13 @@ class ThreadUpdate:
 @dataclass(frozen=True, slots=True)
 class Prompt:
     """What ``submit`` sends: ``parts`` go to the agent; ``text`` (the user's
-    own words) and the context's id and titles go in the transcript."""
+    own words), its mentions, and the context's id and titles go in the transcript."""
 
     parts: tuple[Part, ...]
     text: str
     context: str | None = None
     context_titles: tuple[str, ...] = ()
+    mentions: tuple[Mention, ...] = ()
 
     @classmethod
     def plain(cls, text: str) -> Self:

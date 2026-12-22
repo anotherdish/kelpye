@@ -10,7 +10,6 @@ from kelpye_core_plugins.agent.interfaces import ASK
 from kelpye_core_plugins.lang.interfaces.diagnostics import ShownDiagnostics
 from kelpye_core_plugins.lang.interfaces.requests import Severity
 from kelpye_core_plugins.llmcontext.interfaces.models import (
-    Lines,
     LLMContextItem,
     LLMContextRequest,
     Priority,
@@ -19,6 +18,7 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     TextOrigin,
     place,
     title_of,
+    visible_lines,
 )
 
 MAX_DIAGNOSTICS = 50
@@ -29,7 +29,7 @@ def register(api: PluginApi, shown: ShownDiagnostics) -> None:
         view = request.view
         b = view.buffer
         client = api.client_for(view)
-        lines = Lines.visible(view)
+        lines = visible_lines(view)
         visible = Range(Position(lines.first - 1, 0), Position(lines.last, 0))
         found = [s for s in shown.current(b) if s.diagnostic.severity <= Severity.WARNING
                  and s.diagnostic.range.start <= visible.end and visible.start <= s.diagnostic.range.end]

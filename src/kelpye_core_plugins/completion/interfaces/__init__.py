@@ -9,16 +9,16 @@ In a Buffer: the Plugin asks ``Completions`` (``lang/interfaces/requests.py``)
 of every Provider at the Buffer and shows the merged answers in a popup.
 
 - Automatically (``completion.auto``) only after the user's own typing
-  (``text-insert`` whose source is ``"user"``) in a writable, non-prompt
-  View: once the word before the cursor is ``completion.min_prefix``
+  (``text-insert`` whose source is ``"user"``) where the Buffer is editable
+  (``Buffer.editable_at``), prompts aside: once the word before the cursor is ``completion.min_prefix``
   characters long, or right after a non-word, non-blank character (asked
   ``TriggerKind.TYPED`` with it). The ask waits ``completion.delay``
   seconds after the last key; a new key restarts the wait and cancels an
   ask in flight.
 - ``AT_POINT`` asks at once (``TriggerKind.INVOKED``).
-- While the popup is open, typing re-ranks the items it has; it asks again
-  only when an answer was ``incomplete`` (``TriggerKind.INCOMPLETE``) or a
-  non-word character starts something new.
+- While the popup is open, typing and deleting re-rank the items it has; it
+  asks again only when an answer was ``incomplete``
+  (``TriggerKind.INCOMPLETE``) or a non-word character starts something new.
 - Items are ranked by a literal fuzzy match of their ``filter_text`` (else
   ``label``) against the text from their edit's start to the cursor. Each
   row shows the label, kind and ``[provider]``.

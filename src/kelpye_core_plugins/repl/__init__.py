@@ -17,6 +17,7 @@ from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.editing import EditingPlugin
+from kelpye_core_plugins.editing.interfaces import LINE_KEYS
 from kelpye_core_plugins.repl.interfaces import (
     CONSOLE_CANCEL,
     CONSOLE_HISTORY,
@@ -35,13 +36,14 @@ from kelpye_core_plugins.repl.interfaces import (
 
 class ReplPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
-    requires: ClassVar[tuple[type[Plugin], ...]] = (EditingPlugin,)  # CONSOLE_KEYS edit with its commands
+    requires: ClassVar[tuple[type[Plugin], ...]] = (EditingPlugin,)  # LINE_KEYS
     keys: ClassVar[tuple[KeyOffer, ...]] = (
         KeyOffer(EVAL, KeyBind("e", EVAL_EXPRESSION), KeyBind("r", EVAL_REGION), KeyBind("b", EVAL_BUFFER),
                  KeyBind("l", EVAL_LINE)),
         KeyOffer(OPEN, KeyBind("r", OPEN_CONSOLE)),
         KeyOffer(None, *(KeyBind(keys, target) if isinstance(target, str) else KeyBind(keys, *target)
-                         for keys, target in CONSOLE_KEYS.items()), KeyDefault("text-insert"), at=REPL, state=IPYTHON),
+                         for keys, target in CONSOLE_KEYS.items()),
+                 *LINE_KEYS, KeyDefault("text-insert"), at=REPL, state=IPYTHON),
         KeyOffer(CTL_C, KeyBind("C-k", CONSOLE_CANCEL), at=REPL),
         KeyOffer(LOCAL, KeyBind("k", CONSOLE_CANCEL), KeyBind("e", CONSOLE_SUBMIT), at=REPL),
     )
@@ -53,7 +55,6 @@ class ReplPlugin(Plugin):
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
         from kelpye.interfaces.runtime.agent import AgentPermissionChanged
-        from kelpye.interfaces.ui.transcript import Transcript
         from kelpye_core_plugins.repl.implementations import commands
         from kelpye_core_plugins.repl.implementations.console import Console
         from kelpye_core_plugins.repl.implementations.settings import SETTINGS
@@ -67,7 +68,6 @@ class ReplPlugin(Plugin):
         console = Console(api)
         at.view_decorator(console.decorate)
         commands.register(api, console)
-        api.add_middleware(Transcript.middleware(console.find))
         api.subscribe(AgentPermissionChanged, console.on_permission)
         api.spawn_task(console.follow(), name="repl console")
         for tool in TOOLS:

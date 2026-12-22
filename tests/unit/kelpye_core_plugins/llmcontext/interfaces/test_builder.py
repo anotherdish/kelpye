@@ -11,10 +11,10 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.core_settings import PROVIDERS_DISABLED
-from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.location import Location, host_id
 from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.command import CommandContext
-from kelpye.interfaces.runtime.content import Capabilities, LinkPart, ResourcePart, TextPart
+from kelpye.interfaces.runtime.content import Capabilities, Lines, LinkPart, Mention, ResourcePart, TextPart
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.runtime.provider import DisabledProvider, Excluded, Miss
 from kelpye.interfaces.runtime.trace import LABEL
@@ -24,7 +24,6 @@ from kelpye_core_plugins.agent.interfaces import GET_STATE, READ_BUFFER
 from kelpye_core_plugins.llmcontext.interfaces import MAX_KEPT, PREAMBLE
 from kelpye_core_plugins.llmcontext.interfaces.models import (
     Inclusion,
-    Lines,
     LLMContextItem,
     LLMContextRequest,
     Priority,
@@ -288,3 +287,30 @@ async def test_spans_record_labels_and_numbers_only(tmp_path: Path) -> None:
             for _, value in r.attrs:
                 assert not isinstance(value, str) or LABEL.fullmatch(value)
                 assert SECRET not in str(value)
+
+
+@pytest.mark.parametrize("opened", [True, False])
+@async_test
+async def test_a_mentioned_file_the_agents_host_lacks_is_sent_as_text(tmp_path: Path, opened: bool) -> None:
+    async with env(tmp_path) as e:
+        there = e.buffer.location if opened else file(e.root, "other.py", "SOMEWHERE = 1\n")
+        assert there is not None
+        mentions = (Mention(0, 3, there, Lines(1, 1)),)
+        near = entries(await e.build(mentions=mentions), Reason.MENTION)
+        assert [x.inclusion for x in near] == [Inclusion.LINKED]
+        c = await e.build(mentions=mentions, reader=host_id("box"))
+        assert sorted(x.inclusion for x in entries(c, Reason.MENTION)) == [Inclusion.INCLUDED, Inclusion.LINKED]
+        assert any(("def f(x):" if opened else "SOMEWHERE = 1") in getattr(p, "text", "") for p in c.parts)
+        assert not any(getattr(p, "uri", "").startswith("file:") for p in c.parts)
+
+
+@async_test
+async def test_mentioned_secrets_are_redacted_and_binary_or_big_files_only_linked(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        found = {}
+        for name, text in (("key.py", f"K = '{SECRET}'\n"), ("nul.bin", "a\0b"), ("big.txt", "x" * 300_000)):
+            c = await e.build(mentions=(Mention(0, 1, file(e.root, name, text)),), reader=host_id("box"))
+            found[name] = [x.inclusion for x in entries(c, Reason.MENTION)]
+            assert SECRET not in str(c.parts)
+        assert found["key.py"].count(Inclusion.INCLUDED) == 1
+        assert found["nul.bin"] == found["big.txt"] == [Inclusion.LINKED]

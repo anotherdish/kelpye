@@ -207,7 +207,8 @@ class Providers:
                             exc_info=True)
                 miss = Miss.ERROR
             else:
-                if isinstance(request, BufferRequest) and request.buffer.version != request.version:
+                if isinstance(request, BufferRequest) and not request.rebased \
+                        and request.buffer.version != request.version:
                     miss = Miss.STALE
                     log.warning("provider %r of %s answered after its Buffer changed for %s",
                                 p.ref.name, p.owner, request.name)

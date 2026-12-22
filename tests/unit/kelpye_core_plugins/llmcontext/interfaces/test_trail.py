@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from kelpye.interfaces.runtime.content import Lines
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye_core_plugins.llmcontext.interfaces import TRAIL_LENGTH
-from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Lines, Priority, Reason
+from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Priority, Reason
 from tests.unit.interfaces.harness import async_test, file
 from tests.unit.kelpye_core_plugins.llmcontext.helpers import entries, env
 

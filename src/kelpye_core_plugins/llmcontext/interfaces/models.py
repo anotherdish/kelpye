@@ -12,9 +12,10 @@ import unicodedata
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 from typing import TYPE_CHECKING, ClassVar, NewType
+from urllib.parse import quote
 
 from kelpye.interfaces.config.scope import Provenance
-from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.agent import AgentSessionInfo
 from kelpye.interfaces.runtime.agent_permissions import Decision
@@ -23,7 +24,7 @@ from kelpye.interfaces.runtime.provider import Miss, Request
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.llmcontext.interfaces import MAX_TITLE
-from kelpye.interfaces.runtime.content import Part
+from kelpye.interfaces.runtime.content import Lines, Mention, Part
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.command import ClientContext
@@ -42,6 +43,7 @@ class Reason(StrEnum):
     DIAGNOSTICS = "diagnostics"
     ACTIVE_VIEW = "active-view"
     SELECTION = "selection"
+    MENTION = "mention"  # the user named it in the question
     ANCHOR = "anchor"
     THREAD = "thread"
     OTHER = "other"
@@ -77,6 +79,7 @@ class Inclusion(StrEnum):
 class Why(StrEnum):
     ALLOWED = "allowed"  # its Permission is allow, or it needs none
     GRANTED = "granted"  # prompt, and the session holds it
+    MENTIONED = "mentioned"  # the user named it, which only a denied Permission overrides
     NEEDS_ASK = "needs-ask"  # prompt, not held: linked, never asked at question time
     DENIED = "denied"
     TITLE_DENIED = "title-denied"  # TITLE_PERMISSION is denied
@@ -101,34 +104,24 @@ def title_of(text: str) -> str:
 def place(buffer: Buffer, workspace: Workspace | None) -> str:
     """Where ``buffer`` is, for a title: its path inside ``workspace`` (the
     asking Client's Current Workspace), else its file's path, else its name."""
-    location = buffer.location
-    if location is None:
-        return buffer.name
+    return place_of(buffer.location, workspace) if buffer.location is not None else buffer.name
+
+
+def place_of(location: Location, workspace: Workspace | None) -> str:
+    """``location``'s path inside ``workspace``, else its whole path."""
     root = workspace.root if workspace is not None else None
     if root is not None and root.host == location.host and location.path.is_relative_to(root.path):
         return str(location.path.relative_to(root.path))
     return str(location.path)
 
 
-@dataclass(frozen=True, slots=True)
-class Lines:
-    """Lines ``first`` to ``last``, 1-based and inclusive."""
-
-    first: int
-    last: int
-
-    def __post_init__(self) -> None:
-        if not 1 <= self.first <= self.last:
-            raise ValueError(f"bad lines {self.first}-{self.last}")
-
-    @classmethod
-    def visible(cls, view: View) -> Lines:
-        """The lines ``view`` shows now (at least ``top_line``)."""
-        shown = view.visible_rows()
-        if not shown:
-            line = min(view.top_line, view.buffer.text.line_count - 1) + 1
-            return cls(line, line)
-        return cls(shown[0].start.line + 1, shown[-1].end.line + 1)
+def visible_lines(view: View) -> Lines:
+    """The lines ``view`` shows now (at least ``top_line``)."""
+    shown = view.visible_rows()
+    if not shown:
+        line = min(view.top_line, view.buffer.text.line_count - 1) + 1
+        return Lines(line, line)
+    return Lines(shown[0].start.line + 1, shown[-1].end.line + 1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,8 +140,15 @@ class Target:
     def of(cls, buffer: Buffer, lines: Lines | None = None) -> Target:
         return cls(buffer.location, buffer.id, lines)
 
-    def uri(self) -> str:
-        base = self.location.uri() if self.location is not None else f"kelpye:buffer/{self.buffer}"
+    def uri(self, reader: HostId = LOCAL) -> str:
+        """As a program on Host ``reader`` names it: a ``file:`` URI is always a file it can open there."""
+        at = self.location
+        if at is None:
+            base = f"kelpye:buffer/{self.buffer}"
+        elif at.host == reader:
+            base = Location(LOCAL, at.path).uri()
+        else:
+            base = at.uri() if at.host != LOCAL else f"kelpye:local{quote(str(at.path))}"
         if self.lines is None:
             return base
         return f"{base}#L{self.lines.first}-L{self.lines.last}"
@@ -197,7 +197,8 @@ class LLMContextItem:
 
 @dataclass(frozen=True, kw_only=True)
 class LLMContextRequest(Request[tuple[LLMContextItem, ...]]):
-    """What a source offers for a question about ``view`` (and ``about``).
+    """What a source offers for a question about ``view`` (and ``about``)
+    that names ``mentions``, for an agent on Host ``reader``.
     Never asked for or of an Agent Session: only the builder asks it."""
 
     name: ClassVar[str] = "llm-context"
@@ -206,12 +207,14 @@ class LLMContextRequest(Request[tuple[LLMContextItem, ...]]):
 
     view: View
     about: About | None = None
+    mentions: tuple[Mention, ...] = ()
+    reader: HostId = LOCAL
 
 
 @dataclass(frozen=True, slots=True)
 class Question:
     """One question: ``text`` ("" when an agent asks for the context alone)
-    about ``view``, from ``client``. ``cause`` is the Command run or tool call
+    about ``view``, from ``client``, for an agent on Host ``reader``. ``cause`` is the Command run or tool call
     that asked (``CommandContext.invocation``, ``ToolContext.cause``)."""
 
     text: str
@@ -219,6 +222,8 @@ class Question:
     client: ClientContext | None = None
     about: About | None = None
     cause: EventId | None = None
+    mentions: tuple[Mention, ...] = ()
+    reader: HostId = LOCAL
 
 
 LLMContextId = NewType("LLMContextId", str)

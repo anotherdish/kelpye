@@ -21,7 +21,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins import starter
-from kelpye_core_plugins.assistant.interfaces import NEW, AssistantThreads
+from kelpye_core_plugins.assistant.interfaces import NEW, TYPING, AssistantThreads
 from tests.unit.fakes.acp_agent import Script
 from tests.unit.interfaces.harness import Driver
 from tests.unit.interfaces.runtime.threads_harness import SERVER, Threads, threads_core
@@ -85,10 +85,10 @@ class Env:
         await until(lambda: self.assistant.buffer_of(id) is not None and needle in self.text(id))
 
     async def type_input(self, id: ThreadId, text: str) -> None:
-        """Focus the Thread's View, go to the end of its input and type ``text`` (evil: ``G A``)."""
+        """Focus the Thread's View, go to the end of its input and type ``text``."""
         v = self.view_of(id)
         client(self.api).layout.focus(v)
-        await self.d.press("<escape> G A")
+        await self.d.press("C-e" if v.key_state == TYPING else "A")
         await self.d.type(text)
 
 

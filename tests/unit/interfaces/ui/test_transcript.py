@@ -3,12 +3,16 @@ input region the user edits through ordinary Commands."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any
 
+import pytest
+
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.text.buffer import ReadOnlyError
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.keymap import KeyBind
@@ -44,8 +48,7 @@ def setup(holder: Holder) -> Callable[[UserApi], None]:
         owner = holder["owner"] = api.child("t-owner")
         with owner.acting():
             b = api.buffers.create("*t-transcript*", text="one\n", read_only=True)
-        t = holder["t"] = Transcript(api, b)
-        api.add_middleware(Transcript.middleware(lambda buffer: t if buffer.id == t.buffer.id else None))
+            holder["t"] = Transcript(api, b)
 
     return init
 
@@ -112,3 +115,91 @@ async def test_insert_goes_to_the_end_when_the_cursor_is_in_the_transcript() -> 
             assert not t.in_input(v)
             t.insert(v, "!")
         assert t.input_text() == "aXb!"
+
+
+@async_test
+async def test_owner_changes_move_where_editing_starts() -> None:
+    holder = Holder()
+    async with core(setup(holder)):
+        t = holder.t
+        b = t.buffer
+        assert b.editable_at(Position(1, 0)) and not b.editable_at(Position(0, 3))
+        with holder.acting():
+            t.append("two\n")
+        assert b.editable_at(Position(2, 0)) and not b.editable_at(Position(1, 0))
+
+
+@async_test
+async def test_a_batch_reaching_into_the_transcript_changes_nothing() -> None:
+    holder = Holder()
+    async with core(setup(holder)):
+        t = holder.t
+        end = t.input_start()
+        with pytest.raises(ReadOnlyError):
+            t.buffer.apply([TextEdit(Range(Position(0, 0), Position(0, 0)), "x"), TextEdit(Range(end, end), "y")])
+        assert str(t.buffer.text) == "one\n"
+
+
+@async_test
+async def test_the_transcript_is_locked_while_a_command_waits() -> None:
+    """A Command awaiting something in a transcript's View unlocks nothing."""
+    holder = Holder()
+    waiting, go = asyncio.Event(), asyncio.Event()
+
+    def init(api: UserApi) -> None:
+        setup(holder)(api)
+
+        async def t_wait(ctx: CommandContext) -> None:
+            waiting.set()
+            await go.wait()
+
+        register(api, t_wait, "t-wait")
+
+    async with core(init) as (api, _):
+        t = holder.t
+        v = client(api).view
+        v.show(t.buffer)
+        v.select(SelectionSet.cursor(t.input_start()))
+        run = asyncio.ensure_future(api.commands.run("t-wait", view=v))
+        await waiting.wait()
+        with pytest.raises(ReadOnlyError):
+            t.buffer.apply([TextEdit(Range(Position(0, 0), Position(0, 1)), "")])
+        go.set()
+        await run
+
+
+@async_test
+async def test_undo_reaches_only_the_input() -> None:
+    holder = Holder()
+    async with core(setup(holder)):
+        t = holder.t
+        end = t.input_start()
+        t.buffer.apply([TextEdit(Range(end, end), "ab")])
+        assert t.buffer.undo() and t.input_text() == "" and str(t.buffer.text) == "one\n"
+        assert t.buffer.redo() and t.input_text() == "ab"
+
+
+@pytest.mark.security
+@async_test
+async def test_only_the_owner_says_where_editing_starts() -> None:
+    holder = Holder()
+    async with core(setup(holder)):
+        with pytest.raises(ReadOnlyError):
+            holder.t.buffer.set_editable_from(0)
+        assert not holder.t.buffer.editable_at(Position(0, 0))
+
+
+@async_test
+async def test_a_view_scrolled_away_from_its_cursor_stays_there() -> None:
+    holder = Holder()
+    async with core(setup(holder)) as (api, _):
+        t = holder.t
+        v = client(api).view
+        v.show(t.buffer)
+        v.select(SelectionSet.cursor(t.input_start()))
+        with holder.acting():
+            t.append("line\n" * 200)
+            assert v.top_line > 100  # following the input
+            v.scroll_to(0)
+            t.append("more\n")
+        assert v.top_line == 0 and v.selections.main.head == t.input_start()

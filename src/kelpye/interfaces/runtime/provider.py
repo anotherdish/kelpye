@@ -62,8 +62,11 @@ class Request[R]:
 @dataclass(frozen=True, kw_only=True)
 class BufferRequest[R](Request[R]):
     """A Request about ``buffer`` as it is at ``version``, taken when made.
-    An answer finished after the Buffer changed is dropped.
+    An answer finished after the Buffer changed is dropped, unless
+    ``rebased``: the asker maps its positions through the later edits.
     """
+
+    rebased: ClassVar[bool] = False
 
     buffer: Buffer
     version: int = field(init=False)

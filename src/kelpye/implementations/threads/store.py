@@ -47,7 +47,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     TurnId,
     UserMessage,
 )
-from kelpye.interfaces.runtime.content import TextPart
+from kelpye.interfaces.runtime.content import Lines, Mention, TextPart
 from kelpye.interfaces.runtime.events import EventId
 
 log = logging.getLogger("kelpye.threads")
@@ -66,11 +66,17 @@ def _content(c: ToolContent) -> dict[str, Any]:
     return {"type": "text", "text": c.text}
 
 
+def _mention(m: Mention) -> dict[str, Any]:
+    return {"start": m.start, "end": m.end, "location": m.location.uri(),
+            "lines": [m.lines.first, m.lines.last] if m.lines is not None else None}
+
+
 def _body(body: EntryBody) -> dict[str, Any]:
     match body:
         case UserMessage():
             out: dict[str, Any] = {"text": body.text, "context": body.context,
-                                   "context_titles": list(body.context_titles)}
+                                   "context_titles": list(body.context_titles),
+                                   "mentions": [_mention(m) for m in body.mentions]}
         case AgentMessage() | Thought():
             out = {"text": body.text}
         case ToolCall():
@@ -119,11 +125,18 @@ def _read_content(c: Mapping[str, Any]) -> ToolContent:
     return TextPart(_str(c["text"]))
 
 
+def _read_mention(m: Mapping[str, Any]) -> Mention:
+    lines = m.get("lines")
+    return Mention(int(m["start"]), int(m["end"]), Location.parse(_str(m["location"])),
+                   Lines(*map(int, lines)) if lines is not None else None)
+
+
 def _read_body(b: Mapping[str, Any]) -> EntryBody:
     match EntryKind(b["kind"]):
         case EntryKind.USER_MESSAGE:
             return UserMessage(_str(b["text"]), _opt_str(b.get("context")),
-                               tuple(_str(t) for t in b.get("context_titles") or ()))
+                               tuple(_str(t) for t in b.get("context_titles") or ()),
+                               tuple(_read_mention(m) for m in b.get("mentions") or ()))
         case EntryKind.AGENT_MESSAGE:
             return AgentMessage(_str(b["text"]))
         case EntryKind.THOUGHT:

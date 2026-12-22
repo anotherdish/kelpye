@@ -458,6 +458,20 @@ class Ranker:
         return kept
 
 
+def best(typed: str, labels: Sequence[str], limit: int) -> list[str]:
+    """``interfaces.matching.best``."""
+    q = parse(typed, literal=True)
+    if not q.terms:
+        return list(labels[:limit])
+    test = _prefilter(q.terms[0])
+    scored = []
+    for i, label in enumerate(labels):
+        hay = _lower(label) if q.ignore_case else label
+        if test(hay) and (r := _matches(q, hay, label, False)) is not None:
+            scored.append((-r[0], len(label), i))
+    return [labels[i] for _, _, i in heapq.nsmallest(limit, scored)]
+
+
 def rank(text: str, candidates: Sequence[Candidate[Any]], limit: int) -> Sequence[Candidate[Any]]:
     """The ``core_settings.Ranker`` for this matcher, without memory."""
     q = parse(text)

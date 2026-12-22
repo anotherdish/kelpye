@@ -13,7 +13,7 @@ from kelpye.interfaces.hosts.host import ChangeKind, FileStat
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.config.scope import ScopePath
 from kelpye.interfaces.hosts.workspace import Workspace, WorkspaceBinding
-from kelpye.interfaces.text.text import Text, TextEdit
+from kelpye.interfaces.text.text import Position, Text, TextEdit
 
 if TYPE_CHECKING:
     from kelpye._native import SharedText
@@ -198,7 +198,23 @@ class Buffer(Protocol):
     @property
     def read_only(self) -> bool:
         """While True, ``apply``, ``undo`` and ``redo`` raise ReadOnlyError
-        unless the running owner is ``owner``.
+        unless the running owner is ``owner``, or the change lies in the
+        editable tail (``set_editable_from``).
+        """
+        ...
+
+    def editable_at(self, position: Position) -> bool:
+        """Whether an edit at ``position`` by anyone but ``owner`` is let
+        through: always unless ``read_only``, else only in the editable tail.
+        """
+        ...
+
+    def set_editable_from(self, offset: int | None) -> None:
+        """Leave the text from ``offset`` to the end editable while
+        ``read_only``, such as the input below a transcript; None: none of
+        it. The offset stays put when the text changes, so ``owner`` sets it
+        again after changing what comes before. Raises ReadOnlyError unless
+        the running owner is ``owner``.
         """
         ...
 

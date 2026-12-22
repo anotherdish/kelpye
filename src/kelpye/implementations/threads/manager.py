@@ -287,7 +287,7 @@ class AgentThreadsImpl(AgentThreads):
                 raise ThreadBusy(f"thread {id} is {model.state.value}")
             turn = Turn(TurnId(f"u{len(model.turns) + 1}"), time.time(), context=prompt.context, cause=cause)
             model.begin(turn)
-            model.add(UserMessage(prompt.text, prompt.context, prompt.context_titles))
+            model.add(UserMessage(prompt.text, prompt.context, prompt.context_titles, prompt.mentions))
             session.turn = turn.id
             self._state(thread, ThreadState.RUNNING)
             started = self.core.publish(

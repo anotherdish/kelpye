@@ -38,6 +38,8 @@ def gate(item: LLMContextItem, facts: Facts) -> tuple[Inclusion, Why]:
         return Inclusion.EXCLUDED, Why.DENIED
     if item.author is not None and item.author != facts.session:
         return Inclusion.LINKED, Why.OTHER_AUTHOR
+    if item.reason is Reason.MENTION:
+        return (Inclusion.LINKED if item.body is None else Inclusion.INCLUDED), Why.MENTIONED
     if facts.outside_workspace:
         return Inclusion.LINKED, Why.OUTSIDE_WORKSPACE
     if d is None or d.policy == "allow":

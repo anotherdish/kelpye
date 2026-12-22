@@ -449,6 +449,7 @@ class CompletionList:
 class Completions(BufferRequest[CompletionList]):
     name: ClassVar[str] = "completion"
     edits: ClassVar[bool] = True
+    rebased: ClassVar[bool] = True  # an agent may be writing the Buffer the user types in
     position: Position
     trigger: Trigger
 

@@ -154,6 +154,8 @@ class BufferImpl:
         """``Buffer.workspace_binding``, kept by ``Buffers``."""
         self.listed = listed
         self._read_only = read_only
+        self._editable_from: int | None = None
+        self._undo_from: int | None = None  # the tail the undo history was made in
         self.masked = masked
         self.codec_ = codec
         self.disk_stat_ = disk_stat
@@ -286,6 +288,28 @@ class BufferImpl:
             self._read_only = value
             self.core.invalidate()
 
+    def _tail(self) -> Position | None:
+        """Where the editable tail starts, if there is one."""
+        if self._editable_from is None:
+            return None
+        return self.text.position_at(self._editable_from)
+
+    def editable_at(self, position: Position) -> bool:
+        if not self._read_only:
+            return True
+        tail = self._tail()
+        return tail is not None and position >= tail
+
+    def set_editable_from(self, offset: int | None) -> None:
+        if not self._owner_running():
+            raise ReadOnlyError(self.name_, self.owner)
+        if offset is not None:
+            self.text.position_at(offset)  # raises ValueError outside the text
+            if offset != self._undo_from:
+                self._new_generation()  # undo must not reach what is now locked
+                self._undo_from = offset
+        self._editable_from = offset
+
     @property
     def codec(self) -> CodecInfo | None:
         return self.codec_
@@ -319,11 +343,15 @@ class BufferImpl:
     def _owner_running(self) -> bool:
         return self.owner_ is not None and running() is self.owner_
 
-    def _check_writable(self) -> None:
+    def _check_writable(self, batch: Batch = ()) -> None:
+        """``batch`` is empty for undo and redo, whose history holds only
+        edits to the editable tail: any other change drops it."""
         if self.closed:
             raise ValueError(f"{self.name_} is closed")
         if self._read_only and not self._owner_running():
-            raise ReadOnlyError(self.name_, self.owner)
+            tail = self._tail()
+            if tail is None or any(e.range.start < tail for e in batch):
+                raise ReadOnlyError(self.name_, self.owner)
         if self.edit_guard is not None:
             self.edit_guard()
 
@@ -338,8 +366,9 @@ class BufferImpl:
         return inverse
 
     def apply(self, edits: Sequence[TextEdit]) -> None:
-        self._check_writable()
-        self._apply(tuple(edits))
+        batch = tuple(edits)
+        self._check_writable(batch)
+        self._apply(batch)
 
     def apply_as_own_group(self, edits: Sequence[TextEdit]) -> None:
         """Apply ``edits`` as one committed Edit Group of their own, past

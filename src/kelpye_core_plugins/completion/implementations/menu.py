@@ -160,10 +160,10 @@ class Menus:
 
     def typed(self, view: View) -> None:
         """The user typed text in ``view``."""
-        if view.prompt or view.buffer.read_only:
+        head = view.selections.main.head
+        if view.prompt or not view.buffer.editable_at(head):
             return
         menu = self.menus.get(view.id)
-        head = view.selections.main.head
         line = view.buffer.text.line(head.line)
         ch = line[head.col - 1] if head.col else ""
         if not ch or ch.isspace():
@@ -178,14 +178,18 @@ class Menus:
             self.schedule(self.menu(view), Trigger(TriggerKind.TYPED, ch))
             return
         if menu is not None and menu.open:
-            self.rank(menu)
-            if menu.incomplete and menu.open:
-                self.schedule(menu, Trigger(TriggerKind.INCOMPLETE))
+            self.follow(menu)
             return
         if head.col - word_start(line, head.col) >= self.api.settings.get(MIN_PREFIX, view.buffer):
             self.schedule(self.menu(view), Trigger(TriggerKind.INVOKED))
         elif menu is not None:
             self.close(menu)
+
+    def follow(self, menu: Menu) -> None:
+        """The text before the cursor changed under the open popup."""
+        self.rank(menu)
+        if menu.incomplete and menu.open:
+            self.schedule(menu, Trigger(TriggerKind.INCOMPLETE))
 
     def menu(self, view: View) -> Menu:
         menu = self.menus.get(view.id)
@@ -458,8 +462,8 @@ def register(api: PluginApi) -> Menus:
     def usable(view: View) -> None:
         if view.prompt:
             raise ValueError("completion works in a Buffer, not a prompt")
-        if view.buffer.read_only:
-            raise ValueError("the buffer is read-only")
+        if not view.buffer.editable_at(view.selections.main.head):
+            raise ValueError("the buffer is read-only here")
 
     @command(AT_POINT, label="complete")
     def at_point(view: View) -> None:
@@ -497,8 +501,8 @@ def register(api: PluginApi) -> Menus:
             return
         if name != "text-insert":
             menu = menus.menus.get(view.id)
-            if menu is not None and menu.open:  # e.g. a deletion or a move: follow it
-                menus.rank(menu)
+            if menu is not None and menu.open:  # e.g. a deletion or a move
+                menus.follow(menu)
             elif menu is not None:  # drop an ask not yet answered
                 menus.close(menu)
             return

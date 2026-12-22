@@ -102,3 +102,13 @@ def test_outside_every_workspace_is_linked() -> None:
 def test_prompt_buffers_and_secret_prompts_are_never_sent() -> None:
     assert gate(item(), facts("allow", prompt_buffer=True)) == (Inclusion.EXCLUDED, Why.PROMPT_BUFFER)
     assert gate(item(), facts("allow", secret_prompt=True)) == (Inclusion.EXCLUDED, Why.SECRET_PROMPT)
+
+
+@pytest.mark.parametrize(("policy", "body", "expected"), [
+    ("prompt", "text", (Inclusion.INCLUDED, Why.MENTIONED)),
+    ("prompt", None, (Inclusion.LINKED, Why.MENTIONED)),
+    ("deny", "text", (Inclusion.EXCLUDED, Why.DENIED)),
+])
+def test_what_the_user_mentions_is_sent_unless_denied(policy: Policy, body: str | None,
+                                                      expected: tuple[Inclusion, Why]) -> None:
+    assert gate(item(body=body, reason=Reason.MENTION), facts(policy, outside_workspace=True)) == expected

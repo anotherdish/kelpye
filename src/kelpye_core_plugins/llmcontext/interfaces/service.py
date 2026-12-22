@@ -7,7 +7,8 @@ A build asks every source (``ASK_SECONDS``), then for each Item:
   ``permission`` allowed or granted sends it, at prompt it is linked (never
   asked at question time), denied leaves it out, as does a denied
   ``TITLE_PERMISSION``. Another session's text is only linked; so is a
-  Buffer outside every Workspace other than the one asked about. Prompt
+  Buffer outside every Workspace other than the one asked about. What the
+  user named in the question (``Reason.MENTION``) is sent unless denied. Prompt
   Buffers are never sent, nor the View's Items while a secret prompt is active;
 - redacts title, text and facts (``redact.Redactor``);
 - fits it to the budget: text past ``llmcontext.max_item_lines`` is cut, then

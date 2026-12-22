@@ -26,9 +26,9 @@ from kelpye.interfaces.runtime.agent_threads import (
     UserMessage,
     clean_title,
 )
-from kelpye.interfaces.runtime.content import TextPart
+from kelpye.interfaces.runtime.content import Mention, TextPart
 from kelpye.interfaces.ui.style import Face, StyledRun
-from kelpye_core_plugins.assistant.interfaces import AGENT, FOLDED, TOOL, WAITING, YOU
+from kelpye_core_plugins.assistant.interfaces import AGENT, FOLDED, MENTION, TOOL, WAITING, YOU
 
 GUTTER = "▎"
 MAX_DIFF_LINES = 400
@@ -46,7 +46,8 @@ class Link:
 class Block:
     """One entry's lines (``text`` ends with a newline). Lines are relative
     to the block: ``header`` is drawn at the start of line 0, ``agent``
-    lines get a gutter mark, ``spans`` are ``(line, start, end, face)``."""
+    lines get a gutter mark, ``spans`` are ``(line, start, end, face)``,
+    ``mentions`` ``(line, start, end, mention)``."""
 
     text: str
     header: tuple[StyledRun, ...] = ()
@@ -54,6 +55,7 @@ class Block:
     spans: tuple[tuple[int, int, int, Face], ...] = ()
     links: tuple[tuple[int, Link], ...] = ()
     foldable: bool = False
+    mentions: tuple[tuple[int, int, int, Mention], ...] = ()
 
     @property
     def lines(self) -> int:
@@ -66,6 +68,7 @@ class _Lines:
         self.agent: list[int] = []
         self.spans: list[tuple[int, int, int, Face]] = []
         self.links: list[tuple[int, Link]] = []
+        self.mentions: list[tuple[int, int, int, Mention]] = []
 
     def add(self, text: str, face: Face | None = None, *, agent: bool = True) -> int:
         for line in text.split("\n"):
@@ -79,7 +82,7 @@ class _Lines:
 
     def block(self, header: tuple[StyledRun, ...], *, foldable: bool = False) -> Block:
         return Block("".join(line + "\n" for line in self.lines), header, tuple(self.agent), tuple(self.spans),
-                     tuple(self.links), foldable)
+                     tuple(self.links), foldable, tuple(self.mentions))
 
 
 def you() -> tuple[StyledRun, ...]:
@@ -115,8 +118,13 @@ def entry(e: Entry, label: str, *, folded: bool) -> Block:
     thought, tool call or context line holds beyond its first line."""
     out = _Lines()
     match e.body:
-        case UserMessage(text, context, titles):
+        case UserMessage(text, context, titles, mentions):
             out.add(text, agent=False)
+            for m in mentions:
+                before = text[:m.start]
+                line, col = before.count("\n"), m.start - (before.rfind("\n") + 1)
+                out.mentions.append((line, col, col + m.end - m.start, m))
+                out.spans.append((line, col, col + m.end - m.start, MENTION))
             if context is not None:
                 out.add(f"context: {len(titles)} items ({context})", FOLDED, agent=False)
                 if not folded:

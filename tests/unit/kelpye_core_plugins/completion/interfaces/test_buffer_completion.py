@@ -196,6 +196,34 @@ async def test_incomplete_reasks() -> None:
 
 
 @async_test
+async def test_incomplete_reasks_after_deleting() -> None:
+    async with editing() as (api, d, _v, _b):
+        p = provider(api, words("foo", "foobar", incomplete=True))
+        await d.type("foo")
+        await opened(api)
+        await until(lambda: p.asked_of(Completions)[-1].position == Position(0, 3))
+        await d.press("DEL")
+        await until(lambda: p.asked_of(Completions)[-1].position == Position(0, 2))
+
+
+@async_test
+async def test_an_answer_stands_when_someone_else_edits_above() -> None:
+    async with editing("top\n") as (api, d, v, b):
+        gate = Gated(words("foobar"))
+        p = provider(api, gate)
+        await d.press("ESC")
+        await d.press("j")
+        await d.press("i")
+        await d.type("fo")
+        await until(lambda: len(p.asked) == 1)
+        b.apply([TextEdit(Range(Position(0, 0), Position(0, 0)), "new\n")])
+        gate.open()
+        assert any(r.startswith("foobar") for r in await opened(api))
+        await d.press("TAB")
+        assert str(b.text) == "new\ntop\nfoobar" and v.selections.main.head == Position(2, 6)
+
+
+@async_test
 async def test_at_point_invoked() -> None:
     async with editing() as (api, d, _v, b):
         api.at(b).values.set(AUTO, False)

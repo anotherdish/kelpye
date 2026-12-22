@@ -16,12 +16,13 @@ from kelpye_core_plugins.assistant.interfaces import (
     NEW,
     OPEN,
     OPEN_ENTRY,
-    RETURN,
     SUBMIT,
     THREADS,
     TOGGLE_ENTRY,
+    TYPE,
+    TYPING,
 )
-from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
+from kelpye_core_plugins.evil.interfaces import NORMAL
 from tests.unit.interfaces.harness import async_test, core
 
 
@@ -36,9 +37,11 @@ async def test_the_starter_binds_the_assistant_keys_and_moves_annotations_ask() 
         for keys, command in (("SPC a n", NEW), ("SPC a s", THREADS), ("SPC a o", OPEN), ("SPC a k", CANCEL),
                               ("SPC a q", ASK), ("SPC a e", EXPLAIN), ("SPC a m f", ANNOTATIONS_ASK)):
             assert bound(api, keys) == command, keys
-        for keys, command, state in (("C-c C-c", SUBMIT, NORMAL), ("C-c C-c", SUBMIT, INSERT),
-                                     ("C-c C-k", CANCEL, INSERT), ("SPC m c", SUBMIT, NORMAL),
-                                     ("RET", RETURN, NORMAL), ("TAB", TOGGLE_ENTRY, NORMAL)):
+        for keys, command, state in (("C-c C-c", SUBMIT, NORMAL), ("C-c C-c", SUBMIT, TYPING),
+                                     ("C-c C-k", CANCEL, TYPING), ("SPC m c", SUBMIT, NORMAL),
+                                     ("RET", SUBMIT, TYPING), ("RET", OPEN_ENTRY, NORMAL), ("TAB", TOGGLE_ENTRY, NORMAL),
+                                     ("i", TYPE, NORMAL), ("q", TYPE, NORMAL), ("q", "text-insert", TYPING),
+                                     ("M-x", "command-execute", TYPING), ("M-SPC a n", NEW, TYPING)):
             assert bound(api, keys, ASSISTANT, state) == command, keys
 
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from kelpye.interfaces.hosts.location import Location
+
 
 @dataclass(frozen=True, slots=True)
 class TextPart:
@@ -44,4 +46,31 @@ class Capabilities:
     embedded_context: bool = False
 
 
-__all__ = ["Capabilities", "LinkPart", "Part", "ResourcePart", "TextPart"]
+@dataclass(frozen=True, slots=True)
+class Lines:
+    """Lines ``first`` to ``last``, 1-based and inclusive."""
+
+    first: int
+    last: int
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.first <= self.last:
+            raise ValueError(f"bad lines {self.first}-{self.last}")
+
+
+@dataclass(frozen=True, slots=True)
+class Mention:
+    """A file or directory the user named in their message, at ``[start,
+    end)`` of its text (code points)."""
+
+    start: int
+    end: int
+    location: Location
+    lines: Lines | None = None
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.start < self.end:
+            raise ValueError(f"bad mention [{self.start}, {self.end})")
+
+
+__all__ = ["Capabilities", "Lines", "LinkPart", "Mention", "Part", "ResourcePart", "TextPart"]

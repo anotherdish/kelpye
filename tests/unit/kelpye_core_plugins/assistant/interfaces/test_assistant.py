@@ -35,7 +35,6 @@ from kelpye_core_plugins.assistant.interfaces import (
     NEW,
     OPEN,
     RESUME,
-    RETURN,
     SET_OPTION,
     YOU,
 )
@@ -88,9 +87,9 @@ async def test_the_transcript_is_read_only_and_the_input_editable(
         drawn = e.text(id)
         await e.type_input(id, "next")
         assert e.text(id) == drawn + "next"
-        await e.d.press("<escape> g g i")
+        await e.d.press("<escape> g g i")  # back to the input
         await e.d.type("x")
-        assert e.text(id) == drawn + "next"
+        assert e.text(id) == drawn + "nextx"
         assert e.buffer(id).read_only
 
 
@@ -252,8 +251,9 @@ async def test_tool_calls_render_with_kind_title_status_and_jumpable_locations(
         assert "file text" not in lines  # content is folded
         v = e.view_of(id)
         client(e.api).layout.focus(v)
+        await e.d.press("<escape>")
         v.select(SelectionSet.cursor(Position(at, 3)))
-        await e.d.press("<escape> RET")
+        await e.d.press("RET")
         active = client(e.api).layout.active
         assert active.buffer.location == CODE and active.selections.main.head.line == 1
 
@@ -279,8 +279,9 @@ async def test_plans_permissions_thoughts_and_notices(monkeypatch: pytest.Monkey
         lines = e.text(id).split("\n")
         v = e.view_of(id)
         client(e.api).layout.focus(v)
+        await e.d.press("<escape>")
         v.select(SelectionSet.cursor(Position(lines.index(next(x for x in lines if x.startswith("thought:"))), 0)))
-        await e.d.press("<escape> TAB")
+        await e.d.press("TAB")
         assert "second thought" in e.text(id)
 
 
@@ -381,18 +382,16 @@ async def test_new_explains_refusals(monkeypatch: pytest.MonkeyPatch, tmp_path: 
 # --- closing, resuming, deleting -------------------------------------------------------------
 
 
+@pytest.mark.parametrize("keys", ["RET", "ESC g g RET"], ids=["typing", "browsing"])
 @async_test
-async def test_close_leaves_an_ended_note_and_resume_opens_it_again(
-        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+async def test_close_leaves_an_ended_note_and_ret_opens_it_again(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path, keys: str) -> None:
     async with env(monkeypatch, tmp_path) as e:
         id = await e.new()
         await e.run(CLOSE, thread=id)
         await e.shows(id, "ended — RET or assistant-resume to resume")
-        v = e.view_of(id)
-        client(e.api).layout.focus(v)
-        lines = e.text(id).split("\n")
-        v.select(SelectionSet.cursor(Position(lines.index(next(x for x in lines if x.startswith("ended"))), 0)))
-        await e.run(RETURN, v)
+        client(e.api).layout.focus(e.view_of(id))
+        await e.d.press(keys)
         await e.t.until_state(id, ThreadState.IDLE)
         assert "ended —" not in e.text(id)
 

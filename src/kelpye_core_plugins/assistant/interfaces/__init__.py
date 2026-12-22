@@ -8,6 +8,18 @@ an editable input region (``ui/transcript.py``). Everything the agent sends is
 untrusted text in the transcript; who wrote what is drawn by the Plugin as
 Virtual Text and gutter marks, which no agent text can produce.
 
+Its Views start in ``TYPING``, where the cursor stays in the input, text
+inserts and ``TYPING_KEYS`` apply. ESC (``BROWSE``) leaves for evil's
+``NORMAL``, with ``BROWSE_KEYS``, to move through, search and copy the whole
+Buffer. While no View of a Buffer is ``TYPING`` its input is read-only too
+(``Transcript.lock``), so nothing browsing runs changes the draft.
+
+A message, wherever it is asked from, may mention files (``@src/app.py``,
+``@"a b.md"``, ``@app.py#L10-20``), relative to the asking Client's Current
+Workspace. Those that exist are sent as links to their absolute paths, with
+their text when the agent can't read it from disk; typing ``@`` in the input
+completes them, and RET on one in the transcript opens it.
+
 The current Thread of a View is the Thread of the assistant Buffer it shows,
 else the most recently updated Thread whose working directory is the View's
 Workspace root (else its directory).
@@ -26,6 +38,7 @@ from kelpye.interfaces.core_settings import face
 from kelpye.interfaces.runtime.agent_threads import ThreadId
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
+from kelpye.interfaces.ui.keymap import KeyBind, KeyState
 from kelpye.interfaces.ui.style import Style
 from kelpye.interfaces.ui.view import View
 
@@ -34,13 +47,18 @@ PLUGIN = "assistant"
 ASSISTANT = BufferType("assistant", "Assistant", parent=SPECIAL,
                        doc="An agent Thread: its transcript and an input region for the next prompt.")
 
+TYPING = KeyState("assistant")
+
 # --- commands (thread: a ThreadId; default the current Thread) -------------------------
 
 NEW = "assistant-new"  # (agent?) a new Thread in the View's Workspace, shown in its ui.region
 ASK = "assistant-ask"  # (question) the current Thread, with the LLM Context of the asking View
 EXPLAIN = "assistant-explain-at-point"  # ask the current Thread about the selection or word at point; annotate it
 SUBMIT = "assistant-submit"  # the input region of an assistant Buffer
-RETURN = "assistant--return"  # RET: submit in the input; on an entry, open or fold it
+RECALL = "assistant-input-recall"  # (delta: int) -1 an earlier message of the Thread, +1 a later one
+BROWSE = "assistant-browse"  # TYPING -> evil's NORMAL
+TYPE = "assistant-type"  # (at: "here" | "after" | "end") back to TYPING
+MOUSE = "assistant--mouse"  # (action) in TYPING
 OPEN = "assistant"  # (thread?) show the current Thread's Buffer
 OPEN_ENTRY = "assistant-entry-open"  # the location or fold at point
 TOGGLE_ENTRY = "assistant-entry-toggle"  # fold or unfold the entry at point
@@ -50,6 +68,23 @@ RESUME = "assistant-resume"  # (thread?) open an ended Thread again
 DELETE = "assistant-delete"  # (thread?) after asking: forget it and its record
 SET_OPTION = "assistant-option-set"  # (option?, value?) e.g. the agent's mode
 THREADS = "assistant-threads-pick"  # the Threads picker (and its command)
+
+
+TYPING_KEYS = (  # offered for TYPING with editing's LINE_KEYS; typed text inserts (the Keymap's default)
+    KeyBind("RET", SUBMIT),
+    *(KeyBind(k, "newline-insert") for k in ("S-RET", "C-j")),
+    *(KeyBind(k, RECALL, {"delta": -1}) for k in ("<up>", "C-p")),
+    *(KeyBind(k, RECALL, {"delta": 1}) for k in ("<down>", "C-n")),
+    KeyBind("ESC", BROWSE),
+    KeyBind("<mouse-1>", MOUSE, {"action": "click"}), KeyBind("<mouse-1-drag>", MOUSE, {"action": "drag"}),
+    KeyBind("<wheel-up>", MOUSE, {"action": "wheel-up"}), KeyBind("<wheel-down>", MOUSE, {"action": "wheel-down"}),
+)
+BROWSE_KEYS = (  # offered for evil's NORMAL
+    KeyBind("RET", OPEN_ENTRY), KeyBind("TAB", TOGGLE_ENTRY),
+    *(KeyBind(k, TYPE, {"at": "here"}) for k in ("i", "I", "<insert>")),
+    KeyBind("a", TYPE, {"at": "after"}),
+    *(KeyBind(k, TYPE, {"at": "end"}) for k in ("A", "o", "O", "q")),
+)
 
 
 class AssistantThreads(ABC):
@@ -83,6 +118,7 @@ FOLDED = "assistant-folded"
 TOOL = "assistant-tool"
 WAITING = "assistant-waiting"
 PROMPT = "assistant-prompt"
+MENTION = "assistant-mention"
 
 FACES = (
     face(YOU, Style(inherit=("accent",), reverse=True, bold=True), "The You header of your messages."),
@@ -91,11 +127,13 @@ FACES = (
     face(FOLDED, Style(inherit=("muted",), italic=True), "Thoughts, and the context line of your messages."),
     face(TOOL, Style(inherit=("info",)), "An agent's tool call line."),
     face(WAITING, Style(inherit=("warning",), bold=True), "A Permission ask waiting for you."),
+    face(MENTION, Style(inherit=("accent",), underline=True), "A file mentioned in your message (@path)."),
     face(PROMPT, Style(inherit=("accent",), bold=True), "The input region's prompt."),
 )
 
 __all__ = [
-    "AGENT", "ASK", "ASSISTANT", "CANCEL", "CLOSE", "DEFAULT_AGENT", "DELETE", "EXPLAIN", "FACES", "FOLDED", "NEW", "OPEN",
-    "OPEN_ENTRY", "PLUGIN", "PROMPT", "RESUME", "RETURN", "SETTINGS", "SET_OPTION", "SUBMIT", "THREADS",
-    "TOGGLE_ENTRY", "TOOL", "WAITING", "YOU", "AssistantThreads",
+    "AGENT", "ASK", "ASSISTANT", "BROWSE", "BROWSE_KEYS", "CANCEL", "CLOSE", "DEFAULT_AGENT", "DELETE", "EXPLAIN",
+    "FACES", "FOLDED", "MENTION", "MOUSE", "NEW", "OPEN", "OPEN_ENTRY", "PLUGIN", "PROMPT", "RECALL", "RESUME", "SETTINGS",
+    "SET_OPTION", "SUBMIT", "THREADS", "TOGGLE_ENTRY", "TOOL", "TYPE", "TYPING", "TYPING_KEYS", "WAITING", "YOU",
+    "AssistantThreads",
 ]

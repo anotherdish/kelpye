@@ -359,8 +359,12 @@ One conversation with a launched agent in a working directory: its entries (mess
 _Avoid_: chat, conversation, session
 
 **Assistant Buffer**:
-The `*assistant:<server>*` Buffer of one Thread, drawn by the `assistant` Plugin: a read-only transcript of its entries above an input region for the next prompt, which is sent with the LLM Context of the View you asked from. `assistant-explain-at-point` asks it about the selection or word at point and places the answer there as an Annotation. Who wrote each entry is drawn as Virtual Text and gutter marks, never as Buffer text. Closing it closes the Thread.
+The `*assistant:<server>*` Buffer of one Thread, drawn by the `assistant` Plugin: a read-only transcript of its entries above an input region for the next prompt, which is sent with the LLM Context of the View you asked from. You type in the input as in a shell; ESC browses the whole Buffer with evil's keys, read-only. `assistant-explain-at-point` asks it about the selection or word at point and places the answer there as an Annotation. Who wrote each entry is drawn as Virtual Text and gutter marks, never as Buffer text. Closing it closes the Thread.
 _Avoid_: chat buffer, chat window
+
+**Mention**:
+A file or directory named in a message to a Thread as `@path`, relative to the asking Client's Current Workspace, optionally with lines (`@app.py#L10-20`). It is one only if the path exists. The agent gets a link to its absolute path, and its text too when it can't read that from disk: unsaved edits, or a file on another Host.
+_Avoid_: attachment, reference, file link
 
 **Turn**:
 One prompt in a Thread and the agent's work answering it, until the agent stops, is cancelled or its process ends. A Thread runs one at a time; an Agent Tool called during it knows its Turn.

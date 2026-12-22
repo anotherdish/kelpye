@@ -34,7 +34,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     TurnId,
     UserMessage,
 )
-from kelpye.interfaces.runtime.content import TextPart
+from kelpye.interfaces.runtime.content import Lines, Mention, TextPart
 
 ID = ThreadId("t0123456789ab")
 CWD = Location.parse("/ws")
@@ -45,6 +45,8 @@ ENTRIES = [
                                                      (TextPart("ok"), Diff("/ws/m.py", None, "x = 1")))),
     Entry(EntryId("e3"), TurnId("u1"), 3.0, Plan((PlanItem("a", True, PlanPriority.HIGH),))),
     Entry(EntryId("e4"), TurnId("u1"), 4.0, PermissionAsk("c1", "acp-edit", "Edit", PermissionOutcome.HELD)),
+    Entry(EntryId("e6"), TurnId("u1"), 4.5, UserMessage("@a.py @b", mentions=(
+        Mention(0, 5, Location.parse("box:/ws/a.py"), Lines(2, 9)), Mention(6, 8, Location.parse("/ws/b"))))),
     Entry(EntryId("e5"), None, 5.0, Notice(NoticeLevel.WARNING, "careful")),
 ]
 

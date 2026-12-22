@@ -6,16 +6,21 @@ from __future__ import annotations
 
 import posixpath
 import re
+from collections.abc import Mapping
 from pathlib import PurePosixPath
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
+from kelpye.interfaces.hosts.host import FileKind
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_threads import LaunchRefused, ThreadId, ThreadState, TurnId
-from kelpye.interfaces.runtime.command import Ask, CommandContext, command
+from kelpye.interfaces.runtime.command import Ask, CommandContext, MouseRegion, command
+from kelpye.interfaces.runtime.content import Mention
 from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import Candidate
+from kelpye.interfaces.ui.transcript import end_of
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.annotations.interfaces.models import MAX_QUOTE
 from kelpye_core_plugins.assistant.implementations import asking
@@ -27,21 +32,27 @@ from kelpye_core_plugins.assistant.implementations.render import Link
 from kelpye_core_plugins.assistant.interfaces import (
     ASK,
     ASSISTANT,
+    BROWSE,
     CANCEL,
     CLOSE,
     DEFAULT_AGENT,
     DELETE,
     EXPLAIN,
+    MOUSE,
     NEW,
     OPEN,
     OPEN_ENTRY,
+    RECALL,
     RESUME,
-    RETURN,
     SET_OPTION,
     SUBMIT,
     THREADS,
     TOGGLE_ENTRY,
+    TYPE,
+    TYPING,
 )
+from kelpye_core_plugins.evil.interfaces import NORMAL
+from kelpye_core_plugins.findandpick import FilesPicker
 from kelpye_core_plugins.findandpick.interfaces import DEFAULT_LIMIT, Pickers, go_to
 from kelpye_core_plugins.llmcontext.interfaces.models import Question
 
@@ -111,10 +122,11 @@ def register(api: PluginApi, assistant: Assistant) -> None:
     def show(ctx: CommandContext, id: ThreadId, *, focus: bool = True) -> View:
         return asking.show(assistant, ctx, id, focus=focus)
 
-    async def submit(ctx: CommandContext, id: ThreadId, text: str, view: View) -> TurnId:
+    async def submit(ctx: CommandContext, id: ThreadId, text: str, view: View,
+                     paths: Mapping[str, Location] = {}) -> TurnId:
         """Send ``text`` with the LLM Context of ``view``."""
         question = Question(text, view, ctx if ctx.has_client else None, cause=ctx.invocation)
-        return await asking.submit(api, assistant, id, question)
+        return await asking.submit(api, assistant, id, question, paths)
 
     def here(ctx: CommandContext) -> ThreadView:
         tv = assistant.of(ctx.view.buffer)
@@ -131,14 +143,29 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         v = ctx.layout.show_buffer(b, view=assistant.asking_view(ctx.view))
         go_to(v, link.line - 1 if link.line is not None else None, 0)
 
+    async def open_mention(ctx: CommandContext, m: Mention) -> None:
+        """Open the file, or pick among the directory's files."""
+        host = await api.host(m.location.host)
+        if (await host.stat(m.location.path)).kind is FileKind.DIRECTORY:
+            await api.service(Pickers).run(ctx, FilesPicker, cwd=str(m.location.path))
+            return
+        b = await api.buffers.open(m.location, create=False)
+        v = ctx.layout.show_buffer(b, view=assistant.asking_view(ctx.view))
+        go_to(v, m.lines.first - 1 if m.lines is not None else None, 0)
+
     async def open_at_point(ctx: CommandContext, tv: ThreadView, *, links: bool = True) -> None:
-        found = tv.at_line(ctx.view.selections.main.head.line)
+        head = ctx.view.selections.main.head
+        found = tv.at_line(head.line)
         if found is None:
             return
         id, block, line = found
         if id is None:
             if tv.info.state in (ThreadState.ENDED, ThreadState.FAILED):
                 await assistant_resume(ctx, tv.id)
+            return
+        mention = next((m for n, a, b, m in block.mentions if n == line and a <= head.col < b), None)
+        if links and mention is not None:
+            await open_mention(ctx, mention)
             return
         link = dict(block.links).get(line)
         if links and link is not None:
@@ -197,39 +224,93 @@ def register(api: PluginApi, assistant: Assistant) -> None:
     @command(SUBMIT, applies_to=ASSISTANT, label="send")
     async def assistant_submit(ctx: CommandContext) -> None:
         """Send the input to this Buffer's Thread with the LLM Context of the View you came from. While the
-        Thread is busy the input stays."""
+        Thread is busy the input stays. With nothing to send, resume the Thread if it ended."""
         tv = here(ctx)
         t = tv.transcript
         assert t is not None
         text = t.input_text()
         if not text.strip():
+            if tv.info.state in (ThreadState.ENDED, ThreadState.FAILED):
+                await assistant_resume(ctx, tv.id)
             return
         if tv.info.state in BUSY:
             ctx.notify(f"{tv.label} is busy: the input stays until its turn ends", Level.WARNING)
             return
         t.set_input("")
+        paths = dict(tv.paths)
+        tv.sent()
         try:
-            await submit(ctx, tv.id, text.strip(), assistant.asking_view(ctx.view))
+            await submit(ctx, tv.id, text.strip(), assistant.asking_view(ctx.view), paths)
         except BaseException:
             if t.open and not t.input_text():
                 t.set_input(text)
+                tv.paths.update(paths)
             raise
 
-    @command(RETURN, applies_to=ASSISTANT, label="send or open", jump=True, internal=True)
-    async def assistant_return(ctx: CommandContext) -> None:
-        """In the input, send it; on an entry, open the file it points at, or fold or unfold it; on an
-        ended Thread's last line, resume it."""
+    @command(RECALL, applies_to=ASSISTANT, label="recall message")
+    async def assistant_recall(ctx: CommandContext, delta: int) -> None:
+        """In the input, move a line up (``delta`` -1) or down (+1); past its first or last line, replace it
+        with an earlier or later message you sent in this Thread, your draft being the latest."""
         tv = here(ctx)
         t = tv.transcript
         assert t is not None
-        if t.in_input(ctx.view):
-            await assistant_submit(ctx)
+        edge = t.input_start() if delta < 0 else end_of(t.buffer.text)
+        if ctx.view.selections.main.head.line == edge.line:
+            tv.recall(ctx.view, delta)
         else:
-            await open_at_point(ctx, tv)
+            await api.commands.run("move", view=ctx.view, unit="line", count=delta)
+
+    async def browse(view: View) -> None:
+        await api.commands.run("evil-state-set", view=view, state=NORMAL.name)
+        tv = assistant.of(view.buffer)
+        if tv is not None:
+            tv.relock()
+
+    @command(BROWSE, applies_to=ASSISTANT, label="browse transcript")
+    async def assistant_browse(view: View) -> None:
+        """Stop typing: move through, search and copy the transcript with vim's keys. The input is kept as it is."""
+        await browse(view)
+
+    @command(TYPE, applies_to=ASSISTANT, label="type")
+    def assistant_type(ctx: CommandContext, at: Literal["here", "after", "end"] = "end") -> None:
+        """Type in the input again: at or after the cursor if it is there, else at its end."""
+        view, tv = ctx.view, here(ctx)
+        t = tv.transcript
+        assert t is not None
+        text, head = view.buffer.text, view.selections.main.head
+        if at == "end" or not t.in_input(view):
+            head = end_of(text)
+        elif at == "after":
+            head = Position(head.line, min(head.col + 1, len(text.line(head.line))))
+        view.set_key_state(TYPING)
+        view.select(SelectionSet.cursor(head))
+        view.reveal(head)
+        tv.relock()
+
+    @command(MOUSE, applies_to=ASSISTANT, label="mouse", internal=True)
+    async def assistant_mouse(ctx: CommandContext, action: Literal["click", "drag", "wheel-up", "wheel-down"]) -> None:
+        """The mouse while typing: the wheel scrolls, a click or drag in the input places the cursor or
+        selects, and a click in the transcript browses from there."""
+        hit = ctx.mouse
+        tv = assistant.of(hit.view.buffer) if hit is not None else None
+        if hit is None or tv is None or tv.transcript is None:
+            return
+        view = hit.view
+        if action in ("wheel-up", "wheel-down"):
+            view.scroll_rows(3 if action == "wheel-down" else -3)
+        elif hit.region is MouseRegion.TEXT and hit.pos is not None:
+            typing = hit.pos >= tv.transcript.input_start()
+            if action == "drag":
+                if typing:
+                    view.select(SelectionSet((Selection(view.selections.main.anchor, hit.pos),)))
+                return
+            if not typing:
+                await browse(view)
+            view.select(SelectionSet.cursor(hit.pos))
 
     @command(OPEN_ENTRY, applies_to=ASSISTANT, label="open entry", jump=True)
     async def assistant_open_entry(ctx: CommandContext) -> None:
-        """Open the file the entry at point points at, or fold or unfold it."""
+        """Open the file mentioned at point, or the one the entry points at, or fold or unfold it."""
         await open_at_point(ctx, here(ctx))
 
     @command(TOGGLE_ENTRY, applies_to=ASSISTANT, label="fold entry")
@@ -309,7 +390,8 @@ def register(api: PluginApi, assistant: Assistant) -> None:
                                 limit: int = DEFAULT_LIMIT) -> Any:
         return await api.service(Pickers).run(ctx, ThreadsPicker, query=query, cwd=cwd, limit=limit)
 
-    for fn in (assistant_new, assistant_ask, assistant_explain_at_point, assistant_submit, assistant_return, assistant_open_entry,
+    for fn in (assistant_new, assistant_ask, assistant_explain_at_point, assistant_submit, assistant_recall,
+               assistant_browse, assistant_type, assistant_mouse, assistant_open_entry,
                assistant_toggle_entry, assistant_open, assistant_cancel, assistant_close, assistant_resume,
                assistant_delete, assistant_set_option, assistant_threads):
         api.register_command(fn)

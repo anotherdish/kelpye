@@ -12,27 +12,41 @@ turn runs.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from pathlib import PurePosixPath
 
-from kelpye.interfaces.runtime.agent_threads import Entry, EntryId, ThreadId, ThreadInfo, ThreadState, ThreadUpdate
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.agent_threads import (
+    Entry,
+    EntryId,
+    ThreadId,
+    ThreadInfo,
+    ThreadState,
+    ThreadUpdate,
+    UserMessage,
+)
 from kelpye.interfaces.runtime.events import BufferClosed, EventRecord
 from kelpye.interfaces.runtime.plugin import PluginApi
-from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.text.buffer import Buffer, BufferId
+from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.decoration import Decoration, DecorationLayer, GutterMark, Span, VirtualText
 from kelpye.interfaces.ui.style import StyledRun
 from kelpye.interfaces.ui.transcript import Transcript, end_of
-from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.assistant.implementations import render
 from kelpye_core_plugins.assistant.implementations.explain import Explains
-from kelpye_core_plugins.assistant.interfaces import AGENT, ASSISTANT, PROMPT, AssistantThreads
+from kelpye_core_plugins.assistant.implementations.tokens import tokens
+from kelpye_core_plugins.assistant.interfaces import AGENT, ASSISTANT, MENTION, PROMPT, TYPING, AssistantThreads
 
 log = logging.getLogger(__name__)
 
 BUSY = (ThreadState.RUNNING, ThreadState.NEEDS_YOU)
 INPUT_PROMPT = "› "
+RECOGNISE_SECONDS = 0.15
+"""After typing stops, how long until the draft's mentions are looked up."""
 
 
 class ThreadView:
@@ -50,6 +64,11 @@ class ThreadView:
         self.status = render.status(info.state)
         self.transcript: Transcript | None = None
         self.layer: DecorationLayer | None = None
+        self.recalled = 0  # which earlier message the input holds, counted from the last; 0: your draft
+        self.draft = ""
+        self.paths: dict[str, Location] = {}  # mentioned in the draft, as first resolved
+        self.lookup: asyncio.TimerHandle | None = None
+        self.looked_up = ""  # the draft ``paths`` was last completed for
         self.name: str | None = None  # kept while the Thread is shown, so a resume keeps it
 
     @property
@@ -141,6 +160,37 @@ class ThreadView:
             self.decorate()
         return b
 
+    def relock(self) -> None:
+        """Lock the input while Views show it and you type in none of them."""
+        t = self.transcript
+        if t is not None and t.open:
+            views = t.views()
+            t.lock(bool(views) and all(v.key_state != TYPING for v in views))
+
+    def recall(self, view: View, delta: int) -> None:
+        """Replace the input with the message ``-delta`` before the one it holds."""
+        t = self.transcript
+        assert t is not None
+        sent = [b for i in self.order if isinstance(b := self.entries[i].body, UserMessage)]
+        back = max(0, min(len(sent), self.recalled - delta))
+        if back == self.recalled:
+            return
+        if self.recalled == 0:
+            self.draft = t.input_text()
+        self.recalled = back
+        if back:
+            message = sent[-back]
+            at = {(m.start, m.end): m.location for m in message.mentions}
+            self.paths.update((r.path, at[r.start, r.end]) for readings in tokens(message.text) for r in readings
+                              if (r.start, r.end) in at)
+        t.set_input(sent[-back].text if back else self.draft, view)
+
+    def sent(self) -> None:
+        """The draft was sent."""
+        self.recalled = 0
+        self.paths.clear()
+        self.looked_up = ""
+
     async def close_reason(self, buffer: Buffer) -> str | None:
         return f"{self.label} is running a turn" if self.info.state in BUSY else None
 
@@ -220,10 +270,6 @@ class Assistant(AssistantThreads):
     def of(self, buffer: Buffer) -> ThreadView | None:
         return next((tv for tv in self.views.values() if (b := tv.buffer) is not None and b.id == buffer.id), None)
 
-    def transcript_of(self, buffer: Buffer) -> Transcript | None:
-        tv = self.of(buffer)
-        return tv.transcript if tv is not None else None
-
     # --- AssistantThreads -----------------------------------------------------------------
 
     async def current(self, view: View) -> ThreadId | None:
@@ -237,6 +283,32 @@ class Assistant(AssistantThreads):
         tv = self.views.get(thread)
         return tv.buffer if tv is not None else None
 
+    # --- mentions -------------------------------------------------------------------------
+
+    def on_changed(self, id: BufferId) -> None:
+        """Look up the draft's mentions once it rests."""
+        tv = next((tv for tv in self.views.values() if (b := tv.buffer) is not None and b.id == id), None)
+        if tv is None or tv.transcript is None or tv.transcript.input_text() == tv.looked_up:
+            return
+        if tv.lookup is not None:
+            tv.lookup.cancel()
+        tv.lookup = asyncio.get_running_loop().call_later(
+            RECOGNISE_SECONDS, lambda: self.api.spawn_task(self._look_up(tv), name="assistant mentions"))
+
+    async def _look_up(self, tv: ThreadView) -> None:
+        from kelpye_core_plugins.assistant.implementations.mentions import resolve, root_of
+
+        t = tv.transcript
+        if t is None or not t.open:
+            return
+        draft = tv.looked_up = t.input_text()
+        view = next(iter(t.views()), None)
+        client = self.api.client_for(view) if view is not None else None
+        found = await resolve(self.api, draft, root_of(client, tv.info.cwd), tv.paths)
+        if tv.looked_up == draft:
+            tv.paths.update((token.path, location) for token, location in found)
+            tv.decorate()
+
     # --- Views ----------------------------------------------------------------------------
 
     def asking_view(self, view: View) -> View:
@@ -247,6 +319,24 @@ class Assistant(AssistantThreads):
         client = self.api.client_for(view)
         found = client.layout.recent_view() if client is not None else view
         return found if not found.buffer.type.is_a(ASSISTANT) else view
+
+    def on_state(self, id: ViewId) -> None:
+        """A View came to show an assistant Buffer, or changed its Key State."""
+        view = self.api.view(id)
+        tv = self.of(view.buffer) if view is not None else None
+        if view is None or tv is None:
+            return
+        tv.relock()
+        self.keep_in_input(id, end=True)
+
+    def keep_in_input(self, id: ViewId, *, end: bool = False) -> None:
+        """While ``TYPING``, bring a cursor that left the input back to its start, or its ``end``."""
+        view = self.api.view(id)
+        tv = self.of(view.buffer) if view is not None and view.key_state == TYPING else None
+        t = tv.transcript if tv is not None else None
+        if view is None or t is None or t.in_input(view):
+            return
+        view.select(SelectionSet.cursor(end_of(t.buffer.text) if end else t.input_start()))
 
     def on_closed(self, record: EventRecord[BufferClosed]) -> None:
         """Closing a Thread's Buffer closes the Thread."""
@@ -259,15 +349,23 @@ class Assistant(AssistantThreads):
             self.api.spawn_task(self.api.agent_threads.close(tv.id), name=f"assistant close {tv.id}")
 
     def decorate(self, view: View, first: int, last: int) -> list[Decoration]:
-        """ViewDecorator: the input region's prompt."""
+        """ViewDecorator: the input region's prompt and mentions."""
         tv = self.of(view.buffer)
         t = tv.transcript if tv is not None else None
         if t is None:
             return []
         start = t.input_start()
-        if not first <= start.line <= last:
-            return []
-        return [VirtualText(start, (StyledRun(INPUT_PROMPT, (PROMPT,)),))]
+        out: list[Decoration] = []
+        if first <= start.line <= last:
+            out.append(VirtualText(start, (StyledRun(INPUT_PROMPT, (PROMPT,)),)))
+        if tv is not None and tv.paths:
+            text = t.buffer.text
+            for readings in tokens(t.input_text()):
+                m = next((r for r in readings if r.path in tv.paths), None)
+                if m is not None:
+                    out.append(Span(Range(text.position_at(t.length + m.start), text.position_at(t.length + m.end)),
+                                    MENTION))
+        return out
 
     def decorations(self, view: View) -> Sequence[Decoration]:
         """What ``view``'s assistant Buffer is decorated with (for tests and tools)."""

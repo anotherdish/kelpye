@@ -90,11 +90,6 @@ class Console:
         self._place()
         return b
 
-    def find(self, buffer: Buffer) -> Transcript | None:
-        """The Console's Transcript if ``buffer`` is it (``Transcript.middleware``)."""
-        t = self.transcript
-        return t if t is not None and t.open and t.buffer.id == buffer.id else None
-
     # --- the transcript -------------------------------------------------------------------
 
     async def follow(self) -> None:

@@ -4,6 +4,10 @@ the Thread's Agent Session."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import replace
+
+from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_threads import LaunchRefusal, LaunchRefused, Prompt, ThreadBusy, ThreadId, TurnId
 from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -11,6 +15,7 @@ from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.ui.transcript import end_of
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.assistant.implementations.buffer import BUSY, Assistant
+from kelpye_core_plugins.assistant.implementations.mentions import mentions, resolve, root_of
 from kelpye_core_plugins.assistant.interfaces import ASSISTANT, CANCEL
 from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Question
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
@@ -56,9 +61,11 @@ def show(assistant: Assistant, client: ClientContext, id: ThreadId, *, focus: bo
     return v
 
 
-async def submit(api: PluginApi, assistant: Assistant, id: ThreadId, question: Question) -> TurnId:
+async def submit(api: PluginApi, assistant: Assistant, id: ThreadId, question: Question,
+                 paths: Mapping[str, Location] = {}) -> TurnId:
     """Send ``question`` to ``id``, resuming it if it ended, with the LLM Context of ``question.view`` built
-    for its Agent Session. Its text is only ever the prompt's words. Raises ValueError while it is busy."""
+    for its Agent Session. Its text is only ever the prompt's words; the files it mentions are looked up now,
+    but for ``paths``, those already resolved. Raises ValueError while it is busy."""
     tv = assistant.view(id)
     busy = f"{tv.label} is busy: {CANCEL} stops its turn"
     if tv.info.state in BUSY:
@@ -73,10 +80,13 @@ async def submit(api: PluginApi, assistant: Assistant, id: ThreadId, question: Q
         session = next((s for s in api.agent_sessions() if s.owner == info.session), None)
         if session is None:
             raise ValueError(f"{tv.label}'s Agent Session ended; try again")
+        root = root_of(question.client or api.client_for(question.view), info.cwd)
+        question = replace(question, mentions=mentions(await resolve(api, question.text, root, paths)),
+                           reader=info.cwd.host)
         context = await api.service(LLMContextBuilder).build(question, session, info.capabilities)
         titles = tuple(e.title for e in context.entries if e.inclusion is not Inclusion.EXCLUDED)
         try:
-            return await api.agent_threads.submit(id, Prompt(context.parts, question.text, context.id, titles),
-                                                   cause=question.cause)
+            return await api.agent_threads.submit(id, Prompt(context.parts, question.text, context.id, titles,
+                                                              question.mentions), cause=question.cause)
         except ThreadBusy:
             raise ValueError(busy) from None

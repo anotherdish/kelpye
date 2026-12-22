@@ -12,6 +12,7 @@ the editor-built title) and its title says only who placed it and where.
 from __future__ import annotations
 
 from kelpye.interfaces.runtime.agent_threads import ThreadId
+from kelpye.interfaces.runtime.content import Lines
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range
@@ -20,7 +21,6 @@ from kelpye_core_plugins.annotations.interfaces import AGENT_LIST
 from kelpye_core_plugins.annotations.interfaces.follow_ups import AnnotationAbout
 from kelpye_core_plugins.annotations.interfaces.service import Annotations, Origin, Placed, Resolved, WalkthroughState
 from kelpye_core_plugins.llmcontext.interfaces.models import (
-    Lines,
     LLMContextItem,
     LLMContextRequest,
     Priority,
@@ -29,6 +29,7 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     TextOrigin,
     place,
     title_of,
+    visible_lines,
 )
 
 type Items = tuple[LLMContextItem, ...] | None
@@ -82,7 +83,7 @@ def register(api: PluginApi, store: Annotations) -> None:
         items: list[LLMContextItem] = []
         if about is not None and (p := store.get(about)) is not None:
             items += _about(api, p)
-        lines = Lines.visible(view)
+        lines = visible_lines(view)
         visible = Range(Position(lines.first - 1, 0), Position(lines.last, 0))
         shown = {o.origin.key for o in store.origins() if o.visible}
         for p in store.placed(buffer=view.buffer, within=visible):

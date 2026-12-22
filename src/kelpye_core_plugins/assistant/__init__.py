@@ -7,10 +7,12 @@ asks it to explain the selection or word at point (the answer is placed as
 an annotation there), ``SPC a o``
 shows its Buffer, ``SPC a s`` picks among Threads (live, kept, and the
 agent's own sessions), ``SPC a k`` cancels the running turn (the starter
-mounts ``AGENTS`` at ``SPC a``). In an assistant Buffer, ``C-c C-c`` (or
-``SPC m c``) sends the input, ``C-c C-k`` (``SPC m k``) cancels the turn,
-``RET`` sends it (in the input) or opens the entry at point, ``TAB`` folds or
-unfolds it.
+mounts ``AGENTS`` at ``SPC a``). In an assistant Buffer you type as in a
+shell (``TYPING_KEYS``): ``RET`` sends, ``S-RET`` or ``C-j`` starts a line,
+``<up>`` recalls. ``ESC`` browses the transcript with vim's keys
+(``BROWSE_KEYS``): ``RET`` opens an entry, ``TAB`` folds it, ``i`` types
+again. In both, ``C-c C-c`` sends and ``C-c C-k`` cancels the turn. ``@``
+names a file of the Workspace, with completion.
 """
 
 from __future__ import annotations
@@ -21,23 +23,28 @@ from typing import ClassVar
 
 from kelpye.interfaces.core_defaults import AGENTS, CTL_C, LOCAL
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
+from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.annotations import AnnotationsPlugin
 from kelpye_core_plugins.assistant.interfaces import (
     ASK,
     ASSISTANT,
+    BROWSE_KEYS,
     CANCEL,
     EXPLAIN,
     NEW,
     OPEN,
     OPEN_ENTRY,
     PLUGIN,
-    RETURN,
     SUBMIT,
     THREADS,
-    TOGGLE_ENTRY,
+    TYPING,
+    TYPING_KEYS,
 )
+from kelpye_core_plugins.completion import CompletionPlugin
+from kelpye_core_plugins.editing import EditingPlugin
+from kelpye_core_plugins.editing.interfaces import LINE_KEYS
+from kelpye_core_plugins.evil import EvilPlugin
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.findandpick import FindAndPickPlugin
 from kelpye_core_plugins.llmcontext import LLMContextPlugin
@@ -45,13 +52,15 @@ from kelpye_core_plugins.llmcontext import LLMContextPlugin
 
 class AssistantPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
-    requires: ClassVar[tuple[type[Plugin], ...]] = (AnnotationsPlugin, LLMContextPlugin, FindAndPickPlugin)
+    requires: ClassVar[tuple[type[Plugin], ...]] = (
+        EditingPlugin, EvilPlugin, CompletionPlugin, AnnotationsPlugin, LLMContextPlugin, FindAndPickPlugin)
     keys: ClassVar[tuple[KeyOffer, ...]] = (
         KeyOffer(AGENTS, KeyBind("n", NEW), KeyBind("q", ASK), KeyBind("s", THREADS), KeyBind("o", OPEN),
                  KeyBind("k", CANCEL), KeyBind("e", EXPLAIN)),
         KeyOffer(LOCAL, KeyBind("c", SUBMIT), KeyBind("k", CANCEL), at=ASSISTANT),
         KeyOffer(CTL_C, KeyBind("C-c", SUBMIT), KeyBind("C-k", CANCEL), at=ASSISTANT),
-        KeyOffer(None, KeyBind("RET", RETURN), KeyBind("TAB", TOGGLE_ENTRY), at=ASSISTANT, state=NORMAL),
+        KeyOffer(None, *TYPING_KEYS, *LINE_KEYS, KeyDefault("text-insert"), at=ASSISTANT, state=TYPING),
+        KeyOffer(None, *BROWSE_KEYS, at=ASSISTANT, state=NORMAL),
     )
     # Listing Threads and opening what an entry points at change nothing. Prompting, cancelling and
     # managing Threads stay with the user: AgentThreads refuses those calls from agents anyway.
@@ -59,16 +68,23 @@ class AssistantPlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
-        from kelpye.interfaces.runtime.events import BufferClosed
-        from kelpye.interfaces.ui.transcript import Transcript
+        from kelpye.interfaces.runtime.events import (
+            BufferChanged,
+            BufferClosed,
+            KeyStateChanged,
+            SelectionChanged,
+            ViewCreated,
+            ViewSwitched,
+        )
         from kelpye.interfaces.ui.view import Region, Wrap
         from kelpye_core_plugins.annotations.interfaces.follow_ups import FollowUps
-        from kelpye_core_plugins.assistant.implementations import commands
+        from kelpye_core_plugins.assistant.implementations import commands, mentions
         from kelpye_core_plugins.assistant.implementations.buffer import Assistant
         from kelpye_core_plugins.assistant.implementations.follow_ups import ThreadFollowUps
         from kelpye_core_plugins.assistant.implementations.modeline import mode_line
         from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
         from kelpye_core_plugins.assistant.interfaces import FACES, SETTINGS, AssistantThreads
+        from kelpye_core_plugins.completion.interfaces import MENU, MIN_PREFIX, MenuAction
 
         for setting in (*SETTINGS, *FACES):
             api.declare_setting(setting)
@@ -76,16 +92,27 @@ class AssistantPlugin(Plugin):
         assistant = Assistant(api)
         at = api.at(ASSISTANT)
         at.values.set(core_settings.MODE_LINE, mode_line(assistant))
-        at.values.set(core_settings.INITIAL_KEY_STATE, NORMAL)  # evil's keys: you write prose here
+        at.values.set(core_settings.INITIAL_KEY_STATE, TYPING)
+        at.values.update(core_settings.CURSOR_SHAPE_BY_STATE, {TYPING.name: "bar"})
         at.values.set(core_settings.WRAP, Wrap.WORD)  # agents write long paragraphs
         at.values.set(core_settings.REGION, Region.RIGHT)
+        at.values.set(MIN_PREFIX, 1)
+        menu_keys = api.settings.find(f"{MENU}.keys")
+        assert menu_keys is not None
+        at.values.set(menu_keys, {
+            "RET": MenuAction.ACCEPT, "TAB": MenuAction.ACCEPT, "ESC": MenuAction.DISMISS,
+            "<down>": MenuAction.NEXT, "C-n": MenuAction.NEXT, "<up>": MenuAction.PREVIOUS, "C-p": MenuAction.PREVIOUS})
         at.view_decorator(assistant.decorate)
         api.provide(AssistantThreads, assistant)
         api.provide(FollowUps, ThreadFollowUps(api, assistant))
-        api.add_middleware(Transcript.middleware(assistant.transcript_of))
         api.subscribe(BufferClosed, assistant.on_closed)
+        for shown in (KeyStateChanged, ViewCreated, ViewSwitched):
+            at.subscribe(shown, lambda r: assistant.on_state(r.event.view))
+        at.subscribe(BufferChanged, lambda r: assistant.on_changed(r.event.buffer))
+        at.subscribe(SelectionChanged, lambda r: assistant.keep_in_input(r.event.view))
         api.spawn_task(assistant.follow(), name="assistant threads")
         commands.register(api, assistant)
+        mentions.register(api, assistant)
         api.register_extension(ThreadsPicker)
 
 
