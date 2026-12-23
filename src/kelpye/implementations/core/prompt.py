@@ -59,7 +59,7 @@ class Preempted(Exception):
 
 class _State:
     def __init__(self, label: str, secret: bool, source: Candidates[Any] | None, require_match: bool,
-                 future: asyncio.Future[Pick[Any]], *, multi: bool = False, actions: Collection[str] = (),
+                 future: asyncio.Future[Pick[Any] | type[Exception]], *, multi: bool = False, actions: Collection[str] = (),
                  filter: bool = True, marked: Sequence[Any] = (), selected: Any = _NONE) -> None:
         self.yields = False
         self.answerer: Answerer = ANYONE
@@ -75,6 +75,10 @@ class _State:
         self.actions = frozenset(actions)
         self.filter = filter
         self.future = future
+        """The answer, or what ``_ask`` raises instead. Its type, not an
+        instance: a raised one kept here would hold, through its traceback,
+        every frame it passed and so all the candidates until a full
+        garbage collection."""
         self.run = 0  # counts runs of the source; a stale run's results are dropped
         self.pool: list[Candidate[Any]] = []  # what the source gave for this run, in order
         self.pool_ids: set[int] = set()
@@ -197,7 +201,7 @@ class PromptImpl:
             if yields or not (current.yields or self._left(current)):
                 raise RuntimeError("this Client already has an active prompt")
             if not current.future.done():
-                current.future.set_exception(Preempted() if current.yields else PromptCancelled())
+                current.future.set_result(Preempted if current.yields else PromptCancelled)
             self._waiting += 1
             try:
                 await current.cleared.wait()
@@ -206,7 +210,7 @@ class PromptImpl:
         if self.client.closed:
             raise PromptCancelled()
         answering = self._answering(answerer)  # the session may have ended while waiting
-        future: asyncio.Future[Pick[Any]] = asyncio.get_running_loop().create_future()
+        future: asyncio.Future[Pick[Any] | type[Exception]] = asyncio.get_running_loop().create_future()
         state = _State(label, secret, source, require_match, future, multi=multi, actions=actions,
                        filter=filter, marked=marked, selected=selected)
         state.yields, state.accept_delay = yields, accept_delay
@@ -234,7 +238,10 @@ class PromptImpl:
         self._changed()
         try:
             with self.core.tracer.span("prompt.wait", owner="core"):
-                return await self.client.park(future)
+                answer = await self.client.park(future)
+            if isinstance(answer, type):
+                raise answer()
+            return answer
         finally:
             buffer.edit_guard = None
             state.unlisten()
@@ -295,7 +302,7 @@ class PromptImpl:
         """An Agent Session ended: a prompt for it is cancelled."""
         s = self._state
         if s is not None and s.answering is session and not s.future.done():
-            s.future.set_exception(PromptCancelled())
+            s.future.set_result(PromptCancelled)
 
     def _input_changed(self) -> None:
         s = self._state
@@ -490,7 +497,7 @@ class PromptImpl:
         """C-g: end the active prompt with PromptCancelled."""
         s = self._state
         if s is not None and not s.future.done():
-            s.future.set_exception(PromptCancelled())
+            s.future.set_result(PromptCancelled)
 
 
 def _origins(shown: Sequence[Candidate[Any]], pool: Sequence[Candidate[Any]], ids: set[int]) -> list[Candidate[Any]]:

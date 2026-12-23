@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import gc
+import weakref
 
 import pytest
 
@@ -803,3 +805,38 @@ async def test_prompt_key_state_defaults_to_none_whatever_user_sets():
 def test_initial_key_state_takes_only_a_key_state_value():
     with pytest.raises(ValueError):
         core_settings.INITIAL_KEY_STATE.validate("insert")  # type: ignore[misc]
+
+
+class Thing:
+    """A candidate's value whose release can be seen."""
+
+
+@pytest.mark.parametrize("accept", [True, False], ids=["accepted", "cancelled"])
+@async_test
+async def test_a_finished_pick_lets_go_of_what_wasnt_picked_without_a_collection(accept: bool):
+    async with core(editing) as (api, _):
+        things = [Thing() for _ in range(3)]
+        refs = [weakref.ref(t) for t in things]
+        offered = [Candidate(f"thing {i}", t) for i, t in enumerate(things)]
+        del things
+
+        async def source():
+            while offered:
+                yield offered.pop(0)
+
+        gc.disable()  # cycles that outlive the prompt must not hold its candidates
+        try:
+            task = await start_prompt(api, lambda ctx: ctx.prompt.pick("Q: ", source(), multi=True))
+            await until(lambda: len(labels(api)) == 3)
+            prompt = client(api).prompt
+            prompt.toggle_mark()
+            if accept:
+                prompt.accept()
+                pick = await finish(task)
+                assert [v is refs[0]() for v in pick.values] == [True]
+            else:
+                prompt.cancel()
+                await finish(task)
+            await until(lambda: [r() is not None for r in refs] == [accept, False, False])
+        finally:
+            gc.enable()

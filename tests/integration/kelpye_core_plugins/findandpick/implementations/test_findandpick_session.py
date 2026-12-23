@@ -7,6 +7,7 @@ resume, refine, the buffers picker's dd, and an agent's unattended run.
 from __future__ import annotations
 
 import asyncio
+import gc
 import shutil
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -30,7 +31,7 @@ from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins import FilesPicker, LiveGrepPicker
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
 from kelpye_core_plugins.findandpick.implementations.pickers.search import SWITCH
-from kelpye_core_plugins.findandpick.interfaces import RESULTS, Results
+from kelpye_core_plugins.findandpick.interfaces import RESULTS, Entry, Results
 from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_files, findandpick_grep_word, findandpick_live_grep
 from tests import own_init
 from tests.unit.interfaces.harness import HELLO, Driver, allow_agents, async_test, core, isolate_home, workspace
@@ -254,6 +255,36 @@ async def test_resume_reopens_the_last_picker_as_it_was(tmp_path: Path) -> None:
         assert a.selected is not None and a.candidates[a.selected].label == selected
         assert a.view.key_state == NORMAL
         await d.press("ESC")
+
+
+def held(root: Path) -> list[str]:
+    """The Entries for files under ``root`` still in memory, by label."""
+    return sorted(o.label for o in gc.get_objects()
+                  if type(o) is Entry and o.location is not None and o.location.path.is_relative_to(root))
+
+
+@needs_rg
+@pytest.mark.parametrize("end", ["C-g", "RET"], ids=["cancelled", "accepted"])
+@async_test
+async def test_a_closed_picker_keeps_only_what_resume_needs_without_a_collection(tmp_path: Path, end: str) -> None:
+    async with picker_core(tmp_path) as (_, d, client, root):
+        gc.disable()  # cycles that outlive the picker must not hold its results
+        try:
+            await d.press("SPC f f")
+            await settled(client, lambda: len(labels(client)) == 3)
+            # The picker has seen the selection once it previews it.
+            await until(lambda: str(floats(client)["*findandpick preview*"].buffer.text) in FILES.values())
+            a = active(client)
+            assert a.selected is not None and len(held(root)) == 3
+            selected = a.candidates[a.selected].label
+            del a
+            await d.press(end)
+            await until(lambda: held(root) == [selected])
+        finally:
+            gc.enable()
+        await d.press("SPC '")
+        await settled(client, lambda: len(labels(client)) == 3)
+        await d.press("C-g")
 
 
 @needs_rg
