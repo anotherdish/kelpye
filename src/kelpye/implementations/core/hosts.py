@@ -372,6 +372,8 @@ def _which(name: str, env: Mapping[str, str] | None, exclude: PurePosixPath | No
 
 POLL_INTERVAL = 1.0
 """Seconds between ``LocalHost.watch`` polls."""
+PIPE_BUFFER = 64 * 1024
+"""Bytes of a process's output held unread; past twice this, reading from it pauses."""
 
 
 def _snapshot(path: str) -> dict[str, tuple[int, ...]]:
@@ -408,9 +410,25 @@ def _diff(path: PurePosixPath, before: dict[str, tuple[int, ...]], after: dict[s
     return out
 
 
+class _ProcessProtocol(asyncio.subprocess.SubprocessStreamProtocol):
+    """Also tells when the process itself has exited: ``Process.wait``
+    returns only once its pipes have closed too."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        super().__init__(limit=PIPE_BUFFER, loop=loop)
+        self.exited: asyncio.Future[None] = loop.create_future()
+
+    def process_exited(self) -> None:
+        super().process_exited()
+        if not self.exited.done():
+            self.exited.set_result(None)
+
+
 class LocalProcess:
-    def __init__(self, proc: asyncio.subprocess.Process) -> None:
-        self._proc = proc
+    def __init__(self, transport: asyncio.SubprocessTransport, protocol: _ProcessProtocol) -> None:
+        self._transport = transport
+        self._exited = protocol.exited
+        self._proc = asyncio.subprocess.Process(transport, protocol, asyncio.get_running_loop())
 
     @property
     def pid(self) -> int | None:
@@ -443,10 +461,16 @@ class LocalProcess:
     async def kill(self) -> None:
         """SIGKILL the process group, which the child leads (``spawn`` starts a
         new session): its descendants go too, even once the child itself has
-        exited, unless they moved to a group of their own."""
+        exited, unless they moved to a group of their own.
+
+        Its pipes are then closed, dropping unread output: one that is full,
+        or that a descendant left behind still holds, would never close by
+        itself. Not before it exits, since closing the transport may reap it
+        and lose its status."""
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(self._proc.pid, signal.SIGKILL)
-        await self._proc.wait()
+        self._exited.add_done_callback(lambda _: self._transport.close())  # even if this call is cancelled
+        await asyncio.shield(self._exited)
 
 
 class TcpStream:
@@ -574,7 +598,9 @@ class LocalHost:
     ) -> LocalProcess:
         _check_spawn(argv, env)
         with self._span("spawn"):
-            proc = await asyncio.create_subprocess_exec(
+            loop = asyncio.get_running_loop()
+            transport, protocol = await loop.subprocess_exec(
+                lambda: _ProcessProtocol(loop),
                 *argv,
                 cwd=str(cwd) if cwd is not None else None,
                 env={**os.environ, **env} if env is not None else None,
@@ -583,11 +609,11 @@ class LocalHost:
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=True,
             )
-        p = LocalProcess(proc)
+        p = LocalProcess(transport, protocol)
 
         async def forget() -> None:
             try:
-                await proc.wait()
+                await p.wait()
             finally:
                 self._processes.pop(p, None)
 

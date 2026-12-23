@@ -9,7 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import os
+import signal
+import sys
+from pathlib import Path
 
+import pytest
+
+from kelpye.interfaces.hosts.host import Process
 from kelpye.interfaces.hosts.location import LOCAL
 from tests.unit.interfaces.harness import async_test, core
 
@@ -24,7 +30,7 @@ def alive(pid: int) -> bool:
     try:  # a zombie still answers signal 0 until its parent reaps it
         with open(f"/proc/{pid}/stat") as f:
             return f.read().rsplit(")", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):  # gone before the open, or before the read
         return False
 
 
@@ -46,6 +52,89 @@ async def test_kill_takes_down_the_whole_process_group() -> None:
                 return
             await asyncio.sleep(0.05)
         raise AssertionError("the grandchild outlived kill()")
+
+
+FILL = """
+import os, pathlib, sys, time
+os.set_blocking(1, False)
+full = 0
+while full < 5:  # still full after a while: the editor has stopped reading too
+    try:
+        os.write(1, b"x" * 65536)
+        full = 0
+    except BlockingIOError:
+        full += 1
+        time.sleep(0.02)
+pathlib.Path(sys.argv[1]).touch()
+time.sleep(60)
+"""
+"""Writes until nobody takes more, then touches the file it is given."""
+
+HOLD = """
+import subprocess, sys, time
+p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+print(p.pid, flush=True)
+time.sleep(60)
+"""
+"""Leaves its output open in a process of another group, and prints that one's pid."""
+
+
+async def exists(path: Path) -> None:
+    async with asyncio.timeout(TIMEOUT):
+        while not path.exists():
+            await asyncio.sleep(0.01)
+
+
+async def first_line(proc: Process) -> bytes:
+    out = b""
+    async for chunk in proc.stdout():
+        out += chunk
+        if out.endswith(b"\n"):
+            break
+    return out
+
+
+@async_test
+async def test_kill_returns_though_output_was_left_unread(tmp_path: Path) -> None:
+    async with core() as (api, _):
+        proc = await (await api.host(LOCAL)).spawn([sys.executable, "-c", FILL, str(tmp_path / "full")])
+        await exists(tmp_path / "full")
+        await asyncio.wait_for(proc.kill(), TIMEOUT)
+        assert await asyncio.wait_for(proc.wait(), TIMEOUT) == -signal.SIGKILL
+
+
+@async_test
+async def test_kill_returns_and_ends_output_though_a_process_of_another_group_holds_it() -> None:
+    async with core() as (api, _):
+        proc = await (await api.host(LOCAL)).spawn([sys.executable, "-c", HOLD])
+        holder = int(await first_line(proc))
+        try:
+
+            async def read_errors() -> None:
+                async for _ in proc.stderr():
+                    pass
+
+            reading = asyncio.create_task(read_errors())
+            await asyncio.sleep(0)
+            await asyncio.wait_for(asyncio.gather(proc.kill(), proc.kill()), TIMEOUT)
+            await asyncio.wait_for(reading, TIMEOUT)
+            assert await asyncio.wait_for(proc.wait(), TIMEOUT) == -signal.SIGKILL
+            assert alive(holder)
+        finally:
+            os.kill(holder, signal.SIGKILL)
+
+
+@async_test
+async def test_a_cancelled_kill_still_lets_the_process_go(tmp_path: Path) -> None:
+    async with core() as (api, _):
+        proc = await (await api.host(LOCAL)).spawn([sys.executable, "-c", FILL, str(tmp_path / "full")])
+        await exists(tmp_path / "full")
+        killing = asyncio.create_task(proc.kill())
+        await asyncio.sleep(0)
+        killing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await killing
+        assert await asyncio.wait_for(proc.wait(), TIMEOUT) == -signal.SIGKILL
 
 
 @async_test
