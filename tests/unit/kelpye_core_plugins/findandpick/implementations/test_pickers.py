@@ -17,6 +17,7 @@ from kelpye.interfaces.core_defaults import FILE
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye_core_plugins.evil.interfaces import Evil, RegisterValue
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, FindOptions, Picker
+from kelpye.interfaces.runtime.declaration import abstract_command
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
@@ -43,6 +44,27 @@ from tests.unit.interfaces.harness import Driver, agent, async_test, core, edit,
 from tests.unit.interfaces.ui.ui_helpers import until
 
 needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
+
+
+@abstract_command("t-plants-pick", label="find plants")
+def t_plants_pick(query: str = "", cwd: str = "", limit: int = 5) -> Any:
+    """Plants that
+    grow here.
+
+    More about them."""
+
+
+def test_a_picker_takes_its_name_and_description_from_its_command_unless_set() -> None:
+    class Plants(LinesPicker):
+        command = t_plants_pick
+        short: ClassVar[str] = "plants"
+
+    class Named(Plants):
+        command = t_plants_pick
+        description: ClassVar[str] = "Its own"
+
+    assert (Plants.name, Plants.description) == ("t-plants-pick", "Plants that grow here")
+    assert (Named.name, Named.description) == ("t-plants-pick", "Its own")
 
 
 @asynccontextmanager
@@ -141,7 +163,7 @@ async def test_commands_keymaps_and_settings_show_provenance(tmp_path: Path) -> 
         assert commands["buffer-save"].detail.endswith("[SPC f <f7>]")
         doc = make(CommandsPicker).preview(commands["buffer-save"], ctx)
         assert doc is not None and doc.text is not None and "Provided by editing" in doc.text
-        assert "Defined at " in doc.text and "editing/implementations/commands.py:" in doc.text
+        assert "Declared at " in doc.text and "Implemented at " in doc.text and "editing/implementations/commands.py:" in doc.text
         keys = {e.value[0]: e for e in await found(make(KeymapsPicker), ctx)}
         assert keys["SPC f <f7>"].value[1] == "buffer-save"
         assert "offered by offering" in keys["SPC f <f7>"].detail and "init.py:" in keys["SPC f <f7>"].detail

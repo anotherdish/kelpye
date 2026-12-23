@@ -99,8 +99,6 @@ from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.ui.style import Face, PaletteKey, Style
 
 PLUGIN = "theme"
-LOAD = "theme-load"  # (name: str, asked)
-LIST = "theme-list"
 
 type ThemeName = str
 """A theme's name: its file's stem, matching ``THEME_NAME``."""

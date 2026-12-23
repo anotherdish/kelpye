@@ -16,7 +16,8 @@ from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.config.settings import ConfigurationRefused, Setting
 from kelpye.interfaces.runtime.plugin import Plugin, UserApi
-from kelpye_core_plugins.prettyview.interfaces import CHOOSE, PLUGIN, PRESET, PRESETS, SETTINGS
+from kelpye_core_plugins.prettyview.interfaces import PLUGIN, PRESET, PRESETS, SETTINGS
+from kelpye_core_plugins.prettyview.interfaces.commands import prettyview_preset_set
 from tests.unit.interfaces.harness import allow_agents, async_test, core, no_installed_plugins
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
@@ -115,7 +116,7 @@ def test_the_preset_setting_rejects_anything_else(bad: Any) -> None:
 def test_the_preset_setting() -> None:
     assert (PRESET.name, PRESET.default, PRESET.read_at) == ("prettyview.preset", "default", "global")
     assert SETTINGS == (PRESET,)
-    assert (PLUGIN, CHOOSE) == ("prettyview", "prettyview-preset-set")
+    assert (PLUGIN, prettyview_preset_set.name) == ("prettyview", "prettyview-preset-set")
 
 
 # --- enabling -----------------------------------------------------------------------------------------
@@ -168,7 +169,7 @@ async def test_disabling_leaves_the_cores_defaults() -> None:
 async def test_no_keys_are_bound() -> None:
     async with core(enabled("rounded"), attach=False) as (api, _):
         assert [k for k in api.keys.keymaps(GLOBAL) if k.owner.startswith(PLUGIN)] == []
-        assert list(api.keys.where_is(CHOOSE, None)) == []
+        assert list(api.keys.where_is(prettyview_preset_set, None)) == []
 
 
 # --- choosing --------------------------------------------------------------------------------------
@@ -177,18 +178,18 @@ async def test_no_keys_are_bound() -> None:
 @async_test
 async def test_choosing_replaces_the_previous_presets_values() -> None:
     async with core(enabled("rounded"), attach=False) as (api, _):
-        await api.commands.run(CHOOSE, name="minimal")
+        await api.commands.run(prettyview_preset_set.with_args(name="minimal"))
         assert_preset(api, "minimal")
-        await api.commands.run(CHOOSE, name="spacious")
+        await api.commands.run(prettyview_preset_set.with_args(name="spacious"))
         assert_preset(api, "spacious")
-        await api.commands.run(CHOOSE, name="default")
+        await api.commands.run(prettyview_preset_set.with_args(name="default"))
         assert_defaults(api)
 
 
 @async_test
 async def test_a_choice_is_session_state_not_configuration() -> None:
     async with core(enabled("rounded"), attach=False) as (api, _):
-        await api.commands.run(CHOOSE, name="minimal")
+        await api.commands.run(prettyview_preset_set.with_args(name="minimal"))
         r = api.settings.resolve(PRESET)
         assert r.value == "rounded" and r.provenance.source == "user"
 
@@ -197,7 +198,7 @@ async def test_a_choice_is_session_state_not_configuration() -> None:
 async def test_an_unknown_preset_is_a_value_error_and_changes_nothing() -> None:
     async with core(enabled("rounded"), attach=False) as (api, _):
         with pytest.raises(ValueError):
-            await api.commands.run(CHOOSE, name="fancy")
+            await api.commands.run(prettyview_preset_set.with_args(name="fancy"))
         assert_preset(api, "rounded")
 
 
@@ -205,7 +206,7 @@ async def test_an_unknown_preset_is_a_value_error_and_changes_nothing() -> None:
 async def test_choosing_without_a_name_asks_from_the_presets() -> None:
     async with core(enabled("rounded")) as (api, d):
         assert d is not None
-        task = asyncio.create_task(api.commands.run(CHOOSE))
+        task = asyncio.create_task(api.commands.run(prettyview_preset_set))
         await until(lambda: task.done() or client(api).prompt.active is not None)
         active = client(api).prompt.active
         assert active is not None
@@ -218,7 +219,7 @@ async def test_choosing_without_a_name_asks_from_the_presets() -> None:
 async def test_a_reload_returns_to_the_configured_preset(monkeypatch: pytest.MonkeyPatch) -> None:
     no_installed_plugins(monkeypatch)
     async with core(enabled("rounded"), attach=False) as (api, _):
-        await api.commands.run(CHOOSE, name="minimal")
+        await api.commands.run(prettyview_preset_set.with_args(name="minimal"))
         await api.commands.run("config-reload")
         assert_preset(api, "rounded")
 
@@ -227,10 +228,10 @@ async def test_a_reload_returns_to_the_configured_preset(monkeypatch: pytest.Mon
 @async_test
 async def test_an_agent_sessions_choice_is_refused_whatever_its_permissions() -> None:
     def after(api: UserApi) -> None:
-        allow_agents(api, CHOOSE)
+        allow_agents(api, prettyview_preset_set.name)
 
     async with core(enabled("rounded", after=after), attach=False) as (api, _):
         session = api.child("t-session", label="Agent", agent_session=True)
         with session.acting(), pytest.raises(ConfigurationRefused):
-            await api.commands.run(CHOOSE, name="minimal")
+            await api.commands.run(prettyview_preset_set.with_args(name="minimal"))
         assert_preset(api, "rounded")

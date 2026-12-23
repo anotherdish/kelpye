@@ -22,13 +22,13 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.config.settings import ConfigurationRefused
-from kelpye.interfaces.core_defaults import CLOSE_INIT_REPORT
 from kelpye.interfaces.core_settings import TAB_WIDTH
 from kelpye.interfaces.runtime.command import command
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.client import Core, start_core
 from kelpye.interfaces.ui.keymap import Key, KeyBind, Unbound, format_keys, parse_keys
 from kelpye_core_plugins import EvilPlugin
+from kelpye.interfaces.commands import init_report_close
 from tests.unit.interfaces.harness import (
     HELLO,
     Driver,
@@ -479,7 +479,7 @@ async def test_the_report_takes_focus_and_its_key_closes_it_with_evil_enabled() 
         [float_view] = [v for v in client.layout.floats() if v.buffer is report]  # toasts may float too
         assert client.view is float_view
         assert "evil" in api.core.plugins.enabled()
-        [close, *_] = api.keys.where_is(CLOSE_INIT_REPORT, float_view, float_view.key_state)
+        [close, *_] = api.keys.where_is(init_report_close, float_view, float_view.key_state)
         await driver.press(format_keys(close))
         assert [v for v in client.layout.floats() if v.buffer is report] == []
         assert client.view in client.layout.views()  # back in the tree (the bufferline's bar never takes focus)
@@ -513,3 +513,64 @@ async def test_the_reload_spans(no_plugins: None) -> None:
         children = {r.name for r in api.profile.tree(root.id)}
         assert {"reload.load", "reload.teardown", "reload.activate"} <= children
         assert dict(root.attrs)["kelpye.reload.asked_by"] == "user"
+
+
+DECLS = '''
+from kelpye.interfaces.runtime.declaration import abstract_command
+@abstract_command("tplug-go")
+def go(count: int = 1) -> str:
+    """Go."""
+    ...
+'''
+PLUG = '''
+from typing import ClassVar
+from kelpye.interfaces.runtime.declaration import implements
+from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin
+from kelpye.interfaces.ui.keymap import KeyBind
+from tplug.commands import go
+class TPlugin(Plugin):
+    name: ClassVar[str] = "tplug"
+    keys = (KeyOffer(None, KeyBind("C-t", go)),)
+    def activate(self, api) -> None:
+        @implements(go)
+        def impl(count: int) -> str:
+            return f"go {count}"
+        api.register_command(impl)
+'''
+GO_INIT = '''from kelpye.interfaces.ui.keymap import KeyBind
+from tplug import TPlugin
+from tplug.commands import go
+
+def activate(api):
+    api.enable(TPlugin)
+    api.bind_keys(TPlugin)
+    api.keymap.bind(
+        KeyBind("C-u", go),
+        KeyBind("C-v", go.with_args(%s)),
+    )
+'''
+
+
+@async_test
+async def test_a_reload_renews_declarations_and_reports_a_wrong_bind_at_its_line(setup: Setup) -> None:
+    write(setup.package / "commands.py", DECLS)
+    write(setup.package / "__init__.py", PLUG)
+    write(setup.config / "init.py", GO_INIT % "count=2")
+    async with started(setup, attach=True) as (c, d):
+        assert d is not None
+        old = sys.modules["tplug.commands"].go
+        await d.press("C-v")
+        await reload(c)
+        new = sys.modules["tplug.commands"].go
+        assert new is not old and new == old
+        assert await user_api(c).commands.run(old.with_args(count=4)) == "go 4"
+        [offered] = [b for b in user_api(c).keys.binds(new) if b.offered_by == "tplug"]
+        assert offered.file is not None and offered.line == 7  # init.py's bind_keys
+        del old, new
+        await d.press("C-v")
+        await reload(c)
+        assert c.plugins.report is not None and not list(c.plugins.report.leaks)
+        write(setup.config / "init.py", GO_INIT % "cuont=2")
+        await reload(c)
+        report = c.plugins.report.render()
+        assert "cuont" in report and "line 10" in report

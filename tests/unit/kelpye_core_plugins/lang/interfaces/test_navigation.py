@@ -15,11 +15,11 @@ from kelpye.interfaces.core_settings import PROVIDERS_ORDER, PROVIDERS_TIMEOUT
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import WorkspaceReasonKind
 from kelpye.interfaces.text.text import Position
-from kelpye_core_plugins.lang.interfaces import (
-    DEFINITION,
-    REFERENCES_PICKER,
-    SYMBOLS_PICKER,
-    WORKSPACE_SYMBOLS_PICKER,
+from kelpye_core_plugins.lang.interfaces.commands import (
+    lang_definition_goto,
+    lang_references_pick,
+    lang_symbols_pick,
+    lang_workspace_symbols_pick,
 )
 from kelpye_core_plugins.lang.interfaces.requests import (
     CodeLocation,
@@ -65,7 +65,7 @@ async def test_single_jumps(tmp_path: Path) -> None:
         (tmp_path / "lib.py").write_text("x = 1\ny = 2\ndef helper(): ...\n")
         provider(api, "py", {Definition: (CodeLocation(target, rng(2, 4)),)})
         cursor(v, 3, 12)
-        await api.commands.run(DEFINITION)
+        await api.commands.run(lang_definition_goto)
         assert v.buffer.location == target and here(v) == (2, 4)
 
 
@@ -94,7 +94,7 @@ async def test_a_picked_location_in_no_workspace_adopts_the_source_files(tmp_pat
         b, v = await shown_file(api, workspace(tmp_path), TEXT)
         first, second = (file(tmp_path, f"site/{n}.py", "x = 1\n") for n in ("one", "two"))
         provider(api, "py", {Definition: (CodeLocation(first, rng(0, 0)), CodeLocation(second, rng(0, 0)))})
-        run = asyncio.create_task(api.commands.run(DEFINITION))
+        run = asyncio.create_task(api.commands.run(lang_definition_goto))
         await until(lambda: client(api).prompt.active is not None and len(client(api).prompt.active.candidates) == 2)
         active = client(api).prompt.active
         assert active is not None
@@ -113,7 +113,7 @@ async def test_dedup_then_picker_labelled(tmp_path: Path) -> None:
         a = provider(api, "alpha", {Definition: (loc(at(b), 5, 4), loc(at(b), 2, 4))})
         provider(api, "beta", {Definition: (loc(at(b), 5, 4), loc(at(b), 6, 4))}, label="Agent")
         api.values.set(PROVIDERS_ORDER, ("alpha", "beta"))  # alpha's (5, 4) is kept
-        run = asyncio.create_task(api.commands.run(DEFINITION))
+        run = asyncio.create_task(api.commands.run(lang_definition_goto))
         await until(lambda: client(api).prompt.active is not None and len(client(api).prompt.active.candidates) == 3)
         active = client(api).prompt.active
         assert active is not None
@@ -146,7 +146,7 @@ async def test_references_unattended_rows(tmp_path: Path) -> None:
         b, v = await shown_file(api, project(tmp_path), TEXT)
         p = provider(api, "py", {References: (loc(at(b), 3, 11), loc(at(b), 5, 4))})
         cursor(v, 5, 5)
-        rows = await api.commands.run(REFERENCES_PICKER, unattended=True)
+        rows = await api.commands.run(lang_references_pick, unattended=True)
         assert [(r["label"], r["detail"], r["line"], r["col"]) for r in rows] == [
             ("m.py:4: return helper()", "[py]", 4, 12), ("m.py:6: def helper():", "[py]", 6, 5)]
         [req] = p.asked_of(References)
@@ -164,10 +164,10 @@ async def test_workspace_symbols_live_query(tmp_path: Path) -> None:
                          for n, line in (("main", 2), ("helper", 5)) if req.query in n)
 
         p = provider(api, "py", {WorkspaceSymbols: symbols}, at=Location(at(b).host, tmp_path))
-        rows = await api.commands.run(WORKSPACE_SYMBOLS_PICKER, query="help", unattended=True)
+        rows = await api.commands.run(lang_workspace_symbols_pick.with_args(query="help"), unattended=True)
         assert [(r["label"], r["line"]) for r in rows] == [("m.helper", 6)]
         assert "[py]" in rows[0]["detail"]
-        rows = await api.commands.run(WORKSPACE_SYMBOLS_PICKER, query="ma", unattended=True)
+        rows = await api.commands.run(lang_workspace_symbols_pick.with_args(query="ma"), unattended=True)
         assert [r["label"] for r in rows] == ["m.main"]
         assert [r.query for r in p.asked_of(WorkspaceSymbols)] == ["help", "ma"]
         assert p.asked_of(WorkspaceSymbols)[0].within == Location(at(b).host, tmp_path)
@@ -181,7 +181,7 @@ async def test_symbols_flattened(tmp_path: Path) -> None:
         cls = Symbol(name="Main", kind=SymbolKind.CLASS, range=rng(2, 0, 10, 6), name_range=rng(2, 4, 8),
                      children=(method,))
         provider(api, "py", {Symbols: (cls,)})
-        rows = await api.commands.run(SYMBOLS_PICKER, unattended=True)
+        rows = await api.commands.run(lang_symbols_pick, unattended=True)
         assert [(r["label"], r["line"], r["col"]) for r in rows] == [("Main", 3, 5), ("Main.run", 6, 5)]
         assert rows[1]["detail"] == "method [py]"
 
@@ -207,7 +207,7 @@ async def test_none_found_says_why(tmp_path: Path, reply: Reply[Any], gaps: tupl
         api.values.set(PROVIDERS_TIMEOUT, 0.05)
         provider(api, "py", {Definition: reply})
         reporter = provider(api, "lsp", {ProviderGaps: gaps})
-        await api.commands.run(DEFINITION)
+        await api.commands.run(lang_definition_goto)
         assert notified(api)[-1] == message
         [asked] = reporter.asked_of(ProviderGaps)
         assert asked.request is Definition
@@ -217,7 +217,7 @@ async def test_none_found_says_why(tmp_path: Path, reply: Reply[Any], gaps: tupl
 async def test_none_found_with_no_provider(tmp_path: Path) -> None:
     async with core(setup) as (api, _):
         await shown_file(api, tmp_path, TEXT)
-        await api.commands.run(DEFINITION)
+        await api.commands.run(lang_definition_goto)
         assert notified(api)[-1] == "No definition: no Provider answers definition here"
 
 
@@ -227,7 +227,7 @@ async def test_found_asks_no_gaps(tmp_path: Path) -> None:
         b, _v = await shown_file(api, tmp_path, TEXT)
         provider(api, "py", {Definition: (loc(at(b), 5, 4),)})
         reporter = provider(api, "lsp", {ProviderGaps: (DECLINED,)})
-        await api.commands.run(DEFINITION)
+        await api.commands.run(lang_definition_goto)
         assert reporter.asked == []
 
 
@@ -238,7 +238,7 @@ async def test_unattended_none_found_returns_why(tmp_path: Path) -> None:
         api.values.set(PROVIDERS_TIMEOUT, 0.05)
         provider(api, "py", {Definition: Slow(1.0)})
         provider(api, "lsp", {ProviderGaps: (DECLINED,)})
-        assert await api.commands.run(DEFINITION, unattended=True) == {
+        assert await api.commands.run(lang_definition_goto, unattended=True) == {
             "found": [],
             "why": "No definition: py timed out; pyrefly isn't running for /ws: declined this session "
                    "(try workspace-trust or lsp-start)",
@@ -247,13 +247,13 @@ async def test_unattended_none_found_returns_why(tmp_path: Path) -> None:
         }
 
 
-@pytest.mark.parametrize("picker", [REFERENCES_PICKER, SYMBOLS_PICKER])
+@pytest.mark.parametrize("picker", [lang_references_pick.name, lang_symbols_pick.name])
 @async_test
 async def test_empty_picker_says_why(tmp_path: Path, picker: str) -> None:
     async with core(setup) as (api, _):
         await shown_file(api, tmp_path, TEXT)
         provider(api, "py", {References: None, Symbols: ()})
-        what = "references" if picker == REFERENCES_PICKER else "symbols"
+        what = "references" if picker == lang_references_pick.name else "symbols"
         row = await api.commands.run(picker, unattended=True)
         assert row["found"] == [] and row["why"] == f"No {what} found (asked py)"
         run = asyncio.create_task(api.commands.run(picker))

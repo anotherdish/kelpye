@@ -16,17 +16,19 @@ from kelpye_core_plugins.annotations.implementations.render import MAX_WIDTH, wr
 from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
 from kelpye_core_plugins.annotations.implementations.walkthrough import WRAP_CELLS
 from kelpye_core_plugins.annotations.interfaces import (
-    CLEAR,
     LABEL_TEXT,
-    NEXT,
     OUTLINE,
     POPUP_BUFFER,
     POPUP_ON_CURSOR,
-    PREVIOUS,
-    SHOW,
-    TOGGLE,
     WALKTHROUGH,
     LabelText,
+)
+from kelpye_core_plugins.annotations.interfaces.commands import (
+    annotations_clear,
+    annotations_next,
+    annotations_previous,
+    annotations_show,
+    annotations_toggle,
 )
 from kelpye_core_plugins.annotations.interfaces.service import Annotations, WalkthroughControl
 from tests.unit.interfaces.harness import async_test, screen
@@ -127,9 +129,9 @@ async def test_popup_on_cursor_off_needs_show(tmp_path: Path) -> None:
         move(e, 1, 6)
         await asyncio.sleep(0.05)
         assert popup_text(e) is None
-        await e.api.commands.run(SHOW)
+        await e.api.commands.run(annotations_show)
         assert popup_text(e) is not None
-        await e.api.commands.run(SHOW)  # again: into the popup
+        await e.api.commands.run(annotations_show)  # again: into the popup
         assert client(e.api).view.buffer.name.startswith("*annotation*")
         await e.d.press("q")
         assert popup_text(e) is None
@@ -150,13 +152,13 @@ async def test_one_popup_says_how_many_more_overlap(tmp_path: Path) -> None:
 async def test_next_and_previous_wrap_and_show(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         await e.add(note(body="one"), note(quote("class A"), body="two"))
-        await e.api.commands.run(NEXT)
+        await e.api.commands.run(annotations_next)
         assert e.view.selections.main.head == Position(1, 4) and "one" in (popup_text(e) or "")
         await e.d.press("] a")
         assert e.view.selections.main.head == Position(4, 0) and "two" in (popup_text(e) or "")
         await e.d.press("] a")
         assert e.view.selections.main.head == Position(1, 4)
-        await e.api.commands.run(PREVIOUS)
+        await e.api.commands.run(annotations_previous)
         assert e.view.selections.main.head == Position(4, 0)
 
 
@@ -164,9 +166,9 @@ async def test_next_and_previous_wrap_and_show(tmp_path: Path) -> None:
 async def test_toggle_hides_and_shows_an_origin(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         await e.add()
-        await e.api.commands.run(TOGGLE, origin="agent:t#1")
+        await e.api.commands.run(annotations_toggle.with_args(origin="agent:t#1"))
         assert layer(e) == []
-        await e.api.commands.run(TOGGLE, origin="agent:t#1")
+        await e.api.commands.run(annotations_toggle.with_args(origin="agent:t#1"))
         assert len(layer(e)) == 2  # no label: span and gutter mark
 
 
@@ -175,7 +177,7 @@ async def test_clear_removes_one_origins_annotations(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         await e.add()
         [theirs] = await e.add(origin=OTHER_ORIGIN)
-        await e.api.commands.run(CLEAR, origin=ORIGIN.owner)
+        await e.api.commands.run(annotations_clear.with_args(origin=ORIGIN.owner))
         assert [p.id for p in e.annotations.placed()] == [theirs.id]
         assert ORIGIN.owner not in store(e).records
 
@@ -187,7 +189,7 @@ async def test_an_ended_origin_is_hidden_until_shown_again(tmp_path: Path) -> No
         e.annotations.end(ORIGIN.owner)
         [state] = e.annotations.origins()
         assert state.ended and not state.visible and layer(e) == []
-        await e.api.commands.run(TOGGLE, origin=ORIGIN.label)
+        await e.api.commands.run(annotations_toggle.with_args(origin=ORIGIN.label))
         assert len(layer(e)) == 2
 
 

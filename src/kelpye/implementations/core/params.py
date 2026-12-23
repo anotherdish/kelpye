@@ -9,9 +9,11 @@ import inspect
 import sys
 import typing
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Annotated, Any
 
 from kelpye.interfaces.runtime.command import Ask, CommandContext, CommandParam, Injected, PendingArg, RootArg
+from kelpye.interfaces.runtime.declaration import ASKED, AbstractCommand
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.view import View
 
@@ -48,7 +50,43 @@ def command_params(fn: Callable[..., Any]) -> tuple[CommandParam, ...]:
         inject = next((name for cls, name in _INJECTED if base is cls), None)
         out.append(CommandParam(p.name, base, inject, ask, pending,
                                 has_default=p.default is not inspect.Parameter.empty, keyword=p.kind in _BY_NAME,
-                                root=any(isinstance(m, RootArg) for m in marks)))
+                                root=any(isinstance(m, RootArg) for m in marks), default=p.default))
+    return tuple(out)
+
+
+def implementation_params(declaration: AbstractCommand[..., Any], fn: Callable[..., Any]) -> tuple[CommandParam, ...]:
+    """The parameters of a run of ``fn`` as ``declaration``'s implementation:
+    what a caller sees from the declaration, how each is filled from ``fn``.
+    Raises ValueError naming every way ``fn`` doesn't fit the declaration."""
+    declared = {p.name: p for p in command_params(declaration.fn)}
+    out: list[CommandParam] = []
+    wrong: list[str] = []
+    for p in declared.values():
+        if p.inject is not None or p.ask is not None or p.pending is not None:
+            wrong.append(f"the declaration's {p.name!r} says how it is filled, which is the implementation's to say")
+    for p in command_params(fn):
+        if p.inject is not None:
+            out.append(p)
+            continue
+        want = declared.pop(p.name, None)
+        if want is None:
+            wrong.append(f"{p.name!r} isn't declared")
+            continue
+        asked = want.default is ASKED
+        if p.type != want.type:
+            wrong.append(f"{p.name!r} is {p.type!r}, declared {want.type!r}")
+        if not p.keyword:
+            wrong.append(f"{p.name!r} can't be passed by name")
+        if p.root:
+            wrong.append(f"{p.name!r}: RootArg belongs on the declaration")
+        if asked != (p.ask is not None):
+            wrong.append(f"{p.name!r} is declared ASKED and has no Ask" if asked else f"{p.name!r} has an Ask but isn't declared ASKED")
+        if p.has_default and (asked or not want.has_default or p.default != want.default):
+            wrong.append(f"{p.name!r} defaults to {p.default!r}, which isn't what the declaration says")
+        out.append(replace(want, ask=p.ask, pending=p.pending, has_default=want.has_default and not asked))
+    wrong += [f"{name!r} is missing" for name in declared]
+    if wrong:
+        raise ValueError(f"{fn.__qualname__} doesn't implement {declaration.name} ({declaration.defined_at}): {'; '.join(wrong)}")
     return tuple(out)
 
 

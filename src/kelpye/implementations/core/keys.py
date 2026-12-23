@@ -18,17 +18,19 @@ from bisect import insort
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import groupby
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import Owner, check_configuration_write
 from kelpye.implementations.core.scopes import path_of_at
 from kelpye.interfaces.config.scope import At, Layer, ScopePath, ScopeRef
+from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.keymap import (
     MAX_ARG_TEXT,
     MAX_SEQUENCE,
     ArgValue,
     BindingVia,
+    BindSite,
     Bound,
     DefaultKeys,
     Hidden,
@@ -210,11 +212,11 @@ class KeymapImpl:
                 if not self._next[p]:
                     del self._next[p]
 
-    def set_default(self, command: str | Callable[..., object] | None, *, keys: DefaultKeys = "text") -> None:
+    def set_default(self, command: NoArgs[Any] | str | Callable[..., object] | None, *, keys: DefaultKeys = "text") -> None:
         check_configuration_write("set a Keymap default")
         self.set_default_offered(None, command, keys)
 
-    def set_default_offered(self, offered_by: str | None, command: str | Callable[..., object] | None,
+    def set_default_offered(self, offered_by: str | None, command: NoArgs[Any] | str | Callable[..., object] | None,
                             keys: DefaultKeys = "text") -> None:
         if self._keyspace is not None:
             raise ValueError(f"the {self._keyspace.name} Keyspace has no default")
@@ -508,7 +510,8 @@ class KeyRegistry:
                            if mount is not None else KeyChoice(chord, None, n))
         return tuple(out)
 
-    def where_is(self, command: str, at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
+    def where_is(self, command: str | CommandRef[..., Any], at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
+        command = command_name(command)
         path = path_of_at(at)
         found: dict[KeySequence, None] = {}
         walked: set[tuple[Keyspace | None, KeySequence]] = set()
@@ -573,6 +576,25 @@ class KeyRegistry:
                         collect(rest, None, inc.item.keyspace, km.step(inc, steps))
 
         collect(seq, state, None, ())
+        return out
+
+    def binds(self, command: str | CommandRef[..., Any]) -> Sequence[BindSite]:
+        name = command_name(command)
+        return [BindSite(seq, km.owner.name, km.scope, km.state, km.keyspace, e.offered_by, *e.site)
+                for maps in self._maps.values() for km in maps for seq, e in km.entries.items()
+                if isinstance(e.item, KeyBind) and e.item.command == name]
+
+    def unregistered(self) -> list[str]:
+        """A line for each binding whose Command no enabled Plugin provides."""
+        out = []
+        for maps in self._maps.values():
+            for km in maps:
+                for seq, e in km.entries.items():
+                    kb = e.item
+                    if isinstance(kb, KeyBind) and self.core.commands.find(kb.ref or kb.command) is None:
+                        at = f" ({e.site[0]}:{e.site[1]})" if e.site[0] else ""
+                        decl = f", declared at {kb.ref.defined_at}" if kb.ref is not None else ""
+                        out.append(f"{format_keys(seq)}{at} runs {kb.command}, which no enabled Plugin provides{decl}")
         return out
 
     def unplaced(self) -> list[Keyspace]:

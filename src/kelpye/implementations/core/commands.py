@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from kelpye.implementations.core.edits import edit_scope
 from kelpye.implementations.core.agent_permissions import Use, approval, consequence_line
 from kelpye.implementations.core.owners import (
+    STACK_ORDER,
     Owner,
     actor,
     check_may_ask,
@@ -31,7 +32,7 @@ from kelpye.implementations.core.owners import (
     running,
     unattended_ctx,
 )
-from kelpye.implementations.core.params import command_params
+from kelpye.implementations.core.params import command_params, implementation_params
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, At, Provenance
 from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, ATTACH, PermissionInfo, PermissionKind
 from kelpye.interfaces import core_settings
@@ -47,6 +48,7 @@ from kelpye.interfaces.runtime.command import (
     UnavailableRule,
     mark_of,
 )
+from kelpye.interfaces.runtime.declaration import AbstractCommand, CommandRef, as_call, implemented_by
 from kelpye.interfaces.runtime.events import CommandCompleted, CommandFailed, CommandInvoked, EventId
 from kelpye.interfaces.ui.keymap import ArgValue, Bound, Key, KeySequence
 from kelpye.interfaces.ui.prompt import Candidate, PromptCancelled
@@ -74,12 +76,13 @@ class _Entry:
     signature: inspect.Signature
 
 
-def _params(fn: Callable[..., Any]) -> tuple[inspect.Signature, tuple[CommandParam, ...]]:
+def _params(fn: Callable[..., Any], declaration: AbstractCommand[..., Any] | None
+            ) -> tuple[inspect.Signature, tuple[CommandParam, ...]]:
     sig = inspect.signature(fn)
     for reserved in ("unattended", "chosen"):
         if reserved in sig.parameters:
             raise ValueError(f"a command can't have a parameter named {reserved!r}")
-    params = command_params(fn)
+    params = command_params(fn) if declaration is None else implementation_params(declaration, fn)
     for p in params:
         if p.pending is not None and p.scalar is None:
             raise ValueError(f"a PendingArg parameter is str, int or bool, not {p.type!r}: {p.name!r}")
@@ -104,20 +107,27 @@ class CommandRegistry:
     # --- registration ---------------------------------------------------------------
 
     def register(self, fn: Callable[..., Any], owner: Owner) -> None:
-        mark = mark_of(fn)
+        declaration = implemented_by(fn)
+        mark = declaration.mark if declaration is not None else mark_of(fn)
         if mark is None:
-            raise ValueError(f"{getattr(fn, '__name__', fn)!r} isn't marked with @command")
+            raise ValueError(f"{getattr(fn, '__name__', fn)!r} isn't marked with @command or @implements")
         if (mark.name == ATTACH.name or any(p.name == mark.name for p in ACP_PERMISSIONS)
                 or self.core.extensions.tool_provider(mark.name) is not None):
             raise ValueError(f"{mark.name!r} is an Agent Tool's or one of the core's own Permissions' name")
-        sig, params = _params(fn)
+        for e in self._stacks.get(mark.name, []):
+            if e.base.declaration != declaration or (declaration is None and e.owner is not owner):
+                raise ValueError(f"{mark.name!r} is already a Command of {e.owner.name} "
+                                 f"({e.base.declared_at or e.base.defined_at}); only an @abstract_command can be "
+                                 "overridden, with @implements")
+        sig, params = _params(fn, declaration)
         consequence = mark.consequence if mark.consequence is not None else consequence_line(mark.doc)
         spec = CommandSpec(mark.name, mark.doc, fn, Provenance(owner.name, GLOBAL), params, mark.label,
                            consequence=consequence, applies_to=mark.applies_to, jump=mark.jump, during=mark.during,
-                           internal=mark.internal)
+                           internal=mark.internal, declaration=declaration)
         entry = _Entry(spec, owner, sig)
         stack = self._stacks.setdefault(mark.name, [])
         stack.append(entry)
+        stack.sort(key=lambda e: -STACK_ORDER[e.owner.layer])  # stable: the user's on top, then the newest
         self._rebuild(mark.name)
 
         def release() -> None:
@@ -151,7 +161,24 @@ class CommandRegistry:
     def all(self) -> Sequence[CommandSpec]:
         return list(self._specs.values())
 
-    def unavailable(self, name: str, at: At = None) -> Unavailable | None:
+    def find(self, command: str | CommandRef[..., Any]) -> CommandSpec | None:
+        """The registered Command ``command`` names: for a declaration, None
+        too when its name belongs to a different one."""
+        if isinstance(command, str):
+            return self._specs.get(command)
+        spec = self._specs.get(command.name)
+        return spec if spec is not None and spec.declaration == command else None
+
+    def _named(self, command: str | CommandRef[..., Any]) -> str:
+        """``command``'s name, once it is known to be registered; KeyError."""
+        if isinstance(command, str):
+            return command
+        if self.find(command) is None:
+            raise KeyError(f"{command.name}: no enabled Plugin implements it (declared at {command.defined_at})")
+        return command.name
+
+    def unavailable(self, name: str | CommandRef[..., Any], at: At = None) -> Unavailable | None:
+        name = self._named(name)
         spec = self._specs.get(name)
         if spec is None:
             raise KeyError(name)
@@ -173,17 +200,31 @@ class CommandRegistry:
         ``at``; a binding to an unknown name still shows (and fails when run)."""
         return name not in self._specs or self.unavailable(name, at) is None
 
-    def names_owned_by(self, plugin: str) -> set[str]:
-        """Names of Commands ``plugin`` registers, shadowed ones included."""
-        return {name for name, stack in self._stacks.items() if any(e.owner.plugin == plugin for e in stack)}
+    def names_owned_by(self, plugin: str, package: str) -> set[str]:
+        """Names of the registered Commands that are ``plugin``'s own: the
+        plain ones it registers and those declared in ``package``. One it
+        only implements stays its declarer's."""
+        def owns(e: _Entry) -> bool:
+            if e.base.declaration is None:
+                return e.owner.plugin == plugin
+            return f"{e.base.declaration.module}.".startswith(f"{package}.")
+
+        return {name for name, stack in self._stacks.items() if owns(stack[0])}
 
     def provider(self, name: str) -> object | None:
         """The registration that runs ``name`` now, which Agent Permission grants hold."""
         stack = self._stacks.get(name)
         return stack[-1] if stack else None
 
-    async def run(self, name: str, /, *, view: View | None = None, unattended: bool = False, chosen: bool = False,
+    async def run(self, command: Any, /, *, view: View | None = None, unattended: bool = False, chosen: bool = False,
                   **args: Any) -> Any:
+        if isinstance(command, str):
+            name = command
+        else:
+            if args:
+                raise TypeError("give a Command's arguments with with_args")
+            call = as_call(command)
+            name, args = self._named(call.command), dict(call.args)
         return await self._run(name, view=view, unattended=unattended, args=args, client=None, input=None,
                                chosen=chosen)
 
@@ -211,7 +252,7 @@ class CommandRegistry:
         exception, or is cancelled with it.
         """
         if name not in self._specs:
-            client.notify(f"{name} is undefined", Level.ERROR, ack=Ack.TRANSIENT)
+            client.notify(f"no enabled Plugin provides {name}", Level.ERROR, ack=Ack.TRANSIENT)
             _settle(outcome, error=KeyError(name))
             return False
         given = dict(binding.args) if binding is not None else {}
@@ -346,7 +387,8 @@ class CommandRegistry:
         """The run's Agent Permission check (runtime/agent_permissions.py); raises PermissionDenied."""
         name = spec.name
         use = Use(PermissionInfo(name, spec.consequence, PermissionKind.COMMAND, spec.provenance), entry,
-                  lambda: self.provider(name), args)
+                  lambda: self.provider(name), args,
+                  replaces=spec.shadows.provenance.source if spec.shadows is not None else None)
         ask_on = client if client is not None else self.core.clients.active()
         return await self.core.agent_permissions.check(source, use, client=ask_on, unattended=unattended)
 
@@ -390,6 +432,9 @@ class CommandRegistry:
                 args[p.name] = ctx.view
             elif p.inject == "buffer":
                 args[p.name] = ctx.view.buffer
+        for p in entry.base.params:
+            if p.has_default and p.name not in args:
+                args[p.name] = p.default
         bound = entry.signature.bind(**args)
         spec = inv.spec
         with command_body(entry.owner, source), command_function(), self.core.tracer.span(
@@ -528,7 +573,7 @@ class CommandContextImpl:
     def frame(self) -> Frame | None:
         return self._need().context.frame
 
-    async def submit(self, command: str, args: Mapping[str, ArgValue] | None = None, *,
+    async def submit(self, command: Any, args: Mapping[str, ArgValue] | None = None, *,
                      view: View | None = None) -> asyncio.Future[Any]:
         return await self._need().context.submit(command, args, view=view)
 

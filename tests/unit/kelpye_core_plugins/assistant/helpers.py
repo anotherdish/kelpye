@@ -20,7 +20,8 @@ from kelpye.interfaces.runtime.agent_threads import AgentThreads, ThreadId, Thre
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.assistant.interfaces import NEW, TYPING, AssistantThreads
+from kelpye_core_plugins.assistant.interfaces import TYPING, AssistantThreads
+from kelpye_core_plugins.assistant.interfaces.commands import assistant_new
 from tests import own_init
 from tests.unit.fakes.acp_agent import Script
 from tests.unit.interfaces.harness import Driver
@@ -64,7 +65,7 @@ class Env:
     async def new(self, agent: str = SERVER) -> ThreadId:
         """``assistant-new`` from the code View; returns the Thread once idle."""
         before = {i.id for i in self.threads.threads()}
-        await self.run(NEW, self.code, agent=agent)
+        await self.run(assistant_new.name, self.code, agent=agent)
         [info] = [i for i in self.threads.threads() if i.id not in before]
         await self.t.until_state(info.id, ThreadState.IDLE)
         return info.id

@@ -15,28 +15,27 @@ from kelpye.interfaces.core_defaults import FILE
 from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
-from kelpye_core_plugins.file_sync.interfaces import (
-    DEFER,
-    GOTO,
-    NEXT_HUNK,
-    PLUGIN,
-    PREVIOUS_HUNK,
-    REVIEW,
-    REVIEW_BUFFER,
-    REVIEW_KEYS,
+from kelpye_core_plugins.file_sync.interfaces import PLUGIN, REVIEW_BUFFER
+from kelpye_core_plugins.file_sync.interfaces.commands import (
+    file_sync_hunk_goto,
+    file_sync_hunk_next,
+    file_sync_hunk_previous,
+    file_sync_review,
+    file_sync_review_defer,
 )
+from kelpye_core_plugins.file_sync.interfaces.keys import REVIEW_KEYS
 
 
 class FileSyncPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     keys: ClassVar[tuple[KeyOffer, ...]] = (
-        KeyOffer(FILE, KeyBind("d", REVIEW)),
-        KeyOffer(None, *(KeyBind(keys, name) for keys, name in REVIEW_KEYS), at=REVIEW_BUFFER),
+        KeyOffer(FILE, KeyBind("d", file_sync_review)),
+        KeyOffer(None, *REVIEW_KEYS, at=REVIEW_BUFFER),
     )
     # Moving through a review. Left to prompt: file-sync-review, and accepting or rejecting
     # hunks (they reconcile a Buffer with its file on disk).
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
-        dict.fromkeys((DEFER, GOTO, NEXT_HUNK, PREVIOUS_HUNK), "allow"))
+        dict.fromkeys((file_sync_review_defer.name, file_sync_hunk_goto.name, file_sync_hunk_next.name, file_sync_hunk_previous.name), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

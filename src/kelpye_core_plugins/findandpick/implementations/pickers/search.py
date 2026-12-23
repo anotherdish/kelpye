@@ -25,6 +25,11 @@ from kelpye_core_plugins.findandpick.interfaces import (
 )
 from kelpye.interfaces.text.text import Position, Range
 from kelpye_core_plugins.findandpick.implementations.search import Hit, find_files, grep, search_options
+from kelpye_core_plugins.findandpick.interfaces.commands import (
+    findandpick_files,
+    findandpick_grep_word,
+    findandpick_live_grep,
+)
 
 type GrepKey = tuple[str, int, int]
 """(label, line, col): equal for the same match from two searches."""
@@ -97,9 +102,8 @@ class FilesPicker(WorkspaceSearch[str]):
     ``.gitignore``), else ``git ls-files`` in a trusted Workspace, else a walk.
     Accepting a query no file matches opens it as a new file."""
 
-    name: ClassVar[str] = "findandpick-files"
+    command = findandpick_files
     short: ClassVar[str] = "files"
-    description: ClassVar[str] = "Files in this Buffer's Workspace; M-w switches to the Current one and back"
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
         hits = find_files(ctx.host, ctx.root, search_options(ctx.options), report=ctx.report)
@@ -121,9 +125,8 @@ class LiveGrepPicker(WorkspaceSearch[GrepKey]):
     """Lines matching the query, searched again as it changes. Case is
     smart (``rg --smart-case``) unless ``findandpick.rg_args`` says otherwise."""
 
-    name: ClassVar[str] = "findandpick-live-grep"
+    command = findandpick_live_grep
     short: ClassVar[str] = "live-grep"
-    description: ClassVar[str] = "Search file contents as you type (rg regex); M-w switches Workspace"
     live: ClassVar[bool] = True
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[GrepKey]]:
@@ -140,9 +143,8 @@ class GrepWordPicker(WorkspaceSearch[GrepKey]):
     """Every occurrence of the word under the cursor, as a whole word with
     its exact case, narrowed by fuzzy matching as you type."""
 
-    name: ClassVar[str] = "findandpick-grep-word"
+    command = findandpick_grep_word
     short: ClassVar[str] = "grep-word"
-    description: ClassVar[str] = "Search file contents for the word under the cursor; M-w switches Workspace"
 
     def available(self, ctx: FindContext) -> bool:
         return word_at_cursor(ctx) is not None

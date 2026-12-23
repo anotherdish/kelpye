@@ -26,7 +26,6 @@ from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
 
 PLUGIN = "image"
-SHOW_IMAGE = "image-show"
 IMAGE = BufferType("image", "Image", parent=SPECIAL, doc="An image shown by image-show; its text is the file's path.")
 WHERES = ("float", "split")
 SIDES = ("left", "right", "up", "down")

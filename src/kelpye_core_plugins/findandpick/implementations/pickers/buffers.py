@@ -21,6 +21,7 @@ from kelpye_core_plugins.findandpick.interfaces import (
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.view import Direction, View
 from kelpye_core_plugins.findandpick.implementations.search import MAX_TEXT, clean
+from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_buffers, findandpick_lines
 
 
 def _open(ctx: FindContext, action: str, buffer: Buffer) -> View:
@@ -43,9 +44,8 @@ class BuffersPicker(Picker[BufferId]):
     """Listed Buffers, most recently shown first and the current one last.
     ``kill`` closes the picked Buffers, asking first with their close reasons."""
 
-    name: ClassVar[str] = "findandpick-buffers"
+    command = findandpick_buffers
     short: ClassVar[str] = "buffers"
-    description: ClassVar[str] = "Open Buffers; dd (normal) or M-d (insert) kills"
     Config: ClassVar[type[PickerConfig]] = BuffersConfig
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[BufferId]]:
@@ -80,9 +80,8 @@ class BuffersPicker(Picker[BufferId]):
 class LinesPicker(Picker[int]):
     """The lines of the current Buffer; picking one moves the cursor there."""
 
-    name: ClassVar[str] = "findandpick-lines"
+    command = findandpick_lines
     short: ClassVar[str] = "lines"
-    description: ClassVar[str] = "Lines of the current Buffer"
 
     def available(self, ctx: FindContext) -> bool:
         return ctx.view is not None

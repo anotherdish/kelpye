@@ -20,10 +20,10 @@ from kelpye.interfaces.runtime.agent import AgentTool
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.style import Style
 from kelpye_core_plugins.syntax.interfaces import GrammarError
+from kelpye_core_plugins.syntax.interfaces.commands import syntax_at_point_describe
 from kelpye_core_plugins.syntax.interfaces.highlight import (
     AGENT_DESCRIBE,
     CAPTURE_ROOTS,
-    DESCRIBE,
     EXTENDS,
     FACES,
     MAX_FILE_BYTES,
@@ -67,7 +67,7 @@ def enable(api: UserApi) -> None:
 
 
 def test_names() -> None:
-    assert (DESCRIBE, AGENT_DESCRIBE) == ("syntax-at-point-describe", "agent-syntax-at-point-describe")
+    assert (syntax_at_point_describe.name, AGENT_DESCRIBE) == ("syntax-at-point-describe", "agent-syntax-at-point-describe")
 
 
 def test_settings() -> None:
@@ -107,7 +107,7 @@ async def test_the_plugin_declares_its_settings_and_faces_and_provides_highlight
         declared = {s.name for s in api.settings.declared()}
         assert {s.name for s in (*SETTINGS, *FACES)} <= declared
         assert isinstance(api.service(Highlighting), Highlighting)
-        assert api.commands.get(DESCRIBE) is not None
+        assert api.commands.get(syntax_at_point_describe.name) is not None
         tools = {t.name: t for t in api.extension_types(AgentTool)}
         assert tools[AGENT_DESCRIBE].read_only
 
@@ -272,5 +272,5 @@ async def test_describe_at_point_says_why_nothing_is_highlighted() -> None:
         v = view(api)
         got = api.service(Highlighting).describe(v, Position(0, 0))
         assert (got.grammar, got.state, got.captures, got.query) == (None, "no-grammar", (), None)
-        text = await api.commands.run(DESCRIBE)
+        text = await api.commands.run(syntax_at_point_describe)
         assert "no-grammar" in str(text)

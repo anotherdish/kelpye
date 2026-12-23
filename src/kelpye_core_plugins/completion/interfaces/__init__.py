@@ -46,17 +46,9 @@ from types import MappingProxyType
 from typing import Any
 
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.ui.keymap import C_G, parse_keys
 
 PLUGIN = "completion"
-
-AT_POINT = "completion"
-SELECT = "completion-select"
-ACCEPT = "completion-accept"
-ENTER = "completion-enter"  # accept, or what the key does without the popup once the item is typed in full
-DISMISS = "completion-close"
-COMMANDS = (AT_POINT, SELECT, ACCEPT, ENTER, DISMISS)
 
 MENU = "completion-menu"
 """The Extension attached to a View while its popup is open."""
@@ -102,15 +94,6 @@ class MenuAction(StrEnum):
     DISMISS = "dismiss"
 
 
-ACTION_COMMANDS: Mapping[MenuAction, tuple[str, Mapping[str, int]]] = MappingProxyType({
-    MenuAction.NEXT: (SELECT, {"delta": 1}),
-    MenuAction.PREVIOUS: (SELECT, {"delta": -1}),
-    MenuAction.ACCEPT: (ACCEPT, {}),
-    MenuAction.ENTER: (ENTER, {}),
-    MenuAction.DISMISS: (DISMISS, {}),
-})
-
-
 def check_menu_keys(value: Any) -> Mapping[str, MenuAction]:
     """``{key: action}``, keys in ``parse_keys`` notation without C-g."""
     if not isinstance(value, Mapping):
@@ -141,31 +124,8 @@ class MenuConfig:
     })
 
 
-AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType(dict.fromkeys(COMMANDS, "allow"))
-
 __all__ = [
-    "ACCEPT",
-    "ACTION_COMMANDS",
-    "AGENT_PERMISSIONS",
-    "AT_POINT",
-    "AUTO",
-    "COMMANDS",
-    "DEFAULT_MENU_KEYS",
-    "DELAY",
-    "DISMISS",
-    "DOCS",
-    "DOCUMENTATION",
-    "ENTER",
-    "MAX_ROWS",
-    "MENU",
-    "MIN_PREFIX",
-    "PLUGIN",
-    "POPUP",
-    "PROMPT_LIST",
-    "SELECT",
-    "SETTINGS",
-    "SHOW",
-    "MenuAction",
-    "MenuConfig",
-    "check_menu_keys",
+    "AUTO", "DEFAULT_MENU_KEYS", "DELAY", "DOCS",
+    "DOCUMENTATION", "MAX_ROWS", "MENU", "MIN_PREFIX", "PLUGIN", "POPUP", "PROMPT_LIST", "SETTINGS", "SHOW",
+    "MenuAction", "MenuConfig", "check_menu_keys",
 ]

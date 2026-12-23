@@ -32,11 +32,8 @@ from __future__ import annotations
 from typing import Any
 
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.core_defaults import ACKNOWLEDGE_ALL_NOTIFICATIONS, NOTIFY, OPEN_NOTIFICATION, SHOW_NOTIFICATIONS
 from kelpye.interfaces.core_settings import face
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
-from kelpye.interfaces.runtime.plugin import KeyOffer
-from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.style import Style
 from kelpye.interfaces.ui.view import Corner
@@ -44,14 +41,6 @@ from kelpye.interfaces.ui.view import Corner
 PLUGIN = "notify"
 TOASTS = BufferType("notify-toasts", "Toasts", parent=SPECIAL,
                     doc="A Client's stack of live notifications; drawn by the notify Plugin.")
-
-CLICK = "notify--click"  # applies_to TOASTS: open the toast under the pointer
-
-KEYS: tuple[KeyOffer, ...] = (
-    KeyOffer(NOTIFY, KeyBind("o", OPEN_NOTIFICATION), KeyBind("a", ACKNOWLEDGE_ALL_NOTIFICATIONS),
-             KeyBind("h", SHOW_NOTIFICATIONS)),
-    KeyOffer(None, KeyBind("<mouse-1>", CLICK), at=TOASTS),
-)
 
 
 def _at_least_one(value: Any) -> int:

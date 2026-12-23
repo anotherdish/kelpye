@@ -50,13 +50,6 @@ from kelpye_core_plugins.terminal.interfaces import (
     SHELL_INTEGRATION,
     AGENT_OUTPUT_MAX,
     TERMINAL,
-    TERMINAL_COPY,
-    TERMINAL_DEFAULT,
-    TERMINAL_INPUT,
-    TERMINAL_NEW,
-    TERMINAL_OPEN_LINK,
-    TERMINAL_PASTE,
-    TERMINAL_RESTART,
     TERMINAL_TYPE,
     CommandRecord,
 )
@@ -71,6 +64,15 @@ from kelpye.interfaces.ui.client import Clipboard, Mouse, MouseKind
 from kelpye.interfaces.ui.embed import Terminal
 from kelpye.interfaces.ui.keymap import Bound, Mod, parse_keys
 from kelpye.interfaces.ui.view import AtCenter, Direction, Leaf, Mode, Region, View
+from kelpye_core_plugins.terminal.interfaces.commands import (
+    terminal__input,
+    terminal_copy,
+    terminal_default,
+    terminal_link_open,
+    terminal_new,
+    terminal_paste,
+    terminal_restart,
+)
 from tests import own_init
 from tests.unit.interfaces.harness import (
     HELLO,
@@ -171,7 +173,7 @@ def probe(tmp_path: Path, out: bytes = b"", **config: Any) -> tuple[Callable[[Us
 async def new_terminal(api: PluginApi, **args: Any) -> tuple[str, View]:
     """Run ``terminal-new`` and return the Buffer name and the active View,
     which shows it."""
-    name = await api.commands.run(TERMINAL_NEW, **args)
+    name = await api.commands.run(terminal_new.with_args(**args))
     assert isinstance(name, str)
     v = client(api).view
     assert v.buffer.name == name
@@ -322,7 +324,7 @@ async def test_enabling_terminal_enables_evil_first() -> None:
     cls = terminal_plugin()
     async with core(lambda api: api.enable(cls)) as (api, _):
         assert "evil" in {p.name for p in cls.requires}
-        assert api.commands.get(TERMINAL_NEW) is not None
+        assert api.commands.get(terminal_new.name) is not None
 
 
 @async_test
@@ -342,7 +344,7 @@ async def test_every_other_key_in_terminal_state_is_terminal_input() -> None:
         _, v = await new_terminal(api)
         for keys in ("a", "M-a", "C-x", "<up>", "TAB", "RET", "<f5>", "SPC"):
             got = api.keys.resolve(parse_keys(keys), v, TERMINAL)
-            assert isinstance(got, Bound) and got.command == TERMINAL_INPUT, keys
+            assert isinstance(got, Bound) and got.command == terminal__input.name, keys
             assert got.via == "default", keys
 
 
@@ -398,7 +400,7 @@ async def settle(d: Driver) -> None:
 
 async def default_terminal(api: PluginApi) -> View:
     """Run ``terminal-default``; the active View, which shows it."""
-    name = await api.commands.run(TERMINAL_DEFAULT)
+    name = await api.commands.run(terminal_default)
     v = client(api).view
     assert v.buffer.name == name and v.buffer.type == TERMINAL_TYPE
     return v
@@ -536,7 +538,7 @@ async def test_an_ended_default_terminal_restarts_and_a_closed_one_starts_afresh
 @async_test
 async def test_concurrent_runs_start_one_default_terminal() -> None:
     async with core(sh()) as (api, _):
-        names = await asyncio.gather(*(api.commands.run(TERMINAL_DEFAULT) for _ in range(3)))
+        names = await asyncio.gather(*(api.commands.run(terminal_default) for _ in range(3)))
         assert len(set(names)) == 1
         assert len([b for b in api.buffers.all() if b.type == TERMINAL_TYPE]) == 1
 
@@ -934,7 +936,7 @@ async def test_terminal_restart_is_refused_while_the_shell_runs() -> None:
         _, v = await new_terminal(api)
         pid = await shell_pid(d, v)
         with pytest.raises(Exception):
-            await api.commands.run(TERMINAL_RESTART, view=v)
+            await api.commands.run(terminal_restart, view=v)
         assert alive(pid)
 
 
@@ -1166,7 +1168,7 @@ async def test_hyperlinks_open_only_by_terminal_open_link_after_showing_the_targ
         row = next(i for i, line in enumerate(rows) if "t-link" in line)
         col = rows[row].index("t-link")
         v.select(SelectionSet((Selection(Position(row, col), Position(row, col)),)))
-        task = asyncio.create_task(api.commands.run(TERMINAL_OPEN_LINK, view=v))
+        task = asyncio.create_task(api.commands.run(terminal_link_open, view=v))
         await prompted(api)
         assert target in prompt_text(api)
         client(api).prompt.cancel()
@@ -1326,7 +1328,7 @@ async def test_paste_is_bracketed_when_the_program_asked(tmp_path: Path) -> None
         d.clipboard = "t-one\nt-two"
         _, v = await new_terminal(api)
         await ready(d, v)
-        await asyncio.wait_for(api.commands.run(TERMINAL_PASTE, view=v), WAIT)  # no question
+        await asyncio.wait_for(api.commands.run(terminal_paste, view=v), WAIT)  # no question
         await logged_input(log, b"\x1b[201~")
         assert log.read_bytes() == b"\x1b[200~t-one\rt-two\x1b[201~"
 
@@ -1340,7 +1342,7 @@ async def test_a_multi_line_paste_without_bracketed_paste_asks_first(tmp_path: P
         d.clipboard = "t-one\nrm -rf t-two"
         _, v = await new_terminal(api)
         await ready(d, v)
-        task = asyncio.create_task(api.commands.run(TERMINAL_PASTE, view=v))
+        task = asyncio.create_task(api.commands.run(terminal_paste, view=v))
         await prompted(api)
         client(api).prompt.cancel()
         await finish(task)
@@ -1356,7 +1358,7 @@ async def test_a_confirmed_multi_line_paste_sends_newlines_as_carriage_returns(t
         d.clipboard = "t-one\nt-two"
         _, v = await new_terminal(api)
         await ready(d, v)
-        task = asyncio.create_task(api.commands.run(TERMINAL_PASTE, view=v))
+        task = asyncio.create_task(api.commands.run(terminal_paste, view=v))
         await prompted(api)
         answer(api, "yes")
         await asyncio.wait_for(task, WAIT)
@@ -1372,7 +1374,7 @@ async def test_a_single_line_paste_without_bracketed_paste_is_sent(tmp_path: Pat
         d.clipboard = "t-one"
         _, v = await new_terminal(api)
         await ready(d, v)
-        await asyncio.wait_for(api.commands.run(TERMINAL_PASTE, view=v), WAIT)
+        await asyncio.wait_for(api.commands.run(terminal_paste, view=v), WAIT)
         await logged_input(log, b"t-one")
         assert b"\x1b[200~" not in log.read_bytes()
 
@@ -1458,8 +1460,8 @@ async def test_the_agent_tools_are_their_own_permissions_and_the_plugin_adds_no_
     async with core(lambda api: api.enable(cls)) as (api, _):  # no starter: no agent.permissions keys
         names = {t.name for t in api.extension_types(AgentTool)}
         assert {AGENT_RUN, AGENT_HISTORY, AGENT_SEND_KEYS, AGENT_READ_SCREEN} <= names
-        commands = (TERMINAL_NEW, TERMINAL_DEFAULT, TERMINAL_INPUT, TERMINAL_COPY, TERMINAL_PASTE, TERMINAL_RESTART,
-                    TERMINAL_OPEN_LINK)
+        commands = (terminal_new.name, terminal_default.name, terminal__input.name, terminal_copy.name, terminal_paste.name, terminal_restart.name,
+                    terminal_link_open.name)
         for name in (AGENT_RUN, AGENT_HISTORY, AGENT_SEND_KEYS, AGENT_READ_SCREEN, *commands):
             assert api.agent_permissions.decide(name).policy == "prompt", name
 
@@ -1632,7 +1634,7 @@ async def test_read_screen_names_the_users_terminal() -> None:
 async def test_agent_keys_into_the_users_terminal_are_checked_as_terminal_input(tmp_path: Path) -> None:
     def then(api: UserApi) -> None:
         allow_agents(api)  # the tools; terminal--input is checked like any Command
-        api.values.update(AGENT_PERMISSIONS, {TERMINAL_INPUT: "prompt"})
+        api.values.update(AGENT_PERMISSIONS, {terminal__input.name: "prompt"})
 
     setup, log = probe(tmp_path, then=then)
     async with core(setup) as (api, d):
@@ -1642,7 +1644,7 @@ async def test_agent_keys_into_the_users_terminal_are_checked_as_terminal_input(
         channel = await attached(api, d)
         call = asyncio.create_task(channel.call(AGENT_SEND_KEYS, {"terminal": name, "text": "t-agent"}))
         await prompted(api)
-        assert TERMINAL_INPUT in prompt_text(api)
+        assert terminal__input.name in prompt_text(api)
         await deny(d)
         await asyncio.wait_for(call, WAIT)
         await asyncio.sleep(0.2)
@@ -1814,10 +1816,10 @@ async def test_a_link_with_user_info_is_refused_and_a_long_one_is_shown_cut(tmp_
 
         at("t-spoof")
         with pytest.raises(ValueError, match="user info"):
-            await api.commands.run(TERMINAL_OPEN_LINK, view=v)
+            await api.commands.run(terminal_link_open, view=v)
         assert client(api).prompt.active is None
         at("t-long")
-        task = asyncio.create_task(api.commands.run(TERMINAL_OPEN_LINK, view=v))
+        task = asyncio.create_task(api.commands.run(terminal_link_open, view=v))
         await prompted(api)
         assert "[...]" in prompt_text(api)
         client(api).prompt.cancel()
@@ -1913,7 +1915,7 @@ async def click_on(d: Driver, v: View, text: str, mods: Mod = Mod.CTRL) -> None:
 async def open_link_at(api: PluginApi, d: Driver, v: View, text: str, **args: Any) -> Any:
     """Run ``terminal-link-open`` with the screen cell of ``text``'s second character."""
     row, col = cell_of(d, v, text)
-    return await asyncio.wait_for(api.commands.run(TERMINAL_OPEN_LINK, row=row, col=col, **args), WAIT)
+    return await asyncio.wait_for(api.commands.run(terminal_link_open.with_args(row=row, col=col, **args)), WAIT)
 
 
 async def opened(api: PluginApi, at: Location) -> Buffer:
@@ -2113,7 +2115,7 @@ async def test_an_osc8_file_link_whose_text_doesnt_name_it_asks_and_cancelling_o
         _, v = await new_terminal(api, cwd=str(w))
         await ready(d, v)
         row, col = cell_of(d, v, "t-shown.txt")
-        task = asyncio.create_task(api.commands.run(TERMINAL_OPEN_LINK, row=row, col=col))
+        task = asyncio.create_task(api.commands.run(terminal_link_open.with_args(row=row, col=col)))
         await prompted(api)
         assert "t-real.txt" in prompt_text(api)
         client(api).prompt.cancel()
@@ -2145,7 +2147,7 @@ async def stale_copy_mode(api: PluginApi, d: Driver, w: Path, fmt: str, arg: str
     name, v = await new_terminal(api, cwd=str(w))
     other = client(api).layout.split(v, focus=False)
     line = f"printf '{fmt}\\n' {arg}; sleep 2; printf '\\033[H\\033[2J'; echo t-cle''ared\r"
-    await api.commands.run(TERMINAL_INPUT, text=line, terminal=name)
+    await api.commands.run(terminal__input.with_args(text=line, terminal=name))
     await shows(d, v, f"^{re.escape(shown)}$")
     await d.press("C-\\ C-n")
     rows = [r.rstrip() for r in str(v.buffer.text).splitlines()]
@@ -2161,7 +2163,7 @@ async def test_a_plain_path_in_a_stale_copy_mode_screen_resolves_from_its_text(t
     async with core(sh(**RIGHT)) as (api, d):
         assert d is not None
         v = await stale_copy_mode(api, d, w, "t-st%s", "ale.txt", "t-stale.txt")
-        got = await asyncio.wait_for(api.commands.run(TERMINAL_OPEN_LINK, view=v), WAIT)
+        got = await asyncio.wait_for(api.commands.run(terminal_link_open, view=v), WAIT)
         assert got == local(w / "t-stale.txt").uri()
 
 
@@ -2175,7 +2177,7 @@ async def test_an_osc8_link_in_a_stale_copy_mode_screen_raises(tmp_path: Path) -
         fmt = f"\\033]8;;{target}\\033\\\\t-li%s\\033]8;;\\033\\\\"  # printf: ESC ] 8 ;; target ST ...
         v = await stale_copy_mode(api, d, w, fmt, "nk", "t-link")
         with pytest.raises(ValueError, match="changed"):
-            await api.commands.run(TERMINAL_OPEN_LINK, view=v)
+            await api.commands.run(terminal_link_open, view=v)
         assert api.buffers.find(local(w / "t-stale.txt")) is None
 
 
@@ -2201,7 +2203,7 @@ async def test_without_row_and_col_in_the_terminal_key_state_it_raises(tmp_path:
         _, v = await new_terminal(api, cwd=str(w))
         await ready(d, v)
         with pytest.raises(ValueError):
-            await api.commands.run(TERMINAL_OPEN_LINK, view=v)
+            await api.commands.run(terminal_link_open, view=v)
         assert api.buffers.find(local(w / "t-open.txt")) is None
 
 
@@ -2216,7 +2218,7 @@ async def test_the_terminal_arg_names_the_terminal_from_any_view(tmp_path: Path)
         row, col = cell_of(d, v, "t-open.txt")
         elsewhere = client(api).layout.open(api.buffers.create("t-elsewhere"), beside=v)
         got = await asyncio.wait_for(
-            api.commands.run(TERMINAL_OPEN_LINK, view=elsewhere, row=row, col=col, terminal=name), WAIT)
+            api.commands.run(terminal_link_open.with_args(row=row, col=col, terminal=name), view=elsewhere), WAIT)
         assert got == local(w / "t-open.txt").uri()
         assert client(api).view.buffer.location == local(w / "t-open.txt")
 
@@ -2231,7 +2233,7 @@ async def test_a_plain_text_url_asks_first_and_declining_returns_nothing(tmp_pat
         await ready(d, v)
         views = len(client(api).layout.views())
         row, col = cell_of(d, v, "https://")
-        task = asyncio.create_task(api.commands.run(TERMINAL_OPEN_LINK, row=row, col=col))
+        task = asyncio.create_task(api.commands.run(terminal_link_open.with_args(row=row, col=col)))
         await prompted(api)
         assert "https://example.com/t-page" in prompt_text(api)
         client(api).prompt.cancel()

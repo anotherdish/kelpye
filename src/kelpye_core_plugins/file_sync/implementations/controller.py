@@ -9,7 +9,8 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from kelpye.interfaces.hosts.host import FileTooLarge, HostError, WriteConflict
-from kelpye.interfaces.runtime.command import CommandContext, Invocation, command
+from kelpye.interfaces.runtime.command import CommandContext, Invocation
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.events import (
     BufferChanged,
     BufferClosed,
@@ -30,21 +31,8 @@ from kelpye.interfaces.ui.prompt import Candidate, PromptCancelled
 from kelpye.interfaces.ui.view import AtCenter, View
 from kelpye_core_plugins.file_sync.implementations.merge import HUNKS, Chunk, Kind, merge3, resolve
 from kelpye_core_plugins.file_sync.implementations.review import Given, Review, summary
-from kelpye_core_plugins.file_sync.interfaces import (
-    ACCEPT,
-    ACCEPT_ALL,
-    DEFER,
-    GOTO,
-    MAX_DIFF_BYTES,
-    NEXT_HUNK,
-    PREVIOUS_HUNK,
-    PROMPT,
-    REJECT,
-    REJECT_ALL,
-    REVIEW,
-    REVIEW_BUFFER,
-    DiskReviews,
-)
+from kelpye_core_plugins.file_sync.interfaces import MAX_DIFF_BYTES, PROMPT, REVIEW_BUFFER, DiskReviews
+from kelpye_core_plugins.file_sync.interfaces import commands as declared
 
 DEBOUNCE = 0.3
 """Seconds a Buffer's file must be quiet before its change is handled."""
@@ -207,7 +195,7 @@ class FileSync(DiskReviews):
             return
         if not force and (r.deferred or client.prompt.active is not None or client.view.buffer is not r.buffer):
             n = len(r.hunks)
-            self.say(f"{r.buffer.name} {r.given.title if r.given is not None else 'changed on disk'}: {n} change{'' if n == 1 else 's'} to review ({REVIEW})",
+            self.say(f"{r.buffer.name} {r.given.title if r.given is not None else 'changed on disk'}: {n} change{'' if n == 1 else 's'} to review ({declared.file_sync_review.name})",
                      Level.WARNING)
             return
         r.deferred = False
@@ -362,54 +350,46 @@ class FileSync(DiskReviews):
         ctx.notify(f"{b.name}: {summary(decisions, disk=r.given is None)}")
 
     def commands(self) -> list[Callable[..., Any]]:
-        @command(REVIEW, label="review disk changes")
+        @implements(declared.file_sync_review)
         async def review(ctx: CommandContext, buffer: Buffer) -> None:
-            """Review how this Buffer's file changed on disk, hunk by hunk."""
             r = self.reviews.get(buffer.id)
             if r is None and buffer.disk_changed is None:
                 ctx.notify(f"{buffer.name} has no disk changes to review")
                 return
             await self.open_review(buffer)
 
-        @command(ACCEPT, label="accept disk change")
-        def accept(ctx: CommandContext, hunk: int | None = None) -> None:
-            """Take the file's lines for ``hunk`` (1-based; default: the one at the cursor)."""
+        @implements(declared.file_sync_hunk_accept)
+        def accept(ctx: CommandContext, hunk: int | None) -> None:
             r = self.current(ctx)
             self.decide(ctx, r, [self.at_point(ctx, r, hunk)], True)
 
-        @command(REJECT, label="reject disk change")
-        def reject(ctx: CommandContext, hunk: int | None = None) -> None:
-            """Keep the Buffer's lines for ``hunk`` (1-based; default: the one at the cursor)."""
+        @implements(declared.file_sync_hunk_reject)
+        def reject(ctx: CommandContext, hunk: int | None) -> None:
             r = self.current(ctx)
             self.decide(ctx, r, [self.at_point(ctx, r, hunk)], False)
 
-        @command(ACCEPT_ALL, label="accept remaining disk changes")
+        @implements(declared.file_sync_hunks_accept)
         def accept_all(ctx: CommandContext) -> None:
-            """Take the file's lines for every undecided hunk, and apply the review."""
             r = self.current(ctx)
             self.decide(ctx, r, r.undecided(), True)
 
-        @command(REJECT_ALL, label="reject remaining disk changes")
+        @implements(declared.file_sync_hunks_reject)
         def reject_all(ctx: CommandContext) -> None:
-            """Keep the Buffer's lines for every undecided hunk, and apply the review."""
             r = self.current(ctx)
             self.decide(ctx, r, r.undecided(), False)
 
-        @command(NEXT_HUNK, label="next disk change")
+        @implements(declared.file_sync_hunk_next)
         def next_hunk(ctx: CommandContext) -> None:
-            """Move to the next hunk of the review."""
             r = self.current(ctx)
             self.move_to(r, min(self.at_point(ctx, r, None) + 1, len(r.hunks)))
 
-        @command(PREVIOUS_HUNK, label="previous disk change")
+        @implements(declared.file_sync_hunk_previous)
         def previous_hunk(ctx: CommandContext) -> None:
-            """Move to the previous hunk of the review."""
             r = self.current(ctx)
             self.move_to(r, max(self.at_point(ctx, r, None) - 1, 1))
 
-        @command(GOTO, label="go to disk change")
-        def goto(ctx: CommandContext, hunk: int | None = None) -> None:
-            """Defer the review and show ``hunk``'s place in the Buffer."""
+        @implements(declared.file_sync_hunk_goto)
+        def goto(ctx: CommandContext, hunk: int | None) -> None:
             r = self.current(ctx)
             line = r.chunks[r.chunk(self.at_point(ctx, r, hunk))].mine_line
             r.deferred = True
@@ -421,12 +401,11 @@ class FileSync(DiskReviews):
             ctx.layout.focus(target)
             target.select(SelectionSet.cursor(Position(min(line, r.buffer.text.line_count - 1), 0)))
 
-        @command(DEFER, label="review disk changes later")
+        @implements(declared.file_sync_review_defer)
         def defer(ctx: CommandContext) -> None:
-            """Close the review, leaving the Buffer marked changed on disk."""
             r = self.current(ctx)
             r.deferred = True
             self.close_view(r)
-            ctx.notify(f"{r.buffer.name} still has disk changes; {REVIEW} reopens them", Level.WARNING)
+            ctx.notify(f"{r.buffer.name} still has disk changes; {declared.file_sync_review.name} reopens them", Level.WARNING)
 
         return [review, accept, reject, accept_all, reject_all, next_hunk, previous_hunk, goto, defer]

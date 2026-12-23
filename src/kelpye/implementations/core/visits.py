@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.registrar import RegistrarImpl
 from kelpye.interfaces import core_settings
+from kelpye.interfaces.commands import files_visit
 from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, ViewClosed
 from kelpye.interfaces.text.buffer import Buffer, BufferId
@@ -25,7 +26,7 @@ from kelpye.interfaces.ui.agent import Peer
 from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view import ViewId
-from kelpye.interfaces.ui.visit import VISIT_FILES, Visit
+from kelpye.interfaces.ui.visit import Visit
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
@@ -152,7 +153,7 @@ class Visits:
         with core.tracer.span("visit", owner="core", **attrs):
             args: dict[str, Any] = {"paths": list(request.files), "cwd": request.cwd, "placement": placement,
                                     "origin": _origin(terminal, peer)}
-            outcome = await client.context.submit(VISIT_FILES, args, view=anchor)
+            outcome = await client.context.submit(files_visit.with_args(**args), view=anchor)
             opened = await outcome
             wait = self.wait(client, opened) if request.wait else None
             return VisitingImpl(client.id, wait)

@@ -11,7 +11,7 @@ import pytest
 from kelpye.interfaces.core_settings import MODE_LINE
 from kelpye.interfaces.runtime.agent_threads import ThreadId, ThreadState, UserMessage
 from kelpye.interfaces.runtime.plugin import UserApi
-from kelpye_core_plugins.assistant.interfaces import ASK, CONTEXT
+from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask, assistant_context_pick
 from kelpye_core_plugins.completion.interfaces import DELAY
 from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Why
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
@@ -73,7 +73,7 @@ async def test_slash_completes_the_agents_commands_which_go_alone(monkeypatch: p
 async def test_a_commands_mentions_reach_the_agent_as_absolute_paths(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path, Script(opening=[OFFERED])) as (e, id):
-        await e.run(ASK, e.code, question='/review @m.py#L1-2 and @"a b.py"', thread=id)
+        await e.run(assistant_ask.name, e.code, question='/review @m.py#L1-2 and @"a b.py"', thread=id)
         assert await prompts(e, 1) == [['/review @/ws/m.py#L1-2 and @"/ws/a b.py"']]
         assert said(e, id)[0].text == '/review @m.py#L1-2 and @"a b.py"'
 
@@ -82,7 +82,7 @@ async def test_a_commands_mentions_reach_the_agent_as_absolute_paths(
 @async_test
 async def test_other_slashes_are_ordinary_messages(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, text: str) -> None:
     async with thread(monkeypatch, tmp_path, Script(opening=[OFFERED])) as (e, id):
-        await e.run(ASK, e.code, question=text, thread=id)
+        await e.run(assistant_ask.name, e.code, question=text, thread=id)
         await prompts(e, 1)
         assert said(e, id)[0].context is not None
 
@@ -168,7 +168,7 @@ async def test_context_needs_an_open_thread(monkeypatch: pytest.MonkeyPatch, tmp
         await until(lambda: e.assistant.views[id].info.state is ThreadState.ENDED)  # type: ignore[attr-defined]
         with pytest.raises(ValueError, match="isn't open"):
             await e.assistant.context(e.view_of(id))
-        assert CONTEXT in {c.name for c in e.api.commands.all()}
+        assert assistant_context_pick.name in {c.name for c in e.api.commands.all()}
 
 
 # --- the meter ----------------------------------------------------------------------------
@@ -179,7 +179,7 @@ async def test_the_mode_line_says_how_full_the_context_is(monkeypatch: pytest.Mo
     async with thread(monkeypatch, tmp_path, Script(turns=[[Used(90_000, 200_000, 0.42)], [Used(180_000, 200_000)]])) as (e, id):
         v = e.view_of(id)
         for shown, faces in (("context 45% of 200k, $0.42", ()), ("context 90% of 200k", ("warning",))):
-            await e.run(ASK, e.code, question="q", thread=id)
+            await e.run(assistant_ask.name, e.code, question="q", thread=id)
             await until(lambda: any(r.text == shown and tuple(r.faces) == faces  # noqa: B023
                                     for r in e.api.settings.get(MODE_LINE, v.buffer)(v)))
             await until(lambda: e.info(id).state is ThreadState.IDLE)

@@ -199,24 +199,6 @@ async def test_failed_activate_removes_everything_it_registered() -> None:
         assert all(b.name != "bad-buffer" for b in api.buffers.all())
 
 
-@pytest.mark.security
-@async_test
-async def test_redefined_command_shadows_and_unload_restores() -> None:
-    p = plugin("p", lambda api: api.register_command(fn_named("t-x")))
-
-    def setup(api: UserApi) -> None:
-        api.register_command(fn_named("t-x"))
-        api.enable(p)
-
-    async with core(setup, attach=False) as (api, _):
-        spec = api.commands.get("t-x")
-        assert spec is not None and spec.provenance.source == "p"
-        assert spec.shadows is not None and spec.shadows.provenance.source == "user"
-        api.disable(p)
-        spec = api.commands.get("t-x")
-        assert spec is not None and spec.provenance.source == "user"
-
-
 @async_test
 async def test_register_command_rejects_unmarked_function() -> None:
     def plain() -> None:

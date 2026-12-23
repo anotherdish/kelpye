@@ -14,7 +14,7 @@ from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye_core_plugins import starter
-from kelpye_core_plugins.filedial.interfaces import FILE_MOVE
+from kelpye_core_plugins.filedial.interfaces.commands import filedial_file_move
 from kelpye_core_plugins.lang.interfaces.buffer_types import PYTHON
 from kelpye_core_plugins.lang.interfaces.requests import FileMoveEdits
 from kelpye_core_plugins.lsp.interfaces import LANGUAGE_SERVERS, SERVERS, ServerSpec
@@ -52,7 +52,7 @@ async def test_a_moved_modules_importers_are_updated(tmp_path: Path) -> None:
                              target=Location(LOCAL, root.path / "pkg/sub/new.py"))
         while await ask(api, move, b) is None:  # it says nothing changes until it has indexed the project
             await asyncio.sleep(0.05)
-        row = await api.commands.run(FILE_MOVE, to="sub/new.py", create_dirs=True, unattended=True)
+        row = await api.commands.run(filedial_file_move.with_args(to="sub/new.py", create_dirs=True), unattended=True)
         assert row["problem"] is None
         assert (tmp_path / "pkg/near.py").read_text() == "from pkg.sub.new import f\n\nf()\n"
         assert "import pkg.sub.new" in (tmp_path / "far.py").read_text()

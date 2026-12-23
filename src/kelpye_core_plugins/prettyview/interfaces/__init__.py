@@ -42,7 +42,6 @@ from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.config.settings import Setting
 
 PLUGIN = "prettyview"
-CHOOSE = "prettyview-preset-set"  # (name: str, asked)
 
 type PresetName = Literal["default", "minimal", "rounded", "spacious"]
 type Preset = Mapping[Setting[Any], Any]

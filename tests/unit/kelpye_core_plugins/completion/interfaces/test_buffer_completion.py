@@ -14,17 +14,8 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.completion.interfaces import (
-    ACCEPT,
-    AT_POINT,
-    AUTO,
-    DELAY,
-    DOCS,
-    DOCUMENTATION,
-    MENU,
-    POPUP,
-    MenuAction,
-)
+from kelpye_core_plugins.completion.interfaces import AUTO, DELAY, DOCS, DOCUMENTATION, MENU, POPUP, MenuAction
+from kelpye_core_plugins.completion.interfaces.commands import completion, completion_accept
 from kelpye_core_plugins.lang.interfaces.requests import (
     CompletionItem,
     CompletionList,
@@ -132,7 +123,7 @@ async def test_not_in_prompt_or_readonly() -> None:
         await d.press("C-g")
         b.set_read_only(True)
         with pytest.raises(ValueError, match="read-only"):
-            await api.commands.run(AT_POINT, view=v)
+            await api.commands.run(completion, view=v)
         assert p.asked == []
 
 
@@ -269,13 +260,13 @@ async def test_attachment_only_while_open() -> None:
         provider(api, words("foo"))
         client = api.active_client()
         assert client is not None
-        assert client.keyboard.where_is(ACCEPT) == []
+        assert client.keyboard.where_is(completion_accept) == []
         await d.type("fo")
         await opened(api)
-        assert client.keyboard.where_is(ACCEPT)
+        assert client.keyboard.where_is(completion_accept)
         await d.press("C-e")
         await closed(api)
-        assert client.keyboard.where_is(ACCEPT) == []
+        assert client.keyboard.where_is(completion_accept) == []
 
 
 @async_test

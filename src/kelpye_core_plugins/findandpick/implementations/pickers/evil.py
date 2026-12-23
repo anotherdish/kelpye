@@ -22,6 +22,8 @@ from kelpye_core_plugins.findandpick.interfaces import (
 from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye_core_plugins.findandpick.implementations.search import MAX_TEXT, clean
+from kelpye_core_plugins.evil.interfaces.commands import evil_paste
+from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_marks, findandpick_registers
 
 
 def evil(ctx: FindContext) -> Evil | None:
@@ -49,9 +51,8 @@ class MarksConfig(PickerConfig):
 class MarksPicker(Picker[MarkKey]):
     """The current Buffer's marks, then the global ones; ``delete`` removes them."""
 
-    name: ClassVar[str] = "findandpick-marks"
+    command = findandpick_marks
     short: ClassVar[str] = "marks"
-    description: ClassVar[str] = "evil marks; dd (normal) deletes"
     Config: ClassVar[type[PickerConfig]] = MarksConfig
 
     def available(self, ctx: FindContext) -> bool:
@@ -98,9 +99,8 @@ class RegistersPicker(Picker[str]):
     """Registers as evil stores them (never the clipboard's text); picking one
     pastes it after the cursor, ``clear`` empties it."""
 
-    name: ClassVar[str] = "findandpick-registers"
+    command = findandpick_registers
     short: ClassVar[str] = "registers"
-    description: ClassVar[str] = "evil registers; picking pastes, dd (normal) clears"
     Config: ClassVar[type[PickerConfig]] = RegistersConfig
 
     def available(self, ctx: FindContext) -> bool:
@@ -125,5 +125,5 @@ class RegistersPicker(Picker[str]):
         if action != "default":
             raise ValueError(f"{self.name} can't {action}")
         for e in entries[-1:]:
-            await ctx.api.commands.run("evil-paste", view=ctx.need_view(), register=e.value)
+            await ctx.api.commands.run(evil_paste.with_args(register=e.value), view=ctx.need_view())
         return False

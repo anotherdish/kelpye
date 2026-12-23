@@ -28,13 +28,12 @@ import logging
 import os
 import sys
 import traceback
-from collections.abc import Awaitable, Callable, Iterable, Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from kelpye.interfaces.core_defaults import CLOSE_INIT_REPORT, CORE_KEYS
 from kelpye.implementations.core.agent_permissions import check_rules
 from kelpye.implementations.core.owners import Owner, check_configuration_write, config_file, run_as
 from kelpye.implementations.core.registrar import PluginApiImpl, RegistrarImpl, UserApiImpl
@@ -51,12 +50,14 @@ from kelpye.implementations.core.reload import (
     weak_refs,
 )
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, ScopeRef
+from kelpye.interfaces.core_defaults import CORE_KEYS
 from kelpye.interfaces.runtime.events import EventId, EventRecord, KeyInput, LoadEnded
 from kelpye.interfaces.runtime.plugin import KeyConflict, KeyDefault, KeyOffer, Patch, Plugin, UserApi
-from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeySequence, Keyspace, KeyState, format_keys
+from kelpye.interfaces.ui.notification import Level
 
 type _Target = tuple[ScopeRef, KeyState | None, Keyspace | None]
+from kelpye.interfaces.commands import init_report_close
 from kelpye.interfaces.ui.view import AtCenter
 
 if TYPE_CHECKING:
@@ -218,7 +219,7 @@ class PluginManager:
         libraries.track(rule, sys.modules)
         await self._load_ended("startup", None)
         self._check_offers_all()
-        self._check_unplaced()
+        self._check_keys()
         report = InitReport("startup", outcome, plugins=tuple(self._enabled), error=error, starter=self.starter,
                             unknown_permissions=tuple(self.core.agent_permissions.unknown_keys()),
                             warnings=self.core.notifications.end_load())
@@ -264,7 +265,7 @@ class PluginManager:
                     await self.core.workspaces.reread()
                 await self._load_ended("reload", cause)
                 self._check_offers_all()
-                self._check_unplaced()
+                self._check_keys()
             report = replace(report, starter=self.starter, warnings=self.core.notifications.end_load())
             self._publish(report, client=client, show=True)
             self.core.python.reloaded()
@@ -490,7 +491,7 @@ class PluginManager:
         with run_as(core.owner):
             view = layout.float(buffer, AtCenter(), width=0.8, focus=True)
             at = RegistrarImpl(core, core.owner, view.ref)
-            at.keymap.bind(KeyBind("q", CLOSE_INIT_REPORT))
+            at.keymap.bind(KeyBind("q", init_report_close))
 
             def on_key(r: EventRecord[KeyInput]) -> None:
                 if r.event.chord == C_G and layout.contains(view):
@@ -549,16 +550,17 @@ class PluginManager:
 
     def _foreign_permission(self, plugin: type[Plugin]) -> str | None:
         """What is wrong with ``plugin.agent_permissions``: a key naming a
-        Permission another owner registers, or a pattern matching one."""
+        Permission another owner registers or declares, or a pattern matching
+        one. So overriding a Command never changes what agents may do with it."""
         rules = check_rules(plugin.agent_permissions)
-        owned = self.core.commands.names_owned_by(plugin.name) | self.core.extensions.tools_owned_by(plugin.name)
+        owned = self.core.commands.names_owned_by(plugin.name, _package(plugin)) | self.core.extensions.tools_owned_by(plugin.name)
         registered = {p.name for p in self.core.agent_permissions.all()}
         for key in rules:
             if key == "*":
                 return f"{plugin.name}.agent_permissions can't set '*': it covers every Permission"
             if not key.endswith("*"):
                 if key not in owned:
-                    return f"{plugin.name}.agent_permissions names {key!r}, which {plugin.name} doesn't register"
+                    return f"{plugin.name}.agent_permissions names {key!r}, which isn't {plugin.name}'s own"
                 continue
             prefix = key[:-1]
             foreign = sorted(n for n in registered - owned if n.startswith(prefix))
@@ -623,8 +625,11 @@ class PluginManager:
                                            Level.WARNING)
         return conflicts
 
-    def _check_unplaced(self) -> None:
-        """At a load's end, warn for each Keyspace with bindings that no mount reaches."""
+    def _check_keys(self) -> None:
+        """At a load's end, warn for each binding whose Command nothing
+        provides and each Keyspace with bindings that no mount reaches."""
+        for line in self.core.keys.unregistered():
+            self.core.notifications.notify(self.core.user, line, Level.WARNING)
         for keyspace in self.core.keys.unplaced():
             self.core.notifications.notify(self.core.user, f"the {keyspace.name} Keyspace has keys but no KeyMount "
                                            "reaches it, so they can't be typed", Level.WARNING)
@@ -705,6 +710,15 @@ def _config_file(name: str) -> Generator[None]:
         yield
     finally:
         config_file.reset(token)
+
+
+def _package(plugin: type[Plugin]) -> str:
+    """The package a Plugin's declarations are in: the one its class is
+    defined in, or that module itself at the top level."""
+    module = plugin.__module__
+    if hasattr(sys.modules.get(module), "__path__"):
+        return module
+    return module.rpartition(".")[0] or module
 
 
 def _name(plugin: Any) -> str:

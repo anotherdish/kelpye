@@ -8,7 +8,8 @@ from typing import Any
 
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.notification import Level
@@ -17,7 +18,7 @@ from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.filedial.implementations.move import Moved, Mover, Plan, shown
 from kelpye_core_plugins.filedial.implementations.path_float import PathFloats
 from kelpye_core_plugins.filedial.implementations.picker import DirPicker
-from kelpye_core_plugins.filedial.interfaces import DIR_PICK, FILE_MOVE, MOVE_FINISH
+from kelpye_core_plugins.filedial.interfaces import commands as declared
 from kelpye_core_plugins.findandpick.interfaces import DEFAULT_LIMIT, Pickers
 
 LISTED = 5
@@ -79,10 +80,8 @@ def register(api: PluginApi) -> None:
         start: str | Location = Location(at.host, at.path.parent) if at is not None else cwd
         return await api.service(Pickers).run(ctx, DirPicker, query=query, cwd=start, limit=limit)
 
-    @command(DIR_PICK, label="browse directory")
-    async def dir_pick(ctx: CommandContext, query: str = "", cwd: str = "", limit: int = DEFAULT_LIMIT) -> Any:
-        """Pick from the files and directories beside this file, or beneath ``cwd``. Without a file it
-        starts at the working directory. Picking a directory enters it; ``M--`` goes to the parent."""
+    @implements(declared.filedial_dir_pick)
+    async def dir_pick(ctx: CommandContext, query: str, cwd: str, limit: int) -> Any:
         return await pick(ctx, query, cwd, limit)
 
     def report(ctx: CommandContext, moved: Moved, plan: Plan) -> dict[str, Any]:
@@ -117,14 +116,9 @@ def register(api: PluginApi) -> None:
                     ctx.notify(str(e), Level.ERROR)
         return None
 
-    @command(FILE_MOVE, label="move file")
-    async def file_move(ctx: CommandContext, buffer: Buffer, to: str | None = None, create_dirs: bool = False,
-                        imports: bool = True) -> Any:
-        """Move or rename this Buffer's file, the Buffer with it, unsaved changes and undo history kept, and
-        update the imports of it that its language servers know of. Without ``to``, edit the path in a float.
-        ``to`` may be relative to the file's directory, start with ``~``, or name a directory to move into.
-        Unattended, missing directories need ``create_dirs`` and nothing is overwritten; ``imports=false``
-        only moves."""
+    @implements(declared.filedial_file_move)
+    async def file_move(ctx: CommandContext, buffer: Buffer, to: str | None, create_dirs: bool,
+                        imports: bool) -> Any:
         if buffer.location is None:
             if to is not None or ctx.unattended:
                 raise ValueError(f"{buffer.name} has no file")
@@ -141,9 +135,8 @@ def register(api: PluginApi) -> None:
         update = await _confirm(ctx, plan)
         return await finish(ctx, buffer, plan, update) if update is not None else None
 
-    @command(MOVE_FINISH, label="finish path", internal=True)
-    def move_finish(view: View, accept: bool = True) -> None:
-        """Move to the path edited here, or with ``accept=false`` don't."""
+    @implements(declared.filedial__move_finish)
+    def move_finish(view: View, accept: bool) -> None:
         floats.finish(view, accept)
 
     for fn in (dir_pick, file_move, move_finish):

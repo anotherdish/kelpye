@@ -20,8 +20,6 @@ from kelpye_core_plugins.agent.interfaces import GET_STATE
 
 PLUGIN = "llmcontext"
 
-SHOW = "llmcontext-show"  # (context?) what was sent and why, newest first by default
-DESCRIBE_SOURCES = "llmcontext-sources-show"  # the sources at the View, excluded ones with why
 AGENT_GET = "agent-llmcontext-get"  # the Agent Tool: an LLM Context built for the calling session
 
 TITLE_PERMISSION = GET_STATE
@@ -81,6 +79,6 @@ REDACT_OFF: Setting[frozenset[str]] = Setting(
 SETTINGS = (MAX_TOKENS, MAX_ITEM_LINES, TRAIL_LENGTH, PREAMBLE, REDACT_OFF)
 
 __all__ = [
-    "AGENT_GET", "ASK_SECONDS", "DESCRIBE_SOURCES", "MAX_ITEM_LINES", "MAX_KEPT", "MAX_TITLE", "MAX_TOKENS", "PLUGIN",
-    "PREAMBLE", "REDACT_OFF", "SETTINGS", "SHOW", "TITLE_PERMISSION", "TRAIL_LENGTH",
+    "AGENT_GET", "ASK_SECONDS", "MAX_ITEM_LINES", "MAX_KEPT", "MAX_TITLE", "MAX_TOKENS", "PLUGIN", "PREAMBLE",
+    "REDACT_OFF", "SETTINGS", "TITLE_PERMISSION", "TRAIL_LENGTH",
 ]

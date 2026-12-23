@@ -33,9 +33,6 @@ from typing import Protocol
 
 from kelpye.interfaces.ui.client import ClientId, check_paths
 
-VISIT_FILES = "files-visit"
-VISIT_DONE = "visit-done"
-VISIT_ABORT = "visit-cancel"
 SOCKET_ENV = "KELPYE_SOCKET"
 """Set by a served core in its own environment, so every local process it starts can reach it."""
 TERMINAL_ENV = "KELPYE_TERMINAL"

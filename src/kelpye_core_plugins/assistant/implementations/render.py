@@ -29,7 +29,8 @@ from kelpye.interfaces.runtime.agent_threads import (
 )
 from kelpye.interfaces.runtime.content import Mention, TextPart
 from kelpye.interfaces.ui.style import Face, StyledRun
-from kelpye_core_plugins.assistant.interfaces import AGENT, BRANCHES_SHOW, FOLDED, MENTION, TOOL, WAITING, YOU
+from kelpye_core_plugins.assistant.interfaces import AGENT, FOLDED, MENTION, TOOL, WAITING, YOU
+from kelpye_core_plugins.assistant.interfaces.commands import assistant_branches_show
 
 GUTTER = "▎"
 MAX_DIFF_LINES = 400
@@ -178,7 +179,7 @@ def status(info: ThreadInfo, *, went_back: bool = False) -> Block:
     if info.queue or went_back and state is ThreadState.IDLE:
         out = _Lines()
         if went_back:
-            out.add(f"you went back: your next message starts a branch — {BRANCHES_SHOW} shows the others",
+            out.add(f"you went back: your next message starts a branch — {assistant_branches_show.name} shows the others",
                     FOLDED, agent=False)
         for q in info.queue:
             out.add(f"queued: {clean_title(q.text, 100)}", FOLDED, agent=False)

@@ -19,13 +19,15 @@ from kelpye_core_plugins.evil.implementations.state import (
 )
 from kelpye_core_plugins.editing.interfaces import CannotMove
 from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL, SearchChanged
-from kelpye.interfaces.runtime.command import CommandContext, PendingArg, command
+from kelpye.interfaces.runtime.command import CommandContext, PendingArg
 from kelpye.interfaces.runtime.events import BufferChanged
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.prompt import PromptCancelled
 from kelpye.interfaces.ui.view import View
 from kelpye.interfaces.ui.notification import Ack, Level
+from kelpye.interfaces.runtime.declaration import implements
+from kelpye_core_plugins.evil.interfaces import commands as declared
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
@@ -147,10 +149,9 @@ def register(api: PluginApi, ev: EvilState) -> None:
         finally:
             sub.cancel()
 
-    @command("evil-search", label="search")
-    async def evil_search(ctx: CommandContext, view: View, pattern: str | None = None, backward: bool = False,
-                          count: Count = None) -> None:
-        """Search forward (``/``) or backward (``?``) for a Python regular expression."""
+    @implements(declared.evil_search)
+    async def evil_search(ctx: CommandContext, view: View, pattern: str | None, backward: bool,
+                          count: Count) -> None:
         origin = view.selections
         if pattern is None:
             pattern = await read_pattern(ctx, view, backward)
@@ -174,9 +175,8 @@ def register(api: PluginApi, ev: EvilState) -> None:
             ev.cursors(view, [m.clamp_normal(text, p)], 0)
         view.reveal(p)
 
-    @command("evil-selection-search", label="search selection")
-    async def evil_search_selection(ctx: CommandContext, view: View, backward: bool = False) -> None:
-        """Search for the selected text (``*``/``#`` in visual state)."""
+    @implements(declared.evil_selection_search)
+    async def evil_search_selection(ctx: CommandContext, view: View, backward: bool) -> None:
         text = view.buffer.text
         r = view.selections.main.range
         pattern = regex.escape(text.slice(r))
@@ -189,9 +189,8 @@ def register(api: PluginApi, ev: EvilState) -> None:
         view.reveal(p)
         await highlight(ev, view, pattern)
 
-    @command("evil-search-clear", label="clear search")
+    @implements(declared.evil_search_clear)
     async def evil_search_clear(view: View) -> None:
-        """Clear search highlights (``:noh``)."""
         await highlight(ev, view, None)
 
     for fn in (evil_search, evil_search_selection, evil_search_clear):

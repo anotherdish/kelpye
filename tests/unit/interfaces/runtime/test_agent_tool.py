@@ -16,7 +16,6 @@ from kelpye.interfaces.config.scope import GLOBAL_PATH, ScopeKind
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.core_settings import TAB_WIDTH
 from kelpye.interfaces.runtime.agent import (
-    LOG_COMMAND,
     LOG_ENTRY_BYTES,
     AgentAttached,
     AgentDetached,
@@ -33,6 +32,7 @@ from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.agent import AgentChannel, JsonObject, ToolResult
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.commands import session_log_show
 from tests.unit.interfaces.harness import (
     Driver,
     EchoTool,
@@ -333,7 +333,7 @@ def log_buffer(api: PluginApi, label: str) -> Buffer | None:
 
 async def show_log(api: PluginApi, d: Driver, label: str) -> Buffer:
     """Run ``session-log-show`` as the user, choosing the first session if asked."""
-    task = asyncio.create_task(api.commands.run(LOG_COMMAND))
+    task = asyncio.create_task(api.commands.run(session_log_show))
     await until(lambda: task.done() or client(api).prompt.active is not None)
     if not task.done():
         await d.press("RET")

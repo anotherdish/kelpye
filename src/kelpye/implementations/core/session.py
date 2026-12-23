@@ -96,7 +96,7 @@ from kelpye.interfaces.ui.client import (
     WindowFocus,
 )
 from kelpye.interfaces.ui.keymap import C_G, MAX_FEED, Key, KeyChord
-from kelpye.interfaces.ui.visit import VISIT_FILES
+from kelpye.interfaces.commands import files_visit
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState
@@ -435,7 +435,7 @@ class SessionImpl:
         try:
             with self.core.tracer.span("input", owner="core", **{"kelpye.client": str(self.id), "kelpye.input.kind": "visit"}):
                 client.start_run(self.core.commands.run_from_input(
-                    VISIT_FILES, client=client, view=client.layout.active, actor=self.core.user,
+                    files_visit.name, client=client, view=client.layout.active, actor=self.core.user,
                     args={"paths": list(hello.visit), "cwd": hello.cwd, "origin": "kelpye FILE (this window)"},
                     outcome=outcome))
                 await client.settle()

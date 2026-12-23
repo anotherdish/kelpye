@@ -25,6 +25,10 @@ lang-rename          plugin lang, object implied, verb rename
 file-sync-hunk-next  plugin file_sync, object hunk, verb next
 ```
 
+Bundled Plugins and the core **must** declare their commands in their
+`interfaces/commands.py`, in a function named after the command with `-`
+replaced by `_` (`lang_rename`, `bufferline__click`).
+
 ### Prefix
 
 - A Plugin's commands **must** start with the Plugin's name, with `_`
@@ -34,9 +38,11 @@ file-sync-hunk-next  plugin file_sync, object hunk, verb next
 - Core commands (`builtins` and the `editing` Plugin) **must not** have a
   prefix. They are the shared vocabulary: `buffer-save`, `view-split`,
   `key-describe`.
-- A Plugin **may** register a command with a core command's name to replace
-  it (bufferline's `buffer-next` follows tab order). It **must** document
-  the replacement in its interface module.
+- A Plugin **may** override another's Abstract Command by implementing its
+  declaration (`@implements(buffer_next)`: bufferline's follows tab order).
+  The name stays the declarer's. It **must** document the override in its
+  interface module. Two declarations **must not** share a name;
+  `register_command` raises ValueError.
 - A Plugin **may** have one command named only by its prefix, as its main
   entry point (`findandpick`, `assistant`, `repl`, `completion`).
 
@@ -151,5 +157,7 @@ Picker **must** set `short`, the name `findandpick picker=<short>` uses
 
 ## Changelog
 
+- **2026-12-22**: Commands are overridden through their declaration, not by
+  registering the same name.
 - **2026-12-20**: Initial version. All bundled commands and Agent Tools
   renamed to match.

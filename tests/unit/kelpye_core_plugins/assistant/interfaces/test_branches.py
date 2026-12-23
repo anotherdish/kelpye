@@ -10,7 +10,12 @@ import pytest
 
 from kelpye.interfaces.runtime.agent_threads import ThreadId, ThreadState
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.assistant.interfaces import BRANCHES, BRANCHES_SHOW, TURN_GOTO, TURNS
+from kelpye_core_plugins.assistant.interfaces import BRANCHES
+from kelpye_core_plugins.assistant.interfaces.commands import (
+    assistant_branches_show,
+    assistant_turn_goto,
+    assistant_turns_list,
+)
 from tests.unit.fakes.acp_agent import Hang, Say, Script
 from tests.unit.interfaces.harness import async_test
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -42,11 +47,11 @@ async def ask(e: Env, id: ThreadId, text: str) -> None:
 
 
 async def turns(e: Env, id: ThreadId) -> list[dict[str, object]]:
-    return await e.run(TURNS, thread=id)
+    return await e.run(assistant_turns_list.name, thread=id)
 
 
 async def tree(e: Env, id: ThreadId) -> View:
-    await e.run(BRANCHES_SHOW, thread=id)
+    await e.run(assistant_branches_show.name, thread=id)
     v = client(e.api).layout.active
     assert v.buffer.type.is_a(BRANCHES)
     return v
@@ -80,14 +85,14 @@ async def test_rewinding_puts_the_message_back_to_edit(monkeypatch: pytest.Monke
 async def test_a_draft_is_kept_when_rewinding(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path) as (e, id):
         await e.type_input(id, "my draft")
-        await e.run(TURN_GOTO, turn="u2", before=True, thread=id)
+        await e.run(assistant_turn_goto.name, turn="u2", before=True, thread=id)
         assert draft(e, id) == "my draft" and "answer 2" not in e.text(id)
 
 
 @async_test
 async def test_the_tree_shows_branches_and_goes_to_one(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path) as (e, id):
-        await e.run(TURN_GOTO, turn="u1", thread=id)
+        await e.run(assistant_turn_goto.name, turn="u1", thread=id)
         await ask(e, id, "other")
         v = await tree(e, id)
         assert shape(v) == ["● start", "● first", "├─○ second", "│ ○ third", "└─● other"]
@@ -106,7 +111,7 @@ async def test_the_tree_shows_branches_and_goes_to_one(monkeypatch: pytest.Monke
 @async_test
 async def test_turns_are_listed_as_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path, asked=("first", "second")) as (e, id):
-        await e.run(TURN_GOTO, turn="u1", thread=id)
+        await e.run(assistant_turn_goto.name, turn="u1", thread=id)
         assert all(t["files"] is None for t in await turns(e, id))
         got = [(t["id"], t["parent"], t["asked"], t["answered"], t["current"], t["head"], t["can_continue"])
                for t in await turns(e, id)]
@@ -119,15 +124,15 @@ async def test_an_agent_that_cant_branch_is_said_so(monkeypatch: pytest.MonkeyPa
     script = Script(turns=[[Say("a")], [Say("b")], [Hang()]])
     async with thread(monkeypatch, tmp_path, script, ("first", "second")) as (e, id):
         with pytest.raises(ValueError, match="can't continue from there"):
-            await e.run(TURN_GOTO, turn="u1", thread=id)
+            await e.run(assistant_turn_goto.name, turn="u1", thread=id)
         with pytest.raises(ValueError, match="no turn"):
-            await e.run(TURN_GOTO, turn="u9", thread=id)
+            await e.run(assistant_turn_goto.name, turn="u9", thread=id)
         assert "can't continue from here" in (await tree(e, id)).buffer.text.line(1)
         await e.type_input(id, "third")
         await e.d.press("RET")
         await until(lambda: e.info(id).state is ThreadState.RUNNING)
         with pytest.raises(ValueError, match="cancel it first"):
-            await e.run(TURN_GOTO, turn="u2", thread=id)
+            await e.run(assistant_turn_goto.name, turn="u2", thread=id)
 
 
 @async_test

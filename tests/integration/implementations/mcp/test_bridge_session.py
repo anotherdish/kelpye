@@ -27,11 +27,12 @@ from mcp.shared.exceptions import MCPError
 from mcp.shared.memory import create_client_server_memory_streams
 
 from kelpye.implementations.mcp.bridge import WAITING, Ended, serve
-from kelpye.interfaces.runtime.agent import STOP_COMMAND, AgentAttached, AgentDetached, AgentTool, DetachReason, ToolContext
+from kelpye.interfaces.runtime.agent import AgentAttached, AgentDetached, AgentTool, DetachReason, ToolContext
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import JsonObject, ToolResult
 from kelpye.interfaces.ui.client import Core, connect, start_core
 from kelpye.interfaces.ui.client import serve as serve_core
+from kelpye.interfaces.commands import session_stop
 from tests.unit.interfaces.harness import (
     APPROVAL_DELAY,
     HELLO,
@@ -221,7 +222,7 @@ async def test_agent_stop_ends_the_bridge() -> None:
         await until_asked(p.api)
         await approve(p.driver)
         await asyncio.wait_for(b.changed.wait(), 5)
-        stop = asyncio.create_task(p.api.commands.run(STOP_COMMAND))
+        stop = asyncio.create_task(p.api.commands.run(session_stop))
         await asyncio.sleep(0.05)
         if not stop.done():
             await p.driver.press("RET")  # the only session

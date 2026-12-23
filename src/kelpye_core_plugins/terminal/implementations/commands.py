@@ -10,24 +10,8 @@ from urllib.parse import urlsplit
 
 from kelpye.interfaces.hosts.location import LOCAL, HostId, host_id
 from kelpye_core_plugins.editing.interfaces import Editing
-from kelpye_core_plugins.terminal.interfaces import (
-    OPEN_FILE_IN,
-    TERMINAL,
-    TERMINAL_COPY,
-    TERMINAL_COPY_MODE,
-    TERMINAL_DEFAULT,
-    TERMINAL_INPUT,
-    TERMINAL_MODE,
-    TERMINAL_MOUSE,
-    TERMINAL_NEW,
-    TERMINAL_OPEN_LINK,
-    TERMINAL_PASTE,
-    TERMINAL_READ_ONLY,
-    TERMINAL_RESTART,
-    TERMINAL_QUOTE,
-    TERMINAL_SEND_KEY,
-)
-from kelpye.interfaces.runtime.command import CommandContext, Invocation, MouseRegion, command
+from kelpye_core_plugins.terminal.interfaces import OPEN_FILE_IN, TERMINAL
+from kelpye.interfaces.runtime.command import CommandContext, Invocation, MouseRegion
 from kelpye.interfaces.runtime.events import EventRecord, ViewClosed
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer_type import SPECIAL
@@ -45,6 +29,8 @@ from kelpye_core_plugins.terminal.implementations.links import resolve_link
 from kelpye_core_plugins.terminal.implementations.terminals import Terminals
 from kelpye_core_plugins.terminal.interfaces.links import FileLink, UrlLink
 from kelpye.interfaces.ui.notification import Ack, Level
+from kelpye.interfaces.runtime.declaration import implements
+from kelpye_core_plugins.terminal.interfaces import commands as declared
 
 WHEEL_ROWS = 3
 _MOUSE = re.compile(r"(double-|triple-)?mouse-([0-9]+)(-release|-drag)?|wheel-(up|down|left|right)")
@@ -52,8 +38,8 @@ _WORD = re.compile(r"\S+")
 
 # Commands that start a terminal or send its program input: run for an Agent Session, they set
 # ``session.AGENT`` to its label.
-_DRIVING = frozenset({TERMINAL_NEW, TERMINAL_DEFAULT, TERMINAL_INPUT, TERMINAL_SEND_KEY, TERMINAL_QUOTE, TERMINAL_PASTE,
-                      TERMINAL_MOUSE})
+_DRIVING = frozenset({declared.terminal_new.name, declared.terminal_default.name, declared.terminal__input.name, declared.terminal_keys_send.name, declared.terminal_key_quote.name, declared.terminal_paste.name,
+                      declared.terminal__mouse.name})
 
 
 def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None:
@@ -87,11 +73,8 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
         finally:
             AGENT.reset(token)
 
-    @command(TERMINAL_NEW, label="terminal")
-    async def terminal_new(ctx: CommandContext, host: str | None = None, cwd: str | None = None) -> str:
-        """Start a terminal running ``terminal.shell`` on ``host`` in ``cwd``
-        (default: ``Workspaces.working_root``, the Current Workspace's root,
-        else home), go to it and return its name."""
+    @implements(declared.terminal_new)
+    async def terminal_new(ctx: CommandContext, host: str | None, cwd: str | None) -> str:
         view = ctx.view if ctx.has_client else None
         root, _ = await api.workspaces.working_root(ctx if ctx.has_client else None,
                                                     host_id(host) if host is not None else None)
@@ -102,16 +85,12 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
             terms.sync(ctx.layout.show_buffer(s.buffer, view=view))
         return s.buffer.name
 
-    @command(TERMINAL_DEFAULT, label="default terminal")
+    @implements(declared.terminal_default)
     async def terminal_default(ctx: CommandContext) -> str:
-        """Go to the default terminal, starting it (or its ended shell) if
-        needed, and return its name. It opens in the main area, or in the
-        bottom dock while the main area shows a file or other text."""
         return await default.go(ctx)
 
-    @command(TERMINAL_INPUT, label="to the program", internal=True)
-    def terminal_input(ctx: CommandContext, text: str | None = None, terminal: str | None = None) -> None:
-        """Send the key pressed, the text typed, or ``text``, to the terminal's program."""
+    @implements(declared.terminal__input)
+    def terminal_input(ctx: CommandContext, text: str | None, terminal: str | None) -> None:
         s = session(ctx, terminal)
         if s.engine is None:
             return
@@ -126,10 +105,8 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
         if data:
             s.send(data)
 
-    @command(TERMINAL_SEND_KEY, label="send key")
-    def terminal_send_key(ctx: CommandContext, keys: str, terminal: str | None = None) -> None:
-        """Send ``keys`` (Emacs notation, e.g. ``C-c``) to the terminal's
-        program, C-g included."""
+    @implements(declared.terminal_keys_send)
+    def terminal_send_key(ctx: CommandContext, keys: str, terminal: str | None) -> None:
         s = session(ctx, terminal)
         if s.engine is None:
             return
@@ -141,20 +118,16 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
             out += data
         s.send(out)
 
-    @command(TERMINAL_QUOTE, label="send next key")
-    async def terminal_quote(ctx: CommandContext, terminal: str | None = None) -> None:
-        """Send the next key typed to the terminal's program as it is, even one kelpye binds
-        (C-h, M-SPC); C-g still quits."""
+    @implements(declared.terminal_key_quote)
+    async def terminal_quote(ctx: CommandContext, terminal: str | None) -> None:
         s = session(ctx, terminal)
         key = await ctx.keyboard.read_key()
         data = s.engine.encode_key(key) if s.engine is not None else None
         if data:
             s.send(data)
 
-    @command(TERMINAL_PASTE, label="paste to the program")
-    async def terminal_paste(ctx: CommandContext, terminal: str | None = None) -> None:
-        """Send the clipboard to the program, bracketed if it asked; a
-        multi-line paste into a program that didn't ask is confirmed first."""
+    @implements(declared.terminal_paste)
+    async def terminal_paste(ctx: CommandContext, terminal: str | None) -> None:
         s = session(ctx, terminal)
         text = await ctx.read_clipboard()
         if not text or s.engine is None:
@@ -166,10 +139,8 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
                 return
         s.send(s.engine.encode_paste(text))
 
-    @command(TERMINAL_COPY, label="copy")
+    @implements(declared.terminal_copy)
     def terminal_copy(ctx: CommandContext) -> None:
-        """Copy the selected text to the clipboard and go back to the terminal;
-        with nothing selected, only go back."""
         view, s = ctx.view, session(ctx)
         text = "\n".join(view.buffer.text.slice(sel.range) for sel in view.selections.selections
                          if not sel.range.empty)
@@ -180,38 +151,28 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
         elif view.key_state != TERMINAL:
             s.leave_copy(view)
 
-    @command(TERMINAL_COPY_MODE, label="copy mode")
+    @implements(declared.terminal_copy_mode)
     def terminal_copy_mode(view: View) -> None:
-        """Copy mode: the scrollback and screen as read-only text, in evil's normal state."""
         of_view(view).enter_copy(view)
 
-    @command(TERMINAL_MODE, label="back to the terminal")
+    @implements(declared.terminal_copy_mode_stop)
     def terminal_mode(view: View) -> None:
-        """Leave copy mode: keys go to the program again."""
         of_view(view).leave_copy(view)
 
-    @command(TERMINAL_RESTART, label="restart shell")
+    @implements(declared.terminal_restart)
     async def terminal_restart(view: View) -> None:
-        """Start a new shell in the last directory the old one reported. Refused while one runs."""
         s = of_view(view)
         if s.state != "ended":
             raise ValueError(f"{s.buffer.name}: the shell is still running")
         await terms.restart(s)
 
-    @command(TERMINAL_READ_ONLY, label="read-only", internal=True)
+    @implements(declared.terminal__read_only)
     def terminal_read_only(ctx: CommandContext) -> None:
-        """Say that copy mode is read-only."""
         ctx.notify("Copy mode is read-only: i goes back to the terminal", Level.WARNING, ack=Ack.TRANSIENT)
 
-    @command(TERMINAL_OPEN_LINK, label="open link")
-    async def terminal_open_link(ctx: CommandContext, row: int | None = None, col: int | None = None,
-                                 terminal: str | None = None) -> str:
-        """Open the link at a terminal cell and return its target ("" if
-        declined): ``row``/``col`` on the live screen as
-        ``agent-terminal-screen-read`` counts them, else the cell clicked,
-        else point in copy mode. http(s) opens in a Browser after a
-        confirmation; a file opens as a Buffer on the terminal's Host, placed
-        by ``terminal.open_file_in``."""
+    @implements(declared.terminal_link_open)
+    async def terminal_open_link(ctx: CommandContext, row: int | None, col: int | None,
+                                 terminal: str | None) -> str:
         if (row is None) != (col is None):
             raise ValueError("give both row and col, or neither")
         m = ctx.mouse if terminal is None else None
@@ -283,10 +244,8 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
         ctx.notify(f"Opened {shown}")
         return loc.uri()
 
-    @command(TERMINAL_MOUSE, label="mouse", internal=True)
+    @implements(declared.terminal__mouse)
     def terminal_mouse(ctx: CommandContext) -> None:
-        """A mouse key: to the program if it asked for the mouse, else select or scroll in copy mode,
-        which a drag, a double or triple click, or the wheel starts."""
         m, key = ctx.mouse, ctx.key
         if m is None or key is None:
             return

@@ -23,6 +23,7 @@ from kelpye.interfaces.core_settings import (
 )
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import TrustSource, Workspace
+from kelpye.interfaces.runtime.command import Unattended
 from kelpye.interfaces.runtime.events import Event, ProvidersChanged
 from kelpye.interfaces.runtime.extension import Registrar
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
@@ -694,6 +695,8 @@ async def test_describe_providers_command_shows_rank_and_exclusions() -> None:
             ["-", "lsp", "shadowed by user:c at global"], ["-", "off", "disabled by user at global"]]
         with pytest.raises(ValueError):
             await api.commands.run("providers-describe", request="t-nobody")
+        with pytest.raises(Unattended):  # it asks which Request, so a key can run it
+            await api.commands.run("providers-describe", unattended=True)
 
 
 # --- a Buffer's effective Workspace ------------------------------------------------------

@@ -13,12 +13,7 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.core_defaults import (
-    LIST_WORKSPACES,
-    SELECT_WORKSPACE,
-    TOGGLE_FAVORITE_WORKSPACE,
-    TRUST_WORKSPACE,
-)
+from kelpye.interfaces.commands import workspace_favorite_toggle, workspace_list, workspace_select, workspace_trust
 from kelpye.interfaces.core_settings import (
     AGENT_PERMISSIONS,
     WORKSPACE_MARKERS,
@@ -139,7 +134,7 @@ async def test_trust_actions_run_the_commands_so_an_agent_is_checked(tmp_path: P
     """The actions run inside the picker's own run (here ``t-pick``, allowed),
     where only a chosen run is checked again."""
     a = project(tmp_path / "src" / "a")
-    async with ready(tmp_path, denied=(TRUST_WORKSPACE, SELECT_WORKSPACE), allowed=("t-pick",)) as (api, ctx):
+    async with ready(tmp_path, denied=(workspace_trust.name, workspace_select.name), allowed=("t-pick",)) as (api, ctx):
         picker = make(WorkspacesPicker)
         [entry] = await found(picker, ctx)
 
@@ -161,7 +156,7 @@ async def test_trust_actions_run_the_commands_so_an_agent_is_checked(tmp_path: P
         assert api.workspaces.trust_of(local(a)) is not None
         await api.commands.run("t-pick", action="untrust")
         assert api.workspaces.trust_of(local(a)) is None
-        assert api.agent_permissions.decide(TOGGLE_FAVORITE_WORKSPACE).policy == "allow"
+        assert api.agent_permissions.decide(workspace_favorite_toggle.name).policy == "allow"
 
 
 @async_test
@@ -198,7 +193,7 @@ async def test_the_select_key_makes_it_current_and_closes_the_picker(tmp_path: P
         assert d is not None
         await api.workspaces.trust(local(a), TrustSource.COMMAND)  # so nothing asks about trust
         before, prompt = view(api).buffer, client(api).prompt
-        run = asyncio.ensure_future(api.commands.run(LIST_WORKSPACES, view=view(api)))
+        run = asyncio.ensure_future(api.commands.run(workspace_list, view=view(api)))
         await until(lambda: prompt.active is not None and len(prompt.active.candidates) > 0)
         await d.press(keys)
         await asyncio.wait_for(run, 5)

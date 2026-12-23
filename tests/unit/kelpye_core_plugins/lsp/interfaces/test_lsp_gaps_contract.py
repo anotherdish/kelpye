@@ -5,14 +5,15 @@ running server that offers it."""
 
 from __future__ import annotations
 
-from kelpye.interfaces.core_defaults import TRUST_WORKSPACE
+from kelpye.interfaces.commands import workspace_trust
 from kelpye.interfaces.hosts.workspace import TrustChoice
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
-from kelpye_core_plugins.lang.interfaces import DEFINITION
+from kelpye_core_plugins.lang.interfaces.commands import lang_definition_goto
 from kelpye_core_plugins.lang.interfaces.requests import Declaration, Definition, Gap, ProviderGaps
-from kelpye_core_plugins.lsp.interfaces import LSP_START, ServerSpec
+from kelpye_core_plugins.lsp.interfaces import ServerSpec
 from kelpye_core_plugins.lsp.interfaces.client import Clients
+from kelpye_core_plugins.lsp.interfaces.commands import lsp_start
 from tests.unit.fakes.lsp import SERVER, TEXT_SYNC, LspHost, ask, at, lsp_setup, opened
 from tests.unit.interfaces.harness import Driver, async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -54,7 +55,7 @@ async def test_declined_names_root_and_commands() -> None:
         assert d is not None
         b = await declined(api, d)
         assert await gaps(api, b) == (
-            Gap(SERVER, "isn't running for fake:/ws: declined this session", (TRUST_WORKSPACE, LSP_START)),)
+            Gap(SERVER, "isn't running for fake:/ws: declined this session", (workspace_trust.name, lsp_start.name)),)
 
 
 @async_test
@@ -63,9 +64,9 @@ async def test_declined_definition_says_why() -> None:
     async with core(lsp_setup(host, trusted=False)) as (api, d):
         assert d is not None
         await declined(api, d)
-        await api.commands.run(DEFINITION)
+        await api.commands.run(lang_definition_goto)
         assert notified(api)[-1] == (f"No definition: {SERVER} isn't running for fake:/ws: declined this session "
-                                     f"(try {TRUST_WORKSPACE} or {LSP_START})")
+                                     f"(try {workspace_trust.name} or {lsp_start.name})")
 
 
 @async_test
@@ -113,4 +114,4 @@ async def test_an_adopted_buffer_declined_with_its_referrer_offers_trusting_the_
         await until(lambda: bool(api.service(Clients).explain(x)))
         assert await gaps(api, x) == (Gap(
             SERVER, "isn't running for fake:/ws: declined this session (adopted from fake:/ws/a.tl)",
-            (TRUST_WORKSPACE, LSP_START)),)
+            (workspace_trust.name, lsp_start.name)),)

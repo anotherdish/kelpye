@@ -9,7 +9,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.core_defaults import SHOW_KEYS
+from kelpye.interfaces.commands import keys_show
 from kelpye.interfaces.core_settings import PREFIX_HELP_KEY
 from kelpye.interfaces.runtime.plugin import KeyConflict, KeyDefault, KeyOffer, Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
@@ -170,8 +170,8 @@ async def test_keys_show_lists_the_keys_under_a_prefix_and_how_each_is_reached()
         api.keyspace(FILES).bind(KeyBind("f", "find"))
         api.keyspace(LEADER).bind(KeyMount("x", FILES))
         api.keymap.bind(KeyMount("C-c", LEADER))
-        assert "+file (files Keyspace)" in await api.commands.run(SHOW_KEYS, view=view(api), prefix="C-c")
-        listing = await api.commands.run(SHOW_KEYS, view=view(api), prefix="C-c x")
+        assert "+file (files Keyspace)" in await api.commands.run(keys_show.with_args(prefix="C-c"), view=view(api))
+        listing = await api.commands.run(keys_show.with_args(prefix="C-c x"), view=view(api))
         assert "C-c x f" in listing and "-> FILES" in listing and "<- x in LEAD" in listing
 
 

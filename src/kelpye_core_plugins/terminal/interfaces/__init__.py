@@ -180,37 +180,6 @@ TERMINAL = KeyState("terminal")
 TERMINAL_ESCAPE = Keyspace("terminal-escape", "terminal escape",
                            "Keys after C-\\ in a terminal: copy mode, and keys kelpye would take sent to the program.")
 
-TERMINAL_NEW = "terminal-new"  # (host: str | None, cwd: str | None) -> Buffer name
-TERMINAL_DEFAULT = "terminal-default"  # () -> Buffer name
-TERMINAL_INPUT = "terminal--input"  # the TERMINAL Keymap's default: the key or text, to the program
-TERMINAL_SEND_KEY = "terminal-keys-send"  # (keys: str) Emacs notation, to the program
-TERMINAL_QUOTE = "terminal-key-quote"  # the next key typed, to the program as it is
-TERMINAL_COPY = "terminal-copy"  # copy mode's selection to the clipboard, then back to the program
-TERMINAL_PASTE = "terminal-paste"  # the clipboard, bracketed if the program asked; multi-line confirms otherwise
-TERMINAL_MOUSE = "terminal--mouse"  # to the program if it asked for the mouse, else select / scroll in copy mode
-TERMINAL_COPY_MODE = "terminal-copy-mode"
-TERMINAL_MODE = "terminal-copy-mode-stop"  # back from copy mode, scrolled to the bottom
-TERMINAL_RESTART = "terminal-restart"  # refused while the shell runs
-TERMINAL_OPEN_LINK = "terminal-link-open"
-"""``(row: int | None = None, col: int | None = None, terminal: str | None = None) -> str``:
-open the link at a cell (see "Links" above) and return its target: the URL,
-or the file's ``Location.uri()``; "" if the user declined.
-
-- Which terminal: ``terminal`` (a terminal Buffer's name), else the clicked
-  View's for a mouse key (``ctx.mouse.view``), else the run's View.
-- Which cell: ``row`` and ``col`` (both or neither) are a cell of the live
-  screen, 0-based, as ``agent-terminal-screen-read`` counts ``cursor``
-  (row 0 is the screen's top, not scrollback). Without them it is the cell
-  clicked (on the live screen in the ``TERMINAL`` Key State, on the text in
-  copy mode), else point in copy mode; in the ``TERMINAL`` Key State
-  without a click it raises ValueError, since there is no point.
-- Copy mode reads the screen as of when it started: plain text resolves
-  from that text whatever the program drew since, but an OSC 8 link there
-  raises ValueError when the screen has changed on that row.
-- A soft-wrapped token (``TerminalEngine.wrapped``) is read whole.
-- Refusals raise ValueError; nothing opens and no Buffer is made.
-"""
-TERMINAL_READ_ONLY = "terminal--read-only"  # says copy mode is read-only
 
 AGENT_RUN = "agent-terminal-run"
 AGENT_HISTORY = "agent-terminal-history-get"
@@ -221,40 +190,6 @@ MAX_HISTORY = 1000  # CommandRecords kept per terminal
 MAX_SCROLLBACK_BYTES = 16 * 1024 * 1024  # per terminal, whatever terminal.scrollback_lines says
 MAX_TITLE = 256
 MAX_CLIPBOARD_BYTES = 1024 * 1024  # OSC 52 text, either way
-
-_MOUSE = (*(f"<mouse-{b}{s}>" for b in (1, 2, 3) for s in ("", "-release", "-drag")),
-          "<double-mouse-1>", "<triple-mouse-1>", "<wheel-up>", "<wheel-down>", "<wheel-left>", "<wheel-right>")
-_LINK_CLICKS = ("C-<mouse-1>", "s-<mouse-1>")  # Ctrl-click; Cmd-click (Qt on macOS swaps the two)
-
-TERMINAL_KEYS: Mapping[str, str | tuple[str, Mapping[str, str]]] = {  # for TERMINAL at TERMINAL_TYPE
-    "M-x": "command-execute",  # the command picker, as in every other Buffer
-    "C-v": TERMINAL_PASTE, "s-v": TERMINAL_PASTE,
-    **{k: TERMINAL_MOUSE for k in _MOUSE},
-    **{k: TERMINAL_OPEN_LINK for k in _LINK_CLICKS},
-}
-
-ESCAPE_KEYS: Mapping[str, str | tuple[str, Mapping[str, str]]] = {  # TERMINAL_ESCAPE, mounted at C-\
-    "C-n": TERMINAL_COPY_MODE,
-    "C-\\": (TERMINAL_SEND_KEY, {"keys": "C-\\"}),
-    "g": (TERMINAL_SEND_KEY, {"keys": "C-g"}),  # C-g itself can't be bound, even after a prefix
-    "C-v": (TERMINAL_SEND_KEY, {"keys": "C-v"}),
-    "M-x": (TERMINAL_SEND_KEY, {"keys": "M-x"}),
-    "M-SPC": (TERMINAL_SEND_KEY, {"keys": "M-SPC"}),
-    "C-q": TERMINAL_QUOTE,
-}
-
-COPY_MODE_KEYS: Mapping[str, str] = {  # for evil's NORMAL at TERMINAL_TYPE
-    **{k: TERMINAL_MODE for k in ("i", "a", "I", "A", "o", "O", "q", "<insert>")},
-    "r": TERMINAL_RESTART,
-    "C-c": TERMINAL_COPY,
-    "p": TERMINAL_PASTE, "P": TERMINAL_PASTE, "C-v": TERMINAL_PASTE,
-    "RET": TERMINAL_OPEN_LINK,
-    **{k: TERMINAL_READ_ONLY for k in ("v", "V", "d", "c", "x", "X", "D", "C", "s", "S", "R",
-                                       "~", "J", "u", "C-r", ".")},
-    **{k: TERMINAL_MOUSE for k in _MOUSE},
-    **{k: TERMINAL_OPEN_LINK for k in _LINK_CLICKS},
-}
-
 
 @dataclass(frozen=True, slots=True)
 class CommandRecord:

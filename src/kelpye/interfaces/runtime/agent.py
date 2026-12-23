@@ -43,12 +43,12 @@ Sessions:
   labelled with the session's Owner Label. Closing it while the session
   is attached reopens it.
 - The indicator also lists the Permissions the session holds for the session.
-- ``session-stop`` (``STOP_COMMAND``) ends a session, chosen from those
+- ``session-stop`` ends a session, chosen from those
   attached; an Agent Session may stop only itself.
 - A session kelpye launched (``runtime/agent_threads.py``) attaches without
   the prompt above and is labelled with its ``agent.servers`` name. It
   outlives its connections: it ends only when closed, stopped, or at exit.
-- ``session-log-show`` (``LOG_COMMAND``) opens a session's Agent Log
+- ``session-log-show`` opens a session's Agent Log
   ``*<label>*``, e.g. ``*agent:claude-code#3*``, asking which session only
   when there is more than one: an unlisted Buffer, read-only, owned by the core. Once shown it
   is kept after the session ends until the user closes it; a log never shown is closed when
@@ -125,8 +125,6 @@ if TYPE_CHECKING:
     from kelpye.interfaces.ui.view import View
 
 TOOL_PREFIX = "agent-"
-STOP_COMMAND = "session-stop"
-LOG_COMMAND = "session-log-show"
 LOG_ENTRY_BYTES = 4096
 MAX_WAIT_SECONDS = 60.0
 
@@ -339,8 +337,8 @@ def tool_spec(cls: type[AgentTool]) -> ToolSpec:
 
 
 __all__ = [
-    "LOG_COMMAND", "LOG_ENTRY_BYTES", "MAX_WAIT_SECONDS", "NO_ARGS", "STOP_COMMAND", "TOOL_PREFIX",
-    "AgentAttached", "AgentDetached", "AgentEvent", "AgentPermissionChanged", "AgentSessionInfo", "AgentTool",
-    "AgentToolCalled", "AgentToolConfig", "DetachReason", "EventFeed", "FeedPage", "ToolContext", "TurnEnded",
-    "TurnStarted", "tool_spec",
+    "LOG_ENTRY_BYTES", "MAX_WAIT_SECONDS", "NO_ARGS", "TOOL_PREFIX", "AgentAttached", "AgentDetached",
+    "AgentEvent", "AgentPermissionChanged", "AgentSessionInfo", "AgentTool", "AgentToolCalled",
+    "AgentToolConfig", "DetachReason", "EventFeed", "FeedPage", "ToolContext", "TurnEnded", "TurnStarted",
+    "tool_spec",
 ]

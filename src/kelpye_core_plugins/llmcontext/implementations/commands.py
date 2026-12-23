@@ -4,11 +4,12 @@ Buffers saying what was sent and why, and which sources answer here."""
 from __future__ import annotations
 
 from kelpye.interfaces.config.scope import Provenance
-from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.prompt import Candidate
-from kelpye_core_plugins.llmcontext.interfaces import DESCRIBE_SOURCES, SHOW
+from kelpye_core_plugins.llmcontext.interfaces import commands as declared
 from kelpye_core_plugins.llmcontext.interfaces.models import Entry, LLMContext, LLMContextRequest
 from kelpye_core_plugins.llmcontext.interfaces.redact import Redactor
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
@@ -74,11 +75,8 @@ def register(api: PluginApi) -> None:
         picked = await ctx.prompt.choose("LLM Context of: ", candidates)
         return picked if isinstance(picked, LLMContext) else newest[0]
 
-    @command(SHOW, label="show LLM context")
-    async def show(ctx: CommandContext, context: str | None = None) -> str:
-        """Show what an LLM Context sent and why: each Item's target, reason, inclusion, the deciding
-        Permission, redactions and size, and the sources that gave nothing. Default: the newest, of the
-        session you choose when there are several."""
+    @implements(declared.llmcontext_show)
+    async def show(ctx: CommandContext, context: str | None) -> str:
         if context is None:
             c = await choose(ctx)
         else:
@@ -90,10 +88,8 @@ def register(api: PluginApi) -> None:
         show_text(ctx, f"*llm-context {c.id}*", text)
         return text
 
-    @command(DESCRIBE_SOURCES, label="LLM context sources")
+    @implements(declared.llmcontext_sources_show)
     def describe_sources(ctx: CommandContext) -> str:
-        """Show the sources of the LLM Context at this View, in rank order, the excluded ones with why, and
-        the redaction rules applied."""
         rows = ["Sources (providers of llm-context) here:", ""]
         for info in api.describe_providers(LLMContextRequest, ctx.view):
             p = info.provider

@@ -12,15 +12,16 @@ from kelpye.interfaces.core_defaults import HELP
 from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
-from kelpye_core_plugins.theme.interfaces import LIST, LOAD, PLUGIN
+from kelpye_core_plugins.theme.interfaces import PLUGIN
+from kelpye_core_plugins.theme.interfaces.commands import theme_list, theme_load
 
 
 class ThemePlugin(Plugin):
     name: ClassVar[str] = PLUGIN
-    keys: ClassVar[tuple[KeyOffer, ...]] = (KeyOffer(HELP, KeyBind("t", LOAD)),)
+    keys: ClassVar[tuple[KeyOffer, ...]] = (KeyOffer(HELP, KeyBind("t", theme_load)),)
     # theme-load writes Configuration, so agents are refused it anyway; deny shows agents
     # that up front (agent-commands-list lists each policy) and never asks you.
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({LIST: "allow", LOAD: "deny"})
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({theme_list.name: "allow", theme_load.name: "deny"})
 
     def activate(self, api: PluginApi) -> None:
         from kelpye_core_plugins.theme.implementations.themes import Themes

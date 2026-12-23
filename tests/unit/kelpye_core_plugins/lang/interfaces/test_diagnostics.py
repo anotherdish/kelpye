@@ -12,12 +12,8 @@ from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.style import UnderlineStyle
-from kelpye_core_plugins.lang.interfaces import (
-    DIAGNOSTIC_TEXT,
-    NEXT_DIAGNOSTIC,
-    PREVIOUS_DIAGNOSTIC,
-    DiagnosticText,
-)
+from kelpye_core_plugins.lang.interfaces import DIAGNOSTIC_TEXT, DiagnosticText
+from kelpye_core_plugins.lang.interfaces.commands import lang_diagnostic_next, lang_diagnostic_previous
 from kelpye_core_plugins.lang.interfaces.requests import DiagnosticReport, Diagnostics, Severity
 from tests.unit.fakes.providers import Gated, Raise
 from tests.unit.interfaces.harness import async_test, core, edit
@@ -220,16 +216,16 @@ async def test_next_prev_wrap_count_severity(tmp_path: Path) -> None:
         p.changed()
         await refreshed(api, b)
         cursor(v, 1)
-        await api.commands.run(NEXT_DIAGNOSTIC)
+        await api.commands.run(lang_diagnostic_next)
         assert here(v) == (2, 1)
-        await api.commands.run(NEXT_DIAGNOSTIC, count=2)
+        await api.commands.run(lang_diagnostic_next.with_args(count=2))
         assert here(v) == (0, 2)  # wrapped past the last
-        await api.commands.run(PREVIOUS_DIAGNOSTIC)
+        await api.commands.run(lang_diagnostic_previous)
         assert here(v) == (4, 3)  # and back
-        await api.commands.run(NEXT_DIAGNOSTIC, severity="error")
+        await api.commands.run(lang_diagnostic_next.with_args(severity="error"))
         assert here(v) == (2, 1)
-        await api.commands.run(PREVIOUS_DIAGNOSTIC, severity="warning")
+        await api.commands.run(lang_diagnostic_previous.with_args(severity="warning"))
         assert here(v) == (0, 2)
         b.apply([TextEdit(Range(Position(0, 0), Position(0, 0)), "\n")])  # shown positions follow edits
-        await api.commands.run(NEXT_DIAGNOSTIC, severity="error")
+        await api.commands.run(lang_diagnostic_next.with_args(severity="error"))
         assert here(v) == (3, 1)

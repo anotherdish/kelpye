@@ -3,14 +3,16 @@ View's Buffer; ``server`` narrows it to one of the Buffer's servers."""
 
 from __future__ import annotations
 
-from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.notification import Level
 from kelpye_core_plugins.lsp.implementations.gaps import not_started, served
 from kelpye_core_plugins.lsp.implementations.log import clean
-from kelpye_core_plugins.lsp.interfaces import LANGUAGE_SERVERS, LSP_RESTART, LSP_SERVERS, LSP_START, LSP_STOP
+from kelpye_core_plugins.lsp.interfaces import LANGUAGE_SERVERS
+from kelpye_core_plugins.lsp.interfaces import commands as declared
 from kelpye_core_plugins.lsp.interfaces.client import ClientKey, Clients, NotStarted
 
 LISTING = "*lsp-servers*"
@@ -27,10 +29,8 @@ def register(api: PluginApi, clients: Clients) -> None:
         wanted = servers(buffer, server)
         return [e for e in clients.explain(buffer) if isinstance(e, ClientKey) and e.server in wanted]
 
-    @command(LSP_SERVERS)
+    @implements(declared.lsp_servers_show)
     def lsp_servers(ctx: CommandContext) -> str:
-        """Show the *lsp-servers* Buffer: this Buffer's servers (or why each
-        isn't running) and every client, with its resolved command."""
         buffer = ctx.view.buffer if ctx.has_client else None
         text = _render(clients, buffer)
         b = api.buffers.named(LISTING)
@@ -43,9 +43,8 @@ def register(api: PluginApi, clients: Clients) -> None:
             ctx.view.show(b)
         return b.name
 
-    @command(LSP_START)
-    async def lsp_start(ctx: CommandContext, server: str | None = None) -> None:
-        """Start this Buffer's language servers, asking first in an untrusted Workspace."""
+    @implements(declared.lsp_start)
+    async def lsp_start(ctx: CommandContext, server: str | None) -> None:
         buffer = ctx.view.buffer
         refused = [r for name in servers(buffer, server)
                    if isinstance(r := await clients.start(name, buffer, ctx.view), NotStarted)]
@@ -53,15 +52,13 @@ def register(api: PluginApi, clients: Clients) -> None:
             api.notifications.notify(clean("; ".join(f"{r.server} {not_started(r)}" for r in refused)),
                                      Level.WARNING, title="Language servers not started")
 
-    @command(LSP_STOP)
-    async def lsp_stop(ctx: CommandContext, server: str | None = None) -> None:
-        """Stop this Buffer's language servers."""
+    @implements(declared.lsp_stop)
+    async def lsp_stop(ctx: CommandContext, server: str | None) -> None:
         for key in keys(ctx.view.buffer, server):
             await clients.stop(key)
 
-    @command(LSP_RESTART)
-    async def lsp_restart(ctx: CommandContext, server: str | None = None) -> None:
-        """Restart this Buffer's language servers, resetting their crash backoff."""
+    @implements(declared.lsp_restart)
+    async def lsp_restart(ctx: CommandContext, server: str | None) -> None:
         buffer = ctx.view.buffer
         running = {k.server: k for k in keys(buffer, server)}
         for name in servers(buffer, server):

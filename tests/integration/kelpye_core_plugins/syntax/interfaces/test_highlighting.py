@@ -20,7 +20,12 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye_core_plugins.syntax.interfaces import ENABLED, LANGUAGES
 from kelpye.interfaces.text.selection import SelectionSet
-from kelpye_core_plugins.syntax.interfaces.highlight import DESCRIBE, MAX_FILE_BYTES, PARSE_BUDGET_MS, Highlighting, SyntaxParsed
+from kelpye_core_plugins.syntax.interfaces.highlight import MAX_FILE_BYTES, PARSE_BUDGET_MS, Highlighting, SyntaxParsed
+from kelpye_core_plugins.syntax.interfaces.commands import (
+    syntax_at_point_describe,
+    syntax_grammars_install,
+    syntax_grammars_show,
+)
 from tests.unit.interfaces.harness import async_test, core, view
 
 QUERY = """
@@ -225,7 +230,7 @@ async def test_describe_says_where_each_pattern_was_written(released: Path, gram
         assert function.part is not None and function.part.origin == "plugin"
         assert (function.row, function.source) == (2, "plugin user:3")  # QUERY starts with a blank line
         v.select(SelectionSet.cursor(Position(1, 4)))
-        text = str(await api.commands.run(DESCRIBE))
+        text = str(await api.commands.run(syntax_at_point_describe))
         assert "@function → face function" in text and "plugin user:3" in text and "built from" in text
 
 
@@ -251,7 +256,7 @@ async def test_a_parse_past_the_budget_redraws_when_it_lands(released: Path, gra
 @async_test
 async def test_reinstalling_a_loaded_grammar_says_a_restart_is_needed(released: Path, grammar_env: Path) -> None:
     """Grammars are never unloaded, so a new library only takes effect after a restart (Q74)."""
-    from kelpye_core_plugins.syntax.interfaces import INSTALL_COMMAND, LIST, Grammars
+    from kelpye_core_plugins.syntax.interfaces import Grammars
 
     async with core(highlighted()) as (api, _):
         assert api.service(Highlighting).query("python") is not None  # loads python
@@ -269,8 +274,8 @@ async def test_reinstalling_a_loaded_grammar_says_a_restart_is_needed(released: 
                 return src, trust, bundle, (("python", "0" * 64),)
 
         state.store = lambda: Updated()
-        said = str(await api.commands.run(INSTALL_COMMAND, names=("python",)))
+        said = str(await api.commands.run(syntax_grammars_install.with_args(names=("python",))))
         assert "Restart kelpye to use the new python" in said
-        listing = str(await api.commands.run(LIST))
+        listing = str(await api.commands.run(syntax_grammars_show))
         assert "Restart kelpye to use the reinstalled python" in listing
         assert "python: installed" in listing and "restart needed" in listing

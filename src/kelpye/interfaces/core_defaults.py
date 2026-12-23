@@ -1,4 +1,4 @@
-"""The core's own Commands' names, the core Keyspaces, and the defaults
+"""The core Keyspaces, and the defaults
 the core offers, as a Plugin offers its own (``Plugin.keys``,
 ``agent_permissions``): nothing here is bound or permitted until the user's
 ``init.py`` applies it (``UserApi.bind_keys``), as the starter does.
@@ -13,46 +13,41 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from kelpye.interfaces.runtime.agent import LOG_COMMAND, STOP_COMMAND
+from kelpye.interfaces.commands import command_execute, workspace_favorite_list, workspace_list
 from kelpye.interfaces.runtime.agent_permissions import ATTACH, Policy
-from kelpye.interfaces.ui.chrome import SET_VIEW_CHROME
 from kelpye.interfaces.runtime.plugin import KeyOffer
 from kelpye.interfaces.ui.keymap import KeyBind, Keyspace
+from kelpye.interfaces.commands import (
+    buffer_show,
+    buffer_workspace_describe,
+    buffer_workspace_set,
+    config_open,
+    config_reload,
+    init_report_close,
+    kelpye_exit,
+    keys_recent,
+    keys_show,
+    notification_acknowledge,
+    notification_open,
+    notification_raise,
+    notifications_acknowledge,
+    notifications_list,
+    notifications_show,
+    plugins_show,
+    providers_describe,
+    session_log_show,
+    session_stop,
+    view_chrome_set,
+    view_wrap_toggle,
+    workspace_current_from_buffer,
+    workspace_favorite_toggle,
+    workspace_open,
+    workspace_select,
+    workspace_trust,
+    workspace_untrust,
+    workspaces_show,
+)
 
-CLOSE_WINDOW = "window-close"
-EXIT_KELPYE = "kelpye-exit"
-DESCRIBE_PLUGINS = "plugins-show"
-DESCRIBE_PROVIDERS = "providers-describe"  # (request: Request name) ranked and excluded Providers at the View
-RELOAD_CONFIG = "config-reload"
-CLOSE_INIT_REPORT = "init-report-close"
-SET_BUFFER_TYPE = "buffer-type-set"
-SHOW_BUFFER = "buffer-show"
-SHOW_KEYS = "keys-show"  # (prefix="") the keys under a prefix here, and where each came from
-RECENT_KEYS = "keys-recent"  # the last keys typed
-OPEN_CONFIG = "config-open"  # init.py in the config directory
-EXECUTE_COMMAND = "command-execute"  # M-x; registered by the editing Plugin
-TOGGLE_VIEW_WRAP = "view-wrap-toggle"  # (mode=None: the next of off, word, char) ui.wrap at this View
-
-# Workspaces (hosts/workspace.py; implementations/core/workspace_commands.py).
-TRUST_WORKSPACE = "workspace-trust"  # (root=None: this Buffer's effective Workspace) trusts it and everything beneath
-UNTRUST_WORKSPACE = "workspace-untrust"  # (root=None: this Buffer's effective Workspace) removes its saved trust
-SELECT_WORKSPACE = "workspace-select"  # (root) offers trust once, makes it Current
-OPEN_WORKSPACE = "workspace-open"  # (root) workspace-select, then runs workspace.open_command
-CURRENT_FROM_BUFFER = "workspace-current-from-buffer"  # workspace-select for this Buffer's effective Workspace
-TOGGLE_FAVORITE_WORKSPACE = "workspace-favorite-toggle"  # (root=None: the Current Workspace)
-SHOW_WORKSPACES = "workspaces-show"  # Current per Client, records, open Workspaces, their tools and Buffers
-SET_BUFFER_WORKSPACE = "buffer-workspace-set"  # (root; "" clears) this Buffer's CHOSEN effective Workspace
-DESCRIBE_BUFFER_WORKSPACE = "buffer-workspace-describe"  # (buffer=None) its binding, own Workspace, trust, tools
-LIST_WORKSPACES = "workspace-list"  # the findandpick Plugin's Workspace picker
-LIST_FAVORITE_WORKSPACES = "workspace-favorite-list"  # the same, favorites only
-
-# Notifications (ui/notification.py), each acting as the running actor.
-RAISE_NOTIFICATION = "notification-raise"  # (body, level="info", title=None, key=None, ack=None)
-LIST_NOTIFICATIONS = "notifications-list"  # (live=True) as data, with source, label and cause
-OPEN_NOTIFICATION = "notification-open"  # (id=None: newest live) full body in a read-only Buffer; acknowledges
-ACKNOWLEDGE_NOTIFICATION = "notification-acknowledge"  # (id=None: newest live)
-ACKNOWLEDGE_ALL_NOTIFICATIONS = "notifications-acknowledge"  # every live one the actor may acknowledge
-SHOW_NOTIFICATIONS = "notifications-show"  # history, with source and cause, in a read-only Buffer
 
 LEADER = Keyspace("leader", "leader", "Everything else, by topic: the keys init.py places under SPC and M-SPC.")
 FILE = Keyspace("file", "file", "Files: find, save, write, revert.")
@@ -79,15 +74,15 @@ PROJECT = Keyspace("project", "project", "Workspaces: open, list, select as Curr
 PLAIN = Keyspace("plain", "plain", "Single keys with no prefix, such as K (hover) and M-1 (first tab).")
 
 CORE_KEYS: tuple[KeyOffer, ...] = (
-    KeyOffer(None, KeyBind("M-x", EXECUTE_COMMAND)),
-    KeyOffer(QUIT, KeyBind("q", EXIT_KELPYE)),
-    KeyOffer(FILE, KeyBind("p", OPEN_CONFIG)),
-    KeyOffer(HELP, KeyBind("p", DESCRIBE_PLUGINS), KeyBind("P", DESCRIBE_PROVIDERS), KeyBind("e", SHOW_NOTIFICATIONS),
-             KeyBind("r", RELOAD_CONFIG), KeyBind("m", SHOW_KEYS), KeyBind("l", RECENT_KEYS)),
-    KeyOffer(TOGGLE, KeyBind("w", TOGGLE_VIEW_WRAP)),
-    KeyOffer(PROJECT, KeyBind("o", OPEN_WORKSPACE), KeyBind("s", SELECT_WORKSPACE), KeyBind(".", CURRENT_FROM_BUFFER),
-             KeyBind("t", TRUST_WORKSPACE), KeyBind("T", UNTRUST_WORKSPACE), KeyBind("i", SHOW_WORKSPACES),
-             KeyBind("w", SET_BUFFER_WORKSPACE), KeyBind("d", DESCRIBE_BUFFER_WORKSPACE)),
+    KeyOffer(None, KeyBind("M-x", command_execute)),
+    KeyOffer(QUIT, KeyBind("q", kelpye_exit)),
+    KeyOffer(FILE, KeyBind("p", config_open)),
+    KeyOffer(HELP, KeyBind("p", plugins_show), KeyBind("P", providers_describe), KeyBind("e", notifications_show),
+             KeyBind("r", config_reload), KeyBind("m", keys_show), KeyBind("l", keys_recent)),
+    KeyOffer(TOGGLE, KeyBind("w", view_wrap_toggle)),
+    KeyOffer(PROJECT, KeyBind("o", workspace_open), KeyBind("s", workspace_select), KeyBind(".", workspace_current_from_buffer),
+             KeyBind("t", workspace_trust), KeyBind("T", workspace_untrust), KeyBind("i", workspaces_show),
+             KeyBind("w", buffer_workspace_set), KeyBind("d", buffer_workspace_describe)),
 )
 
 # Prompt (unlisted): config-reload (its ask lists the changed config files), kelpye-exit,
@@ -95,31 +90,34 @@ CORE_KEYS: tuple[KeyOffer, ...] = (
 # (save or close a Buffer a Visit waits for), buffer-type-set.
 CORE_AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType({
     ATTACH.name: "prompt",          # an agent attaching asks you yes or no
-    STOP_COMMAND: "allow",          # stops only the agent itself
-    LOG_COMMAND: "allow",
-    DESCRIBE_PLUGINS: "allow",
-    DESCRIBE_PROVIDERS: "allow",
-    SHOW_KEYS: "allow",
-    CLOSE_INIT_REPORT: "allow",
-    SET_VIEW_CHROME: "allow",       # padding, Outline and rounding of its own Views only
-    TOGGLE_VIEW_WRAP: "allow",      # wrapping of its own Views only
-    SHOW_BUFFER: "allow",
-    TRUST_WORKSPACE: "prompt",      # lets the Workspace's config files and programs act for you
-    UNTRUST_WORKSPACE: "allow",     # only takes trust away
-    SELECT_WORKSPACE: "prompt",     # moves your Current Workspace
-    OPEN_WORKSPACE: "prompt",       # moves your Current Workspace and opens its file picker
-    CURRENT_FROM_BUFFER: "prompt",  # moves your Current Workspace
-    SET_BUFFER_WORKSPACE: "prompt",  # changes which tooling serves a Buffer; an untrusted file's asks you itself
-    TOGGLE_FAVORITE_WORKSPACE: "allow",  # a mark that grants nothing
-    SHOW_WORKSPACES: "allow",
-    DESCRIBE_BUFFER_WORKSPACE: "allow",
+    session_stop.name: "allow",          # stops only the agent itself
+    session_log_show.name: "allow",
+    plugins_show.name: "allow",
+    providers_describe.name: "allow",
+    keys_show.name: "allow",
+    command_execute.name: "allow",  # M-x: the Command picked is checked itself
+    workspace_list.name: "allow",   # each action runs a core Command, checked itself
+    workspace_favorite_list.name: "allow",
+    init_report_close.name: "allow",
+    view_chrome_set.name: "allow",       # padding, Outline and rounding of its own Views only
+    view_wrap_toggle.name: "allow",      # wrapping of its own Views only
+    buffer_show.name: "allow",
+    workspace_trust.name: "prompt",      # lets the Workspace's config files and programs act for you
+    workspace_untrust.name: "allow",     # only takes trust away
+    workspace_select.name: "prompt",     # moves your Current Workspace
+    workspace_open.name: "prompt",       # moves your Current Workspace and opens its file picker
+    workspace_current_from_buffer.name: "prompt",  # moves your Current Workspace
+    buffer_workspace_set.name: "prompt",  # changes which tooling serves a Buffer; an untrusted file's asks you itself
+    workspace_favorite_toggle.name: "allow",  # a mark that grants nothing
+    workspaces_show.name: "allow",
+    buffer_workspace_describe.name: "allow",
     # Always labelled with the agent and capped per owner; an agent can only acknowledge its own.
-    RAISE_NOTIFICATION: "allow",
-    LIST_NOTIFICATIONS: "allow",
-    OPEN_NOTIFICATION: "allow",
-    ACKNOWLEDGE_NOTIFICATION: "allow",
-    ACKNOWLEDGE_ALL_NOTIFICATIONS: "allow",
-    SHOW_NOTIFICATIONS: "allow",
+    notification_raise.name: "allow",
+    notifications_list.name: "allow",
+    notification_open.name: "allow",
+    notification_acknowledge.name: "allow",
+    notifications_acknowledge.name: "allow",
+    notifications_show.name: "allow",
     # A launched agent's own tools (advisory: it runs as you). Others prompt.
     "acp-read": "allow",
     "acp-search": "allow",

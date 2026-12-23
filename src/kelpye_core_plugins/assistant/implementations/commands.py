@@ -22,8 +22,9 @@ from kelpye.interfaces.runtime.agent_threads import (
     UserMessage,
     path_to,
 )
-from kelpye.interfaces.runtime.command import Ask, CommandContext, MouseRegion, command
+from kelpye.interfaces.runtime.command import Ask, CommandContext, MouseRegion
 from kelpye.interfaces.runtime.content import Mention
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position, Range
@@ -42,42 +43,15 @@ from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
 from kelpye_core_plugins.assistant.implementations.render import Link
 from kelpye_core_plugins.assistant.implementations.rewind import RewindPicker
 from kelpye_core_plugins.assistant.implementations.slash import clears
-from kelpye_core_plugins.assistant.interfaces import (
-    ASK,
-    ASSISTANT,
-    BRANCHES,
-    BRANCHES_SHOW,
-    BROWSE,
-    CANCEL,
-    CLOSE,
-    CONTEXT,
-    DEFAULT_AGENT,
-    DELETE,
-    EXPLAIN,
-    FILES_UNDO,
-    MOUSE,
-    NEW,
-    OPEN,
-    OPEN_ENTRY,
-    RECALL,
-    RESUME,
-    REWIND,
-    SET_OPTION,
-    SUBMIT,
-    SUBMIT_NOW,
-    THREADS,
-    TOGGLE_ENTRY,
-    TURN_DIFF,
-    TURN_GOTO,
-    TURN_TOGGLE,
-    TURNS,
-    TYPE,
-    TYPING,
-)
+from kelpye_core_plugins.assistant.interfaces import ASSISTANT, DEFAULT_AGENT, TYPING
+from kelpye_core_plugins.assistant.interfaces import commands as declared
+from kelpye_core_plugins.editing.interfaces import Unit
+from kelpye_core_plugins.editing.interfaces.commands import move
 from kelpye_core_plugins.evil.interfaces import NORMAL
+from kelpye_core_plugins.evil.interfaces.commands import evil_state_set
 from kelpye_core_plugins.file_sync.interfaces import REVIEW_BUFFER
 from kelpye_core_plugins.findandpick import FilesPicker
-from kelpye_core_plugins.findandpick.interfaces import DEFAULT_LIMIT, Pickers, go_to
+from kelpye_core_plugins.findandpick.interfaces import Pickers, go_to
 from kelpye_core_plugins.llmcontext.interfaces.models import ItemRef, Question
 
 MAX_LISTED = 500
@@ -117,7 +91,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
             return ThreadId(thread)
         found = await assistant.current(ctx.view) if ctx.has_client else None
         if found is None:
-            raise ValueError(f"no assistant Thread here; {NEW} starts one")
+            raise ValueError(f"no assistant Thread here; {declared.assistant_new.name} starts one")
         return found
 
     async def server_of(ctx: CommandContext, agent: str) -> str:
@@ -214,18 +188,14 @@ def register(api: PluginApi, assistant: Assistant) -> None:
 
     # --- Commands ---------------------------------------------------------------------------
 
-    @command(NEW, label="new assistant thread")
-    async def assistant_new(ctx: CommandContext, agent: str = "") -> str:
-        """Start a Thread with ``agent`` (an agent.servers name; default: assistant.default_agent, the only
-        one, else asks) in this View's Workspace, and show it (ui.region: the right dock by default). Returns its id."""
+    @implements(declared.assistant_new)
+    async def assistant_new(ctx: CommandContext, agent: str) -> str:
         id = await start(ctx, await server_of(ctx, agent))
         show(ctx, id)
         return id
 
-    @command(ASK, label="ask assistant")
-    async def assistant_ask(ctx: CommandContext, question: Annotated[str, Ask("Ask: ")], thread: str = "") -> None:
-        """Ask the current Thread ``question``, sent with the LLM Context of this View; with no Thread here,
-        offers to start one."""
+    @implements(declared.assistant_ask)
+    async def assistant_ask(ctx: CommandContext, question: Annotated[str, Ask("Ask: ")], thread: str) -> None:
         if not question.strip():
             return
         id = await current_or_start(ctx, thread)
@@ -234,13 +204,11 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         show(ctx, id, focus=False)
         await submit(ctx, id, question.strip(), assistant.asking_view(ctx.view))
 
-    @command(EXPLAIN, label="explain at point")
+    @implements(declared.assistant_explain_at_point)
     async def assistant_explain_at_point(ctx: CommandContext) -> None:
-        """Ask the current Thread to explain the selection, else the word at point; its answer is placed as an
-        annotation there once the turn ends. With no Thread here, offers to start one."""
         view = ctx.view
         if view.buffer.type.is_a(ASSISTANT):
-            raise ValueError(f"{EXPLAIN} explains code, not an assistant Buffer")
+            raise ValueError(f"{declared.assistant_explain_at_point.name} explains code, not an assistant Buffer")
         r = at_point(view)
         if r is None:
             raise ValueError("nothing to explain here: put the cursor on a word or select some text")
@@ -283,24 +251,16 @@ def register(api: PluginApi, assistant: Assistant) -> None:
                 tv.without.update(without)
             raise
 
-    @command(SUBMIT, applies_to=ASSISTANT, label="send")
+    @implements(declared.assistant_submit)
     async def assistant_submit(ctx: CommandContext) -> None:
-        """Send the input to this Buffer's Thread with the LLM Context of the View you came from. While a turn
-        runs it is queued, and sent once the turn ends. With nothing typed, send the next message of a queue
-        held by a stopped turn, or resume the Thread if it ended."""
         await send(ctx, here(ctx), now=False)
 
-    @command(SUBMIT_NOW, applies_to=ASSISTANT, label="send now")
+    @implements(declared.assistant_submit_now)
     async def assistant_submit_now(ctx: CommandContext) -> None:
-        """Send the input, or with nothing typed the next message queued, without waiting for the running turn:
-        the agent takes it into that turn if it can, else the turn is cancelled first."""
         await send(ctx, here(ctx), now=True)
 
-    @command(RECALL, applies_to=ASSISTANT, label="recall message")
+    @implements(declared.assistant_input_recall)
     async def assistant_recall(ctx: CommandContext, delta: int) -> None:
-        """In the input, move a line up (``delta`` -1) or down (+1); past its first or last line, replace it
-        with an earlier or later message you sent in this Thread, your draft being the latest. With nothing
-        typed, up first takes back the last message still queued."""
         tv = here(ctx)
         t = tv.transcript
         assert t is not None
@@ -308,22 +268,20 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         if ctx.view.selections.main.head.line == edge.line:
             tv.recall(ctx.view, delta)
         else:
-            await api.commands.run("move", view=ctx.view, unit="line", count=delta)
+            await api.commands.run(move.with_args(unit=Unit.LINE, count=delta), view=ctx.view)
 
     async def browse(view: View) -> None:
-        await api.commands.run("evil-state-set", view=view, state=NORMAL.name)
+        await api.commands.run(evil_state_set.with_args(state=NORMAL.name), view=view)
         tv = assistant.of(view.buffer)
         if tv is not None:
             tv.relock()
 
-    @command(BROWSE, applies_to=ASSISTANT, label="browse transcript")
+    @implements(declared.assistant_browse)
     async def assistant_browse(view: View) -> None:
-        """Stop typing: move through, search and copy the transcript with vim's keys. The input is kept as it is."""
         await browse(view)
 
-    @command(TYPE, applies_to=ASSISTANT, label="type")
-    def assistant_type(ctx: CommandContext, at: Literal["here", "after", "end"] = "end") -> None:
-        """Type in the input again: at or after the cursor if it is there, else at its end."""
+    @implements(declared.assistant_type)
+    def assistant_type(ctx: CommandContext, at: Literal["here", "after", "end"]) -> None:
         view, tv = ctx.view, here(ctx)
         t = tv.transcript
         assert t is not None
@@ -337,10 +295,8 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         view.reveal(head)
         tv.relock()
 
-    @command(MOUSE, applies_to=ASSISTANT, label="mouse", internal=True)
+    @implements(declared.assistant__mouse)
     async def assistant_mouse(ctx: CommandContext, action: Literal["click", "drag", "wheel-up", "wheel-down"]) -> None:
-        """The mouse while typing: the wheel scrolls, a click or drag in the input places the cursor or
-        selects, and a click in the transcript browses from there."""
         hit = ctx.mouse
         tv = assistant.of(hit.view.buffer) if hit is not None else None
         if hit is None or tv is None or tv.transcript is None:
@@ -358,37 +314,31 @@ def register(api: PluginApi, assistant: Assistant) -> None:
                 await browse(view)
             view.select(SelectionSet.cursor(hit.pos))
 
-    @command(OPEN_ENTRY, applies_to=ASSISTANT, label="open entry", jump=True)
+    @implements(declared.assistant_entry_open)
     async def assistant_open_entry(ctx: CommandContext) -> None:
-        """Open the file mentioned at point, or the one the entry points at, or fold or unfold it."""
         await open_at_point(ctx, here(ctx))
 
-    @command(TOGGLE_ENTRY, applies_to=ASSISTANT, label="fold entry")
+    @implements(declared.assistant_entry_toggle)
     async def assistant_toggle_entry(ctx: CommandContext) -> None:
-        """Fold or unfold the thought, tool call or context list at point."""
         await open_at_point(ctx, here(ctx), links=False)
 
-    @command(OPEN, label="open assistant")
-    async def assistant_open(ctx: CommandContext, thread: str = "") -> None:
-        """Show the current Thread's Buffer (``thread``: that one's); with no Thread here, offers to start one."""
+    @implements(declared.assistant)
+    async def assistant_open(ctx: CommandContext, thread: str) -> None:
         id = await current_or_start(ctx, thread)
         if id is not None:
             show(ctx, id)
 
-    @command(CANCEL, label="cancel turn")
-    async def assistant_cancel(ctx: CommandContext, thread: str = "") -> None:
-        """Stop the current Thread's running turn."""
+    @implements(declared.assistant_cancel)
+    async def assistant_cancel(ctx: CommandContext, thread: str) -> None:
         if not threads.cancel(await thread_of(ctx, thread)) and ctx.has_client:
             ctx.notify("No turn is running")
 
-    @command(CLOSE, label="close thread")
-    async def assistant_close(ctx: CommandContext, thread: str = "") -> None:
-        """End the current Thread's Agent Session; its Buffer stays, and resuming continues it."""
+    @implements(declared.assistant_stop)
+    async def assistant_close(ctx: CommandContext, thread: str) -> None:
         await threads.close(await thread_of(ctx, thread))
 
-    @command(RESUME, label="resume thread")
-    async def assistant_resume(ctx: CommandContext, thread: str = "") -> None:
-        """Open an ended Thread again with a new Agent Session, and show it."""
+    @implements(declared.assistant_resume)
+    async def assistant_resume(ctx: CommandContext, thread: str) -> None:
         id = await thread_of(ctx, thread)
         info = assistant.view(id).info
         if info.state in (ThreadState.ENDED, ThreadState.FAILED):
@@ -404,19 +354,14 @@ def register(api: PluginApi, assistant: Assistant) -> None:
     def turn_at_point(ctx: CommandContext) -> tuple[ThreadView, TurnId | None]:
         found = assistant.branches_at(ctx.view.buffer)
         if found is None:
-            raise ValueError(f"name a turn: only {BRANCHES_SHOW}'s Buffer has one at point")
+            raise ValueError(f"name a turn: only {declared.assistant_branches_show.name}'s Buffer has one at point")
         tv, tree = found
         return tv, tree.at(ctx.view.selections.main.head.line)
 
-    @command(TURN_GOTO, label="continue from turn",
-             consequence="Move the conversation to another point, and put files back as they were there")
-    async def assistant_turn_goto(ctx: CommandContext, turn: str = "", before: bool = False,
-                                  restore: Literal["ask", "both", "conversation", "files"] = "ask",
-                                  thread: str = "") -> None:
-        """Continue the conversation after ``turn`` (default: the one at point among the branches), or with
-        ``before`` from before it, with its message back in the input. The next message follows there; what
-        followed until now stays as a branch. ``restore`` says what goes: the ``conversation``, the ``files`` its
-        turns changed, or ``both``; by default it asks if any files would change. A running turn must end first."""
+    @implements(declared.assistant_turn_goto)
+    async def assistant_turn_goto(ctx: CommandContext, turn: str, before: bool,
+                                  restore: Literal["ask", "both", "conversation", "files"],
+                                  thread: str) -> None:
         to: TurnId | None
         if turn:
             id, to = await thread_of(ctx, thread), TurnId(turn)
@@ -438,16 +383,12 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         if ctx.has_client and not ctx.view.buffer.type.is_a(REVIEW_BUFFER):
             show(ctx, id)
 
-    @command(FILES_UNDO, label="undo restored files",
-             consequence="Put the files back as they were before the last restore")
-    async def assistant_files_undo(ctx: CommandContext, thread: str = "") -> None:
-        """Put the files back as they were before the current Thread's last restore; again, to redo it."""
+    @implements(declared.assistant_files_undo)
+    async def assistant_files_undo(ctx: CommandContext, thread: str) -> None:
         await going.undo(api, assistant, ctx, await thread_of(ctx, thread))
 
-    @command(TURN_DIFF, label="show turn's changes")
-    async def assistant_turn_diff(ctx: CommandContext, turn: str = "", thread: str = "") -> str:
-        """Show what changed in the files during ``turn`` (default: the one at point among the branches), by
-        whoever changed them, and return it as a unified diff."""
+    @implements(declared.assistant_turn_diff)
+    async def assistant_turn_diff(ctx: CommandContext, turn: str, thread: str) -> str:
         if turn:
             id, at = await thread_of(ctx, thread), TurnId(turn)
         else:
@@ -465,10 +406,8 @@ def register(api: PluginApi, assistant: Assistant) -> None:
             going.show_text(api, ctx, "*turn changes*", text or "This turn changed no files.")
         return text
 
-    @command(BRANCHES_SHOW, label="assistant branches")
-    async def assistant_branches(ctx: CommandContext, thread: str = "") -> None:
-        """Show every branch of the current Thread as a tree of its Turns: RET continues from the one at
-        point, TAB shows its conversation."""
+    @implements(declared.assistant_branches_show)
+    async def assistant_branches(ctx: CommandContext, thread: str) -> None:
         tv = assistant.view(await thread_of(ctx, thread))
         tree = tv.open_branches()
         v = next((v for v in ctx.layout.views() if v.buffer.id == tree.buffer.id), None)
@@ -480,17 +419,13 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         v.select(SelectionSet.cursor(here))
         v.reveal(here)
 
-    @command(TURN_TOGGLE, applies_to=BRANCHES, label="fold turn")
+    @implements(declared.assistant_turn_toggle)
     def assistant_turn_toggle(ctx: CommandContext) -> None:
-        """Show or hide the conversation of the Turn at point."""
         tv, turn = turn_at_point(ctx)
         tv.open_branches().toggle(turn)
 
-    @command(TURNS, label="list turns")
-    async def assistant_turns(ctx: CommandContext, thread: str = "") -> list[dict[str, Any]]:
-        """Every Turn of the current Thread, on every branch, oldest first: its id, the ``parent`` it followed,
-        what was asked and answered, the ``files`` that changed (null: no checkpoint), whether it is on the ``current`` branch and is its ``head``, and whether the
-        conversation can continue after it."""
+    @implements(declared.assistant_turns_list)
+    async def assistant_turns(ctx: CommandContext, thread: str) -> list[dict[str, Any]]:
         tv = assistant.view(await thread_of(ctx, thread))
         asked, path = said(tv.entries.values()), path_to(tv.turns, tv.info.head)
         answers: dict[TurnId, str] = {}
@@ -503,15 +438,12 @@ def register(api: PluginApi, assistant: Assistant) -> None:
                  "current": t.id in path, "head": t.id == tv.info.head, "can_continue": threads.can_go(tv.id, t.id)}
                 for t in tv.turns.values()]
 
-    @command(REWIND, label="rewind assistant",
-             doc=f"{RewindPicker.description}.\n\nThe {REWIND} picker: see ``findandpick``.")
-    async def assistant_rewind(ctx: CommandContext, query: str = "", limit: int = DEFAULT_LIMIT) -> Any:
+    @implements(declared.assistant_rewind_pick)
+    async def assistant_rewind(ctx: CommandContext, query: str, limit: int) -> Any:
         return await api.service(Pickers).run(ctx, RewindPicker, query=query, limit=limit)
 
-    @command(DELETE, label="delete thread")
-    async def assistant_delete(ctx: CommandContext, thread: str = "") -> None:
-        """After asking, close the current Thread and forget it: kelpye's record, its Buffer, and the agent's
-        own session where the agent can delete it."""
+    @implements(declared.assistant_delete)
+    async def assistant_delete(ctx: CommandContext, thread: str) -> None:
         id = await thread_of(ctx, thread)
         tv = assistant.view(id)
         name = tv.info.title or tv.label
@@ -519,10 +451,8 @@ def register(api: PluginApi, assistant: Assistant) -> None:
             return
         await threads.delete(id)
 
-    @command(SET_OPTION, label="set thread option")
-    async def assistant_set_option(ctx: CommandContext, option: str = "", value: str = "", thread: str = "") -> None:
-        """Set one of the options the agent offers for the current Thread, such as its mode; asks which and
-        to what unless given (on/off options: ``true`` or ``false``)."""
+    @implements(declared.assistant_option_set)
+    async def assistant_set_option(ctx: CommandContext, option: str, value: str, thread: str) -> None:
         id = await thread_of(ctx, thread)
         options = assistant.view(id).info.options
         if not options:
@@ -543,15 +473,12 @@ def register(api: PluginApi, assistant: Assistant) -> None:
             new = not chosen.value
         await threads.set_option(id, chosen.id, new)
 
-    @command(THREADS, label="assistant threads",
-             doc=f"{ThreadsPicker.description}.\n\nThe {THREADS} picker: see ``findandpick``.")
-    async def assistant_threads(ctx: CommandContext, query: str = "", cwd: str = "",
-                                limit: int = DEFAULT_LIMIT) -> Any:
+    @implements(declared.assistant_threads_pick)
+    async def assistant_threads(ctx: CommandContext, query: str, cwd: str, limit: int) -> Any:
         return await api.service(Pickers).run(ctx, ThreadsPicker, query=query, cwd=cwd, limit=limit)
 
-    @command(CONTEXT, label="assistant context",
-             doc=f"{ContextPicker.description}.\n\nThe {CONTEXT} picker: see ``findandpick``.")
-    async def assistant_context(ctx: CommandContext, query: str = "", limit: int = DEFAULT_LIMIT) -> Any:
+    @implements(declared.assistant_context_pick)
+    async def assistant_context(ctx: CommandContext, query: str, limit: int) -> Any:
         return await api.service(Pickers).run(ctx, ContextPicker, query=query, limit=limit)
 
     for fn in (assistant_new, assistant_ask, assistant_explain_at_point, assistant_submit, assistant_submit_now,

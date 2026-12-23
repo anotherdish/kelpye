@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from kelpye.interfaces.hosts.location import Location
-from kelpye_core_plugins.filedial.interfaces import DIR_PICK
+from kelpye_core_plugins.filedial.interfaces.commands import filedial_dir_pick
 from kelpye_core_plugins.findandpick.interfaces import (
     ANY_STATE,
     Entry,
@@ -33,7 +33,7 @@ class DirPicker(Picker[Found]):
     Picking a directory moves there and clears the query; ``M--`` moves to
     the parent and keeps it."""
 
-    name: ClassVar[str] = DIR_PICK
+    command = filedial_dir_pick
     short: ClassVar[str] = "dirs"
     description: ClassVar[str] = "Files and directories beneath a directory; pick one to enter it, M-- its parent"
     show_root: ClassVar[bool] = True

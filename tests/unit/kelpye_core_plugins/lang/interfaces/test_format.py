@@ -16,7 +16,8 @@ from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.notification import Level
 from kelpye_core_plugins.editing.interfaces import INDENT_UNIT
-from kelpye_core_plugins.lang.interfaces import FORMAT, FORMAT_ON_SAVE
+from kelpye_core_plugins.lang.interfaces import FORMAT_ON_SAVE
+from kelpye_core_plugins.lang.interfaces.commands import lang_format
 from kelpye_core_plugins.lang.interfaces.requests import Format, FormatOptions
 from tests.unit.fakes.providers import Raise, Slow
 from tests.unit.interfaces.harness import async_test, core, file, workspace
@@ -46,7 +47,7 @@ async def test_first_answer_applied(tmp_path: Path) -> None:
         first = provider(api, "ruff", {Format: spaced})
         provider(api, "black", {Format: (TextEdit(Range(Position(0, 0), Position(0, 0)), "# black\n"),)})
         api.values.set(PROVIDERS_ORDER, ("ruff", "black"))
-        await api.commands.run(FORMAT)
+        await api.commands.run(lang_format)
         assert str(b.text) == "x = 1\ny = 2\n"
         [req] = first.asked_of(Format)
         assert req.range is None and req.options == FormatOptions(tab_size=2, insert_spaces=True)
@@ -58,7 +59,7 @@ async def test_visual_range(tmp_path: Path) -> None:
         b, v = await shown_file(api, tmp_path, TEXT)
         p = provider(api, "ruff", {Format: spaced})
         v.select(SelectionSet.of([Selection(Position(1, 0), Position(1, 3))]))
-        await api.commands.run(FORMAT)
+        await api.commands.run(lang_format)
         assert str(b.text) == "x=1\ny = 2\n"
         assert p.asked_of(Format)[0].range == Range(Position(1, 0), Position(1, 3))
         assert p.asked_of(Format)[0].options == FormatOptions(tab_size=4, insert_spaces=True)
@@ -122,7 +123,7 @@ async def test_nothing_formats_says_why(tmp_path: Path) -> None:
         provider(api, "ruff", {Format: Raise()})
         provider(api, "black", {Format: Slow(1.0)})
         api.values.set(PROVIDERS_ORDER, ("ruff", "black"))
-        await api.commands.run(FORMAT)
+        await api.commands.run(lang_format)
         assert notified(api, Level.WARNING)[-1] == "No formatting: ruff failed; black timed out"
-        row = await api.commands.run(FORMAT, unattended=True)
+        row = await api.commands.run(lang_format, unattended=True)
         assert row["missed"] == [{"provider": "ruff", "miss": "error"}, {"provider": "black", "miss": "timeout"}]

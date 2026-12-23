@@ -70,25 +70,6 @@ CONSOLE = "*python*"
 REPL = BufferType("repl", "IPython", parent=SPECIAL, doc="The Python Console: a transcript and an input region.")
 IPYTHON = KeyState("ipython")
 
-EVAL_EXPRESSION = "repl-expression-eval"
-EVAL_REGION = "repl-region-eval"
-EVAL_BUFFER = "repl-buffer-eval"
-EVAL_LINE = "repl-line-eval"
-OPEN_CONSOLE = "repl"
-CONSOLE_SUBMIT = "repl-console-submit"
-CONSOLE_CANCEL = "repl-eval-cancel"  # the running Evaluation, whoever started it
-CONSOLE_HISTORY = "repl-console-history-move"  # (delta: int) -1 older, +1 newer
-CONSOLE_COMPLETE = "repl-console-complete"
-
-CONSOLE_KEYS = {  # offered for IPYTHON at REPL with editing's LINE_KEYS; typed text inserts (the Keymap's default)
-    "RET": CONSOLE_SUBMIT,
-    "TAB": CONSOLE_COMPLETE,
-    "<up>": (CONSOLE_HISTORY, {"delta": -1}), "C-p": (CONSOLE_HISTORY, {"delta": -1}),
-    "M-p": (CONSOLE_HISTORY, {"delta": -1}),
-    "<down>": (CONSOLE_HISTORY, {"delta": 1}), "C-n": (CONSOLE_HISTORY, {"delta": 1}),
-    "M-n": (CONSOLE_HISTORY, {"delta": 1}),
-}
-
 
 @dataclass(frozen=True)
 class ReplConfig:
@@ -98,7 +79,5 @@ class ReplConfig:
 
 
 __all__ = [
-    "CONSOLE", "CONSOLE_CANCEL", "CONSOLE_COMPLETE", "CONSOLE_HISTORY", "CONSOLE_KEYS",
-    "CONSOLE_SUBMIT", "EVAL_BUFFER", "EVAL_EXPRESSION", "EVAL_LINE", "EVAL_REGION", "IPYTHON",
-    "OPEN_CONSOLE", "PLUGIN", "REPL", "ReplConfig",
+    "CONSOLE", "IPYTHON", "PLUGIN", "REPL", "ReplConfig",
 ]

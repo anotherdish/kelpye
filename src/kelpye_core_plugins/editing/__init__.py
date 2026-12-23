@@ -18,38 +18,61 @@ from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.text.buffer_type import SPECIAL
 from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.view import Axis, Direction, Region
 from kelpye_core_plugins.editing.interfaces import Editing
+from kelpye_core_plugins.editing.interfaces.commands import (
+    activities_show,
+    buffer_kill,
+    buffer_revert,
+    buffer_save,
+    buffer_write,
+    buffers_save,
+    command_describe,
+    dock_focus,
+    dock_toggle,
+    face_describe,
+    setting_describe,
+    view_balance,
+    view_close,
+    view_focus,
+    view_move,
+    view_others_close,
+    view_region_move,
+    view_resize,
+    view_split,
+    view_zoom_toggle,
+)
 
-_DIRECTIONS = {"h": "left", "j": "down", "k": "up", "l": "right"}
-_DOCKS = {"h": "left", "j": "bottom", "l": "right"}
+_DIRECTIONS = {"h": Direction.LEFT, "j": Direction.DOWN, "k": Direction.UP, "l": Direction.RIGHT}
+_DOCKS = {"h": Region.LEFT, "j": Region.BOTTOM, "l": Region.RIGHT}
 
 
 class EditingPlugin(Plugin):
     name: ClassVar[str] = "editing"
     keys: ClassVar[tuple[KeyOffer, ...]] = (
-        KeyOffer(FILE, KeyBind("s", "buffer-save"), KeyBind("S", "buffers-save"), KeyBind("w", "buffer-write"),
-                 KeyBind("R", "buffer-revert")),
-        KeyOffer(BUFFER, KeyBind("d", "buffer-kill")),
+        KeyOffer(FILE, KeyBind("s", buffer_save), KeyBind("S", buffers_save), KeyBind("w", buffer_write),
+                 KeyBind("R", buffer_revert)),
+        KeyOffer(BUFFER, KeyBind("d", buffer_kill)),
         KeyOffer(WINDOW,
-                 KeyBind("v", "view-split", {"side": "right"}),
-                 KeyBind("s", "view-split", {"side": "down"}),
-                 *(KeyBind(k, "view-focus", {"direction": d}) for k, d in _DIRECTIONS.items()),
-                 *(KeyBind(k.upper(), "view-move", {"direction": d}) for k, d in _DIRECTIONS.items()),
-                 KeyBind("c", "view-close"),
-                 KeyBind("q", "view-close"),
-                 KeyBind("o", "view-others-close"),
-                 KeyBind("z", "view-zoom-toggle"),
-                 KeyBind(">", "view-resize", {"axis": "width", "by": 1}),
-                 KeyBind("<", "view-resize", {"axis": "width", "by": -1}),
-                 KeyBind("+", "view-resize", {"axis": "height", "by": 1}),
-                 KeyBind("-", "view-resize", {"axis": "height", "by": -1}),
-                 KeyBind("=", "view-balance"),
-                 *(KeyBind(f"d {k}", "dock-toggle", {"region": r}) for k, r in _DOCKS.items()),
-                 *(KeyBind(f"d {k.upper()}", "dock-focus", {"region": r}) for k, r in _DOCKS.items()),
-                 KeyBind("d m", "view-region-move")),
-        KeyOffer(HELP, KeyBind("k", "key-describe"), KeyBind("f", "command-describe"),
-                 KeyBind("v", "setting-describe"), KeyBind("F", "face-describe"), KeyBind("A", "activities-show")),
-        KeyOffer(None, KeyBind("q", "view-close"), at=SPECIAL),  # Buffers a Plugin owns: image, review, Console
+                 KeyBind("v", view_split.with_args(side=Direction.RIGHT)),
+                 KeyBind("s", view_split.with_args(side=Direction.DOWN)),
+                 *(KeyBind(k, view_focus.with_args(direction=d)) for k, d in _DIRECTIONS.items()),
+                 *(KeyBind(k.upper(), view_move.with_args(direction=d)) for k, d in _DIRECTIONS.items()),
+                 KeyBind("c", view_close),
+                 KeyBind("q", view_close),
+                 KeyBind("o", view_others_close),
+                 KeyBind("z", view_zoom_toggle),
+                 KeyBind(">", view_resize.with_args(axis=Axis.WIDTH, by=1)),
+                 KeyBind("<", view_resize.with_args(axis=Axis.WIDTH, by=-1)),
+                 KeyBind("+", view_resize.with_args(axis=Axis.HEIGHT, by=1)),
+                 KeyBind("-", view_resize.with_args(axis=Axis.HEIGHT, by=-1)),
+                 KeyBind("=", view_balance),
+                 *(KeyBind(f"d {k}", dock_toggle.with_args(region=r)) for k, r in _DOCKS.items()),
+                 *(KeyBind(f"d {k.upper()}", dock_focus.with_args(region=r)) for k, r in _DOCKS.items()),
+                 KeyBind("d m", view_region_move)),
+        KeyOffer(HELP, KeyBind("f", command_describe),
+                 KeyBind("v", setting_describe), KeyBind("F", face_describe), KeyBind("A", activities_show)),
+        KeyOffer(None, KeyBind("q", view_close), at=SPECIAL),  # Buffers a Plugin owns: image, review, Console
     )
     # Text, Selections, Views, Buffers by name, prompts and help. Left to prompt: file-open,
     # buffer-revert (read files), buffer-save, buffers-save, buffer-write (write them), buffer-kill
@@ -61,7 +84,6 @@ class EditingPlugin(Plugin):
             "range-delete", "activities-show", "command-describe", "key-describe", "setting-describe",
             "face-describe",
             "argument-digit",
-            "command-execute",                   # M-x: the Command picked is checked itself
             "view-focus", "line-goto", "ignore", "newline-insert", "indent-insert", "text-insert", "lines-join",
             "move", "view-move", "argument-negative", "buffer-next", "line-open", "buffer-previous", "recenter",
             "redo", "range-replace", "scroll", "page-scroll", "buffer-select", "object-select", "ranges-select",

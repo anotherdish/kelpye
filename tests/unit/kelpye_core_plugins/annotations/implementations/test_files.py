@@ -7,12 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from kelpye_core_plugins.annotations.interfaces import (
-    SCHEMA_FILE,
-    WALKTHROUGH,
-    WALKTHROUGH_LOAD,
-    WALKTHROUGH_SAVE,
-    WALKTHROUGHS_DIR,
+from kelpye_core_plugins.annotations.interfaces import SCHEMA_FILE, WALKTHROUGH, WALKTHROUGHS_DIR
+from kelpye_core_plugins.annotations.interfaces.commands import (
+    annotations_walkthrough_load,
+    annotations_walkthrough_save,
 )
 from kelpye_core_plugins.annotations.interfaces.models import load_walkthrough, walkthrough_schema
 from kelpye_core_plugins.annotations.interfaces.service import Resolved, Stale, StaleReason, WalkthroughControl
@@ -30,7 +28,7 @@ async def started(e: Env) -> None:
 async def test_save_writes_the_file_and_its_schema(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         await started(e)
-        path = await e.api.commands.run(WALKTHROUGH_SAVE, name="tour")
+        path = await e.api.commands.run(annotations_walkthrough_save.with_args(name="tour"))
         saved = e.root / WALKTHROUGHS_DIR / "tour.json"
         assert path == str(saved)
         raw = json.loads(saved.read_text())
@@ -46,7 +44,7 @@ async def test_save_refuses_bad_names(tmp_path: Path, name: str) -> None:
     async with env(tmp_path) as e:
         await started(e)
         with pytest.raises(ValueError, match="name"):
-            await e.api.commands.run(WALKTHROUGH_SAVE, name=name)
+            await e.api.commands.run(annotations_walkthrough_save.with_args(name=name))
         assert not (e.root / WALKTHROUGHS_DIR / "x.json").exists()
 
 
@@ -54,10 +52,10 @@ async def test_save_refuses_bad_names(tmp_path: Path, name: str) -> None:
 async def test_load_replays_and_marks_what_moved_on_stale(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         await started(e)
-        await e.api.commands.run(WALKTHROUGH_SAVE, name="tour")
+        await e.api.commands.run(annotations_walkthrough_save.with_args(name="tour"))
         e.api.service(WalkthroughControl, at=WALKTHROUGH).quit()
         e.buffer.apply([_rename_g(e)])
-        run = await e.api.commands.run(WALKTHROUGH_LOAD, path="tour")
+        run = await e.api.commands.run(annotations_walkthrough_load.with_args(path="tour"))
         state = e.api.service(WalkthroughControl, at=WALKTHROUGH).state
         assert state.id == run and state.origin.label == "walkthrough:tour" and state.file is not None
         kinds = [type(p.resolution) for p in state.steps]
@@ -85,7 +83,7 @@ async def test_a_replayed_terminal_step_is_stale(tmp_path: Path) -> None:
             "agent": "agent:x#1", "title": "T",
             "steps": [{"selector": {"kind": "terminal-command", "command": 4}, "body": "ran"},
                       {"selector": {"kind": "quote", "exact": "def f", "path": "m.py"}, "body": "f"}]}))
-        await e.api.commands.run(WALKTHROUGH_LOAD, path="term")
+        await e.api.commands.run(annotations_walkthrough_load.with_args(path="term"))
         state = e.api.service(WalkthroughControl, at=WALKTHROUGH).state
         assert state.steps[0].resolution.reason is StaleReason.REPLAYED  # type: ignore[union-attr]
         assert isinstance(state.steps[1].resolution, Resolved)
@@ -97,7 +95,7 @@ async def test_a_replayed_terminal_step_is_stale(tmp_path: Path) -> None:
 async def test_load_refusals(tmp_path: Path, path: str, why: str) -> None:
     async with env(tmp_path) as e:
         with pytest.raises((ValueError, OSError), match=why):
-            await e.api.commands.run(WALKTHROUGH_LOAD, path=path)
+            await e.api.commands.run(annotations_walkthrough_load.with_args(path=path))
 
 
 @async_test
@@ -107,4 +105,4 @@ async def test_load_refuses_an_invalid_file(tmp_path: Path) -> None:
         directory.mkdir(parents=True)
         (directory / "bad.json").write_text('{"schema_version": 1}')
         with pytest.raises(ValueError, match="invalid Walkthrough"):
-            await e.api.commands.run(WALKTHROUGH_LOAD, path="bad")
+            await e.api.commands.run(annotations_walkthrough_load.with_args(path="bad"))

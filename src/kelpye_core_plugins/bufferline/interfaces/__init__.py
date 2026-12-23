@@ -53,11 +53,10 @@ Commands. Each acts on the run's target View (``ctx.view``) and its
 Buffer's place in the strip; a Buffer with no tab (unlisted, filtered out)
 counts as before the first tab.
 
-- ``buffer-next`` / ``buffer-previous`` (``NEXT`` / ``PREVIOUS``): the
-  Plugin registers both, shadowing editing's by-name cycling while it is
-  enabled (``CommandSpec.shadows``), so every key and ex command bound to
-  them (``:bn``, ``SPC b n``) follows the strip. Same parameters as
-  editing's. Show the next / previous tab, wrapping. The Plugin requires
+- ``buffer_next`` / ``buffer_previous`` (``editing.interfaces.commands``):
+  the Plugin implements both, overriding editing's by-name cycling while it
+  is enabled, so every key and ex command bound to them follows the strip.
+  Show the next / previous tab, wrapping. The Plugin requires
   ``editing``, so editing can't be reloaded over the shadow.
 - ``bufferline-goto(n)``: show tab ``n`` (asked for when not given);
   ValueError past the last.
@@ -97,7 +96,7 @@ Every Command and the Agent Tool are configured only through
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -111,31 +110,11 @@ PLUGIN = "bufferline"
 BUFFERLINE = BufferType("bufferline", "Buffer line", parent=SPECIAL,
                         doc="The row of tabs at the top of a Client's Layout; drawn, its text is empty.")
 
-NEXT = "buffer-next"  # shadowed: the next tab, wrapping
-PREVIOUS = "buffer-previous"  # shadowed: the previous tab, wrapping
-GOTO = "bufferline-goto"  # (n: int, asked) 1-based ordinal
-MOVE = "bufferline-move"  # (direction: left | right)
-PICK = "bufferline-pick"  # interactive: letter hints, then one key
-CLOSE_OTHERS = "bufferline-others-close"  # (force: bool = False)
-CLOSE_LEFT = "bufferline-left-close"  # (force: bool = False)
-CLOSE_RIGHT = "bufferline-right-close"  # (force: bool = False)
-TOGGLE = "bufferline-toggle"  # (show: bool | None)
-CLICK = "bufferline--click"  # applies_to BUFFERLINE
-CLOSE_CLICK = "bufferline--close-click"  # applies_to BUFFERLINE; asks like CLOSE_OTHERS
 
 AGENT_LIST = "agent-bufferline-list"
 
 PICK_LETTERS = "asdfghjklqwertyuiopzxcvbnm"
 """Hint letters for the drawn tabs, left to right; tabs past the 26th drawn have none."""
-
-_MOUSE = (*(f"<mouse-{b}{s}>" for b in (1, 2, 3) for s in ("", "-release", "-drag")),
-          "<double-mouse-1>", "<triple-mouse-1>", "<wheel-up>", "<wheel-down>", "<wheel-left>", "<wheel-right>")
-
-BAR_KEYS: Mapping[str, str] = {  # offered at BUFFERLINE, with no Key State
-    **dict.fromkeys(_MOUSE, "ignore"),
-    "<mouse-1>": CLICK,
-    "<mouse-2>": CLOSE_CLICK,
-}
 
 type Insert = Literal["end", "after-current"]
 type TabState = Literal["active", "visible", "hidden"]

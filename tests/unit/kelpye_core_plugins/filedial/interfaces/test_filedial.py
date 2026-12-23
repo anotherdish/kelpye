@@ -18,7 +18,8 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
-from kelpye_core_plugins.filedial.interfaces import DIR_PICK, FILE_MOVE, MOVE_PATH
+from kelpye_core_plugins.filedial.interfaces import MOVE_PATH
+from kelpye_core_plugins.filedial.interfaces.commands import filedial_dir_pick, filedial_file_move
 from kelpye_core_plugins.lang.interfaces.edits import TextFileEdit, WorkspaceEdit
 from kelpye_core_plugins.lang.interfaces.requests import FileMoveEdits, Gap, ProviderGaps
 from tests import own_init
@@ -206,7 +207,7 @@ async def test_a_file_open_with_unsaved_changes_is_never_overwritten(tmp_path: P
         other = await api.buffers.open(local(tmp_path / "new.txt"))
         type_into(other, Position(0, 0), "x")
         with pytest.raises(ValueError, match="unsaved"):
-            await api.commands.run(FILE_MOVE, to="new.txt")
+            await api.commands.run(filedial_file_move.with_args(to="new.txt"))
         assert at(b) == tmp_path / "old.txt"
 
 
@@ -216,7 +217,7 @@ async def test_one_prompt_creates_the_directory_and_updates_imports(tmp_path: Pa
         (tmp_path / n).write_text("old\n")
     async with opened(tmp_path, importing(tmp_path, "open.txt", "closed.txt", "old.txt")) as (api, d, b):
         other = await api.buffers.open(local(tmp_path / "open.txt"))
-        run = asyncio.create_task(api.commands.run(FILE_MOVE, to="a/b/new.txt"))
+        run = asyncio.create_task(api.commands.run(filedial_file_move.with_args(to="a/b/new.txt")))
         await until(asking(api))
         await until(lambda: "doesn't exist" in d.echo())
         await d.press("RET")
@@ -232,7 +233,7 @@ async def test_one_prompt_creates_the_directory_and_updates_imports(tmp_path: Pa
 async def test_move_only_leaves_imports(tmp_path: Path) -> None:
     (tmp_path / "a.txt").write_text("old\n")
     async with opened(tmp_path, importing(tmp_path, "a.txt")) as (api, d, b):
-        run = asyncio.create_task(api.commands.run(FILE_MOVE, to="new.txt"))
+        run = asyncio.create_task(api.commands.run(filedial_file_move.with_args(to="new.txt")))
         await until(asking(api))
         await d.type("only")
         await d.press("RET")
@@ -252,7 +253,7 @@ async def test_imports_that_cant_be_updated_are_said_before_moving(tmp_path: Pat
     handler = {"starting": ProviderGaps.answered_by(gaps), "failed": FileMoveEdits.answered_by(fail),
                "can't be made": importing(tmp_path.parent, "elsewhere.txt")}[why]
     async with opened(tmp_path, handler) as (api, d, b):
-        run = asyncio.create_task(api.commands.run(FILE_MOVE, to="new.txt"))
+        run = asyncio.create_task(api.commands.run(filedial_file_move.with_args(to="new.txt")))
         await until(asking(api))
         await until(lambda: says(d, "t-server") and says(d, why))
         await d.press("RET")
@@ -264,7 +265,7 @@ async def test_imports_that_cant_be_updated_are_said_before_moving(tmp_path: Pat
 async def test_a_file_changed_while_asking_stops_the_move(tmp_path: Path) -> None:
     (tmp_path / "a.txt").write_text("old\n")
     async with opened(tmp_path, importing(tmp_path, "a.txt")) as (api, d, b):
-        run = asyncio.create_task(api.commands.run(FILE_MOVE, to="sub/new.txt"))
+        run = asyncio.create_task(api.commands.run(filedial_file_move.with_args(to="sub/new.txt")))
         await until(asking(api))
         (tmp_path / "a.txt").write_text("changed since\n")
         await d.press("RET")
@@ -281,12 +282,12 @@ async def test_unattended_moves_and_updates_what_it_was_told_to(tmp_path: Path) 
     (tmp_path / "a.txt").write_text("old\n")
     async with opened(tmp_path, importing(tmp_path, "a.txt")) as (api, _, _b):
         with pytest.raises(ValueError, match="create_dirs"):
-            await api.commands.run(FILE_MOVE, to="d/new.txt", unattended=True)
-        row = await api.commands.run(FILE_MOVE, to="d/new.txt", create_dirs=True, unattended=True)
+            await api.commands.run(filedial_file_move.with_args(to="d/new.txt"), unattended=True)
+        row = await api.commands.run(filedial_file_move.with_args(to="d/new.txt", create_dirs=True), unattended=True)
         assert row == {"path": str(tmp_path / "d/new.txt"), "imports_updated": [str(tmp_path / "a.txt")],
                        "problem": None}
         (tmp_path / "a.txt").write_text("old\n")
-        row = await api.commands.run(FILE_MOVE, to="..", imports=False, unattended=True)
+        row = await api.commands.run(filedial_file_move.with_args(to="..", imports=False), unattended=True)
         assert row["path"] == str(tmp_path / "new.txt") and (tmp_path / "a.txt").read_text() == "old\n"
 
 
@@ -298,9 +299,9 @@ async def test_unattended_never_overwrites_even_a_dangling_link(tmp_path: Path) 
     async with opened(tmp_path) as (api, _, b):
         for to in ("file.txt", "link.txt"):
             with pytest.raises(ValueError, match="only the user"):
-                await api.commands.run(FILE_MOVE, to=to, unattended=True)
+                await api.commands.run(filedial_file_move.with_args(to=to), unattended=True)
         with pytest.raises(ValueError, match="pass to"):
-            await api.commands.run(FILE_MOVE, unattended=True)
+            await api.commands.run(filedial_file_move, unattended=True)
         assert at(b) == tmp_path / "old.txt" and (tmp_path / "file.txt").read_text() == "other"
 
 
@@ -360,6 +361,6 @@ async def test_a_buffer_with_no_file_gets_the_picker_at_the_working_directory(tm
 @async_test
 async def test_the_picker_lists_unattended(tmp_path: Path) -> None:
     async with opened(tmp_path, name="sub/old.txt") as (api, _, _b):
-        out = await api.commands.run(DIR_PICK, cwd=str(tmp_path), unattended=True)
+        out = await api.commands.run(filedial_dir_pick.with_args(cwd=str(tmp_path)), unattended=True)
         rows = out["results"] if isinstance(out, dict) else out
         assert [r["label"] for r in rows] == ["sub/", "sub/old.txt"]

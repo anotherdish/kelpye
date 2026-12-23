@@ -11,6 +11,12 @@ from kelpye_core_plugins.findandpick.interfaces import SOURCE, Entry, FindContex
 from kelpye.interfaces.ui.keymap import MAX_SEQUENCE, ArgValue, Bound, KeySequence, KeyState, format_keys, mount_trail
 from kelpye.interfaces.ui.prompt import Answerer
 from kelpye_core_plugins.findandpick.implementations.search import clean
+from kelpye_core_plugins.editing.interfaces.commands import setting_describe
+from kelpye_core_plugins.findandpick.interfaces.commands import (
+    findandpick_commands,
+    findandpick_keymaps,
+    findandpick_settings,
+)
 
 type Binding = tuple[str, str, tuple[tuple[str, ArgValue], ...]]
 """(keys, command, args)."""
@@ -75,9 +81,8 @@ class CommandsPicker(Picker[str]):
     """Every command available where the picker was opened, with its summary
     and keys, found by any of them; picking one runs it."""
 
-    name: ClassVar[str] = "findandpick-commands"
+    command = findandpick_commands
     short: ClassVar[str] = "commands"
-    description: ClassVar[str] = "Commands, searched by name, summary and keys; picking one runs it"
     answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_permissions.py)
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
@@ -95,8 +100,7 @@ class CommandsPicker(Picker[str]):
             return None
         keys = ", ".join(format_keys(k) for k in ctx.api.keys.where_is(spec.name, ctx.view, _key_state(ctx)))
         shadows = f"\nIt replaces the {spec.name} of {spec.shadows.provenance.source}." if spec.shadows else ""
-        where = spec.defined_at
-        defined = f"\nDefined at {where}" if where else ""
+        defined = "".join(f"\n{line}" for line in spec.source_lines)
         return Preview(text=f"{spec.name}\n\nProvided by {_origin(spec.provenance)}.{shadows}{defined}\n"
                             f"Keys here: {keys or 'none'}\n\n{spec.doc or 'Not documented.'}\n")
 
@@ -113,9 +117,8 @@ class KeymapsPicker(Picker[Binding]):
     Key State), with the command it runs and where the binding came from;
     picking one runs it."""
 
-    name: ClassVar[str] = "findandpick-keymaps"
+    command = findandpick_keymaps
     short: ClassVar[str] = "keymaps"
-    description: ClassVar[str] = "Key bindings here, with where each came from; picking one runs it"
     answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_permissions.py)
 
     def _walk(self, ctx: FindContext, prefix: KeySequence) -> Iterator[tuple[KeySequence, Bound]]:
@@ -153,9 +156,8 @@ class SettingsPicker(Picker[str]):
     """Every declared Setting with its value where the picker was opened and
     who set it; picking one describes it."""
 
-    name: ClassVar[str] = "findandpick-settings"
+    command = findandpick_settings
     short: ClassVar[str] = "settings"
-    description: ClassVar[str] = "Settings, with their values here and who set them"
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
         settings = ctx.api.settings
@@ -181,5 +183,5 @@ class SettingsPicker(Picker[str]):
         if action != "default":
             raise _cannot(self, action)
         for e in entries:
-            await ctx.api.commands.run("setting-describe", view=ctx.need_view(), name=e.value)
+            await ctx.api.commands.run(setting_describe.with_args(name=e.value), view=ctx.need_view())
         return False

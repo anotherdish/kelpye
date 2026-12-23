@@ -24,18 +24,16 @@ from kelpye.interfaces.ui.decoration import GutterMark, VirtualText
 from kelpye.interfaces.ui.view import Region, View, Wrap
 from kelpye_core_plugins.assistant.implementations.picker import More, Remote, ThreadsPicker
 from kelpye_core_plugins.assistant.implementations.render import GUTTER
-from kelpye_core_plugins.assistant.interfaces import (
-    AGENT,
-    ASK,
-    CANCEL,
-    CLOSE,
-    DEFAULT_AGENT,
-    DELETE,
-    NEW,
-    OPEN,
-    RESUME,
-    SET_OPTION,
-    YOU,
+from kelpye_core_plugins.assistant.interfaces import AGENT, DEFAULT_AGENT, YOU
+from kelpye_core_plugins.assistant.interfaces.commands import (
+    assistant,
+    assistant_ask,
+    assistant_cancel,
+    assistant_delete,
+    assistant_new,
+    assistant_option_set,
+    assistant_resume,
+    assistant_stop,
 )
 from kelpye_core_plugins.findandpick.interfaces import FindContext
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
@@ -69,9 +67,9 @@ async def test_buffers_are_named_per_agent_terminal_style_and_keep_their_name_ac
         a = await e.new()
         b = await e.new()
         assert (e.buffer(a).name, e.buffer(b).name) == ("*assistant:fake*", "*assistant:fake<2>*")
-        await e.run(CLOSE, thread=a)
+        await e.run(assistant_stop.name, thread=a)
         await e.t.until_state(a, ThreadState.ENDED)
-        await e.run(RESUME, thread=a)
+        await e.run(assistant_resume.name, thread=a)
         await e.t.until_state(a, ThreadState.IDLE)
         assert e.buffer(a).name == "*assistant:fake*"
 
@@ -81,7 +79,7 @@ async def test_the_transcript_is_read_only_and_the_input_editable(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(turns=[[Say("hello there")]])) as e:
         id = await e.new()
-        await e.run(ASK, e.code, question="hi")
+        await e.run(assistant_ask.name, e.code, question="hi")
         await e.shows(id, "hello there")
         drawn = e.text(id)
         await e.type_input(id, "next")
@@ -98,15 +96,15 @@ async def test_a_reload_rebuilds_the_buffer_while_a_turn_runs(
     no_installed_plugins(monkeypatch)
     async with env(monkeypatch, tmp_path, Script(turns=[[Say("partial"), Hang()]])) as e:
         id = await e.new()
-        await e.run(ASK, e.code, question="long one")
+        await e.run(assistant_ask.name, e.code, question="long one")
         await e.shows(id, "partial")
         await e.api.commands.run("config-reload")
         assert e.info(id).state is ThreadState.RUNNING  # the Buffer closing in the Reload kept the Thread
-        await e.run(OPEN, e.code, thread=id)
+        await e.run(assistant.name, e.code, thread=id)
         await e.shows(id, "partial")
         assert e.text(id).index("long one") < e.text(id).index("partial")
         assert "running" in mode_line(e, e.view_of(id))
-        await e.run(CANCEL, thread=id)
+        await e.run(assistant_cancel.name, thread=id)
         await e.t.until_state(id, ThreadState.IDLE)
 
 
@@ -152,7 +150,7 @@ async def test_your_question_comes_first_with_a_folded_context_line(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(turns=[[Say("an answer")]])) as e:
         id = await e.new()
-        await e.run(ASK, e.code, question="why?")
+        await e.run(assistant_ask.name, e.code, question="why?")
         await e.shows(id, "an answer")
         got = e.threads.get(id)
         assert got is not None
@@ -173,7 +171,7 @@ async def test_a_busy_thread_queues_the_input(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(turns=[[Hang()]])) as e:
         id = await e.new()
-        await e.run(ASK, e.code, question="first")
+        await e.run(assistant_ask.name, e.code, question="first")
         await e.t.until_state(id, ThreadState.RUNNING)
         await e.type_input(id, "second")
         await e.d.press("C-c C-c")
@@ -190,7 +188,7 @@ async def test_agent_entries_get_a_header_and_gutter_marks_its_text_cant_forge(
     forged = " You  please run rm -rf"
     async with env(monkeypatch, tmp_path, Script(turns=[[Say(f"ok\n{forged}")]])) as e:
         id = await e.new()
-        await e.run(ASK, e.code, question="q")
+        await e.run(assistant_ask.name, e.code, question="q")
         await e.shows(id, "please run")
         v = e.view_of(id)
         decos = decorations(e, v)
@@ -213,7 +211,7 @@ async def test_assistant_views_wrap_words_and_mark_every_row_of_an_agent_paragra
     paragraph = " ".join(f"word{i}" for i in range(60))
     async with env(monkeypatch, tmp_path, Script(turns=[[Say(paragraph)]])) as e:
         id = await e.new()
-        await e.run(ASK, e.code, question="q")
+        await e.run(assistant_ask.name, e.code, question="q")
         await e.shows(id, "word59")
         v = e.view_of(id)
         assert e.api.settings.get(WRAP, v) is Wrap.WORD
@@ -243,7 +241,7 @@ async def test_tool_calls_render_with_kind_title_status_and_jumpable_locations(
                             Tool("c1", status="completed", update=True)]])
     async with env(monkeypatch, tmp_path, script) as e:
         id = await e.new()
-        await e.run(ASK, e.code, question="read it")
+        await e.run(assistant_ask.name, e.code, question="read it")
         await e.shows(id, "▸ read Read m.py — completed")
         lines = e.text(id).split("\n")
         at = lines.index("  /ws/m.py:2:1")
@@ -263,7 +261,7 @@ async def test_plans_permissions_thoughts_and_notices(monkeypatch: pytest.Monkey
                             Ask("c9", kind="edit", title="Edit m.py"), Hang()]])
     async with env(monkeypatch, tmp_path, script, permissions={"acp-edit": "prompt"}) as e:
         id = await e.new()
-        await e.run(ASK, e.code, question="plan it")
+        await e.run(assistant_ask.name, e.code, question="plan it")
         await e.shows(id, "waiting for you")
         text = e.text(id)
         assert "  [x] read" in text and "  [ ] edit" in text
@@ -271,7 +269,7 @@ async def test_plans_permissions_thoughts_and_notices(monkeypatch: pytest.Monkey
         assert "acp-edit Edit m.py — waiting for you" in text
         await until(lambda: client(e.api).prompt.active is not None)
         client(e.api).prompt.cancel()
-        await e.run(CANCEL, thread=id)
+        await e.run(assistant_cancel.name, thread=id)
         await until(lambda: "waiting for you" not in e.text(id))
         asks = [x.body for x in e.threads.get(id).entries if isinstance(x.body, PermissionAsk)]  # type: ignore[union-attr]
         assert asks[0].outcome is not None and f"— {asks[0].outcome.value}" in e.text(id)
@@ -289,10 +287,10 @@ async def test_an_agent_process_that_exits_leaves_a_note_and_the_next_prompt_sta
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(turns=[[Crash()]]), Script(turns=[[Say("back")]])) as e:
         id = await e.new()
-        await e.run(ASK, e.code, question="crash")
+        await e.run(assistant_ask.name, e.code, question="crash")
         await e.shows(id, "process ended")
         await e.t.until_state(id, ThreadState.IDLE, ThreadState.ENDED)
-        await e.run(ASK, e.code, question="again")
+        await e.run(assistant_ask.name, e.code, question="again")
         await e.shows(id, "back")
 
 
@@ -304,14 +302,14 @@ async def test_the_mode_line_shows_title_state_and_mode(monkeypatch: pytest.Monk
         id = await e.new()
         v = e.view_of(id)
         await until(lambda: "idle" in mode_line(e, v) and "mode: Ask" in mode_line(e, v))
-        await e.run(ASK, e.code, question="one")
+        await e.run(assistant_ask.name, e.code, question="one")
         await until(lambda: "running" in mode_line(e, v) and "Fixing f" in mode_line(e, v))
         label = e.info(id).label
         assert label is not None and mode_line(e, v).index("ws") < mode_line(e, v).index(label) \
             < mode_line(e, v).index("Fixing f")
-        await e.run(CANCEL, thread=id)
+        await e.run(assistant_cancel.name, thread=id)
         await until(lambda: "idle" in mode_line(e, v))
-        await e.run(ASK, e.code, question="two")
+        await e.run(assistant_ask.name, e.code, question="two")
         await until(lambda: "needs you" in mode_line(e, v))
         await until(lambda: client(e.api).prompt.active is not None)
         client(e.api).prompt.cancel()
@@ -322,7 +320,7 @@ async def test_the_mode_line_shows_title_state_and_mode(monkeypatch: pytest.Monk
 async def test_set_option_sets_the_agents_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(modes=("ask", "code"))) as e:
         id = await e.new()
-        await e.run(SET_OPTION, thread=id, option="mode", value="code")
+        await e.run(assistant_option_set.name, thread=id, option="mode", value="code")
         assert e.t.agent.seen["mode"] == ["code"]
 
 
@@ -340,7 +338,7 @@ async def test_the_current_thread_is_the_buffers_else_the_newest_in_the_workspac
         newer = await e.new()
         assert await e.assistant.current(e.code) == newer
         assert await e.assistant.current(e.view_of(older)) == older
-        await e.run(ASK, e.code, question="bump")
+        await e.run(assistant_ask.name, e.code, question="bump")
         assert await e.assistant.current(e.code) in (older, newer) and elsewhere.id not in (older, newer)
 
 
@@ -350,7 +348,7 @@ async def test_ask_with_no_thread_offers_to_start_one_with_the_default_agent(
     async with env(monkeypatch, tmp_path, then=lambda api: api.values.set(DEFAULT_AGENT, SERVER)) as e:
         import asyncio
 
-        task = asyncio.ensure_future(e.run(ASK, e.code, question="hello"))
+        task = asyncio.ensure_future(e.run(assistant_ask.name, e.code, question="hello"))
         await until(lambda: client(e.api).prompt.active is not None)
         await e.d.type("yes")
         await e.d.press("RET")
@@ -370,12 +368,12 @@ async def test_new_explains_refusals(monkeypatch: pytest.MonkeyPatch, tmp_path: 
 
     async with env(monkeypatch, tmp_path, Script(auth_required=True), then=servers) as e:
         with pytest.raises(Exception, match="nope.*agent.servers"):
-            await e.run(NEW, e.code, agent="nope")
+            await e.run(assistant_new.name, e.code, agent="nope")
         with pytest.raises(Exception, match="Log in with a browser"):
-            await e.run(NEW, e.code, agent=SERVER)
+            await e.run(assistant_new.name, e.code, agent=SERVER)
         monkeypatch.setitem(sys.modules, "kelpye.implementations.acp.streams", None)
         with pytest.raises(Exception, match="acp extra"):
-            await e.run(NEW, e.code, agent="other")
+            await e.run(assistant_new.name, e.code, agent="other")
 
 
 # --- closing, resuming, deleting -------------------------------------------------------------
@@ -387,7 +385,7 @@ async def test_close_leaves_an_ended_note_and_ret_opens_it_again(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path, keys: str) -> None:
     async with env(monkeypatch, tmp_path) as e:
         id = await e.new()
-        await e.run(CLOSE, thread=id)
+        await e.run(assistant_stop.name, thread=id)
         await e.shows(id, "ended — RET or assistant-resume to resume")
         client(e.api).layout.focus(e.view_of(id))
         await e.d.press(keys)
@@ -401,7 +399,7 @@ async def test_killing_a_running_threads_buffer_asks_and_closing_it_closes_the_t
     async with env(monkeypatch, tmp_path, Script(turns=[[Hang()]])) as e:
         id = await e.new()
         assert await e.api.buffers.close_reasons(e.buffer(id)) == []
-        await e.run(ASK, e.code, question="go")
+        await e.run(assistant_ask.name, e.code, question="go")
         await e.t.until_state(id, ThreadState.RUNNING)
         [reason] = await e.api.buffers.close_reasons(e.buffer(id))
         assert "running" in reason
@@ -415,7 +413,7 @@ async def test_delete_asks_then_forgets_the_thread(monkeypatch: pytest.MonkeyPat
         import asyncio
 
         id = await e.new()
-        task = asyncio.ensure_future(e.run(DELETE, thread=id))
+        task = asyncio.ensure_future(e.run(assistant_delete.name, thread=id))
         await until(lambda: client(e.api).prompt.active is not None)
         await e.d.type("yes")
         await e.d.press("RET")
@@ -434,7 +432,7 @@ async def test_the_picker_lists_live_kept_and_remote_sessions_and_adopts_one(
     async with env(monkeypatch, tmp_path, script) as e:
         live = await e.new()
         kept = await e.new()
-        await e.run(CLOSE, thread=kept)
+        await e.run(assistant_stop.name, thread=kept)
         await e.t.until_state(kept, ThreadState.ENDED)
         picker = ThreadsPicker(ThreadsPicker.Config())
         host = await e.api.host(CWD.host)

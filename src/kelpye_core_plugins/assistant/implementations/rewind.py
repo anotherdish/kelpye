@@ -9,15 +9,14 @@ from typing import ClassVar
 
 from kelpye.interfaces.runtime.agent_threads import Turn, clean_title, path_to
 from kelpye_core_plugins.assistant.implementations.branches import MAX_LABEL, said, when
-from kelpye_core_plugins.assistant.interfaces import REWIND, TURN_GOTO, AssistantThreads
+from kelpye_core_plugins.assistant.interfaces import AssistantThreads
+from kelpye_core_plugins.assistant.interfaces.commands import assistant_rewind_pick, assistant_turn_goto
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker
 
 
 class RewindPicker(Picker[Turn]):
-    name: ClassVar[str] = REWIND
+    command = assistant_rewind_pick
     short: ClassVar[str] = "assistant-rewind"
-    description: ClassVar[str] = ("Go back to before one of your messages, to edit and send it again; "
-                                  "what followed is kept as a branch")
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[Turn]]:
         threads = ctx.api.agent_threads
@@ -36,7 +35,7 @@ class RewindPicker(Picker[Turn]):
     async def act(self, action: str, entries: Sequence[Entry[Turn]], ctx: FindContext) -> bool:
         if action != "default":
             raise ValueError(f"{self.name} can't {action}")
-        await ctx.api.commands.run(TURN_GOTO, view=ctx.need_view(), turn=entries[0].value.id, before=True)
+        await ctx.api.commands.run(assistant_turn_goto.with_args(turn=entries[0].value.id, before=True), view=ctx.need_view())
         return False
 
 

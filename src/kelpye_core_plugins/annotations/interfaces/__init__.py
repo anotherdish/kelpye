@@ -48,24 +48,6 @@ POPUP = BufferType("annotation", "Annotation", parent=SPECIAL, doc="A Client's p
 ANNOTATIONS = Keyspace("annotations", "annotations", "The annotation at point: show, ask about it, hide, clear.")
 WALKTHROUGH_KEYS = Keyspace("walkthrough", "walkthrough", "The running Walkthrough: outline, go, save, load, stop.")
 
-# --- commands --------------------------------------------------------------------------
-
-SHOW = "annotations-show"  # the popup for the annotation at point; again: focus it
-NEXT = "annotations-next"  # (count) the next annotation in this Buffer, wrapping
-PREVIOUS = "annotations-previous"
-ASK = "annotations-ask"  # (question?) a follow-up about the annotation at point or in the popup
-TOGGLE = "annotations-toggle"  # (origin?) hide or show one Origin's annotations
-CLEAR = "annotations-clear"  # (origin?) remove one Origin's annotations
-POPUP_CLOSE = "annotations-popup-close"
-
-WALKTHROUGH_NEXT = "annotations-walkthrough-next"
-WALKTHROUGH_PREVIOUS = "annotations-walkthrough-previous"
-WALKTHROUGH_GOTO = "annotations-walkthrough-goto"  # (step?) None: the outline line at point, or the one clicked
-WALKTHROUGH_OUTLINE = "annotations-walkthrough-outline-show"
-WALKTHROUGH_ASK = "annotations-walkthrough-ask"  # (question?) about the current step
-WALKTHROUGH_STOP = "annotations-walkthrough-stop"
-WALKTHROUGH_SAVE = "annotations-walkthrough-save"  # (name) <workspace>/.kelpye/walkthroughs/<name>.json
-WALKTHROUGH_LOAD = "annotations-walkthrough-load"  # (path) a saved file, replayed
 
 # --- Agent Tools -----------------------------------------------------------------------
 

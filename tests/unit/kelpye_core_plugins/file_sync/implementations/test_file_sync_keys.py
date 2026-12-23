@@ -12,7 +12,8 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
 from kelpye_core_plugins.evil.interfaces import NORMAL
-from kelpye_core_plugins.file_sync.interfaces import ACCEPT, REVIEW_BUFFER
+from kelpye_core_plugins.file_sync.interfaces import REVIEW_BUFFER
+from kelpye_core_plugins.file_sync.interfaces.commands import file_sync_hunk_accept
 from tests import own_init
 from tests.unit.interfaces.harness import async_test, core, edit, file
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -29,7 +30,7 @@ def fast(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def setup(api: UserApi) -> None:
     own_init.activate(api)
-    api.at(REVIEW_BUFFER).keymap.bind(KeyBind("d", ACCEPT))  # an operator elsewhere in normal state
+    api.at(REVIEW_BUFFER).keymap.bind(KeyBind("d", file_sync_hunk_accept))  # an operator elsewhere in normal state
 
 
 @async_test
@@ -44,4 +45,4 @@ async def test_review_keys_win_over_evil(tmp_path: Path) -> None:
         review = next(f for f in client(api).layout.floats() if f.buffer.name.startswith("*disk changes:"))
         for state in (NORMAL, None):
             got = api.keys.resolve(parse_keys("d"), review, state)
-            assert isinstance(got, Bound) and got.command == ACCEPT, (state, got)
+            assert isinstance(got, Bound) and got.command == file_sync_hunk_accept.name, (state, got)

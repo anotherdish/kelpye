@@ -23,7 +23,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from kelpye.implementations.core.owners import Owner, actor
-from kelpye.interfaces.core_defaults import RELOAD_CONFIG
+from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.config.settings import ConfigurationRefused
@@ -40,6 +40,7 @@ from kelpye.interfaces.runtime.agent_permissions import (
 )
 from kelpye.interfaces.ui import agent as ui_agent
 from kelpye.interfaces.ui.prompt import ANYONE, USER as USER_ANSWERS, Answerer
+from kelpye.interfaces.commands import config_reload
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState
@@ -126,6 +127,7 @@ class Use:
     current: Callable[[], object | None]
     args: Mapping[str, Any]
     detail: str = ""  # more lines for the ask, e.g. config-reload's changed files
+    replaces: str | None = None  # whose implementation of the Command the provider overrides
 
 
 class ReloadDenied(PermissionDenied, ConfigurationRefused):
@@ -135,7 +137,7 @@ class ReloadDenied(PermissionDenied, ConfigurationRefused):
 
 def _denied(use: Use, message: str, *, asked: bool = False) -> PermissionDenied:
     info = use.info
-    if info.name == RELOAD_CONFIG and info.kind is PermissionKind.COMMAND and info.provenance.source == "core":
+    if info.name == config_reload.name and info.kind is PermissionKind.COMMAND and info.provenance.source == "core":
         return ReloadDenied(info.name, message, asked=asked)
     return PermissionDenied(info.name, message, asked=asked)
 
@@ -337,10 +339,11 @@ class AgentPermissionsImpl:
         return None
 
     def unknown_keys(self) -> list[str]:
-        """Exact ``agent.permissions`` keys naming no registered Permission (Init Report)."""
+        """Exact ``agent.permissions`` keys naming no registered Permission (Init Report).
+        The core's own offers aren't listed: a Plugin may implement the Command they are for."""
         rules = self.core.settings.get(core_settings.AGENT_PERMISSIONS)
         names = {s.name for s in self.all()}
-        return sorted(k for k in rules if not k.endswith("*") and k not in names)
+        return sorted(k for k in rules if not k.endswith("*") and k not in names and k not in CORE_AGENT_PERMISSIONS)
 
 
 def tool_consequence(cls: type[Any]) -> str:

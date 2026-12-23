@@ -13,7 +13,8 @@ from types import MappingProxyType
 from typing import Annotated
 
 from kelpye.interfaces import core_settings as cs
-from kelpye.interfaces.runtime.command import Ask, CommandContext, command
+from kelpye.interfaces.runtime.command import Ask, CommandContext
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.events import EventRecord, LoadEnded, SettingChanged
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -24,8 +25,6 @@ from kelpye.interfaces.ui.style import Face, Style
 from kelpye_core_plugins.theme.interfaces import (
     BUNDLED,
     DEFAULT,
-    LIST,
-    LOAD,
     MAX_FACES,
     MAX_FILE_BYTES,
     THEME,
@@ -34,6 +33,7 @@ from kelpye_core_plugins.theme.interfaces import (
     ThemeError,
     ThemeName,
 )
+from kelpye_core_plugins.theme.interfaces import commands as declared
 
 _TOP_KEYS = frozenset({"mode", "description", "palette", "faces"})
 _MAX_DESCRIPTION = 200
@@ -232,15 +232,13 @@ class Themes:
             names = [DEFAULT, *self.found()]
             return await ctx.prompt.choose(label, [Candidate(n, n) for n in names])
 
-        @command(LOAD, label="load theme")
+        @implements(declared.theme_load)
         def load(name: Annotated[str, Ask("Theme: ", using=ask)]) -> None:
-            """Apply a colour theme until the next load; theme.name sets it for good."""
             self.apply(self.read(name))
             self._chosen = True
 
-        @command(LIST, label="list themes")
+        @implements(declared.theme_list)
         def list_themes() -> str:
-            """Show every theme found, and which user files shadow bundled ones."""
             text = self.listing()
             client = self._api.active_client()
             if client is not None:

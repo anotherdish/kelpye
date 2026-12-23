@@ -17,17 +17,17 @@ from kelpye_core_plugins.lang.implementations import navigation
 from kelpye_core_plugins.lang.implementations.diagnostics import SEVERITY_NAME, first_line
 from kelpye_core_plugins.lang.implementations.navigation import Target, shown_path
 from kelpye_core_plugins.lang.implementations.why import Asked, NothingFound, why
-from kelpye_core_plugins.lang.interfaces import (
-    DECLARATIONS_PICKER,
-    DEFINITIONS_PICKER,
-    DIAGNOSTICS_PICKER,
-    IMPLEMENTATIONS_PICKER,
-    REFERENCES_PICKER,
-    SYMBOLS_PICKER,
-    TYPE_DEFINITIONS_PICKER,
-    WORKSPACE_DIAGNOSTICS_PICKER,
-    WORKSPACE_SYMBOLS_PICKER,
-    provider_tag,
+from kelpye_core_plugins.lang.interfaces import provider_tag
+from kelpye_core_plugins.lang.interfaces.commands import (
+    lang_declarations_pick,
+    lang_definitions_pick,
+    lang_diagnostics_pick,
+    lang_implementations_pick,
+    lang_references_pick,
+    lang_symbols_pick,
+    lang_type_definitions_pick,
+    lang_workspace_diagnostics_pick,
+    lang_workspace_symbols_pick,
 )
 from kelpye_core_plugins.lang.interfaces.diagnostics import Shown, ShownDiagnostics
 from kelpye_core_plugins.lang.interfaces.requests import (
@@ -94,37 +94,32 @@ class LocationsPicker(_Referred[Target]):
 
 
 class DefinitionsPicker(LocationsPicker):
-    name: ClassVar[str] = DEFINITIONS_PICKER
+    command = lang_definitions_pick
     short: ClassVar[str] = "definitions"
-    description: ClassVar[str] = "Definitions of what is at the cursor"
     request: ClassVar[type[Navigation]] = Definition
 
 
 class DeclarationsPicker(LocationsPicker):
-    name: ClassVar[str] = DECLARATIONS_PICKER
+    command = lang_declarations_pick
     short: ClassVar[str] = "declarations"
-    description: ClassVar[str] = "Declarations of what is at the cursor"
     request: ClassVar[type[Navigation]] = Declaration
 
 
 class TypeDefinitionsPicker(LocationsPicker):
-    name: ClassVar[str] = TYPE_DEFINITIONS_PICKER
+    command = lang_type_definitions_pick
     short: ClassVar[str] = "type-definitions"
-    description: ClassVar[str] = "Type definitions of what is at the cursor"
     request: ClassVar[type[Navigation]] = TypeDefinition
 
 
 class ImplementationsPicker(LocationsPicker):
-    name: ClassVar[str] = IMPLEMENTATIONS_PICKER
+    command = lang_implementations_pick
     short: ClassVar[str] = "implementations"
-    description: ClassVar[str] = "Implementations of what is at the cursor"
     request: ClassVar[type[Navigation]] = Implementation
 
 
 class ReferencesPicker(LocationsPicker):
-    name: ClassVar[str] = REFERENCES_PICKER
+    command = lang_references_pick
     short: ClassVar[str] = "references"
-    description: ClassVar[str] = "References to what is at the cursor"
     request: ClassVar[type[Navigation]] = References
 
 
@@ -140,9 +135,8 @@ def flatten(symbols: Sequence[Symbol], prefix: str = "") -> Iterator[tuple[str, 
 
 
 class SymbolsPicker(_InBuffer[Here]):
-    name: ClassVar[str] = SYMBOLS_PICKER
+    command = lang_symbols_pick
     short: ClassVar[str] = "symbols"
-    description: ClassVar[str] = "Symbols of the current Buffer"
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[Here]]:
         buffer = ctx.need_view().buffer
@@ -159,9 +153,8 @@ class SymbolsPicker(_InBuffer[Here]):
 
 
 class WorkspaceSymbolsPicker(_Referred[Location]):
-    name: ClassVar[str] = WORKSPACE_SYMBOLS_PICKER
+    command = lang_workspace_symbols_pick
     short: ClassVar[str] = "workspace-symbols"
-    description: ClassVar[str] = "Symbols across the project, as you type"
     live: ClassVar[bool] = True
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[Location]]:
@@ -194,9 +187,8 @@ def shown_entries(shown: Sequence[Shown], buffer: Buffer, where: str = "") -> It
 
 
 class DiagnosticsPicker(_InBuffer[Here]):
-    name: ClassVar[str] = DIAGNOSTICS_PICKER
+    command = lang_diagnostics_pick
     short: ClassVar[str] = "diagnostics"
-    description: ClassVar[str] = "Diagnostics of the current Buffer"
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[Here]]:
         buffer = ctx.need_view().buffer
@@ -212,9 +204,8 @@ class WorkspaceDiagnosticsPicker(_InBuffer[Here]):
     """Open Buffers' shown diagnostics, then those Providers know for the
     project's other files."""
 
-    name: ClassVar[str] = WORKSPACE_DIAGNOSTICS_PICKER
+    command = lang_workspace_diagnostics_pick
     short: ClassVar[str] = "workspace-diagnostics"
-    description: ClassVar[str] = "Diagnostics across the project"
 
     def available(self, ctx: FindContext) -> bool:
         return True

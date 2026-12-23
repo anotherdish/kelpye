@@ -15,7 +15,12 @@ from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position, Range
 from kelpye_core_plugins.annotations.interfaces.models import MAX_BODY
 from kelpye_core_plugins.annotations.interfaces.service import Annotations, Placed
-from kelpye_core_plugins.assistant.interfaces import CANCEL, CLOSE, DEFAULT_AGENT, EXPLAIN
+from kelpye_core_plugins.assistant.interfaces import DEFAULT_AGENT
+from kelpye_core_plugins.assistant.interfaces.commands import (
+    assistant_cancel,
+    assistant_explain_at_point,
+    assistant_stop,
+)
 from tests.unit.fakes.acp_agent import Hang, Say, Script, Stop
 from tests.unit.interfaces.harness import async_test
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -48,7 +53,7 @@ async def test_the_word_at_point_is_explained_on_that_exact_occurrence(monkeypat
     async with env(monkeypatch, tmp_path, Script(turns=[[Say("The argument, returned unchanged.")]])) as e:
         id = await e.new()
         e.code.select(SelectionSet.cursor(Position(1, 11)))  # the second "x", in "return x"
-        await e.run(EXPLAIN, e.code)
+        await e.run(assistant_explain_at_point.name, e.code)
         assert users(e, id) == ["Explain x"]
         p = await explained(e)
         assert p.resolution.range == Range(Position(1, 11), Position(1, 12))
@@ -73,7 +78,7 @@ async def test_a_selection_is_explained_as_selected(monkeypatch: pytest.MonkeyPa
     async with env(monkeypatch, tmp_path, Script(turns=[[Say("A call.")]])) as e:
         id = await e.new()
         e.code.select(SelectionSet((Selection(Position(0, 4), Position(0, 8)),)))
-        await e.run(EXPLAIN, e.code)
+        await e.run(assistant_explain_at_point.name, e.code)
         assert users(e, id) == ["Explain f(x)"]
         p = await explained(e)
         assert p.resolution.range == Range(Position(0, 4), Position(0, 8))
@@ -85,7 +90,7 @@ async def test_nothing_at_point_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_
         id = await e.new()
         e.code.select(SelectionSet.cursor(Position(2, 0)))
         with pytest.raises(ValueError, match="nothing to explain"):
-            await e.run(EXPLAIN, e.code)
+            await e.run(assistant_explain_at_point.name, e.code)
         assert users(e, id) == []
 
 
@@ -94,7 +99,7 @@ async def test_with_no_thread_it_offers_to_start_one(monkeypatch: pytest.MonkeyP
     async with env(monkeypatch, tmp_path, Script(turns=[[Say("A function.")]]),
                    then=lambda api: api.values.set(DEFAULT_AGENT, "fake")) as e:
         e.code.select(SelectionSet.cursor(Position(0, 4)))
-        task = asyncio.ensure_future(e.run(EXPLAIN, e.code))
+        task = asyncio.ensure_future(e.run(assistant_explain_at_point.name, e.code))
         await until(lambda: client(e.api).prompt.active is not None)
         await e.d.type("yes")
         await e.d.press("RET")
@@ -110,7 +115,7 @@ async def test_a_long_answer_is_cut_with_a_pointer_to_the_buffer(monkeypatch: py
     async with env(monkeypatch, tmp_path, Script(turns=[[Say("word " * 3000)]])) as e:
         await e.new()
         e.code.select(SelectionSet.cursor(Position(0, 4)))
-        await e.run(EXPLAIN, e.code)
+        await e.run(assistant_explain_at_point.name, e.code)
         body = (await explained(e)).annotation.body
         assert len(body) <= MAX_BODY and body.startswith("word word") and body.endswith("… see assistant buffer")
 
@@ -121,11 +126,11 @@ async def test_a_turn_that_doesnt_end_normally_places_nothing(monkeypatch: pytes
     async with env(monkeypatch, tmp_path, Script(turns=[[Hang()], [Say("no"), Stop("refusal")]])) as e:
         id = await e.new()
         e.code.select(SelectionSet.cursor(Position(0, 4)))
-        await e.run(EXPLAIN, e.code)
+        await e.run(assistant_explain_at_point.name, e.code)
         await until(lambda: bool(e.t.agent.seen["prompt"]))
-        await e.run(CANCEL, thread=id)
+        await e.run(assistant_cancel.name, thread=id)
         await e.t.until_state(id, ThreadState.IDLE)
-        await e.run(EXPLAIN, e.code)
+        await e.run(assistant_explain_at_point.name, e.code)
         await e.shows(id, "no")
         await e.t.until_state(id, ThreadState.IDLE)
         await asyncio.sleep(0.05)
@@ -138,9 +143,9 @@ async def test_closing_the_thread_mid_turn_places_nothing(monkeypatch: pytest.Mo
     async with env(monkeypatch, tmp_path, Script(turns=[[Hang()]])) as e:
         id = await e.new()
         e.code.select(SelectionSet.cursor(Position(0, 4)))
-        await e.run(EXPLAIN, e.code)
+        await e.run(assistant_explain_at_point.name, e.code)
         await e.t.until_state(id, ThreadState.RUNNING)
-        await e.run(CLOSE, thread=id)
+        await e.run(assistant_stop.name, thread=id)
         await e.t.until_state(id, ThreadState.ENDED)
         await asyncio.sleep(0.05)
         assert placed(e) == [] and pending(e) == 0

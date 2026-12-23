@@ -21,14 +21,13 @@ import pytest
 
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye_core_plugins.syntax.interfaces import (
-    CLEAN,
-    INSTALL_COMMAND,
     GrammarError,
     GrammarInstallEnded,
     GrammarInstallStarted,
     Grammars,
     GrammarStatus,
 )
+from kelpye_core_plugins.syntax.interfaces.commands import syntax_grammars_clean, syntax_grammars_install
 from tests.integration.kelpye_core_plugins.syntax.conftest import WANTED, platform_key, private
 from tests.unit.interfaces.harness import async_test, core, logged
 
@@ -79,7 +78,7 @@ async def test_install_from_a_local_release(release_dir: Path, grammar_env: Path
     cache = private(tmp_path / "cache")
     async with core(syntax(install="never", install_from=str(release_dir), cache_dir=str(cache)),
                     attach=False) as (api, _):
-        await api.commands.run(INSTALL_COMMAND, names=("python",))
+        await api.commands.run(syntax_grammars_install.with_args(names=("python",)))
         [started] = logged(api, GrammarInstallStarted)
         [ended] = logged(api, GrammarInstallEnded)
         assert (started.event.source, started.event.trust) == (str(release_dir), "embedded")
@@ -114,7 +113,7 @@ async def test_a_tampered_library_is_never_loaded(release_dir: Path, grammar_env
     cache = private(tmp_path / "cache")
     async with core(syntax(install="never", install_from=str(release_dir), cache_dir=str(cache)),
                     attach=False) as (api, _):
-        await api.commands.run(INSTALL_COMMAND, names=("python",))
+        await api.commands.run(syntax_grammars_install.with_args(names=("python",)))
         lib = library(api, "python")
         data = bytearray(lib.read_bytes())
         data[len(data) // 2] ^= 0xFF
@@ -133,7 +132,7 @@ async def test_a_library_swapped_for_a_symlink_is_never_loaded(
     cache = private(tmp_path / "cache")
     async with core(syntax(install="never", install_from=str(release_dir), cache_dir=str(cache)),
                     attach=False) as (api, _):
-        await api.commands.run(INSTALL_COMMAND, names=("python", "rust"))
+        await api.commands.run(syntax_grammars_install.with_args(names=("python", "rust")))
         lib, other = library(api, "python"), library(api, "rust")
         lib.unlink()
         lib.symlink_to(other)
@@ -160,7 +159,7 @@ async def test_a_release_rewritten_to_match_its_manifest_is_refused(release_dir:
     async with core(syntax(install="never", install_from=str(mirror), cache_dir=str(cache)),
                     attach=False) as (api, _):
         with pytest.raises(GrammarError) as raised:
-            await api.commands.run(INSTALL_COMMAND, names=("python",))
+            await api.commands.run(syntax_grammars_install.with_args(names=("python",)))
         assert raised.value.kind == "integrity"
         assert not status(api, "python").installed
 
@@ -170,11 +169,11 @@ async def test_installed_grammars_need_no_network(release_dir: Path, grammar_env
     cache = private(tmp_path / "cache")
     async with core(syntax(install="never", install_from=str(release_dir), cache_dir=str(cache)),
                     attach=False) as (api, _):
-        await api.commands.run(INSTALL_COMMAND, names=("python",))
+        await api.commands.run(syntax_grammars_install.with_args(names=("python",)))
     unreachable = "https://127.0.0.1:9/release/"
     async with core(syntax(install="never", install_from=unreachable, cache_dir=str(cache)),
                     attach=False) as (api, _):
-        await api.commands.run(INSTALL_COMMAND, names=("python",))
+        await api.commands.run(syntax_grammars_install.with_args(names=("python",)))
         [ended] = logged(api, GrammarInstallEnded)
         assert ended.event.failure is None and ended.event.bundle_sha256 is None
 
@@ -188,7 +187,7 @@ async def test_an_unreachable_source_fails_as_network_and_changes_nothing(
     async with core(syntax(install="never", install_from="https://127.0.0.1:9/release/", cache_dir=str(cache)),
                     attach=False) as (api, _):
         with pytest.raises(GrammarError) as raised:
-            await api.commands.run(INSTALL_COMMAND, names=("python",))
+            await api.commands.run(syntax_grammars_install.with_args(names=("python",)))
         assert raised.value.kind == "network"
         assert [p for p in cache.rglob("*") if p.is_file() and p.name != ".download.lock"] == []
 
@@ -198,8 +197,8 @@ async def test_clean_removes_installed_grammars(release_dir: Path, grammar_env: 
     cache = private(tmp_path / "cache")
     async with core(syntax(install="never", install_from=str(release_dir), cache_dir=str(cache)),
                     attach=False) as (api, _):
-        await api.commands.run(INSTALL_COMMAND, names=("python",))
-        assert await api.commands.run(CLEAN) == ("python",)
+        await api.commands.run(syntax_grammars_install.with_args(names=("python",)))
+        assert await api.commands.run(syntax_grammars_clean) == ("python",)
         with pytest.raises(GrammarError) as raised:
             api.service(Grammars).loader.load("python")
         assert raised.value.kind == "not-installed"

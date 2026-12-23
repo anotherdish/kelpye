@@ -22,6 +22,7 @@ from kelpye.interfaces.runtime.activity import Activities, Activity, ActivityRun
 from kelpye.interfaces.text.buffer import Buffer, Buffers
 from kelpye.interfaces.text.buffer_type import BufferType, BufferTypes
 from kelpye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
+from kelpye.interfaces.runtime.declaration import NoArgs
 from kelpye.interfaces.runtime.events import EventLog, Subscription
 from kelpye.interfaces.runtime.extension import ActivationRule, ChildRegistrar, Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.trace import Profile
@@ -60,7 +61,7 @@ class KeyDefault:
     command: str
     keys: DefaultKeys = "text"
 
-    def __init__(self, command: str | Callable[..., object], keys: DefaultKeys = "text") -> None:
+    def __init__(self, command: NoArgs[Any] | str | Callable[..., object], keys: DefaultKeys = "text") -> None:
         if keys not in ("text", "all"):
             raise ValueError(f"a default takes \"text\" or \"all\" keys, not {keys!r:.40}")
         object.__setattr__(self, "command", command_name(command))
@@ -152,15 +153,18 @@ class PluginApi(Registrar, Protocol):
 
     # registration (owned, removed when the Plugin unloads)
     def register_command(self, fn: Callable[..., Any]) -> None:
-        """Register a function marked with ``@command``. Raises ValueError if
-        it isn't marked, has a parameter named ``unattended`` or ``chosen``, or has an
+        """Register a function marked with ``@command`` or ``@implements``.
+        Raises ValueError if it isn't marked, doesn't fit the declaration it
+        implements (naming each difference), has a parameter named ``unattended`` or ``chosen``, or has an
         ``Ask`` it can't serve (see ``command.Ask``). The function runs as
         this Plugin (see ``Commands.run``).
 
-        Registering a name that exists replaces that command: the newest
-        registration wins, and ``CommandSpec.shadows`` holds the one it
-        replaced. Unloading the owner restores the previous one. This is
-        how a user redefines a built-in command.
+        An ``AbstractCommand`` may have several implementations. The user's
+        own runs, else that of the Plugin enabled last;
+        ``CommandSpec.shadows`` holds the one it overrides, which is back
+        when the owner unloads. Any other name registered twice raises
+        ValueError, except by the owner that registered it, whose newest
+        function runs (redefining one in the Python Console).
         """
         ...
 
@@ -542,7 +546,8 @@ class Plugin(ABC):
       Keyspace is reached from (``SPC f``) is ``init.py``'s ``KeyMount``.
     - ``agent_permissions``: Agent Permission rules for its own commands and
       Agent Tools, merged with ``api.values.update(AGENT_PERMISSIONS, ...)``.
-      Every key must be a Permission this Plugin registers, or a prefix
+      Every key must be a Permission of its own (a Command it only
+      implements is its declarer's), or a prefix
       ``"x-*"`` that only they match; ``enable`` raises ValueError otherwise.
     """
 

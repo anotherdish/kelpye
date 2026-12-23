@@ -1,4 +1,4 @@
-"""Typing in an assistant Buffer and browsing it (``TYPING``, ``BROWSE``)."""
+"""Typing in an assistant Buffer and browsing it (``TYPING``, ``assistant-browse``)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from kelpye.interfaces.runtime.agent_threads import ThreadId, UserMessage
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.assistant.interfaces import ASK, TYPING
+from kelpye_core_plugins.assistant.interfaces import TYPING
+from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from tests.unit.fakes.acp_agent import Say, Script
 from tests.unit.interfaces.harness import async_test
@@ -27,7 +28,7 @@ async def thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *questions: st
     async with env(monkeypatch, tmp_path, Script(turns=[*turns, [Say("last")]])) as e:
         id = await e.new()
         for n, q in enumerate(questions):
-            await e.run(ASK, e.code, question=q)
+            await e.run(assistant_ask.name, e.code, question=q)
             await e.shows(id, f"answer {n}")
             await until(lambda: "idle" in e.info(id).state.value)
         v = e.view_of(id)

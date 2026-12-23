@@ -101,6 +101,10 @@ extend-exclude = ["native/src/gen"]
 # marked with BLE001).
 extend-select = ["I", "BLE"]
 
+[tool.ruff.lint.per-file-ignores]
+# A declaration that returns a value has no body but its docstring; the "..." says so to pyrefly.
+"**/interfaces/commands.py" = ["PIE790"]
+
 [tool.pyrefly]
 project-includes = ["src"]
 project-excludes = ["tests"]

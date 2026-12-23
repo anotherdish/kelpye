@@ -7,16 +7,28 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Annotated, Any
 
+from kelpye.interfaces.commands import command_execute
 from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
 from kelpye.interfaces.config.settings import Resolved, Setting
 from kelpye.interfaces.core_settings import FACE_OWNER_LABEL, FACE_VIEW_BORDER_AGENT, INITIAL_KEY_STATE
 from kelpye.interfaces.runtime.activity import Activities, RunInfo
-from kelpye.interfaces.runtime.command import Ask, CommandContext, command
+from kelpye.interfaces.runtime.command import Ask, CommandContext
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.events import CommandInvoked
 from kelpye.interfaces.text.text import Position, Range, TextEdit
-from kelpye.interfaces.ui.keymap import Bound, Hidden, KeySequence, Prefix, format_keys, mount_trail, parse_keys
+from kelpye.interfaces.ui.keymap import (
+    BindSite,
+    Bound,
+    Hidden,
+    KeySequence,
+    Prefix,
+    format_keys,
+    mount_trail,
+    parse_keys,
+)
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import Direction, View
+from kelpye_core_plugins.editing.interfaces import commands as declared
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
@@ -77,6 +89,14 @@ def binding_origin(b: Bound | Hidden) -> str:
     if b.layer is not None:
         parts.append(f"{b.layer} layer")
     return ", ".join(parts)
+
+
+def bind_site(b: BindSite) -> str:
+    """One line of ``KeyResolver.binds``: ``b in the next keyspace — user (init.py:12), offered by bufferline``."""
+    place = f"the {b.keyspace.name} keyspace" if b.keyspace is not None else (
+        f"{b.state.name} state" if b.state is not None else "every state")
+    return (f"{format_keys(b.keys)} in {place}, {scope_name(b.scope)} — {who(b.owner, b.file, b.line)}"
+            + (f", offered by {b.offered_by}" if b.offered_by is not None else ""))
 
 
 def describe_bound(bound: Bound) -> str:
@@ -198,15 +218,12 @@ def register(api: PluginApi) -> None:
     async def choose_setting(ctx: CommandContext, label: str) -> str:
         return await ctx.prompt.choose(label, choose_setting_names())
 
-    @command("command-execute", label="run command")
+    @implements(command_execute)
     async def execute_command(ctx: CommandContext, name: Annotated[str, Ask("M-x ", using=pick_command)]) -> None:
-        """Run the command ``name``; its own arguments are asked for as it runs."""
         await api.commands.run(name, view=target_view(ctx), chosen=True)
 
-    @command("key-describe", label="describe key")
+    @implements(declared.key_describe)
     def describe_key(ctx: CommandContext, keys: Annotated[str, Ask("Describe key: ", using=read_key_sequence)]) -> str:
-        """Say what ``keys`` run in the current View and where that binding came from; with other bindings
-        or tombstones of the keys, list them all top first: shadowed, hidden and hiding."""
         seq = parse_keys(keys)
         desc = ctx.keyboard.describe(seq[:-1] if len(seq) > 1 else ())
         bound = next((c.bound for c in desc.choices if c.chord == seq[-1] and c.bound is not None), None)
@@ -229,30 +246,28 @@ def register(api: PluginApi) -> None:
         show_help(ctx, body)
         return body
 
-    @command("command-describe", label="describe command")
+    @implements(declared.command_describe)
     def describe_command(ctx: CommandContext, name: Annotated[str, Ask("Describe command: ", using=choose_command)]) -> str:
-        """Show a command's documentation, keys, the Plugin that provides it and where it is defined."""
         spec = api.commands.get(name)
         if spec is None:
             raise ValueError(f"no command {name!r}")
         keys = ", ".join(format_keys(k) for k in ctx.keyboard.where_is(name)) or "no keys"
         shadows = f"\nIt replaces the {name} of {spec.shadows.provenance.source}." if spec.shadows else ""
         label = f" ({spec.label})" if spec.label else ""
-        where = spec.defined_at
-        defined = f"\nDefined at {where}" if where else ""
+        defined = "".join(f"\n{line}" for line in spec.source_lines)
         why = api.commands.unavailable(name, target_view(ctx))
         applies = (f"\nApplies to: {', '.join(t.name for t in spec.applies_to)}" if spec.applies_to else "")
         unavailable = f"\nUnavailable here: {why.rule}, from {origin(why.provenance)}" if why is not None else ""
         internal = "\nInternal: plumbing a binding runs, left out of M-x and the commands picker." if spec.internal else ""
+        sites = [f"  {bind_site(b)}" for b in api.keys.binds(name)]
+        bound = "\n".join(["\nBound at:", *sites, ""]) if sites else ""
         body = (f"{name}{label}\n\nProvided by {spec.provenance.source}.{shadows}{defined}{applies}{unavailable}{internal}\n"
-                f"Keys here: {keys}\n\n{spec.doc or 'Not documented.'}\n")
+                f"Keys here: {keys}\n\n{spec.doc or 'Not documented.'}\n{bound}")
         show_help(ctx, body)
         return body
 
-    @command("setting-describe", label="describe setting")
+    @implements(declared.setting_describe)
     def describe_setting(ctx: CommandContext, name: Annotated[str, Ask("Describe setting: ", using=choose_setting)]) -> str:
-        """Show a Setting's value here and its stack, top first: who set each value, in which Scope, Layer and
-        file:line, and what is shadowed; for a merged Setting, where each key came from and what was removed."""
         setting = api.settings.find(name)
         if setting is None:
             raise ValueError(f"no setting {name!r}")
@@ -267,12 +282,8 @@ def register(api: PluginApi) -> None:
         names = sorted(s.name.removeprefix("face.") for s in api.settings.declared() if s.name.startswith("face."))
         return await ctx.prompt.choose(label, [Candidate(n, n) for n in names])
 
-    @command("face-describe", label="describe face")
+    @implements(declared.face_describe)
     def describe_face(ctx: CommandContext, name: Annotated[str, Ask("Describe face: ", using=choose_face)]) -> str:
-        """Show how a face looks in the current View and why: the faces it builds on, which face, owner and
-        Layer set each field, the palette key behind each colour and who set it, and keys the palette lacks.
-        For a core-only face (owner-label, view-border-agent) it says the face is the core's own: #rrggbb only,
-        GLOBAL only, drawn over the built-in palette (ui/chrome.py)."""
         if name in CORE_ONLY_FACES:
             body = (f"{name}\n\nThe core's own face: only the core draws with it, and it is left out of any "
                     "Plugin's face stack or inherit list. It takes only #rrggbb colours, only its GLOBAL value "
@@ -306,13 +317,10 @@ def register(api: PluginApi) -> None:
         types = sorted(api.buffer_types.all(), key=lambda t: (t != here, t.name))
         return await ctx.prompt.choose(label, [Candidate(t.name, t.name, t.label) for t in types])
 
-    @command("buffer-type-describe", label="describe buffer type")
+    @implements(declared.buffer_type_describe)
     def describe_buffer_type(
         ctx: CommandContext, name: Annotated[str, Ask("Describe buffer type: ", using=choose_buffer_type)]
     ) -> str:
-        """Show a Buffer Type: what it is, its parents, who registered it, why the
-        current Buffer has its type, and the keys and Settings set at it. A
-        name no Plugin has registered shows what config set for it, waiting."""
         t = api.buffer_types.get(name)
         scope = t.scope if t is not None else ScopeRef(ScopeKind.BUFFER_TYPE, name)
         if t is None:
@@ -356,10 +364,8 @@ def register(api: PluginApi) -> None:
         show_help(ctx, body)
         return body
 
-    @command("activities-show", label="describe activities")
+    @implements(declared.activities_show)
     def describe_activities(ctx: CommandContext) -> str:
-        """List the live Activity runs, newest first: who owns each, who began it and what caused that,
-        then every registered Activity with the keys bound at its Scope, which apply while it runs."""
         lines = ["Running (newest first):"]
         for run in api.activities.running():
             lines.append(f"  {run_line(run)}; owner {run.owner}; caused by {start_cause(run)}")
@@ -395,9 +401,8 @@ def register(api: PluginApi) -> None:
             raise ValueError("no Activity is running")
         return await ctx.prompt.choose(label, [Candidate(r.id, r.id, r.activity.label) for r in runs])
 
-    @command("activity-stop", label="end activity")
+    @implements(declared.activity_stop)
     def end_activity(ctx: CommandContext, run: Annotated[str, Ask("End activity: ", using=choose_run)]) -> None:
-        """End one live Activity run (``activities-show`` lists them), removing what it contributed."""
         api.activities.end(run)
         ctx.notify(f"ended {run}")
 

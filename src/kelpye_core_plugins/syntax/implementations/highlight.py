@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 
 from kelpye import _native
 from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
-from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, LoadEnded
 from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
@@ -24,9 +25,9 @@ from kelpye_core_plugins.syntax.interfaces import (
     GrammarName,
     GrammarsCleaned,
 )
+from kelpye_core_plugins.syntax.interfaces import commands as declared
 from kelpye_core_plugins.syntax.interfaces.highlight import (
     AGENT_DESCRIBE,
-    DESCRIBE,
     MAX_FILE_BYTES,
     MAX_QUERY_BYTES,
     PARSE_BUDGET_MS,
@@ -48,7 +49,6 @@ if TYPE_CHECKING:
     from kelpye.interfaces.runtime.extension import Registrar
     from kelpye.interfaces.runtime.plugin import PluginApi
     from kelpye.interfaces.text.buffer import Buffer, BufferId
-    from kelpye.interfaces.ui.style import Face
     from kelpye.interfaces.ui.view import View
     from kelpye_core_plugins.syntax.implementations.grammars import SyntaxGrammars
 
@@ -385,10 +385,8 @@ def activate(api: PluginApi, grammars: SyntaxGrammars) -> SyntaxHighlighting:
     api.subscribe(GrammarsCleaned, again)
     api.spawn_task(hl.wake(), name="syntax-parsed")
 
-    @command(DESCRIBE, label="describe syntax at point")
+    @implements(declared.syntax_at_point_describe)
     def describe_at_point(ctx: CommandContext) -> str:
-        """Show what highlights the cursor's position: each tree-sitter Capture there, the face it maps to and
-        the faces that face builds on, the query file and line of its pattern, and the query parts in use."""
         text = hl.describe_text(ctx.view, ctx.view.selections.main.head)
         grammars.show(ctx, text, name="*syntax*")
         return text

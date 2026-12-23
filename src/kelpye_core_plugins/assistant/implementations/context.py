@@ -7,16 +7,16 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Sequence
 from typing import ClassVar
 
-from kelpye_core_plugins.assistant.interfaces import CONTEXT, AssistantThreads
+from kelpye_core_plugins.assistant.interfaces import AssistantThreads
+from kelpye_core_plugins.assistant.interfaces.commands import assistant_context_pick
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker
 from kelpye_core_plugins.llmcontext.interfaces.models import Entry as Item
 from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Why
 
 
 class ContextPicker(Picker[Item]):
-    name: ClassVar[str] = CONTEXT
+    command = assistant_context_pick
     short: ClassVar[str] = "assistant-context"
-    description: ClassVar[str] = "What your next message to the assistant is sent with; RET removes an item or puts it back"
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[Item]]:
         for e in await ctx.api.service(AssistantThreads).context(ctx.need_view()):

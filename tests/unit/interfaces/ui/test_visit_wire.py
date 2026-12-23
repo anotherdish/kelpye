@@ -12,10 +12,11 @@ from pathlib import Path
 
 import pytest
 
+from kelpye.interfaces.commands import visit_done
 from kelpye.interfaces.core_settings import VISIT_KEYS
 from kelpye.interfaces.runtime.events import CommandInvoked
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION
-from kelpye.interfaces.ui.visit import VISIT_DONE, Visit
+from kelpye.interfaces.ui.visit import Visit
 from kelpye.v1 import editor_pb2 as pb
 from tests.unit.interfaces.harness import async_test, file, logged
 from tests.unit.interfaces.ui.test_agent_wire import frame, raw, served
@@ -41,7 +42,7 @@ async def test_a_visit_through_connect_records_the_peer_and_waits(tmp_path: Path
     file(tmp_path, "a.txt", "a")
     async with served() as (api, _, remote, d):
         assert d is not None
-        api.values.set(VISIT_KEYS, {"C-c C-c": VISIT_DONE})
+        api.values.set(VISIT_KEYS, {"C-c C-c": visit_done.name})
         visiting = await remote.visit(Visit(PROTOCOL_VERSION, str(tmp_path), ("a.txt",), wait=True))
         assert visiting.client == d.session.id
         args = dict([r for r in logged(api, CommandInvoked) if r.event.command == "files-visit"][-1].event.args)

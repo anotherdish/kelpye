@@ -57,6 +57,9 @@ class Walker:
             for a in activities:
                 api.register_activity(a)
 
+            if not activities:
+                return
+
             @command("t-walk-begin")
             def begin() -> None:
                 self.runs.append(api.begin(WALK))

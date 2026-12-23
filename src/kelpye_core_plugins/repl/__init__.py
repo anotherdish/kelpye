@@ -17,40 +17,37 @@ from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.editing import EditingPlugin
-from kelpye_core_plugins.editing.interfaces import LINE_KEYS
-from kelpye_core_plugins.repl.interfaces import (
-    CONSOLE_CANCEL,
-    CONSOLE_HISTORY,
-    CONSOLE_KEYS,
-    CONSOLE_SUBMIT,
-    EVAL_BUFFER,
-    EVAL_EXPRESSION,
-    EVAL_LINE,
-    EVAL_REGION,
-    IPYTHON,
-    OPEN_CONSOLE,
-    PLUGIN,
-    REPL,
+from kelpye_core_plugins.editing.interfaces.commands import text_insert
+from kelpye_core_plugins.editing.interfaces.keys import LINE_KEYS
+from kelpye_core_plugins.repl.interfaces import IPYTHON, PLUGIN, REPL
+from kelpye_core_plugins.repl.interfaces.commands import (
+    repl,
+    repl_buffer_eval,
+    repl_console_history_move,
+    repl_console_submit,
+    repl_eval_cancel,
+    repl_expression_eval,
+    repl_line_eval,
+    repl_region_eval,
 )
+from kelpye_core_plugins.repl.interfaces.keys import CONSOLE_KEYS
 
 
 class ReplPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     requires: ClassVar[tuple[type[Plugin], ...]] = (EditingPlugin,)  # LINE_KEYS
     keys: ClassVar[tuple[KeyOffer, ...]] = (
-        KeyOffer(EVAL, KeyBind("e", EVAL_EXPRESSION), KeyBind("r", EVAL_REGION), KeyBind("b", EVAL_BUFFER),
-                 KeyBind("l", EVAL_LINE)),
-        KeyOffer(OPEN, KeyBind("r", OPEN_CONSOLE)),
-        KeyOffer(None, *(KeyBind(keys, target) if isinstance(target, str) else KeyBind(keys, *target)
-                         for keys, target in CONSOLE_KEYS.items()),
-                 *LINE_KEYS, KeyDefault("text-insert"), at=REPL, state=IPYTHON),
-        KeyOffer(CTL_C, KeyBind("C-k", CONSOLE_CANCEL), at=REPL),
-        KeyOffer(LOCAL, KeyBind("k", CONSOLE_CANCEL), KeyBind("e", CONSOLE_SUBMIT), at=REPL),
+        KeyOffer(EVAL, KeyBind("e", repl_expression_eval), KeyBind("r", repl_region_eval), KeyBind("b", repl_buffer_eval),
+                 KeyBind("l", repl_line_eval)),
+        KeyOffer(OPEN, KeyBind("r", repl)),
+        KeyOffer(None, *CONSOLE_KEYS, *LINE_KEYS, KeyDefault(text_insert), at=REPL, state=IPYTHON),
+        KeyOffer(CTL_C, KeyBind("C-k", repl_eval_cancel), at=REPL),
+        KeyOffer(LOCAL, KeyBind("k", repl_eval_cancel), KeyBind("e", repl_console_submit), at=REPL),
     )
     # agent-repl-eval and agent-repl-complete run Python in kelpye's process, which reaches
     # everything: left to prompt. The Console's eval Commands refuse agents anyway.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
-        dict.fromkeys((OPEN_CONSOLE, CONSOLE_HISTORY, CONSOLE_CANCEL), "allow"))
+        dict.fromkeys((repl.name, repl_console_history_move.name, repl_eval_cancel.name), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

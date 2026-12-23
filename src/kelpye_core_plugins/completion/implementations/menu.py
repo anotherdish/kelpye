@@ -12,13 +12,14 @@ when an answer was incomplete or a non-word character was typed.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar
 
 from kelpye.interfaces.config.scope import ScopeKind, ScopePath
 from kelpye.interfaces.core_settings import FOCUSABLE
-from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.declaration import Runnable, implements
 from kelpye.interfaces.runtime.events import (
     CommandCompleted,
     CommandInvoked,
@@ -43,22 +44,19 @@ from kelpye.interfaces.ui.view import AtPosition, Beside, Side, View, ViewId
 from kelpye_core_plugins.completion.implementations.fuzzy import Query, match, parse
 from kelpye_core_plugins.completion.implementations.rows import paint, render
 from kelpye_core_plugins.completion.interfaces import (
-    ACCEPT,
-    ACTION_COMMANDS,
-    AT_POINT,
     AUTO,
     DELAY,
-    DISMISS,
     DOCS,
     DOCUMENTATION,
-    ENTER,
     MAX_ROWS,
     MENU,
     MIN_PREFIX,
     POPUP,
-    SELECT,
+    MenuAction,
     MenuConfig,
 )
+from kelpye_core_plugins.completion.interfaces import commands as declared
+from kelpye_core_plugins.editing.interfaces.commands import text_insert
 from kelpye_core_plugins.lang.interfaces.requests import (
     CompletionItem,
     CompletionList,
@@ -458,6 +456,15 @@ class Menus:
             self.close(menu)
 
 
+_ACTIONS: Mapping[MenuAction, Runnable[Any]] = {
+    MenuAction.NEXT: declared.completion_select.with_args(delta=1),
+    MenuAction.PREVIOUS: declared.completion_select.with_args(delta=-1),
+    MenuAction.ACCEPT: declared.completion_accept,
+    MenuAction.ENTER: declared.completion_enter,
+    MenuAction.DISMISS: declared.completion_close,
+}
+
+
 def register(api: PluginApi) -> Menus:
     class CompletionMenu(Extension):
         """The popup's keys, on its View while it is open."""
@@ -466,7 +473,7 @@ def register(api: PluginApi) -> Menus:
         Config: ClassVar[type] = MenuConfig
 
         def attach(self, at: Registrar, target: ScopeTarget) -> None:
-            at.keymap.bind(*(KeyBind(key, *ACTION_COMMANDS[action]) for key, action in self.config.keys.items()))
+            at.keymap.bind(*(KeyBind(key, _ACTIONS[action]) for key, action in self.config.keys.items()))
 
             view = ViewId(at.scope.key)
 
@@ -485,55 +492,49 @@ def register(api: PluginApi) -> Menus:
         if not view.buffer.editable_at(view.selections.main.head):
             raise ValueError("the buffer is read-only here")
 
-    @command(AT_POINT, label="complete")
+    @implements(declared.completion)
     def at_point(view: View) -> None:
-        """Ask for completions at the cursor now."""
         usable(view)
         menus.schedule(menus.menu(view), Trigger(TriggerKind.INVOKED), delay=0)
 
-    @command(SELECT, label="select completion")
-    def select(view: View, delta: int = 1) -> None:
-        """Move the completion popup's selection by ``delta`` rows, wrapping."""
+    @implements(declared.completion_select)
+    def select(view: View, delta: int) -> None:
         menus.select(view, delta)
 
-    @command(ACCEPT, label="accept completion")
+    @implements(declared.completion_accept)
     async def accept(view: View) -> None:
-        """Insert the selected completion."""
         await menus.accept(view)
 
-    @command(ENTER, label="accept completion or enter")
+    @implements(declared.completion_enter)
     async def enter(ctx: CommandContext) -> None:
-        """Insert the selected completion; when it is typed in full already, close the popup and do what the
-        key pressed does without it."""
         view = ctx.view
         if menus.current(view) is not None and await menus.accept(view):
             return
         invoked = api.events.get(ctx.invocation)
         keys = invoked.event.keys if invoked is not None and isinstance(invoked.event, CommandInvoked) else ()
         bound = api.keys.resolve(keys, view, view.key_state) if keys else None
-        if isinstance(bound, Bound) and bound.command != ENTER:
+        if isinstance(bound, Bound) and bound.command != declared.completion_enter.name:
             args: dict[str, Any] = dict(bound.args)
             await api.commands.run(bound.command, view=view, chosen=True, **args)
 
-    @command(DISMISS, label="dismiss completion")
+    @implements(declared.completion_close)
     def dismiss(view: View) -> None:
-        """Close the completion popup."""
         menus.close_view(view.id)
 
     for fn in (at_point, select, accept, enter, dismiss):
         api.register_command(fn)
 
-    own = frozenset({AT_POINT, SELECT, ACCEPT, ENTER, DISMISS})
+    own = frozenset({declared.completion.name, declared.completion_select.name, declared.completion_accept.name, declared.completion_enter.name, declared.completion_close.name})
 
     def on_completed(r: EventRecord[CommandCompleted]) -> None:
         name = r.event.command
-        if name in own or (name != "text-insert" and not menus.menus):
+        if name in own or (name != text_insert.name and not menus.menus):
             return
         vid = view_id(r.event.scope)
         view = api.view(vid) if vid is not None else None
         if view is None:
             return
-        if name != "text-insert":
+        if name != text_insert.name:
             menu = menus.menus.get(view.id)
             if menu is not None and menu.open:  # e.g. a deletion or a move
                 menus.follow(menu)

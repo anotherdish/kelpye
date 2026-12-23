@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from kelpye_core_plugins.repl.interfaces import CONSOLE, CONSOLE_SUBMIT, OPEN_CONSOLE
+from kelpye_core_plugins.repl.interfaces import CONSOLE
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
 from kelpye.interfaces.runtime.python import EvaluationStarted
@@ -16,6 +16,7 @@ from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins import AgentPlugin, ReplPlugin
+from kelpye_core_plugins.repl.interfaces.commands import repl, repl_console_submit
 from tests import own_init
 from tests.unit.interfaces.harness import (
     agent,
@@ -53,7 +54,7 @@ def setup(api: UserApi) -> None:
 
 
 async def opened(api: PluginApi) -> View:
-    await api.commands.run(OPEN_CONSOLE)
+    await api.commands.run(repl)
     return client(api).view
 
 
@@ -115,15 +116,15 @@ async def test_an_agent_can_open_the_console_but_not_submit_as_it() -> None:
     async with core(with_agent_tools) as (api, d):
         assert d is not None
         channel = await agent(api, d)
-        opened_ = await channel.call("agent-command-run", {"command": OPEN_CONSOLE})
+        opened_ = await channel.call("agent-command-run", {"command": repl.name})
         assert "\"outcome\":\"completed\"" in str(opened_.content[0])
         layout = client(api).layout
         [v] = [v for v in layout.views() if v.buffer.name == CONSOLE]
         got_key = api.keys.resolve(parse_keys("RET"), v, v.key_state)  # bound though an agent opened it
-        assert isinstance(got_key, Bound) and got_key.command == CONSOLE_SUBMIT
+        assert isinstance(got_key, Bound) and got_key.command == repl_console_submit.name
         layout.focus(v)
         await d.type("1")
-        got = await channel.call("agent-command-run", {"command": CONSOLE_SUBMIT, "view": v.id})
+        got = await channel.call("agent-command-run", {"command": repl_console_submit.name, "view": v.id})
         assert '"outcome":"failed"' in str(got.content[0])
         assert logged(api, EvaluationStarted) == []
         assert text(v).endswith("1")

@@ -24,7 +24,8 @@ from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.keymap import EndReason, KeyBind, TransientKeymap
 from kelpye.interfaces.ui.view import AtPosition, Side, View
 from kelpye_core_plugins.lang.implementations.why import Asked, why
-from kelpye_core_plugins.lang.interfaces import HOVER, HOVER_BUFFER, HOVER_TYPE, provider_tag
+from kelpye_core_plugins.lang.interfaces import HOVER_BUFFER, HOVER_TYPE, provider_tag
+from kelpye_core_plugins.lang.interfaces.commands import lang_hover_show
 from kelpye_core_plugins.lang.interfaces.diagnostics import Shown, ShownDiagnostics
 from kelpye_core_plugins.lang.interfaces.requests import Hover, HoverDoc, Markup
 
@@ -108,7 +109,7 @@ class HoverUI:
         pos = view.selections.main.head
         s = self._session = _Session(view, client, pos,
                                      diagnostic_lines(under(self._diagnostics.current(view.buffer), pos)))
-        binds = [KeyBind(seq, HOVER) for seq in ctx.keyboard.where_is(HOVER) if len(seq) == 1]
+        binds = [KeyBind(seq, lang_hover_show) for seq in ctx.keyboard.where_is(lang_hover_show) if len(seq) == 1]
         s.transient = ctx.keyboard.transient(*binds, once=True, label="hover",
                                              on_end=lambda reason: self._ended(s, reason))
         s.subscriptions.append(self._api.at(view).subscribe(SelectionChanged, lambda r: self._moved(s, r)))

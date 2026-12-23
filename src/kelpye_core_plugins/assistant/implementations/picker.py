@@ -13,7 +13,13 @@ from typing import ClassVar
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_threads import LaunchRefused, RemoteSession, ThreadId, clean_title
 from kelpye_core_plugins.assistant.implementations.modeline import STATES
-from kelpye_core_plugins.assistant.interfaces import CLOSE, DELETE, OPEN, RESUME, THREADS
+from kelpye_core_plugins.assistant.interfaces.commands import (
+    assistant,
+    assistant_delete,
+    assistant_resume,
+    assistant_stop,
+    assistant_threads_pick,
+)
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, KeyTable, Picker, PickerConfig, keys_field
 
@@ -35,7 +41,7 @@ class Remote:
 
 type Value = ThreadId | More | Remote
 
-ACTIONS = {"default": OPEN, "resume": RESUME, "close": CLOSE, "delete": DELETE}
+ACTIONS = {"default": assistant.name, "resume": assistant_resume.name, "close": assistant_stop.name, "delete": assistant_delete.name}
 
 
 @dataclass
@@ -51,10 +57,8 @@ class ThreadsConfig(PickerConfig):
 
 
 class ThreadsPicker(Picker[Value]):
-    name: ClassVar[str] = THREADS
+    command = assistant_threads_pick
     short: ClassVar[str] = "threads"
-    description: ClassVar[str] = ("Assistant threads: RET opens, rr resumes, cc closes, dd deletes; "
-                                  "more from an agent lists its own sessions to adopt")
     Config: ClassVar[type[PickerConfig]] = ThreadsConfig
 
     def __init__(self, config: PickerConfig) -> None:
@@ -94,7 +98,7 @@ class ThreadsPicker(Picker[Value]):
                     keep = True
                 elif isinstance(v, Remote):
                     info = await threads.adopt(v.server, v.session, cwd=root)
-                    await api.commands.run(OPEN, view=ctx.view, thread=info.id)
+                    await api.commands.run(assistant.with_args(thread=info.id), view=ctx.view)
                 else:
                     command = ACTIONS.get(action)
                     if command is None:

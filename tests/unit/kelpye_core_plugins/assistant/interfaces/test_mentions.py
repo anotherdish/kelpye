@@ -16,7 +16,8 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.assistant.interfaces import ASK, MENTION, TYPING
+from kelpye_core_plugins.assistant.interfaces import MENTION, TYPING
+from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask
 from kelpye_core_plugins.completion.interfaces import DELAY, POPUP
 from kelpye_core_plugins.lang.interfaces.requests import Completions, Trigger, TriggerKind
 from tests.unit.fakes.acp_agent import Say, Script
@@ -127,7 +128,7 @@ async def test_a_path_typed_in_full_is_sent_at_once(monkeypatch: pytest.MonkeyPa
 @async_test
 async def test_the_list_opens_while_the_agent_writes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path) as (e, id, _v):
-        await e.run(ASK, e.code, question="go")
+        await e.run(assistant_ask.name, e.code, question="go")
         await e.d.type("@uti")
         await e.shows(id, "answer")
         await until(lambda: rows(e) == ["src/util.py"])
@@ -151,7 +152,7 @@ async def test_only_the_users_own_cursor_is_answered(monkeypatch: pytest.MonkeyP
 async def test_only_files_that_exist_are_mentions(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path) as (e, id, _v):
         text = "@dataclass a@b.c (@src/app.py#L2-3), @src @/other/app.py @../other/only.py."
-        await e.run(ASK, e.code, question=text)
+        await e.run(assistant_ask.name, e.code, question=text)
         message, blocks = await sent(e, id)
         assert [(text[m.start:m.end], str(m.location.path), m.lines) for m in message.mentions] == [
             ("@src/app.py#L2-3", "/ws/src/app.py", Lines(2, 3)), ("@src", "/ws/src", None),
@@ -179,7 +180,7 @@ async def test_unsaved_edits_are_sent_with_the_link(monkeypatch: pytest.MonkeyPa
     async with thread(monkeypatch, tmp_path, permissions={"agent-buffer-read": "prompt"}) as (e, id, _v):
         b = await e.api.buffers.open(Location.parse("/ws/src/app.py"))
         b.apply([TextEdit(Range(Position(0, 0), Position(0, 3)), "EDITED")])
-        await e.run(ASK, e.code, question="@src/app.py @src/util.py")
+        await e.run(assistant_ask.name, e.code, question="@src/app.py @src/util.py")
         _, blocks = await sent(e, id)
         assert {"file:///ws/src/app.py", "file:///ws/src/util.py"} <= set(links(blocks))
         assert any("EDITED" in getattr(b, "text", "") and "newer than the file" in b.text for b in blocks)
@@ -191,7 +192,7 @@ async def test_long_unsaved_files_are_sent_as_their_changes(monkeypatch: pytest.
         e.t.host.tree[PurePosixPath("/ws/long.txt")] = b"same\n" * 2000
         b = await e.api.buffers.open(Location.parse("/ws/long.txt"))
         b.apply([TextEdit(Range(Position(1500, 0), Position(1500, 4)), "CHANGED")])
-        await e.run(ASK, e.code, question="@long.txt")
+        await e.run(assistant_ask.name, e.code, question="@long.txt")
         _, blocks = await sent(e, id)
         [text] = [b.text for b in blocks if "CHANGED" in getattr(b, "text", "")]
         assert "+CHANGED" in text and "-same" in text and text.count("\n") < 40
@@ -203,7 +204,7 @@ async def test_a_denied_read_keeps_the_text_back(monkeypatch: pytest.MonkeyPatch
     async with thread(monkeypatch, tmp_path, permissions={"agent-buffer-read": "deny"}) as (e, id, _v):
         b = await e.api.buffers.open(Location.parse("/ws/src/app.py"))
         b.apply([TextEdit(Range(Position(0, 0), Position(0, 3)), "EDITED")])
-        await e.run(ASK, e.code, question="@src/app.py")
+        await e.run(assistant_ask.name, e.code, question="@src/app.py")
         _, blocks = await sent(e, id)
         assert not any("EDITED" in getattr(b, "text", "") for b in blocks)
         assert "file:///ws/src/app.py" in links(blocks)
@@ -236,7 +237,7 @@ async def test_mentions_are_highlighted_and_open_from_the_transcript(
 @async_test
 async def test_a_recalled_message_keeps_its_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path) as (e, id, _v):
-        await e.run(ASK, e.code, question="@src/app.py")
+        await e.run(assistant_ask.name, e.code, question="@src/app.py")
         await e.shows(id, "answer")
         await e.d.press("<up>")
         assert draft(e, id) == "@src/app.py"

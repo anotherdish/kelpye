@@ -36,18 +36,8 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from kelpye.implementations.core.scopes import provider_path
 from kelpye.implementations.core.workspaces import where
+from kelpye.interfaces import commands as declared
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.core_defaults import (
-    CURRENT_FROM_BUFFER,
-    DESCRIBE_BUFFER_WORKSPACE,
-    OPEN_WORKSPACE,
-    SELECT_WORKSPACE,
-    SET_BUFFER_WORKSPACE,
-    SHOW_WORKSPACES,
-    TOGGLE_FAVORITE_WORKSPACE,
-    TRUST_WORKSPACE,
-    UNTRUST_WORKSPACE,
-)
 from kelpye.interfaces.hosts.host import FileKind
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import (
@@ -59,7 +49,8 @@ from kelpye.interfaces.hosts.workspace import (
     WorkspaceReasonKind,
 )
 from kelpye.interfaces.hosts.workspace_tooling import ToolStatus, WorkspaceTooling
-from kelpye.interfaces.runtime.command import Ask, CommandContext, command
+from kelpye.interfaces.runtime.command import Ask, CommandContext
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import USER, Candidate
@@ -223,24 +214,15 @@ def register(core: Core) -> None:
         ctx.notify(f"Current Workspace: {where(ws.root)}" + (", now trusted" if trusted else ""))
         return ws.root.uri()
 
-    @command(SELECT_WORKSPACE, label="select workspace", consequence="makes a directory your Current Workspace")
+    @implements(declared.workspace_select)
     async def select_workspace(ctx: CommandContext,
                                root: Annotated[str, Ask("Select Workspace: ", using=ask_root)]) -> str:
-        """Make the directory ``root`` this Client's Current Workspace,
-        leaving what its Views show alone. If it is untrusted, ask once
-        whether to trust it ("not now" leaves each language server to ask
-        when it would start); a Host's root or a directory holding home is
-        never offered. Returns the root."""
         if not ctx.has_client:
             raise ValueError("no Client is attached to make a Workspace Current in")
         return await make_current(ctx, await workspaces.open(await directory(ctx, root)))
 
-    @command(OPEN_WORKSPACE, label="open workspace",
-             consequence="makes a directory your Current Workspace and opens its file picker")
+    @implements(declared.workspace_open)
     async def open_workspace(ctx: CommandContext, root: Annotated[str, Ask("Open Workspace: ", using=ask_root)]) -> str:
-        """``workspace-select``, then run ``workspace.open_command`` (by
-        default the files picker), at the new root if it takes one
-        (``RootArg``). Returns the root."""
         uri = await select_workspace(ctx, root)
         then = core.settings.get(core_settings.WORKSPACE_OPEN_COMMAND)
         spec = core.commands.get(then) if then else None
@@ -249,25 +231,15 @@ def register(core: Core) -> None:
             await core.commands.run(spec.name, view=ctx.view, chosen=True, **at)
         return uri
 
-    @command(CURRENT_FROM_BUFFER, label="current from buffer", consequence="moves your Current Workspace")
+    @implements(declared.workspace_current_from_buffer)
     async def current_from_buffer(ctx: CommandContext) -> str:
-        """Make this Buffer's effective Workspace this Client's Current
-        Workspace, asking about trust as ``workspace-select`` does. Returns
-        its root."""
         binding = await binding_now(ctx.view.buffer)
         if binding is None:
             raise ValueError(f"{ctx.view.buffer.name} has no Workspace")
         return await make_current(ctx, binding.workspace)
 
-    @command(TRUST_WORKSPACE, label="trust workspace",
-             consequence="lets a Workspace's config files and programs act for you")
-    async def trust_workspace(ctx: CommandContext, root: str | None = None) -> dict[str, Any]:
-        """Trust the Workspace at ``root`` (a Location; default: this
-        Buffer's effective Workspace, so an adopted file's is the one it was
-        reached from) and everything beneath it, across restarts: its config
-        files' values apply, and its programs run without asking. Returns
-        ``root``, ``already_trusted`` (nothing changed) and
-        ``covers_buffer``: whether this Buffer's directory lies beneath it."""
+    @implements(declared.workspace_trust)
+    async def trust_workspace(ctx: CommandContext, root: str | None) -> dict[str, Any]:
         location = await default_root(ctx, root)
         already = workspaces.trust_of(location) is not None
         await workspaces.trust(location, TrustSource.COMMAND)
@@ -280,13 +252,8 @@ def register(core: Core) -> None:
         note(ctx, text, level)
         return {"root": location.uri(), "already_trusted": already, "covers_buffer": covers}
 
-    @command(UNTRUST_WORKSPACE, label="untrust workspace")
-    async def untrust_workspace(ctx: CommandContext, root: str | None = None) -> dict[str, Any]:
-        """Remove the saved trust of ``root`` (a Location; default: this
-        Buffer's effective Workspace). Language servers started under it stop. A root
-        trusted through an ancestor stays trusted: untrust that one. Returns
-        ``root``, ``was_trusted`` and ``trusted_through``, that ancestor or
-        None."""
+    @implements(declared.workspace_untrust)
+    async def untrust_workspace(ctx: CommandContext, root: str | None) -> dict[str, Any]:
         location = await default_root(ctx, root)
         was = workspaces.trust_of(location) is not None
         covering = await workspaces.untrust(location)
@@ -297,11 +264,8 @@ def register(core: Core) -> None:
         return {"root": location.uri(), "was_trusted": was,
                 "trusted_through": covering.root.uri() if covering is not None else None}
 
-    @command(TOGGLE_FAVORITE_WORKSPACE, label="favorite workspace")
-    async def toggle_favorite(ctx: CommandContext, root: str | None = None) -> bool:
-        """Mark or unmark ``root`` (a Location; default: the Current
-        Workspace) as a favorite, listed first by workspace-list and alone by
-        workspace-favorite-list. Returns whether it is one now."""
+    @implements(declared.workspace_favorite_toggle)
+    async def toggle_favorite(ctx: CommandContext, root: str | None) -> bool:
         if root is not None:
             location = Location.parse(root)
         elif ctx.has_client and ctx.workspace is not None:
@@ -320,15 +284,9 @@ def register(core: Core) -> None:
             candidates.append(Candidate("(none: derive it again)", CLEAR))
         return await ctx.prompt.choose(label, candidates, require_match=False)
 
-    @command(SET_BUFFER_WORKSPACE, label="set buffer workspace",
-             consequence="changes which Workspace's tooling serves a Buffer")
+    @implements(declared.buffer_workspace_set)
     async def set_buffer_workspace(ctx: CommandContext,
                                    root: Annotated[str, Ask("Buffer's Workspace: ", using=ask_buffer_workspace)]) -> str:
-        """Choose the Workspace whose tooling (language servers, Providers)
-        serves this Buffer, kept until cleared even if that Workspace's trust is
-        revoked; ``""`` drops the choice. When the file's own Workspace is
-        untrusted only you can allow it, as that tooling would then read the
-        file. Returns the effective Workspace's root, or "" for none."""
         buffer = ctx.view.buffer
         await workspaces.look_again(buffer.directory)
         if root == CLEAR:
@@ -349,12 +307,8 @@ def register(core: Core) -> None:
 
     # --- describing ---------------------------------------------------------------
 
-    @command(DESCRIBE_BUFFER_WORKSPACE, label="describe buffer workspace")
-    async def describe_buffer_workspace(ctx: CommandContext, buffer: str | None = None) -> dict[str, Any]:
-        """Which Workspace serves the Buffer named ``buffer`` (default: this
-        one) and why (chosen, own, adopted, with where it was reached from),
-        the Workspace its file lies in and the trust covering it, and the tools
-        serving it. Shown in a read-only Buffer; returned as data."""
+    @implements(declared.buffer_workspace_describe)
+    async def describe_buffer_workspace(ctx: CommandContext, buffer: str | None) -> dict[str, Any]:
         b = buffer_named(ctx, buffer)
         binding = await binding_now(b)
         own = workspaces.workspace_of(b.directory)
@@ -380,13 +334,8 @@ def register(core: Core) -> None:
         show(ctx, BUFFER_WORKSPACE_BUFFER, "\n".join([*lines, ""]))
         return data
 
-    @command(SHOW_WORKSPACES, label="show workspaces")
+    @implements(declared.workspaces_show)
     async def show_workspaces(ctx: CommandContext) -> dict[str, Any]:
-        """Each Client's Current Workspace and why; every saved record (trust
-        with when and how it was given, favorites, visits); the open Workspaces
-        with their trust, the tools running for them and their Buffers (own,
-        adopted with where from, or chosen); and where the records are saved.
-        Shown in a read-only Buffer; returned as data."""
         now = datetime.now(UTC)
         clients = [{"client": c.id, "name": c.hello.client_name,
                     "current": c.current.root.uri() if c.current is not None else None,

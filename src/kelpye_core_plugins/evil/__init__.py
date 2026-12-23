@@ -25,10 +25,12 @@ from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, Plugi
 from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.editing import EditingPlugin
+from kelpye_core_plugins.editing.interfaces.commands import text_insert
 from kelpye_core_plugins.evil.implementations import keymaps
 from kelpye_core_plugins.evil.interfaces import CTL_X, EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL
+from kelpye_core_plugins.evil.interfaces.commands import evil_search_clear
 
-_TYPING = KeyDefault("text-insert")
+_TYPING = KeyDefault(text_insert)
 
 
 class EvilPlugin(Plugin):
@@ -45,7 +47,7 @@ class EvilPlugin(Plugin):
         KeyOffer(GOTO, *keymaps.binds(keymaps.goto())),
         KeyOffer(VIEW, *keymaps.binds(keymaps.view())),
         KeyOffer(CTL_X, *keymaps.binds(keymaps.ctl_x())),
-        KeyOffer(SEARCH, KeyBind("c", "evil-search-clear")),
+        KeyOffer(SEARCH, KeyBind("c", evil_search_clear)),
     )
     # Motions, operators, states, search, marks, macros. With clipboard="unnamedplus" yanks and
     # deletes also write your clipboard. Left to prompt: evil-paste, evil-register-insert (can
@@ -64,11 +66,7 @@ class EvilPlugin(Plugin):
     ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
-        from kelpye_core_plugins.evil.implementations import commands, excmd, search
-        from kelpye_core_plugins.evil.implementations.service import EvilService
-        from kelpye_core_plugins.evil.implementations.state import CURSOR_SHAPES, SETTINGS, EvilState
         from kelpye.interfaces import core_settings
-        from kelpye_core_plugins.evil.interfaces import Evil
         from kelpye.interfaces.runtime.events import (
             BufferChanged,
             CommandCompleted,
@@ -78,6 +76,10 @@ class EvilPlugin(Plugin):
             ViewClosed,
         )
         from kelpye.interfaces.ui.style import Style
+        from kelpye_core_plugins.evil.implementations import commands, excmd, search
+        from kelpye_core_plugins.evil.implementations.service import EvilService
+        from kelpye_core_plugins.evil.implementations.state import CURSOR_SHAPES, SETTINGS, EvilState
+        from kelpye_core_plugins.evil.interfaces import Evil
 
         for setting in SETTINGS:
             api.declare_setting(setting)

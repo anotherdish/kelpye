@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.core_defaults import OPEN_WORKSPACE
+from kelpye.interfaces.commands import workspace_open
 from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.hosts.location import HostId, Location
 from kelpye.interfaces.hosts.workspace import TrustSource, Workspace
@@ -686,7 +686,7 @@ async def test_workspace_open_picks_in_the_workspace_it_opened(tmp_path: Path) -
         (third / ".git").mkdir(parents=True)
         (third / "new.py").write_text("")
         await api.workspaces.trust(at(third).root, TrustSource.COMMAND)  # so it doesn't ask
-        run = asyncio.ensure_future(api.commands.run(OPEN_WORKSPACE, view=client.view, root=str(third)))
+        run = asyncio.ensure_future(api.commands.run(workspace_open.with_args(root=str(third)), view=client.view))
         await searching(client, third, 1)
         assert labels(client) == ["new.py"] and client.workspace == at(third)
         await quit_picker(d, run)

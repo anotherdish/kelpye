@@ -18,6 +18,7 @@ import asyncio
 import re
 from typing import TYPE_CHECKING, Annotated, Any
 
+from kelpye_core_plugins.editing.interfaces.commands import buffer_next, buffer_previous
 from kelpye_core_plugins.evil.implementations import ex
 from kelpye_core_plugins.evil.implementations import motions as m
 from kelpye_core_plugins.evil.implementations import search as _search
@@ -33,13 +34,31 @@ from kelpye_core_plugins.evil.implementations.state import (
 from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye_core_plugins.editing.interfaces import CannotMove
 from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL, MacroRecording, RegisterValue
-from kelpye.interfaces.runtime.command import CommandContext, PendingArg, command
+from kelpye.interfaces.runtime.command import CommandContext, PendingArg
 from kelpye.interfaces.runtime.events import KeyInput
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.keymap import KeyChord, format_keys, parse_keys
 from kelpye.interfaces.ui.prompt import USER, Candidate
 from kelpye.interfaces.ui.view import View
-from kelpye.interfaces.ui.visit import VISIT_ABORT, VISIT_DONE
+from kelpye.interfaces.commands import kelpye_exit, visit_cancel, visit_done
+from kelpye.interfaces.runtime.declaration import implements
+from kelpye.interfaces.ui.view import Direction
+from kelpye_core_plugins.editing.interfaces.commands import (
+    buffer_kill,
+    buffer_revert,
+    buffer_save,
+    buffer_switch,
+    buffer_write,
+    buffers_save,
+    file_open,
+    lines_join,
+    redo,
+    undo,
+    view_close,
+    view_others_close,
+    view_split,
+)
+from kelpye_core_plugins.evil.interfaces import commands as declared
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
@@ -83,58 +102,58 @@ def register(api: PluginApi, ev: EvilState) -> None:
                     view.reveal(view.selections.main.head)
                 case "w" | "write":
                     if args:
-                        await api.commands.run("buffer-write", view=view, chosen=True, path=args, force=bang)
+                        await api.commands.run(buffer_write.with_args(path=args, force=bang), view=view, chosen=True)
                     else:
-                        await api.commands.run("buffer-save", view=view, chosen=True, force=bang)
+                        await api.commands.run(buffer_save.with_args(force=bang), view=view, chosen=True)
                 case "wa" | "wall":
-                    await api.commands.run("buffers-save", view=view, chosen=True)
+                    await api.commands.run(buffers_save, view=view, chosen=True)
                 case "q" | "quit" if api.visit_waiting(view.buffer):
                     if view.buffer.modified and not bang:
                         raise ValueError("no write since last change (add ! to override)")
-                    await api.commands.run(VISIT_DONE, view=view, chosen=True, save=False)
+                    await api.commands.run(visit_done.with_args(save=False), view=view, chosen=True)
                 case "q" | "quit":
                     await quit_view(ctx, view, bang)
                 case "qa" | "qall":
-                    await api.commands.run("kelpye-exit", view=view, chosen=True)
+                    await api.commands.run(kelpye_exit, view=view, chosen=True)
                 case "wq" | "x" if api.visit_waiting(view.buffer):
-                    await api.commands.run(VISIT_DONE, view=view, chosen=True)
+                    await api.commands.run(visit_done, view=view, chosen=True)
                 case "wq":
-                    await api.commands.run("buffer-save", view=view, chosen=True, force=bang)
+                    await api.commands.run(buffer_save.with_args(force=bang), view=view, chosen=True)
                     await quit_view(ctx, view, bang)
                 case "x":
                     if view.buffer.modified:
-                        await api.commands.run("buffer-save", view=view, chosen=True)
+                        await api.commands.run(buffer_save, view=view, chosen=True)
                     await quit_view(ctx, view, bang)
                 case "cq" | "cquit":
                     if not api.visit_waiting(view.buffer):
                         raise ValueError("no Visit is waiting for this buffer (kelpye --wait)")
-                    await api.commands.run(VISIT_ABORT, view=view, chosen=True)
+                    await api.commands.run(visit_cancel, view=view, chosen=True)
                 case "e" | "edit":
                     if args:
-                        await api.commands.run("file-open", view=view, chosen=True, path=args)
+                        await api.commands.run(file_open.with_args(path=args), view=view, chosen=True)
                     elif bang or not view.buffer.modified:
-                        await api.commands.run("buffer-revert", view=view, chosen=True)
+                        await api.commands.run(buffer_revert, view=view, chosen=True)
                     else:
                         raise ValueError("no write since last change (add ! to override)")
                 case "b" | "buffer":
                     named: dict[str, Any] = {"name": args} if args else {}
-                    await api.commands.run("buffer-switch", view=view, chosen=True, **named)
+                    await api.commands.run(buffer_switch.with_args(**named), view=view, chosen=True)
                 case "bd" | "bdelete":
-                    await api.commands.run("buffer-kill", view=view, chosen=True, name=args or None, force=bang)
+                    await api.commands.run(buffer_kill.with_args(name=args or None, force=bang), view=view, chosen=True)
                 case "bn" | "bnext":
-                    await api.commands.run("buffer-next", view=view, chosen=True)
+                    await api.commands.run(buffer_next, view=view, chosen=True)
                 case "bp" | "bprevious":
-                    await api.commands.run("buffer-previous", view=view, chosen=True)
+                    await api.commands.run(buffer_previous, view=view, chosen=True)
                 case "sp" | "split":
-                    await api.commands.run("view-split", view=view, chosen=True, side="down")
+                    await api.commands.run(view_split.with_args(side=Direction.DOWN), view=view, chosen=True)
                 case "vs" | "vsplit":
-                    await api.commands.run("view-split", view=view, chosen=True, side="right")
+                    await api.commands.run(view_split.with_args(side=Direction.RIGHT), view=view, chosen=True)
                 case "on" | "only":
-                    await api.commands.run("view-others-close", view=view, chosen=True)
+                    await api.commands.run(view_others_close, view=view, chosen=True)
                 case "u" | "undo":
-                    await api.commands.run("undo", view=view, chosen=True)
+                    await api.commands.run(undo, view=view, chosen=True)
                 case "red" | "redo":
-                    await api.commands.run("redo", view=view, chosen=True)
+                    await api.commands.run(redo, view=view, chosen=True)
                 case "d" | "delete" | "y" | "yank":
                     reg = args[:1] or None
                     rng = m.whole_lines(text, first, last)
@@ -164,7 +183,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                         view.buffer.apply(edits)
                 case "j" | "join":
                     ev.cursors(view, [Position(first, 0)], 0)
-                    await api.commands.run("lines-join", view=view, chosen=True, count=max(last - first + 1, 2))
+                    await api.commands.run(lines_join.with_args(count=max(last - first + 1, 2)), view=view, chosen=True)
                 case "noh" | "nohlsearch":
                     await _search.highlight(ev, view, None)
                 case "reg" | "registers":
@@ -175,7 +194,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
     async def quit_view(ctx: CommandContext, view: View, bang: bool) -> None:
         views = [v for v in ctx.layout.views() if api.settings.get(FOCUSABLE, v)]  # not a tab bar
         if len(views) > 1:
-            await api.commands.run("view-close", view=view, chosen=True)
+            await api.commands.run(view_close, view=view, chosen=True)
             return
         if not bang:
             buffers = api.buffers.all()
@@ -187,7 +206,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
             if modified or others:
                 parts = [f"unsaved changes in {', '.join(modified[:3])}"] if modified else []
                 raise ValueError(f"{'; '.join(parts + others[:3])} (add ! to override)")
-        await api.commands.run("kelpye-exit", view=view, chosen=True)
+        await api.commands.run(kelpye_exit, view=view, chosen=True)
 
     async def run_command(ctx: CommandContext, view: View, name: str, args: str) -> None:
         spec = api.commands.get(name)
@@ -296,9 +315,8 @@ def register(api: PluginApi, ev: EvilState) -> None:
                                         answerer=api.agent_permissions.answerer())
         return value
 
-    @command("evil-ex", label="ex command")
-    async def evil_ex(ctx: CommandContext, view: View, line: str | None = None, range: str | None = None) -> None:
-        """Run an ex command line (``:``), e.g. ``%s/foo/bar/g``, ``w``, ``q!`` or any command name."""
+    @implements(declared.evil_ex)
+    async def evil_ex(ctx: CommandContext, view: View, line: str | None, range: str | None) -> None:
         if view.key_state == VISUAL:
             ev.set_state(view, NORMAL)
         if line is None:
@@ -313,9 +331,8 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     recording: dict[str, Any] = {}  # View id of the recording Client's active View -> state
 
-    @command("evil-macro-toggle", label="record macro")
-    async def evil_macro_toggle(ctx: CommandContext, view: View, register: str | None = None) -> None:
-        """Start recording typed keys into a register (``q``), or stop (``q`` again)."""
+    @implements(declared.evil_macro_toggle)
+    async def evil_macro_toggle(ctx: CommandContext, view: View, register: str | None) -> None:
         rec = recording.pop("current", None)
         if rec is not None:
             rec["sub"].cancel()
@@ -347,10 +364,9 @@ def register(api: PluginApi, ev: EvilState) -> None:
         api.emit(MacroRecording(scope=view.scope, view=view.id, register=register))
         ctx.notify(f"recording @{register}")
 
-    @command("evil-macro-execute", label="run macro")
-    async def evil_execute_macro(ctx: CommandContext, view: View, register: str | None = None, count: Count = None,
-                                 confirm: bool = False) -> None:
-        """Replay the keys in a register (``@a``; ``@@`` repeats, ``@:`` reruns the last ex line)."""
+    @implements(declared.evil_macro_execute)
+    async def evil_execute_macro(ctx: CommandContext, view: View, register: str | None, count: Count,
+                                 confirm: bool) -> None:
         if register is None:
             register = await read_char(ctx)
         who = actor.get()

@@ -37,7 +37,8 @@ from kelpye.interfaces.ui.client import (
     Hello,
 )
 from kelpye.interfaces.ui.embed import EmbedId
-from kelpye.interfaces.ui.keymap import ArgValue
+from kelpye.interfaces.runtime.declaration import as_call
+from kelpye.interfaces.ui.keymap import ArgValue, command_name
 from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
 from kelpye.interfaces.ui.view import DOCKS, View, ViewId
 
@@ -271,7 +272,7 @@ class ClientContextImpl:
         return self._client.frame
 
     async def submit(
-        self, command: str, args: Mapping[str, ArgValue] | None = None, *, view: View | None = None
+        self, command: Any, args: Mapping[str, ArgValue] | None = None, *, view: View | None = None
     ) -> asyncio.Future[Any]:
         from kelpye.implementations.core.session import _Submit
 
@@ -279,8 +280,14 @@ class ClientContextImpl:
         session = client.session
         if session is None or client.closed:
             raise RuntimeError("the Client is detached")
-        if client.core.commands.get(command) is None:
-            raise KeyError(command)
+        if not isinstance(command, str):
+            if args:
+                raise TypeError("give a Command's arguments with with_args")
+            call = as_call(command)
+            command, args = call.command, dict(call.args)
+        if client.core.commands.find(command) is None:
+            raise KeyError(command_name(command))
+        command = command_name(command)
         target: ViewImpl | None = None
         if view is not None:
             target = client.core.clients.view(view.id)

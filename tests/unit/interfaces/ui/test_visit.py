@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from kelpye.interfaces.commands import visit_cancel, visit_done
 from kelpye.interfaces.core_settings import VISIT_KEYS
 from kelpye.interfaces.runtime.events import BufferCreated, CommandInvoked
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -16,14 +17,14 @@ from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.agent import Peer
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION, Hello, VisitDone
 from kelpye.interfaces.ui.keymap import Bound, parse_keys
-from kelpye.interfaces.ui.visit import VISIT_ABORT, VISIT_DONE, Visit, Visiting
+from kelpye.interfaces.ui.visit import Visit, Visiting
 from tests.unit.interfaces.harness import HELLO, Driver, async_test, clients_core, core, file, logged
 
 WAIT = 5
 
 
 def visit_keys(api: UserApi) -> None:
-    api.values.set(VISIT_KEYS, {"C-c C-c": VISIT_DONE, "C-c C-k": VISIT_ABORT})
+    api.values.set(VISIT_KEYS, {"C-c C-c": visit_done.name, "C-c C-k": visit_cancel.name})
 
 
 def visit(tmp_path: Path, *files: str, terminal: str | None = None, wait: bool = False) -> Visit:
@@ -209,14 +210,14 @@ async def test_closing_the_visit_leaves_the_buffer_open_and_unbinds_its_keys(tmp
         assert b is not None
         view = api.active_client().view  # type: ignore[union-attr]
         bound = api.keys.resolve(parse_keys("C-c C-c"), view)
-        assert isinstance(bound, Bound) and bound.command == VISIT_DONE
+        assert isinstance(bound, Bound) and bound.command == visit_done.name
         assert bound.owner == "core:visit-wait" and bound.scope == b.ref  # type: ignore[attr-defined]
         await visiting.close()
         await eventually(lambda: not api.visit_waiting(b))  # over the wire, once the core sees it closed
         assert not b.closed
         assert not isinstance(api.keys.resolve(parse_keys("C-c C-c"), view), Bound)
         with pytest.raises(ValueError, match="no Visit is waiting"):
-            await api.commands.run(VISIT_DONE, view=view)
+            await api.commands.run(visit_done, view=view)
 
 
 @async_test
@@ -224,7 +225,7 @@ async def test_visit_keys_follow_the_setting(tmp_path: Path) -> None:
     file(tmp_path, "a.txt", "a")
 
     def setup(api: UserApi) -> None:
-        api.values.set(VISIT_KEYS, {"C-x #": VISIT_DONE})
+        api.values.set(VISIT_KEYS, {"C-x #": visit_done.name})
 
     async with core(setup) as (api, d):
         assert d is not None

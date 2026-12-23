@@ -4,18 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from kelpye_core_plugins.repl.interfaces import (
-    CONSOLE_CANCEL,
-    CONSOLE_COMPLETE,
-    CONSOLE_HISTORY,
-    CONSOLE_SUBMIT,
-    EVAL_BUFFER,
-    EVAL_EXPRESSION,
-    EVAL_LINE,
-    EVAL_REGION,
-    OPEN_CONSOLE,
-)
-from kelpye.interfaces.runtime.command import Ask, CommandContext, command
+from kelpye.interfaces.runtime.command import Ask, CommandContext
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.python import Evaluation, Failure, Result
 from kelpye.interfaces.text.selection import SelectionSet
@@ -25,6 +14,8 @@ from kelpye.interfaces.ui.view import Direction, View
 from kelpye_core_plugins.repl.implementations.console import Console
 from kelpye_core_plugins.repl.implementations.render import plain
 from kelpye.interfaces.ui.notification import Ack, Level
+from kelpye.interfaces.runtime.declaration import implements
+from kelpye_core_plugins.repl.interfaces import commands as declared
 
 
 def summary(ev: Evaluation) -> str:
@@ -41,9 +32,8 @@ def register(api: PluginApi, console: Console) -> None:
     def target(ctx: CommandContext) -> View | None:
         return ctx.view if ctx.has_client else None
 
-    @command(EVAL_EXPRESSION, label="eval expression")
+    @implements(declared.repl_expression_eval)
     async def eval_expression(ctx: CommandContext, code: Annotated[str, Ask("Eval: ")]) -> str:
-        """Evaluate ``code`` in the Python Shell and show its value or error in the Echo Area."""
         ev = await api.python.evaluate(code, view=target(ctx), console=True)
         text = summary(ev)
         if ctx.has_client:
@@ -51,29 +41,25 @@ def register(api: PluginApi, console: Console) -> None:
             ctx.notify(text, Level.ERROR if failed else Level.INFO, ack=Ack.TRANSIENT)
         return text
 
-    @command(EVAL_REGION, label="eval region")
+    @implements(declared.repl_region_eval)
     async def eval_region(view: View) -> None:
-        """Evaluate the selected text in the Python Shell; it shows in the Console."""
         text = view.buffer.text
         parts = [text.slice(s.range) for s in view.selections.selections if not s.range.empty]
         if not parts:
             raise ValueError("no text is selected")
         await console.launch(api.python.evaluate("\n".join(parts), view=view, console=True))
 
-    @command(EVAL_BUFFER, label="eval buffer")
+    @implements(declared.repl_buffer_eval)
     async def eval_buffer(view: View) -> None:
-        """Evaluate the whole Buffer in the Python Shell; it shows in the Console."""
         await console.launch(api.python.evaluate(str(view.buffer.text), view=view, console=True))
 
-    @command(EVAL_LINE, label="eval line")
+    @implements(declared.repl_line_eval)
     async def eval_line(view: View) -> None:
-        """Evaluate the cursor's line in the Python Shell; it shows in the Console."""
         line = view.buffer.text.line(view.selections.main.head.line)
         await console.launch(api.python.evaluate(line, view=view, console=True))
 
-    @command(OPEN_CONSOLE, label="python console")
+    @implements(declared.repl)
     def open_console(ctx: CommandContext) -> None:
-        """Show the Python Console below the current View, the cursor at the end of its input."""
         b = console.open()
         tiled = ctx.layout.views()
         v = next((v for v in tiled if v.buffer.id == b.id), None)
@@ -86,9 +72,8 @@ def register(api: PluginApi, console: Console) -> None:
         v.select(SelectionSet.cursor(end))
         v.reveal(end)
 
-    @command(CONSOLE_SUBMIT, label="run input")
+    @implements(declared.repl_console_submit)
     async def console_submit(ctx: CommandContext) -> None:
-        """Run the Console's input if it is complete Python; else start a new line, indented."""
         t = console.need()
         code = t.input_text()
         status, indent = api.python.check(code)
@@ -101,17 +86,15 @@ def register(api: PluginApi, console: Console) -> None:
         console.history_pos = -1
         t.set_input("")
 
-    @command(CONSOLE_CANCEL, label="cancel evaluation")
+    @implements(declared.repl_eval_cancel)
     def console_cancel(ctx: CommandContext) -> None:
-        """Cancel the running Evaluation, whoever started it."""
         waiting = console.unfinished()
         running = [e for e in waiting if e.status == "running"] or waiting
         if not running or running[0].number is None or not api.python.cancel(running[0].number):
             ctx.notify("No Evaluation is running")
 
-    @command(CONSOLE_HISTORY, label="recall input")
+    @implements(declared.repl_console_history_move)
     def console_history(ctx: CommandContext, delta: int) -> None:
-        """Replace the input with an earlier (``delta`` -1) or later (+1) console input."""
         history = api.python.history()
         t = console.need()
         if console.history_pos == -1:
@@ -122,9 +105,8 @@ def register(api: PluginApi, console: Console) -> None:
         console.history_pos = pos
         t.set_input(console.draft if pos == -1 else history[pos], ctx.view)
 
-    @command(CONSOLE_COMPLETE, label="complete")
+    @implements(declared.repl_console_complete)
     async def console_complete(ctx: CommandContext) -> None:
-        """Complete the Python at the cursor from the Shell's live namespace."""
         t = console.need()
         code, at = t.input_text(), t.cursor(ctx.view)
         found = await api.python.complete(code, at)

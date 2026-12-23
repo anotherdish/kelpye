@@ -6,12 +6,14 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from kelpye.interfaces.runtime.command import Ask, CommandContext, command
+from kelpye.interfaces.runtime.command import Ask, CommandContext
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.events import EventRecord, SettingChanged
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.ui.prompt import Candidate
-from kelpye_core_plugins.prettyview.interfaces import CHOOSE, PRESET, PRESETS, PresetName
+from kelpye_core_plugins.prettyview.interfaces import PRESET, PRESETS, PresetName
+from kelpye_core_plugins.prettyview.interfaces import commands as declared
 
 
 class Presets:
@@ -47,9 +49,8 @@ class Presets:
         async def ask(ctx: CommandContext, label: str) -> str:
             return await ctx.prompt.choose(label, [Candidate(n, n) for n in PRESETS])
 
-        @command(CHOOSE, label="view preset")
+        @implements(declared.prettyview_preset_set)
         def choose(name: Annotated[str, Ask("View preset: ", using=ask)]) -> None:
-            """Choose the look of View chrome until the next load; prettyview.preset sets it for good."""
             if name not in PRESETS:
                 raise ValueError(f"no preset {name!r:.40}; one of {', '.join(PRESETS)}")
             self.apply(name)  # type: ignore[arg-type]

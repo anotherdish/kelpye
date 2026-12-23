@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from kelpye.interfaces.config.settings import ReadAt
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.activity import Activity
+from kelpye.interfaces.runtime.declaration import AbstractCommand
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
 from kelpye.interfaces.text.text import Range
 from kelpye.interfaces.ui.keymap import ANY_STATE, C_G, AnyState, KeyBind, KeyState, parse_keys
@@ -54,8 +55,6 @@ if TYPE_CHECKING:
     from kelpye.interfaces.text.buffer import Buffer
     from kelpye.interfaces.ui.view import View
 
-ACTION_COMMAND = "findandpick--action"
-"""The command every Picker key runs, with ``action=<name>``."""
 
 NAVIGATION = frozenset({"next", "previous", "mark", "preview-up", "preview-down"})
 """Actions ``findandpick--action`` handles itself while the picker stays
@@ -121,13 +120,16 @@ def keys_field(default: KeyTable | None = None) -> Any:
     })
 
 
-def bind_keys(at: Registrar, keys: KeyTable, command: str = ACTION_COMMAND) -> None:
-    """Bind ``keys`` at ``at``'s Scope as ``command action=<action>``,
+def bind_keys(at: Registrar, keys: KeyTable, command: AbstractCommand[..., None] | None = None) -> None:
+    """Bind ``keys`` at ``at``'s Scope as ``command`` (default ``findandpick--action``) with ``action=<action>``,
     ``ANY_STATE`` in the stateless Keymap. At a prompt View's Scope that
     beats every Keymap at ``PROMPT`` and wider, whatever the Key State."""
+    from kelpye_core_plugins.findandpick.interfaces.commands import findandpick__action  # imports this module
+
+    run = command or findandpick__action
     for state, table in keys.items():
         keymap = at.keymap if state is ANY_STATE else at.state_keymap(state)
-        keymap.bind(*(KeyBind(spec, command, {"action": action}) for spec, action in table.items()))
+        keymap.bind(*(KeyBind(spec, run.with_args(action=action)) for spec, action in table.items()))
 
 
 @dataclass(frozen=True)
@@ -257,7 +259,7 @@ class Picker[T](Extension):
     ``name`` is the Extension name and its command's: ``findandpick-<what>``
     for findandpick's own, ``<plugin>-<what>-pick`` for another Plugin's
     (``lang-references-pick``), or a core name it stands for
-    (``core_defaults.LIST_WORKSPACES``). ``short`` names it in ``findandpick
+    (``workspace_list``). ``short`` names it in ``findandpick
     picker=<short>`` and in prompts: ``[a-z0-9][a-z0-9-]*``, not ``resume``,
     unique among registered Pickers. ``description`` is listed when choosing a picker.
     ``live`` Pickers search again for each query (``find`` gets the query
@@ -273,6 +275,10 @@ class Picker[T](Extension):
     """
 
     name: ClassVar[str]
+    command: ClassVar[AbstractCommand[..., Any] | None] = None
+    """The declaration its command implements, which gives ``name`` and
+    ``description`` (its doc's first paragraph) unless set; None: a command
+    is made from them."""
     short: ClassVar[str]
     description: ClassVar[str] = ""
     live: ClassVar[bool] = False
@@ -285,6 +291,12 @@ class Picker[T](Extension):
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        command = cls.__dict__.get("command")
+        if isinstance(command, AbstractCommand):
+            if "name" not in cls.__dict__:
+                cls.name = command.name
+            if "description" not in cls.__dict__:
+                cls.description = " ".join(command.mark.doc.split("\n\n")[0].split()).removesuffix(".")
         short = cls.__dict__.get("short")
         if short is not None and (not isinstance(short, str) or not _ACTION.fullmatch(short) or short == "resume"):
             raise ValueError(f"{cls.__name__}.short is [a-z0-9][a-z0-9-]* and not 'resume', not {short!r:.40}")
@@ -436,26 +448,8 @@ def entry_row(entry: Entry[Any], positions: Sequence[int] | None = None) -> dict
 
 
 __all__ = [
-    "ACTION_COMMAND",
-    "ANY_STATE",
-    "DEFAULT_LIMIT",
-    "NAVIGATION",
-    "OPEN_ACTIONS",
-    "SOURCE",
-    "Entry",
-    "FindContext",
-    "FindOptions",
-    "KeyTable",
-    "Picker",
-    "PickerConfig",
-    "Pickers",
-    "Preview",
-    "Reroot",
-    "SearchStart",
-    "bind_keys",
-    "check_keys",
-    "entry_row",
-    "go_to",
-    "keys_field",
+    "ANY_STATE", "DEFAULT_LIMIT", "NAVIGATION", "OPEN_ACTIONS", "SOURCE", "Entry", "FindContext",
+    "FindOptions", "KeyTable", "Picker", "PickerConfig", "Pickers", "Preview", "Reroot", "SearchStart",
+    "bind_keys", "check_keys", "entry_row", "go_to", "keys_field",
 ]
 

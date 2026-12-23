@@ -19,7 +19,8 @@ from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.assistant.implementations.buffer import Assistant, ThreadView
 from kelpye_core_plugins.assistant.implementations.mentions import absolute, mentions, resolve, root_of
 from kelpye_core_plugins.assistant.implementations.slash import is_command
-from kelpye_core_plugins.assistant.interfaces import ASSISTANT, RESUME
+from kelpye_core_plugins.assistant.interfaces import ASSISTANT
+from kelpye_core_plugins.assistant.interfaces.commands import assistant_resume
 from kelpye_core_plugins.llmcontext.interfaces.models import Entry, Inclusion, Question
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 
@@ -113,7 +114,7 @@ async def preview(api: PluginApi, tv: ThreadView, view: View) -> Sequence[Entry]
     """What ``tv``'s draft would be sent with now, asked from ``view``."""
     session = session_of(api, tv)
     if session is None:
-        raise ValueError(f"{tv.label} isn't open: {RESUME} opens it")
+        raise ValueError(f"{tv.label} isn't open: {assistant_resume.name} opens it")
     draft = tv.transcript.input_text() if tv.transcript is not None else ""
     question = await _resolved(api, Question(draft, view, without=frozenset(tv.without)), tv, tv.paths)
     return await api.service(LLMContextBuilder).preview(question, session, tv.info.capabilities)

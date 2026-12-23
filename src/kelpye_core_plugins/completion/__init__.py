@@ -10,19 +10,30 @@ face ``completion-match``.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import ClassVar
 
 from kelpye.interfaces.core_defaults import TYPING
 from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
-from kelpye_core_plugins.completion.interfaces import AGENT_PERMISSIONS, AT_POINT, PLUGIN
+from kelpye_core_plugins.completion.interfaces import PLUGIN
+from kelpye_core_plugins.completion.interfaces.commands import (
+    completion,
+    completion_accept,
+    completion_close,
+    completion_enter,
+    completion_select,
+)
 
 
 class CompletionPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
-    keys: ClassVar[tuple[KeyOffer, ...]] = (KeyOffer(TYPING, KeyBind("C-n", AT_POINT)),)
-    agent_permissions: ClassVar[Mapping[str, Policy]] = AGENT_PERMISSIONS
+    keys: ClassVar[tuple[KeyOffer, ...]] = (KeyOffer(TYPING, KeyBind("C-n", completion)),)
+    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys((
+        completion.name, completion_select.name, completion_accept.name, completion_enter.name,
+        completion_close.name,
+    ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

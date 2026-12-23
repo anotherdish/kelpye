@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from kelpye_core_plugins.editing.interfaces.commands import text_insert
 from kelpye_core_plugins.evil.implementations import motions as m
 from kelpye_core_plugins.evil.implementations.registers import Registers, clipboard_text
 from kelpye.interfaces.config.scope import ScopeKind
@@ -152,7 +153,7 @@ class Session:
         if head < pos:
             return list(self.runs)
         text = buffer.text.slice(Range(pos, head))
-        return [("text-insert", {"text": text})] if text else []
+        return [(text_insert.name, {"text": text})] if text else []
 
 
 @dataclass
@@ -316,7 +317,7 @@ class EvilState:
             runs = session.inserted()
             for _ in range(session.count - 1):
                 await self.replay_runs(view, runs)
-            typed = "".join(str(a.get("text", "")) for c, a in runs if c == "text-insert")
+            typed = "".join(str(a.get("text", "")) for c, a in runs if c == text_insert.name)
             if typed:
                 self.last_insert[session.actor] = typed
             if session.record is not None and not self.replaying:
@@ -360,10 +361,10 @@ class EvilState:
                 and inv.spec.name not in SESSION_COMMANDS
             if session is not None and keyed and view.key_state == INSERT:
                 args = dict(inv.args)
-                if inv.spec.name == "text-insert" and "text" not in args:
+                if inv.spec.name == text_insert.name and "text" not in args:
                     args["text"] = ctx.text
                 escape = self.setting(ESCAPE_KEYS, view)
-                typed = args.get("text") if inv.spec.name == "text-insert" else None
+                typed = args.get("text") if inv.spec.name == text_insert.name else None
                 if (len(escape) == 2 and typed == escape[1] and session.escape_at is not None and session.runs
                         and time.monotonic() - session.escape_at < self.setting(ESCAPE_DELAY, view)
                         and session.hold.retract()):

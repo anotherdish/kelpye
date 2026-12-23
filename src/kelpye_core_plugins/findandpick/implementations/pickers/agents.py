@@ -11,6 +11,7 @@ from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picke
 from kelpye.interfaces.runtime.agent_permissions import Decision, PermissionKind
 from kelpye.interfaces.ui.prompt import USER, Answerer
 from kelpye_core_plugins.findandpick.implementations.search import clean
+from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_agent_permissions
 
 
 def _decided(d: Decision) -> str:
@@ -31,9 +32,8 @@ class AgentPermissionsPicker(Picker[str]):
     answers its prompt, and revoking goes through ``PluginApi.revoke``,
     which refuses an Agent Session."""
 
-    name: ClassVar[str] = "findandpick-agent-permissions"
+    command = findandpick_agent_permissions
     short: ClassVar[str] = "agent-permissions"
-    description: ClassVar[str] = "Agent Permissions: policy, deciding key and file, holders; picking one revokes it"
     answerer: ClassVar[Answerer] = USER
 
     def _holders(self, ctx: FindContext, permission: str) -> list[tuple[str, str]]:

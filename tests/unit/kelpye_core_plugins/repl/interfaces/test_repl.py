@@ -19,17 +19,7 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
-from kelpye_core_plugins.repl.interfaces import (
-    CONSOLE,
-    EVAL_BUFFER,
-    EVAL_EXPRESSION,
-    EVAL_LINE,
-    EVAL_REGION,
-    IPYTHON,
-    OPEN_CONSOLE,
-    PLUGIN,
-    REPL,
-)
+from kelpye_core_plugins.repl.interfaces import CONSOLE, IPYTHON, PLUGIN, REPL
 from kelpye.interfaces.runtime.agent import AgentTool
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.runtime.python import EvaluationFinished, EvaluationStarted
@@ -41,6 +31,7 @@ from kelpye.interfaces.ui.embed import EmbedInstance, EmbedKind
 from kelpye.interfaces.core_defaults import CTL_C
 from kelpye.interfaces.ui.keymap import Bound, Key, KeyMount, parse_keys
 from kelpye.interfaces.ui.view import View
+from kelpye_core_plugins.repl.interfaces import commands as repl_commands
 from tests import own_init
 from tests.unit.interfaces.harness import (
     HELLO,
@@ -110,7 +101,7 @@ def console_buffer(api: PluginApi) -> Buffer:
 
 
 async def open_console(api: PluginApi) -> View:
-    await api.commands.run(OPEN_CONSOLE)
+    await api.commands.run(repl_commands.repl)
     v = client(api).view
     assert v.buffer.name == CONSOLE
     return v
@@ -394,7 +385,7 @@ async def test_a_plain_result_is_drawn_as_text(repl: type[Plugin]) -> None:
 async def test_eval_expression_shows_the_result_in_the_echo_area(repl: type[Plugin]) -> None:
     async with core(with_repl(repl)) as (api, d):
         assert d is not None
-        task = asyncio.create_task(api.commands.run(EVAL_EXPRESSION))
+        task = asyncio.create_task(api.commands.run(repl_commands.repl_expression_eval))
         await until(lambda: task.done() or client(api).prompt.active is not None)
         await d.type("6*7")
         await d.press("RET")
@@ -406,7 +397,7 @@ async def test_eval_expression_shows_the_result_in_the_echo_area(repl: type[Plug
 async def test_eval_expression_shows_an_error_in_the_echo_area(repl: type[Plugin]) -> None:
     async with core(with_repl(repl)) as (api, d):
         assert d is not None
-        task = asyncio.create_task(api.commands.run(EVAL_EXPRESSION))
+        task = asyncio.create_task(api.commands.run(repl_commands.repl_expression_eval))
         await until(lambda: task.done() or client(api).prompt.active is not None)
         await d.type("1/0")
         await d.press("RET")
@@ -418,7 +409,7 @@ async def test_eval_expression_shows_an_error_in_the_echo_area(repl: type[Plugin
 async def test_eval_buffer_runs_the_buffer_and_appears_in_the_console(repl: type[Plugin]) -> None:
     async with core(with_repl(repl)) as (api, _):
         view(api).show(api.buffers.create("t-code", text="print('t-from-buffer')\n"))
-        await api.commands.run(EVAL_BUFFER)
+        await api.commands.run(repl_commands.repl_buffer_eval)
         await open_console(api)
         await shows(api, r"print\('t-from-buffer'\).*\nt-from-buffer")
 
@@ -429,7 +420,7 @@ async def test_eval_line_runs_the_cursors_line(repl: type[Plugin]) -> None:
         v = view(api)
         v.show(api.buffers.create("t-code", text="print('t-line-one')\nprint('t-line-two')\n"))
         v.select(SelectionSet.cursor(Position(1, 0)))
-        await api.commands.run(EVAL_LINE)
+        await api.commands.run(repl_commands.repl_line_eval)
         await open_console(api)
         await shows(api, r"\nt-line-two")
         assert "\nt-line-one" not in transcript(api)
@@ -441,7 +432,7 @@ async def test_eval_region_runs_the_selected_text(repl: type[Plugin]) -> None:
         v = view(api)
         v.show(api.buffers.create("t-code", text="print('t-reg-a')\nprint('t-reg-b')\n"))
         v.select(SelectionSet((Selection(Position(1, 0), Position(1, 16)),)))
-        await api.commands.run(EVAL_REGION)
+        await api.commands.run(repl_commands.repl_region_eval)
         await open_console(api)
         await shows(api, r"\nt-reg-b")
         assert "\nt-reg-a" not in transcript(api)
@@ -452,7 +443,7 @@ async def test_eval_commands_evaluate_as_the_console_with_the_view(repl: type[Pl
     async with core(with_repl(repl)) as (api, _):
         v = view(api)
         v.show(api.buffers.create("t-code", text="buffer().name\n"))
-        await api.commands.run(EVAL_BUFFER)
+        await api.commands.run(repl_commands.repl_buffer_eval)
         await until(lambda: bool(finished(api)))
         [started] = logged(api, EvaluationStarted)
         assert started.event.scope == v.scope and started.source not in ("user", PLUGIN)

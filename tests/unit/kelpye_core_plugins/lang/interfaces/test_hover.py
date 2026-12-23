@@ -13,7 +13,8 @@ from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.lang.interfaces import HOVER, HOVER_BUFFER, HOVER_CLOSE, HOVER_TYPE
+from kelpye_core_plugins.lang.interfaces import HOVER_BUFFER, HOVER_TYPE
+from kelpye_core_plugins.lang.interfaces.commands import lang_hover_close, lang_hover_show
 from kelpye_core_plugins.lang.interfaces.requests import Doc, Hover, HoverDoc, Markup
 from tests.unit.fakes.providers import Gated
 from tests.unit.interfaces.harness import Driver, async_test, core, view
@@ -41,8 +42,8 @@ def keyed(api: UserApi) -> None:
         v.select(SelectionSet.cursor(Position(p.line, p.col + 1)))
 
     api.register_command(right)
-    api.keymap.bind(KeyBind("K", HOVER), KeyBind("C-f", "t-right"))
-    api.at(HOVER_TYPE).keymap.bind(KeyBind("q", HOVER_CLOSE))  # what LangPlugin offers there
+    api.keymap.bind(KeyBind("K", lang_hover_show), KeyBind("C-f", "t-right"))
+    api.at(HOVER_TYPE).keymap.bind(KeyBind("q", lang_hover_close))  # what LangPlugin offers there
 
 
 def says(text: str, markup: Markup = Markup.MARKDOWN) -> HoverDoc:
@@ -63,7 +64,7 @@ async def hovering(api: UserApi, d: Driver | None = None) -> View:
     if d is not None:
         await d.press("K")
     else:
-        await api.commands.run(HOVER)
+        await api.commands.run(lang_hover_show)
     await until(lambda: float_of(api) is not None)
     f = float_of(api)
     assert f is not None
@@ -158,10 +159,10 @@ async def test_no_answer_message(tmp_path: Path) -> None:
     async with core(setup) as (api, _):
         await shown_file(api, tmp_path, TEXT)
         p = provider(api, "py", {Hover: None})
-        await api.commands.run(HOVER)
+        await api.commands.run(lang_hover_show)
         await until(lambda: "No hover information found (asked py)" in notified(api))
         assert float_of(api) is None and len(p.asked) == 1
-        assert (await api.commands.run(HOVER, unattended=True))["why"] == "No hover information found (asked py)"
+        assert (await api.commands.run(lang_hover_show, unattended=True))["why"] == "No hover information found (asked py)"
 
 
 @async_test
@@ -169,5 +170,5 @@ async def test_unattended_returns_answers(tmp_path: Path) -> None:
     async with core(setup) as (api, _):
         await shown_file(api, tmp_path, TEXT)
         provider(api, "py", {Hover: says("doc")}, label="Agent")
-        assert await api.commands.run(HOVER, unattended=True) == [{"provider": "py", "label": "Agent", "text": "doc"}]
+        assert await api.commands.run(lang_hover_show, unattended=True) == [{"provider": "py", "label": "Agent", "text": "doc"}]
         assert float_of(api) is None

@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from kelpye.interfaces.runtime.command import Ask, CommandContext, PendingArg, command
+from kelpye.interfaces.runtime.command import Ask, CommandContext, PendingArg
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.ui.prompt import USER, Candidate
@@ -18,25 +19,8 @@ from kelpye_core_plugins.annotations.implementations import files
 from kelpye_core_plugins.annotations.implementations.render import follow_ups_for
 from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore, Entry
 from kelpye_core_plugins.annotations.implementations.walkthrough import WalkthroughsService
-from kelpye_core_plugins.annotations.interfaces import (
-    ASK,
-    CLEAR,
-    NEXT,
-    OUTLINE,
-    POPUP_CLOSE,
-    PREVIOUS,
-    SHOW,
-    TOGGLE,
-    WALKTHROUGH,
-    WALKTHROUGH_ASK,
-    WALKTHROUGH_GOTO,
-    WALKTHROUGH_LOAD,
-    WALKTHROUGH_NEXT,
-    WALKTHROUGH_OUTLINE,
-    WALKTHROUGH_PREVIOUS,
-    WALKTHROUGH_SAVE,
-    WALKTHROUGH_STOP,
-)
+from kelpye_core_plugins.annotations.interfaces import OUTLINE, WALKTHROUGH
+from kelpye_core_plugins.annotations.interfaces import commands as declared
 from kelpye_core_plugins.annotations.interfaces.follow_ups import NO_ASSISTANT, FollowUp
 from kelpye_core_plugins.annotations.interfaces.models import MAX_SUMMARY, Walkthrough
 from kelpye_core_plugins.annotations.interfaces.service import Origin, WalkthroughControl
@@ -73,9 +57,8 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
 
     # --- annotations --------------------------------------------------------------------
 
-    @command(SHOW, label="show annotation")
+    @implements(declared.annotations_show)
     def show(ctx: CommandContext) -> None:
-        """Show the annotation at point in a popup; again, go into the popup."""
         view = ctx.view
         under = store.under(view.buffer, view.selections.main.head)
         if not under:
@@ -110,20 +93,16 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
         under = store.under(view.buffer, start)
         render.show(ctx, view, e, more=len(under) - 1)
 
-    @command(NEXT, label="next annotation")
-    def next_annotation(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
-        """Go to the next annotation in this Buffer, wrapping around, and show it."""
+    @implements(declared.annotations_next)
+    def next_annotation(ctx: CommandContext, count: Annotated[int, PendingArg()]) -> None:
         step(ctx, count, True)
 
-    @command(PREVIOUS, label="previous annotation")
-    def previous_annotation(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
-        """Go to the previous annotation in this Buffer, wrapping around, and show it."""
+    @implements(declared.annotations_previous)
+    def previous_annotation(ctx: CommandContext, count: Annotated[int, PendingArg()]) -> None:
         step(ctx, count, False)
 
-    @command(ASK, label="ask about annotation")
-    async def ask(ctx: CommandContext, question: str | None = None) -> None:
-        """Ask the assistant a follow-up about the annotation at point, or the
-        one in this popup (RET on a ``?`` line asks that question)."""
+    @implements(declared.annotations_ask)
+    async def ask(ctx: CommandContext, question: str | None) -> None:
         view = ctx.view
         p = render.popup_of(view)
         entry: Entry | None
@@ -163,61 +142,52 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
                       for s in states]
         return await ctx.prompt.choose(label, candidates, answerer=USER if agent is None else agent)
 
-    @command(TOGGLE, label="toggle annotations")
-    async def toggle(ctx: CommandContext, origin: str | None = None) -> None:
-        """Hide or show one Origin's annotations (an ended session's too)."""
+    @implements(declared.annotations_toggle)
+    async def toggle(ctx: CommandContext, origin: str | None) -> None:
         key = await pick_origin(ctx, origin, "Toggle the annotations of: ")
         state = next(s for s in store.origins() if s.origin.key == key)
         store.set_visible(key, not state.visible)
 
-    @command(CLEAR, label="clear annotations")
-    async def clear(ctx: CommandContext, origin: str | None = None) -> None:
-        """Remove one Origin's annotations (a live Walkthrough's steps stay)."""
+    @implements(declared.annotations_clear)
+    async def clear(ctx: CommandContext, origin: str | None) -> None:
         store.remove(await pick_origin(ctx, origin, "Clear the annotations of: "))
 
-    @command(POPUP_CLOSE, label="close annotation")
+    @implements(declared.annotations_popup_close)
     def popup_close(ctx: CommandContext) -> None:
-        """Close this Client's annotation popup."""
         render.close(ctx.client_id)
 
     # --- walkthroughs -------------------------------------------------------------------
 
-    @command(WALKTHROUGH_NEXT, label="next step", during=WALKTHROUGH)
-    async def walkthrough_next(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
-        """Show the Walkthrough's next step."""
+    @implements(declared.annotations_walkthrough_next)
+    async def walkthrough_next(ctx: CommandContext, count: Annotated[int, PendingArg()]) -> None:
         c = control(ctx)
         for _ in range(max(count, 1)):
             await c.next(ctx)
 
-    @command(WALKTHROUGH_PREVIOUS, label="previous step", during=WALKTHROUGH)
-    async def walkthrough_previous(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
-        """Show the Walkthrough's previous step."""
+    @implements(declared.annotations_walkthrough_previous)
+    async def walkthrough_previous(ctx: CommandContext, count: Annotated[int, PendingArg()]) -> None:
         c = control(ctx)
         for _ in range(max(count, 1)):
             await c.previous(ctx)
 
-    @command(WALKTHROUGH_GOTO, label="go to step", during=WALKTHROUGH)
-    async def walkthrough_goto(ctx: CommandContext, step: int | None = None) -> None:
-        """Show step ``step``; without it, the step on the outline line at point
-        or clicked."""
+    @implements(declared.annotations_walkthrough_goto)
+    async def walkthrough_goto(ctx: CommandContext, step: int | None) -> None:
         mouse = ctx.mouse
         view = mouse.view if mouse is not None else ctx.view
         c = api.service(WalkthroughControl, at=view)
         if step is None:
             line = mouse.pos.line if mouse is not None and mouse.pos is not None else view.selections.main.head.line
             if not view.buffer.type.is_a(OUTLINE):
-                raise ValueError(f"{WALKTHROUGH_GOTO} without a step works in a Walkthrough's outline")
+                raise ValueError(f"{declared.annotations_walkthrough_goto.name} without a step works in a Walkthrough's outline")
             step = c.step_at(line)
         await c.go(ctx, step)
 
-    @command(WALKTHROUGH_OUTLINE, label="walkthrough outline", during=WALKTHROUGH)
+    @implements(declared.annotations_walkthrough_outline_show)
     def walkthrough_outline(ctx: CommandContext) -> None:
-        """Show the Walkthrough's outline, or go to it."""
         control(ctx).show_outline(ctx)
 
-    @command(WALKTHROUGH_ASK, label="ask about step", during=WALKTHROUGH)
-    async def walkthrough_ask(ctx: CommandContext, question: str | None = None) -> None:
-        """Ask the assistant a follow-up about the current step."""
+    @implements(declared.annotations_walkthrough_ask)
+    async def walkthrough_ask(ctx: CommandContext, question: str | None) -> None:
         c = control(ctx)
         if follow_ups_for(api, c.state.origin) is None:
             raise ValueError(NO_ASSISTANT)
@@ -225,16 +195,12 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
             question = await ctx.prompt.read_text("Ask about this step: ")
         await c.ask(ctx, question_text(question))
 
-    @command(WALKTHROUGH_STOP, label="stop walkthrough", during=WALKTHROUGH)
+    @implements(declared.annotations_walkthrough_stop)
     def walkthrough_stop(ctx: CommandContext) -> None:
-        """End the Walkthrough: its outline and steps go."""
         control(ctx).quit()
 
-    @command(WALKTHROUGH_SAVE, label="save walkthrough", during=WALKTHROUGH,
-             consequence="Write the Walkthrough to .kelpye/walkthroughs in the Workspace")
+    @implements(declared.annotations_walkthrough_save)
     async def walkthrough_save(ctx: CommandContext, name: Annotated[str, Ask("Save the Walkthrough as: ")]) -> str:
-        """Save the Walkthrough as ``<Current Workspace>/.kelpye/walkthroughs/<name>.json``,
-        with its JSON Schema beside it. Returns the file's path."""
         state = control(ctx).state
         file = state.file.model_copy(update={"schema_ref": Walkthrough.model_fields["schema_ref"].default}) \
             if state.file is not None else Walkthrough.of(state.walkthrough, state.origin.label)
@@ -244,11 +210,8 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
             ctx.notify(f"Saved {saved.path}")
         return str(saved.path)
 
-    @command(WALKTHROUGH_LOAD, label="load walkthrough",
-             consequence="Read a saved Walkthrough file and replay it")
+    @implements(declared.annotations_walkthrough_load)
     async def walkthrough_load(ctx: CommandContext, path: Annotated[str, Ask("Load the Walkthrough: ")]) -> str:
-        """Replay a saved Walkthrough: by name from ``.kelpye/walkthroughs``, or
-        a path. Steps that no longer resolve are marked stale. Returns its id."""
         view = render.work_view(ctx) if ctx.has_client else ctx.view
         location = files.location_of(api, view, path)
         file = await files.load(api, location)

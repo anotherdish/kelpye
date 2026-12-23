@@ -13,7 +13,8 @@ from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye_core_plugins.annotations import AnnotationsPlugin
-from kelpye_core_plugins.annotations.interfaces import ASK, WALKTHROUGH, WALKTHROUGH_ASK
+from kelpye_core_plugins.annotations.interfaces import WALKTHROUGH
+from kelpye_core_plugins.annotations.interfaces.commands import annotations_ask, annotations_walkthrough_ask
 from kelpye_core_plugins.annotations.interfaces.follow_ups import NO_ASSISTANT, FollowUp, FollowUps
 from kelpye_core_plugins.annotations.interfaces.service import Annotations, Origin, WalkthroughControl
 from tests.unit.interfaces.harness import async_test
@@ -42,7 +43,7 @@ async def test_without_an_assistant_follow_ups_are_left_out(tmp_path: Path) -> N
         [popup] = client(e.api).layout.floats()
         assert "Why x?" not in str(popup.buffer.text)
         with pytest.raises(ValueError, match=NO_ASSISTANT):
-            await e.api.commands.run(ASK, question="why?")
+            await e.api.commands.run(annotations_ask.with_args(question="why?"))
 
 
 @async_test
@@ -71,13 +72,13 @@ async def test_follow_ups_go_to_the_assistant(tmp_path: Path) -> None:
         assert asked.cause is not None and e.api.events.get(asked.cause) is not None
 
         client(e.api).layout.focus(e.view)
-        await e.api.commands.run(ASK, view=e.view, question="typed")
+        await e.api.commands.run(annotations_ask.with_args(question="typed"), view=e.view)
         typed = assistant.asked[-1]
         assert typed.question == "typed" and typed.view is e.view and typed.client is not None
         assert typed.cause is not None and typed.cause != asked.cause
 
         await e.walkthroughs.start(ORIGIN, draft(), client=client(e.api), view=e.view)
-        await e.api.commands.run(WALKTHROUGH_ASK, question="and   this\nstep?")
+        await e.api.commands.run(annotations_walkthrough_ask.with_args(question="and   this\nstep?"))
         last = assistant.asked[-1]
         assert last.question == "and this step?" and last.walkthrough is not None and last.annotation is not None
         assert last.annotation.step == 1 and last.view is e.view and last.cause is not None

@@ -333,7 +333,10 @@ class DescribeCommand(AgentTool):
     description: ClassVar[str] = (
         "Describe one Command. Returns name, label, internal (plumbing a binding runs, left out of listings), doc (its whole documentation), input_schema (the JSON Schema "
         "of the args agent-command-run accepts for it), keys (on the active View), provenance (source: the Plugin "
-        "that registered it; shadows: sources of Commands of the same name it replaced), permission (its Agent "
+        "that registered it; shadows: sources of the implementations it overrides; "
+        "declared_at: file:line of an abstract Command's declaration, else null; defined_at: of the function that "
+        "runs), bound_at (each binding anywhere: keys as its Keymap holds them, keyspace, state, scope, offered_by, "
+        "file and line), permission (its Agent "
         "Permission for you: policy, the agent.permissions key that decided it and the file that set that key) and "
         "unavailable (null, or why it can't run at the target View: rule applies-to or disabled, and provenance).")
     input_schema: ClassVar[JsonObject] = schema({"command": {"type": "string"}}, "command")
@@ -350,7 +353,12 @@ class DescribeCommand(AgentTool):
         return result(ctx, {
             "name": spec.name, "label": spec.label, "internal": spec.internal, "doc": spec.doc, "input_schema": dict(command_schema(spec)),
             "keys": keys_for(ctx.api, spec.name),
-            "provenance": {"source": p.source, "rule": p.rule, "file": p.file, "shadows": shadows},
+            "provenance": {"source": p.source, "rule": p.rule, "file": p.file, "shadows": shadows,
+                           "declared_at": spec.declared_at, "defined_at": spec.defined_at},
+            "bound_at": [{"keys": format_keys(b.keys), "keyspace": b.keyspace.name if b.keyspace else None,
+                          "state": b.state.name if b.state else None, "scope": str(b.scope),
+                          "offered_by": b.offered_by, "file": b.file, "line": b.line}
+                         for b in ctx.api.keys.binds(spec.name)],
             "permission": permission_of(ctx.api, spec.name),
             "unavailable": unavailable_json(ctx.api, spec.name, target_view(ctx)),
         })

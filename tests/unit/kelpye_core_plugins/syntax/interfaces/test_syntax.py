@@ -27,15 +27,12 @@ from kelpye_core_plugins.syntax.interfaces import (
     AGENT_LIST,
     BUFFER_NAME,
     CACHE_DIR,
-    CLEAN,
     ENABLED,
     EVENTS,
     SyntaxParsed,
     INSTALL,
-    INSTALL_COMMAND,
     INSTALL_FROM,
     LANGUAGES,
-    LIST,
     MAX_LANGUAGES,
     PLUGIN,
     SETTINGS,
@@ -46,6 +43,11 @@ from kelpye_core_plugins.syntax.interfaces import (
     GrammarsCleaned,
     Inventory,
     LanguageEntry,
+)
+from kelpye_core_plugins.syntax.interfaces.commands import (
+    syntax_grammars_clean,
+    syntax_grammars_install,
+    syntax_grammars_show,
 )
 from tests.unit.interfaces.harness import agent, allow_agents, async_test, core, editing, logged, prompted
 
@@ -118,7 +120,7 @@ def files_under(dir: Path) -> set[Path]:
 
 
 def test_names() -> None:
-    assert (PLUGIN, INSTALL_COMMAND, LIST, CLEAN, AGENT_LIST, BUFFER_NAME) == (
+    assert (PLUGIN, syntax_grammars_install.name, syntax_grammars_show.name, syntax_grammars_clean.name, AGENT_LIST, BUFFER_NAME) == (
         "syntax", "syntax-grammars-install", "syntax-grammars-show", "syntax-grammars-clean", "agent-syntax-grammars-list",
         "*grammars*")
     assert EVENTS == (GrammarInstallStarted, GrammarInstallEnded, GrammarsCleaned, SyntaxParsed)
@@ -215,8 +217,8 @@ def test_grammar_error_says_its_kind() -> None:
 async def test_its_offered_rules_let_agents_list_grammars_but_asks_before_installing_or_cleaning() -> None:
     async with core(starter.activate, attach=False) as (api, _):
         rules = api.settings.get(AGENT_PERMISSIONS)
-        assert {k: rules[k] for k in (LIST, AGENT_LIST, INSTALL_COMMAND, CLEAN)} == {
-            LIST: "allow", AGENT_LIST: "allow", INSTALL_COMMAND: "prompt", CLEAN: "prompt"}
+        assert {k: rules[k] for k in (syntax_grammars_show.name, AGENT_LIST, syntax_grammars_install.name, syntax_grammars_clean.name)} == {
+            syntax_grammars_show.name: "allow", AGENT_LIST: "allow", syntax_grammars_install.name: "prompt", syntax_grammars_clean.name: "prompt"}
 
 
 # --- the Plugin ---------------------------------------------------------------------------------
@@ -225,7 +227,7 @@ async def test_its_offered_rules_let_agents_list_grammars_but_asks_before_instal
 @async_test
 async def test_enabling_registers_commands_the_tool_and_the_service(grammar_root: Path) -> None:
     async with core(enable(), attach=False) as (api, _):
-        for name in (INSTALL_COMMAND, LIST, CLEAN):
+        for name in (syntax_grammars_install.name, syntax_grammars_show.name, syntax_grammars_clean.name):
             assert api.commands.get(name) is not None, name
         tools = {t.name: t for t in api.extension_types(AgentTool)}
         assert tools[AGENT_LIST].read_only
@@ -251,11 +253,11 @@ def rows(text: str) -> list[str]:
 @async_test
 async def test_listing_shows_trust_cache_and_each_wanted_grammar(grammar_root: Path) -> None:
     async with core(enable(languages=["python"], install="never"), attach=False) as (api, _):
-        text = await api.commands.run(LIST)
+        text = await api.commands.run(syntax_grammars_show)
         inv = grammars(api).inventory()
         assert "embedded" in text and str(inv.cache_dir) in text and inv.pack_version in text
         assert rows(text) == ["python"] and "python: not installed, wanted" in text  # rust: neither wanted nor installed
-        assert {"python", "rust"} <= set(rows(await api.commands.run(LIST, all=True)))
+        assert {"python", "rust"} <= set(rows(await api.commands.run(syntax_grammars_show.with_args(all=True))))
         shown = [b for b in api.buffers.all() if b.name == BUFFER_NAME]
         assert len(shown) == 1 and shown[0].read_only
         python = next(g for g in inv.grammars if g.name == "python")
@@ -301,7 +303,7 @@ async def test_ask_installs_nothing_when_the_user_says_no(grammar_root: Path, mo
         assert client is not None and client.prompt.active is not None
         await d.press("C-g")
         assert client.prompt.active is None and logged(api, GrammarInstallStarted) == []
-        assert "python" in (await api.commands.run(LIST)).split("declined", 1)[1]  # until the next load
+        assert "python" in (await api.commands.run(syntax_grammars_show)).split("declined", 1)[1]  # until the next load
 
 
 @pytest.mark.security
@@ -330,7 +332,7 @@ async def test_offline_declines_installs_from_the_network_when_a_load_ends(gramm
         client = api.active_client()
         assert client is not None and client.prompt.active is None  # nothing asked
         assert logged(api, GrammarInstallStarted) == []
-        assert "python (KELPYE_OFFLINE is set)" in await api.commands.run(LIST)
+        assert "python (KELPYE_OFFLINE is set)" in await api.commands.run(syntax_grammars_show)
 
 
 @pytest.mark.security
@@ -340,14 +342,14 @@ async def test_offline_refuses_the_command_from_the_network_but_not_from_a_local
 ) -> None:
     async with core(enable(install="never"), attach=False) as (api, _):
         with pytest.raises(GrammarError) as raised:
-            await api.commands.run(INSTALL_COMMAND, names=("python",))
+            await api.commands.run(syntax_grammars_install.with_args(names=("python",)))
         assert raised.value.kind == "network" and "KELPYE_OFFLINE is set" in raised.value.reason
         assert logged(api, GrammarInstallStarted) == []
     release = tmp_path / "release"
     async with core(enable(install="never", install_from=str(release)), attach=False) as (api, _):
         forged_release(release, grammars(api).inventory().pack_version)
         with pytest.raises(GrammarError) as raised:
-            await api.commands.run(INSTALL_COMMAND, names=("python",))
+            await api.commands.run(syntax_grammars_install.with_args(names=("python",)))
         assert raised.value.kind == "integrity"  # it ran, and refused the forged bundle
 
 
@@ -365,7 +367,7 @@ async def test_never_blocks_only_automatic_installs_and_the_command_still_instal
         assert logged(api, GrammarInstallStarted) == []  # the load ended without installing
         forged_release(release, grammars(api).inventory().pack_version)
         with pytest.raises(GrammarError):  # the install ran, and verification refused the forged bundle
-            await api.commands.run(INSTALL_COMMAND)
+            await api.commands.run(syntax_grammars_install)
         [started] = logged(api, GrammarInstallStarted)
         assert (started.event.names, started.event.reason) == (("python",), "command")
 
@@ -378,7 +380,7 @@ async def test_bad_names_fail_before_anything_happens(grammar_root: Path, names:
     async with core(enable(install="never"), attach=False) as (api, _):
         before = files_under(grammar_root)
         with pytest.raises(GrammarError) as raised:
-            await api.commands.run(INSTALL_COMMAND, names=names)
+            await api.commands.run(syntax_grammars_install.with_args(names=names))
         assert raised.value.kind == kind
         assert logged(api, GrammarInstallStarted) == [] and files_under(grammar_root) == before
 
@@ -393,7 +395,7 @@ async def test_a_forged_local_release_is_refused_and_leaves_the_cache_as_it_was(
         forged_release(release, grammars(api).inventory().pack_version)
         before = files_under(grammar_root)
         with pytest.raises(GrammarError) as raised:
-            await api.commands.run(INSTALL_COMMAND, names=("python",))
+            await api.commands.run(syntax_grammars_install.with_args(names=("python",)))
         assert raised.value.kind == "integrity"
         [started] = logged(api, GrammarInstallStarted)
         [ended] = logged(api, GrammarInstallEnded)
@@ -414,7 +416,7 @@ async def test_a_cache_others_can_write_is_refused(grammar_root: Path, tmp_path:
         cache = grammars(api).inventory().cache_dir
         cache.mkdir(parents=True, exist_ok=True)
         os.chmod(cache, 0o777)
-        for run in (lambda: api.commands.run(LIST), lambda: api.commands.run(INSTALL_COMMAND, names=("python",))):
+        for run in (lambda: api.commands.run(syntax_grammars_show), lambda: api.commands.run(syntax_grammars_install.with_args(names=("python",)))):
             with pytest.raises(GrammarError) as raised:
                 await run()
             assert raised.value.kind == "cache"
@@ -444,10 +446,10 @@ async def test_no_grammar_loads_while_the_packs_unverified_directory_holds_a_lib
     libs = private(tmp_path / "libs")
     monkeypatch.setenv("TREE_SITTER_LANGUAGE_PACK_LIBS_DIR", str(libs))
     async with core(enable(languages=["python"], install="never"), attach=False) as (api, _):
-        await api.commands.run(LIST)  # empty: nothing to refuse
+        await api.commands.run(syntax_grammars_show)  # empty: nothing to refuse
         (libs / "libtree_sitter_python.so").write_bytes(b"planted")
         with pytest.raises(GrammarError) as listed:
-            await api.commands.run(LIST)
+            await api.commands.run(syntax_grammars_show)
         with pytest.raises(GrammarError) as loaded:
             grammars(api).loader.load("python")
         for raised in (listed, loaded):
@@ -464,7 +466,7 @@ async def test_clean_reports_what_it_removed_and_touches_nothing_else(grammar_ro
     keep = base / "keep.txt"
     keep.write_text("mine")
     async with core(enable(cache_dir=str(base)), attach=False) as (api, _):
-        assert await api.commands.run(CLEAN) == ()
+        assert await api.commands.run(syntax_grammars_clean) == ()
         [cleaned] = logged(api, GrammarsCleaned)
         assert cleaned.event.removed == () and cleaned.event.cache_dir == grammars(api).inventory().cache_dir
         assert keep.read_text() == "mine"

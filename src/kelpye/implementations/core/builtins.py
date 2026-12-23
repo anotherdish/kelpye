@@ -55,7 +55,7 @@ import asyncio
 import posixpath
 from pathlib import PurePosixPath
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from kelpye.implementations.core.agent_permissions import approval
 from kelpye.implementations.core.geometry import owners_of
@@ -64,42 +64,21 @@ from kelpye.implementations.core.scopes import provider_path
 from kelpye.implementations.core.settings import validate
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
-from kelpye.interfaces.core_defaults import (
-    ACKNOWLEDGE_ALL_NOTIFICATIONS,
-    ACKNOWLEDGE_NOTIFICATION,
-    CLOSE_INIT_REPORT,
-    CLOSE_WINDOW,
-    CORE_AGENT_PERMISSIONS,
-    CORE_KEYS,
-    DESCRIBE_PLUGINS,
-    DESCRIBE_PROVIDERS,
-    EXIT_KELPYE,
-    LIST_NOTIFICATIONS,
-    OPEN_CONFIG,
-    OPEN_NOTIFICATION,
-    RAISE_NOTIFICATION,
-    RECENT_KEYS,
-    RELOAD_CONFIG,
-    SET_BUFFER_TYPE,
-    SHOW_BUFFER,
-    SHOW_KEYS,
-    SHOW_NOTIFICATIONS,
-    TOGGLE_VIEW_WRAP,
-)
+from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYS
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.runtime.agent import LOG_COMMAND, STOP_COMMAND, DetachReason
+from kelpye.interfaces.runtime.agent import DetachReason
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied, Policy
-from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.command import Ask, CommandContext
 from kelpye.interfaces.runtime.events import CommandInvoked, KeyInput
 from kelpye.interfaces.runtime.plugin import KeyOffer
 from kelpye.interfaces.text.buffer import Buffer
-from kelpye.interfaces.ui.chrome import SET_VIEW_CHROME
 from kelpye.interfaces.ui.keymap import KeyBind, KeyDescription, format_keys, mount_trail, parse_keys
 from kelpye.interfaces.ui.notification import Ack, Level, Notification, NotificationId
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import PLACEMENTS, Wrap
-from kelpye.interfaces.ui.visit import VISIT_ABORT, VISIT_DONE, VISIT_FILES
+from kelpye.interfaces import commands as declared
+from kelpye.interfaces.runtime.declaration import implements
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
@@ -128,33 +107,21 @@ def _waited(core: Core, ctx: CommandContext) -> Buffer:
 
 
 def register(core: Core) -> None:
-    @command(CLOSE_WINDOW)
+    @implements(declared.window_close)
     async def close_window(ctx: CommandContext) -> None:
-        """Close this Client's window. Closing the last window of a core
-        that exits with its last Client exits kelpye, as ``kelpye-exit``.
-        """
         client = core.clients.client_of(ctx.view.id)
         if core.exit_with_last_client and client is not None and core.clients.all() == [client]:
             await _exit(core, ctx)
         else:
             ctx.detach("window closed")
 
-    @command(EXIT_KELPYE)
+    @implements(declared.kelpye_exit)
     async def exit_kelpye(ctx: CommandContext) -> None:
-        """Exit kelpye: offer to save modified Buffers and confirm close-guard reasons (such as a running terminal job), then close every Client and stop the core."""
         await _exit(core, ctx)
 
-    @command(VISIT_FILES)
-    async def visit_files(ctx: CommandContext, paths: list[str], cwd: str, placement: str = "replace",
-                          origin: str = "") -> dict[str, Any]:
-        """Open ``paths`` on the local Host, each absolute or relative to
-        ``cwd``. The first is shown by ``Layout.place`` beside this View
-        (``placement``); the others are opened and listed. A missing file
-        gives an empty Buffer; one lying in no Workspace adopts the Client's
-        Current one. Errors go to the Echo Area. ``origin`` says
-        where the request came from, for provenance. Returns the Buffers
-        opened and the View it created, if any.
-        """
+    @implements(declared.files_visit)
+    async def visit_files(ctx: CommandContext, paths: list[str], cwd: str, placement: str,
+                          origin: str) -> dict[str, Any]:
         if placement not in PLACEMENTS:
             raise ValueError(f"placement must be one of {', '.join(PLACEMENTS)}")
         opened: list[Buffer] = []
@@ -178,25 +145,22 @@ def register(core: Core) -> None:
             ctx.notify("; ".join(errors), Level.ERROR)
         return {"buffers": [b.id for b in opened], "view": created}
 
-    @command(VISIT_DONE)
-    async def visit_done(ctx: CommandContext, save: bool = True) -> None:
-        """Finish this Buffer for the Visit waiting for it (kelpye --wait): save it unless ``save`` is false, then close it."""
+    @implements(declared.visit_done)
+    async def visit_done(ctx: CommandContext, save: bool) -> None:
         buffer = _waited(core, ctx)
         if save and buffer.modified:
             await core.buffers.save(buffer)
         core.visits.finish(buffer, True)
         core.buffers.close(buffer)
 
-    @command(VISIT_ABORT)
+    @implements(declared.visit_cancel)
     def visit_abort(ctx: CommandContext) -> None:
-        """Abort this Buffer for the Visit waiting for it (kelpye --wait exits 1): close it without saving."""
         buffer = _waited(core, ctx)
         core.visits.finish(buffer, False)
         core.buffers.close(buffer)
 
-    @command(DESCRIBE_PROVIDERS)
-    def describe_providers(ctx: CommandContext, request: str) -> str:
-        """Show the Providers of the Request type ``request`` here: rank, owner, Scope, and why any is excluded."""
+    @implements(declared.providers_describe)
+    def describe_providers(ctx: CommandContext, request: Annotated[str, Ask("Describe Providers of Request: ")]) -> str:
         kinds = core.providers.request_types(request)
         if not kinds:
             raise ValueError(f"no Provider answers a Request named {request!r:.60}")
@@ -217,9 +181,8 @@ def register(core: Core) -> None:
         ctx.view.show(core.buffers.create_unowned(PROVIDERS_BUFFER, text=body, read_only=True))
         return body
 
-    @command(DESCRIBE_PLUGINS)
+    @implements(declared.plugins_show)
     def describe_plugins(ctx: CommandContext) -> str:
-        """List installed Plugins, which are enabled, and where each comes from."""
         manager = core.plugins
         enabled = set(manager.enabled())
         rows = [f"{'enabled ' if n in enabled else 'disabled'}  {n:16}  {manager.describe(n)}"
@@ -276,14 +239,8 @@ def register(core: Core) -> None:
             lines.append(f"  buffer types (buffer-type-describe): {', '.join(types)}")
         return f"\n{name}:\n" + "\n".join(lines) + "\n" if lines else ""
 
-    @command(RELOAD_CONFIG)
+    @implements(declared.config_reload)
     async def reload_config(ctx: CommandContext) -> str:
-        """Load the configuration again: import the Plugins' packages and
-        the config directory's modules again and re-run init.py. File
-        Buffers, Views and the layout stay; what Plugins own and Settings or
-        bindings changed since startup go. If the new configuration fails,
-        the previous one is restored. Shows and returns the Init Report.
-        """
         if core.plugins.reloading:
             raise RuntimeError("config-reload is already running")
         who = actor()  # the run's source, else the core itself for a run from code with no actor
@@ -295,17 +252,14 @@ def register(core: Core) -> None:
         report = await asyncio.shield(task)  # C-g stops the wait, not the Reload
         return report.render()
 
-    @command(CLOSE_INIT_REPORT)
+    @implements(declared.init_report_close)
     def close_init_report(ctx: CommandContext) -> None:
-        """Close the Init Report (*init*)."""
         client = core.clients.client_of(ctx.view.id)
         if client is not None:
             core.plugins.close_report(client)
 
-    @command(SET_BUFFER_TYPE)
-    async def set_buffer_type(ctx: CommandContext, name: str | None = None) -> str:
-        """Give this Buffer the file type ``name`` until set again, or
-        ``auto`` to let rules choose it. Returns the type's name."""
+    @implements(declared.buffer_type_set)
+    async def set_buffer_type(ctx: CommandContext, name: str | None) -> str:
         buffer = ctx.view.buffer
         if name is None:
             names = [t.name for t in core.buffer_types.all() if not t.owned]
@@ -320,24 +274,17 @@ def register(core: Core) -> None:
             core.buffers.set_type(buffer, t)
         return buffer.type.name
 
-    @command(SHOW_BUFFER, label="show buffer")
+    @implements(declared.buffer_show)
     def show_buffer(ctx: CommandContext, name: str) -> None:
-        """Go to the Buffer named ``name``: focus a View already showing it,
-        else show it in this View."""
         buffer = core.buffers.named(name)
         if buffer is None:
             raise ValueError(f"no buffer named {name!r:.80}")
         ctx.layout.show_buffer(buffer, view=ctx.view)
 
-    @command(SET_VIEW_CHROME, consequence="changes the padding, Outline and rounding of this View")
-    def set_view_chrome(ctx: CommandContext, padding_columns: int | None = None, padding_rows: int | None = None,
-                        border: int | None = None, radius: int | None = None, clear: bool = False) -> None:
-        """Set this View's padding (columns and rows, 0 to 4 each), Outline
-        width (0 to 4) and corner radius (0 to 24); None leaves one as it is.
-        ``clear`` first removes the values this writer set here. An Agent
-        Session may style only Views it opened or whose Buffer or Embed it
-        made; the user's values outrank its own."""
-        view, writer = view_writer(ctx, SET_VIEW_CHROME)
+    @implements(declared.view_chrome_set)
+    def set_view_chrome(ctx: CommandContext, padding_columns: int | None, padding_rows: int | None,
+                        border: int | None, radius: int | None, clear: bool) -> None:
+        view, writer = view_writer(ctx, declared.view_chrome_set.name)
         at = ScopeRef(ScopeKind.VIEW, view.id)
         settings = core.settings
         padding = None
@@ -357,13 +304,9 @@ def register(core: Core) -> None:
             if value is not None:
                 settings.set_value(writer, setting, value, at)
 
-    @command(TOGGLE_VIEW_WRAP, consequence="changes how this View wraps long lines")
-    def toggle_view_wrap(ctx: CommandContext, mode: str | None = None) -> str:
-        """Set this View's ``ui.wrap``: ``mode`` (off, word or char), or
-        else the next of off, word, char after its value now. Writes as
-        ``view-chrome-set`` does: an Agent Session only at its own Views,
-        the user outranking it. Returns the mode."""
-        view, writer = view_writer(ctx, TOGGLE_VIEW_WRAP)
+    @implements(declared.view_wrap_toggle)
+    def toggle_view_wrap(ctx: CommandContext, mode: str | None) -> str:
+        view, writer = view_writer(ctx, declared.view_wrap_toggle.name)
         if mode is None:
             order = tuple(Wrap)
             new = order[(order.index(core.settings.get(core_settings.WRAP, view)) + 1) % len(order)]
@@ -385,11 +328,8 @@ def register(core: Core) -> None:
             raise PermissionDenied(name, f"{session.name} may change only its own Views")
         return view, session if session is not None else core.user
 
-    @command(STOP_COMMAND)
-    async def agent_stop(ctx: CommandContext, session: str | None = None) -> str:
-        """End an Agent Session, chosen from those attached by its label. An
-        Agent Session may stop only itself. Returns the label.
-        """
+    @implements(declared.session_stop)
+    async def agent_stop(ctx: CommandContext, session: str | None) -> str:
         agents = core.agents
         own = agents.session_of(actor())
         if own is not None:
@@ -402,10 +342,8 @@ def register(core: Core) -> None:
         chosen.end(DetachReason.STOPPED)
         return chosen.label
 
-    @command(LOG_COMMAND)
-    async def show_agent_log(ctx: CommandContext, session: str | None = None) -> None:
-        """Show an Agent Session's Agent Log, chosen by its label; a shown
-        log stays after its session ends, until closed."""
+    @implements(declared.session_log_show)
+    async def show_agent_log(ctx: CommandContext, session: str | None) -> None:
         logs = {g.label: g for g in core.agents.logs()}
         label = await _choose(ctx, "Agent Log: ", list(logs), session)
         ctx.view.show(logs[label].show())
@@ -430,28 +368,19 @@ def register(core: Core) -> None:
         ctx.layout.show_buffer(buffer, view=ctx.view)
         return buffer
 
-    @command(RAISE_NOTIFICATION)
-    def raise_notification(body: str, level: str = Level.INFO.value, title: str | None = None,
-                           key: str | None = None, ack: str | None = None) -> int:
-        """Raise a notification as the running actor: ``level`` is info,
-        success, warning or error; ``ack`` is transient, timed or manual, or
-        None to pick by level. Returns its id."""
+    @implements(declared.notification_raise)
+    def raise_notification(body: str, level: str, title: str | None,
+                           key: str | None, ack: str | None) -> int:
         n = core.notifications.notify(_actor(), body, Level(level), title=title, key=key,
                                       ack=Ack(ack) if ack is not None else None)
         return n.id
 
-    @command(LIST_NOTIFICATIONS)
-    def list_notifications(live: bool = True) -> list[dict[str, Any]]:
-        """Notifications oldest first, only live ones unless ``live`` is
-        false, each with who raised it (source, label) and the Event it was
-        raised for (cause)."""
+    @implements(declared.notifications_list)
+    def list_notifications(live: bool) -> list[dict[str, Any]]:
         return [_row(n) for n in core.notifications.history(live=live)]
 
-    @command(OPEN_NOTIFICATION)
-    def open_notification(ctx: CommandContext, id: int | None = None) -> int:
-        """Show a notification's full text in a read-only Buffer and
-        acknowledge it; without ``id``, the newest live one this actor may
-        acknowledge. Returns its id."""
+    @implements(declared.notification_open)
+    def open_notification(ctx: CommandContext, id: int | None) -> int:
         who = _actor()
         n = core.notifications.get(NotificationId(id)) if id is not None else _newest(who)
         if n is None:
@@ -460,26 +389,22 @@ def register(core: Core) -> None:
         core.notifications.acknowledge(who, n.id)
         return n.id
 
-    @command(ACKNOWLEDGE_NOTIFICATION)
-    def acknowledge_notification(id: int | None = None) -> int:
-        """Acknowledge a live notification; without ``id``, the newest live
-        one this actor may acknowledge. Returns its id."""
+    @implements(declared.notification_acknowledge)
+    def acknowledge_notification(id: int | None) -> int:
         who = _actor()
         target = NotificationId(id) if id is not None else _newest(who).id
         core.notifications.acknowledge(who, target)
         return target
 
-    @command(ACKNOWLEDGE_ALL_NOTIFICATIONS)
+    @implements(declared.notifications_acknowledge)
     def acknowledge_all_notifications() -> int:
-        """Acknowledge every live notification this actor may acknowledge. Returns how many."""
         who = _actor()
         notifications = core.notifications
         mine = [n for n in notifications.history(live=True) if notifications.may_acknowledge(who, n)]
         return sum(notifications.acknowledge(who, n.id) for n in mine)
 
-    @command(SHOW_NOTIFICATIONS)
+    @implements(declared.notifications_show)
     def show_notifications(ctx: CommandContext) -> None:
-        """Show every kept notification, oldest first, with who raised it and why."""
         entries = [_describe(core, n) + "\n" + "\n".join(f"  {line}" for line in n.text.splitlines())
                    for n in core.notifications.history()]
         _read_only(ctx, NOTIFICATIONS_BUFFER, "\n\n".join(entries) if entries else "No notifications")
@@ -496,10 +421,8 @@ def register(core: Core) -> None:
 
         ctx.layout.open(buffer, beside=ctx.view, side=Direction.DOWN, focus=False)
 
-    @command(SHOW_KEYS, label="keys here")
-    def show_keys(ctx: CommandContext, prefix: str = "") -> str:
-        """List the keys that can follow ``prefix`` (all keys when empty) in this View and its Key State,
-        and how each reached its binding: the Keyspaces and mounts it crossed, and where each was bound."""
+    @implements(declared.keys_show)
+    def show_keys(ctx: CommandContext, prefix: str) -> str:
         seq = parse_keys(prefix) if prefix else ()
         if ctx.has_client:
             desc: KeyDescription | None = ctx.keyboard.describe(seq)
@@ -527,17 +450,15 @@ def register(core: Core) -> None:
         _show_beside(ctx, KEYS_BUFFER, body)
         return body
 
-    @command(RECENT_KEYS, label="recent keys")
+    @implements(declared.keys_recent)
     def recent_keys(ctx: CommandContext) -> str:
-        """Show the last keys typed or fed, oldest first (keys typed in a secret prompt are never kept)."""
         chords = [r.event.chord for r in core.bus.recent(1000) if isinstance(r.event, KeyInput)][-300:]
         body = format_keys(tuple(chords)) + "\n" if chords else "No keys yet\n"
         _show_beside(ctx, RECENT_KEYS_BUFFER, body)
         return body
 
-    @command(OPEN_CONFIG, label="open init.py")
+    @implements(declared.config_open)
     async def open_config(ctx: CommandContext) -> None:
-        """Open init.py, the configuration kelpye runs at startup, from the config directory."""
         config_dir = core.config_dir
         if config_dir is None:
             raise ValueError("kelpye is running without a config directory (--no-init)")

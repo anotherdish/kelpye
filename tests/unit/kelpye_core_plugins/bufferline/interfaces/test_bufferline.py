@@ -31,28 +31,18 @@ from kelpye_core_plugins.bufferline.interfaces import (
     AGENT_LIST,
     AUTO_HIDE,
     BUFFERLINE,
-    CLICK,
-    CLOSE_CLICK,
-    CLOSE_LEFT,
-    CLOSE_OTHERS,
-    CLOSE_RIGHT,
     FACE_ACTIVE,
     FACE_HIDDEN,
     FACE_VISIBLE,
     FACES,
     FILTER,
-    GOTO,
     INSERT,
-    MOVE,
-    NEXT,
-    PICK,
     PICK_LETTERS,
     PLUGIN,
-    PREVIOUS,
     SCOPE,
     SETTINGS,
-    TOGGLE,
 )
+from kelpye_core_plugins.editing.interfaces.commands import buffer_next, buffer_previous
 from kelpye.interfaces.runtime.agent import AgentTool
 from kelpye.interfaces.runtime.command import ClientContext, CommandUnavailable, Unattended
 from kelpye.interfaces.runtime.events import SettingChanged
@@ -64,6 +54,17 @@ from kelpye.interfaces.ui.agent import TextContent, ToolResult
 from kelpye.interfaces.ui.client import Mouse, MouseKind
 from kelpye.interfaces.ui.style import Style
 from kelpye.interfaces.ui.view import Container, Direction, Flex, Leaf, Mode, View, ViewDedicated
+from kelpye_core_plugins.bufferline.interfaces.commands import (
+    bufferline__click,
+    bufferline__close_click,
+    bufferline_goto,
+    bufferline_left_close,
+    bufferline_move,
+    bufferline_others_close,
+    bufferline_pick,
+    bufferline_right_close,
+    bufferline_toggle,
+)
 from tests import own_init
 from tests.unit.interfaces.harness import (
     HELLO,
@@ -274,8 +275,8 @@ async def test_the_contract_names_and_the_plugin_name() -> None:
     assert cls.name == PLUGIN
     assert BUFFERLINE.is_a(BUFFERLINE) and BUFFERLINE.owned
     async with core(lambda api: api.enable(cls)) as (api, _):
-        for name in (NEXT, PREVIOUS, GOTO, MOVE, PICK, CLOSE_OTHERS, CLOSE_LEFT, CLOSE_RIGHT,
-                     TOGGLE, CLICK, CLOSE_CLICK):
+        for name in (buffer_next.name, buffer_previous.name, bufferline_goto.name, bufferline_move.name, bufferline_pick.name, bufferline_others_close.name, bufferline_left_close.name, bufferline_right_close.name,
+                     bufferline_toggle.name, bufferline__click.name, bufferline__close_click.name):
             assert api.commands.get(name) is not None, name
         tools = {t.name: t for t in api.extension_types(AgentTool)}
         assert AGENT_LIST in tools and tools[AGENT_LIST].read_only
@@ -307,7 +308,7 @@ def test_settings_validate() -> None:
 async def test_the_plugin_adds_no_agent_permission_rules() -> None:
     cls = bufferline_plugin()
     async with core(lambda api: api.enable(cls)) as (api, _):  # no starter: no agent.permissions keys
-        for name in (AGENT_LIST, GOTO, MOVE, PICK, CLOSE_OTHERS, TOGGLE, CLICK):
+        for name in (AGENT_LIST, bufferline_goto.name, bufferline_move.name, bufferline_pick.name, bufferline_others_close.name, bufferline_toggle.name, bufferline__click.name):
             assert api.agent_permissions.decide(name).policy == "prompt", name
 
 
@@ -402,12 +403,12 @@ async def test_disabling_removes_every_bar_and_restores_next_buffer() -> None:
     async with core(with_bufferline()) as (api, d):
         assert d is not None
         await drawn(d, api, lambda _: True)
-        for name in (NEXT, PREVIOUS):
+        for name in (buffer_next.name, buffer_previous.name):
             spec = api.commands.get(name)
             assert spec is not None and spec.provenance.source == PLUGIN and spec.shadows is not None, name
         api.disable(cls)
         await until(lambda: not bars(client(api)))
-        for name in (NEXT, PREVIOUS):
+        for name in (buffer_next.name, buffer_previous.name):
             spec = api.commands.get(name)
             assert spec is not None and spec.provenance.source != PLUGIN, name
 
@@ -556,11 +557,11 @@ async def test_next_and_previous_follow_the_strip_and_wrap() -> None:
         a, b, c = create(api, "t-a", "t-b", "t-c")
         for buf in (c, a, b):
             main(api).show(buf)
-        await api.commands.run(NEXT)
+        await api.commands.run(buffer_next)
         assert main(api).buffer is c
-        await api.commands.run(NEXT)
+        await api.commands.run(buffer_next)
         assert main(api).buffer is a
-        await api.commands.run(PREVIOUS)
+        await api.commands.run(buffer_previous)
         assert main(api).buffer is c
 
 
@@ -569,10 +570,10 @@ async def test_goto_shows_the_nth_tab() -> None:
     async with core(with_bufferline(filter=only_t)) as (api, d):
         assert d is not None
         _, b, _ = create(api, "t-a", "t-b", "t-c")
-        await api.commands.run(GOTO, n=2)
+        await api.commands.run(bufferline_goto.with_args(n=2))
         assert main(api).buffer is b
         with pytest.raises(ValueError):
-            await api.commands.run(GOTO, n=4)
+            await api.commands.run(bufferline_goto.with_args(n=4))
         assert main(api).buffer is b
 
 
@@ -582,14 +583,14 @@ async def test_move_left_and_right_reorder_and_stop_at_the_edges() -> None:
         assert d is not None
         _, b, _ = create(api, "t-a", "t-b", "t-c")
         main(api).show(b)
-        await api.commands.run(MOVE, direction="left")
+        await api.commands.run(bufferline_move.with_args(direction=Direction.LEFT))
         await strip(d, api, "t-b", "t-a", "t-c")
-        await api.commands.run(MOVE, direction="left")
+        await api.commands.run(bufferline_move.with_args(direction=Direction.LEFT))
         await strip(d, api, "t-b", "t-a", "t-c")
-        await api.commands.run(MOVE, direction="right")
-        await api.commands.run(MOVE, direction="right")
+        await api.commands.run(bufferline_move.with_args(direction=Direction.RIGHT))
+        await api.commands.run(bufferline_move.with_args(direction=Direction.RIGHT))
         await strip(d, api, "t-a", "t-c", "t-b")
-        await api.commands.run(NEXT)  # the new order is the one buffer-next follows
+        await api.commands.run(buffer_next)  # the new order is the one buffer-next follows
         assert main(api).buffer.name == "t-a"
 
 
@@ -599,7 +600,7 @@ async def test_pick_letters_the_drawn_tabs_from_the_left_and_shows_the_tab_typed
         assert d is not None
         _, b = create(api, "t-a", "t-b")
         bar = await strip(d, api, "t-a", "t-b")
-        task = asyncio.create_task(api.commands.run(PICK))
+        task = asyncio.create_task(api.commands.run(bufferline_pick))
         await until(lambda: [label for label, _, _ in tabs(d, bar)] == list(PICK_LETTERS[:2]))
         await d.press(PICK_LETTERS[1])
         await asyncio.wait_for(task, WAIT)
@@ -615,7 +616,7 @@ async def test_pick_letters_start_at_the_leftmost_drawn_tab_when_scrolled() -> N
         main(api).show(bufs[9])
         bar = await drawn(d, api, lambda got: LONG[9] in got)
         shown = names(d, bar)
-        task = asyncio.create_task(api.commands.run(PICK))
+        task = asyncio.create_task(api.commands.run(bufferline_pick))
         await until(lambda: tabs(d, bar)[:1] == [(PICK_LETTERS[0], shown[0], False)])
         await d.press(PICK_LETTERS[0])
         await asyncio.wait_for(task, WAIT)
@@ -628,7 +629,7 @@ async def test_pick_is_interactive_only() -> None:
         assert d is not None
         create(api, "t-a", "t-b")
         with pytest.raises(Unattended):
-            await api.commands.run(PICK, unattended=True)
+            await api.commands.run(bufferline_pick, unattended=True)
 
 
 @async_test
@@ -638,7 +639,7 @@ async def test_pick_cancelled_with_c_g_changes_nothing() -> None:
         create(api, "t-a", "t-b")
         bar = await strip(d, api, "t-a", "t-b")
         before = main(api).buffer
-        task = asyncio.create_task(api.commands.run(PICK))
+        task = asyncio.create_task(api.commands.run(bufferline_pick))
         await until(lambda: any(not label.isdigit() for label, _, _ in tabs(d, bar)))
         await d.press("C-g")
         await finish(task)
@@ -649,9 +650,9 @@ async def test_pick_cancelled_with_c_g_changes_nothing() -> None:
 @pytest.mark.parametrize(
     ("name", "from_", "left"),
     [
-        (CLOSE_OTHERS, "t-b", ["t-b"]),
-        (CLOSE_LEFT, "t-c", ["t-c", "t-d"]),
-        (CLOSE_RIGHT, "t-b", ["t-a", "t-b"]),
+        (bufferline_others_close.name, "t-b", ["t-b"]),
+        (bufferline_left_close.name, "t-c", ["t-c", "t-d"]),
+        (bufferline_right_close.name, "t-b", ["t-a", "t-b"]),
     ],
 )
 @async_test
@@ -673,7 +674,7 @@ async def test_close_others_asks_for_guarded_buffers_and_no_keeps_only_that_one(
         a, b, c = create(api, "t-a", "t-b", "t-c")
         guard(api, a, "t-busy")
         main(api).show(b)
-        task = asyncio.create_task(api.commands.run(CLOSE_OTHERS))
+        task = asyncio.create_task(api.commands.run(bufferline_others_close))
         await prompted(api)
         assert "t-busy" in prompt_text(api)
         answer(api, "no")
@@ -688,7 +689,7 @@ async def test_close_with_force_doesnt_ask() -> None:
         a, b = create(api, "t-a", "t-b")
         guard(api, a, "t-busy")
         main(api).show(b)
-        await asyncio.wait_for(api.commands.run(CLOSE_OTHERS, force=True), WAIT)
+        await asyncio.wait_for(api.commands.run(bufferline_others_close.with_args(force=True)), WAIT)
         assert not is_open(api, a) and is_open(api, b)
 
 
@@ -730,12 +731,12 @@ async def test_click_commands_are_unavailable_outside_the_bar() -> None:
     async with core(with_bufferline()) as (api, d):
         assert d is not None
         bar = await drawn(d, api, lambda _: True)
-        for name in (CLICK, CLOSE_CLICK):
+        for name in (bufferline__click.name, bufferline__close_click.name):
             got = api.commands.unavailable(name, main(api))
             assert got is not None and got.rule == "applies-to", name
             assert api.commands.unavailable(name, bar) is None, name
         with pytest.raises(CommandUnavailable):
-            await api.commands.run(CLICK)
+            await api.commands.run(bufferline__click)
 
 
 # --- auto_hide and toggle ---------------------------------------------------------------------------
@@ -770,12 +771,12 @@ async def test_toggle_hides_and_shows_this_clients_bar_without_changing_configur
                 return sum(1 for r in logged(api, SettingChanged) if r.event.at.kind != ScopeKind.VIEW)
 
             changed = configuration()
-            await api.commands.run(TOGGLE, view=first.layout.active)
+            await api.commands.run(bufferline_toggle, view=first.layout.active)
             await until(lambda: not bars(first))
             assert len(bars(second)) == 1  # another Client keeps its bar
-            await api.commands.run(TOGGLE, view=first.layout.active, show=False)  # setting it is idempotent
+            await api.commands.run(bufferline_toggle.with_args(show=False), view=first.layout.active)  # setting it is idempotent
             assert not bars(first)
-            await api.commands.run(TOGGLE, view=first.layout.active)
+            await api.commands.run(bufferline_toggle, view=first.layout.active)
             await until(lambda: len(bars(first)) == 1)
             assert configuration() == changed
         finally:
@@ -795,7 +796,7 @@ async def test_a_bar_closed_by_something_else_comes_back() -> None:
 async def test_toggle_doesnt_override_auto_hide() -> None:
     async with core(with_bufferline(auto_hide=True, filter=only_t)) as (api, d):
         assert d is not None
-        await api.commands.run(TOGGLE, show=True)
+        await api.commands.run(bufferline_toggle.with_args(show=True))
         await asyncio.sleep(0.05)
         assert not bars(client(api))
 
@@ -833,8 +834,8 @@ async def test_agent_bufferline_list_returns_tabs_in_order_with_states() -> None
 async def test_its_offered_rules_let_agents_navigate_but_ask_before_closing() -> None:
     async with core(with_bufferline()) as (api, _):
         decide: Callable[[str], str] = lambda n: api.agent_permissions.decide(n).policy  # noqa: E731
-        for name in (AGENT_LIST, NEXT, PREVIOUS, GOTO, MOVE, PICK, TOGGLE):
+        for name in (AGENT_LIST, buffer_next.name, buffer_previous.name, bufferline_goto.name, bufferline_move.name, bufferline_pick.name, bufferline_toggle.name):
             assert decide(name) == "allow", name
-        for name in (CLOSE_OTHERS, CLOSE_LEFT, CLOSE_RIGHT, CLOSE_CLICK):
+        for name in (bufferline_others_close.name, bufferline_left_close.name, bufferline_right_close.name, bufferline__close_click.name):
             assert decide(name) == "prompt", name
         assert "*" not in api.settings.get(AGENT_PERMISSIONS)  # unlisted is prompt

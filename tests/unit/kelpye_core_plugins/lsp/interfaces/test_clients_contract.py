@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.core_defaults import TRUST_WORKSPACE
+from kelpye.interfaces.commands import workspace_trust
 from kelpye.interfaces.hosts import host as host_api
 from kelpye.interfaces.hosts.workspace import TrustChoice, TrustSource, Workspace, WorkspaceReasonKind
 from kelpye.interfaces.runtime.events import CommandInvoked, Event, EventRecord, HostConnected, HostDisconnected
@@ -24,15 +24,7 @@ from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import USER, ActivePrompt, PromptCancelled
 from kelpye_core_plugins.lang.interfaces.requests import Diagnostics, Format
 from kelpye_core_plugins.lsp import LspPlugin
-from kelpye_core_plugins.lsp.interfaces import (
-    IDLE_SECONDS,
-    LABEL_PREFIX,
-    LANGUAGE_SERVERS,
-    LSP_SERVERS,
-    LSP_STOP,
-    SERVERS,
-    ServerSpec,
-)
+from kelpye_core_plugins.lsp.interfaces import IDLE_SECONDS, LABEL_PREFIX, LANGUAGE_SERVERS, SERVERS, ServerSpec
 from kelpye_core_plugins.lsp.interfaces.client import (
     ClientKey,
     Clients,
@@ -42,6 +34,7 @@ from kelpye_core_plugins.lsp.interfaces.client import (
     NotStarted,
     NotStartedReason,
 )
+from kelpye_core_plugins.lsp.interfaces.commands import lsp_servers_show, lsp_stop
 from kelpye_core_plugins.lsp.interfaces.policy import RestartPolicy
 from tests.unit.fakes.hosts import Link
 from tests.unit.fakes.lsp import (
@@ -529,12 +522,12 @@ async def test_state_changes_published_with_cause() -> None:
         assert all(r.cause is not None and r.event.status.key == c.key for r in records)
         assert all(r.event.scope[0].key == ROOT.uri() for r in records)
 
-        await api.commands.run(LSP_STOP, view=view(api))
+        await api.commands.run(lsp_stop, view=view(api))
         await until(lambda: logged(api, ClientStateChanged)[-1].event.status.state is ClientState.STOPPED)
         stopping = logged(api, ClientStateChanged)[2:]
         assert [r.event.status.state for r in stopping] == [ClientState.STOPPING, ClientState.STOPPED]
         for r in stopping:
-            assert any(isinstance(e, CommandInvoked) and e.command == LSP_STOP for e in chain(api, r))
+            assert any(isinstance(e, CommandInvoked) and e.command == lsp_stop.name for e in chain(api, r))
 
 
 @async_test
@@ -641,7 +634,7 @@ async def adopt(api: PluginApi, path: str, context: Buffer | Workspace) -> Buffe
 
 
 async def lsp_servers(api: PluginApi) -> str:
-    name = await api.commands.run(LSP_SERVERS, view=view(api))
+    name = await api.commands.run(lsp_servers_show, view=view(api))
     b = api.buffers.named(name)
     assert b is not None
     return str(b.text)
@@ -825,7 +818,7 @@ async def test_a_project_that_moved_up_runs_its_server_at_its_new_root_once_trus
         await answer(api, d, TrustChoice.DONT)
         await until(lambda: reasons(api, a) == [NotStartedReason.UNTRUSTED_DECLINED])
         assert clients(api).for_buffer(a) == []
-        await api.commands.run(TRUST_WORKSPACE, view=view(api))
+        await api.commands.run(workspace_trust, view=view(api))
         assert (await running(api, a)).key == ClientKey(host.id, SERVER, ROOT)
 
 

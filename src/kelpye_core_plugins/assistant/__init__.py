@@ -32,31 +32,17 @@ from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, Plugi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.annotations import AnnotationsPlugin
 from kelpye_core_plugins.assistant.interfaces import (
-    ASK,
     ASSISTANT,
     BRANCHES,
-    BRANCHES_KEYS,
-    BRANCHES_SHOW,
-    BROWSE_KEYS,
-    CANCEL,
-    CONTEXT,
-    EXPLAIN,
-    NEW,
-    OPEN,
-    OPEN_ENTRY,
     PLUGIN,
-    REWIND,
-    SUBMIT,
-    SUBMIT_NOW,
-    THREADS,
-    TURN_DIFF,
-    TURNS,
     TYPING,
-    TYPING_KEYS,
 )
+from kelpye_core_plugins.assistant.interfaces import commands as declared
+from kelpye_core_plugins.assistant.interfaces.keys import BRANCHES_KEYS, BROWSE_KEYS, TYPING_KEYS
 from kelpye_core_plugins.completion import CompletionPlugin
 from kelpye_core_plugins.editing import EditingPlugin
-from kelpye_core_plugins.editing.interfaces import LINE_KEYS
+from kelpye_core_plugins.editing.interfaces.commands import text_insert
+from kelpye_core_plugins.editing.interfaces.keys import LINE_KEYS
 from kelpye_core_plugins.evil import EvilPlugin
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.file_sync import FileSyncPlugin
@@ -70,12 +56,12 @@ class AssistantPlugin(Plugin):
         EditingPlugin, EvilPlugin, CompletionPlugin, AnnotationsPlugin, LLMContextPlugin, FindAndPickPlugin,
         FileSyncPlugin)
     keys: ClassVar[tuple[KeyOffer, ...]] = (
-        KeyOffer(AGENTS, KeyBind("n", NEW), KeyBind("q", ASK), KeyBind("s", THREADS), KeyBind("o", OPEN),
-                 KeyBind("k", CANCEL), KeyBind("e", EXPLAIN), KeyBind("c", CONTEXT),
-                 KeyBind("r", REWIND), KeyBind("b", BRANCHES_SHOW)),
-        KeyOffer(LOCAL, KeyBind("c", SUBMIT), KeyBind("n", SUBMIT_NOW), KeyBind("k", CANCEL), at=ASSISTANT),
-        KeyOffer(CTL_C, KeyBind("C-c", SUBMIT), KeyBind("C-n", SUBMIT_NOW), KeyBind("C-k", CANCEL), at=ASSISTANT),
-        KeyOffer(None, *TYPING_KEYS, *LINE_KEYS, KeyDefault("text-insert"), at=ASSISTANT, state=TYPING),
+        KeyOffer(AGENTS, KeyBind("n", declared.assistant_new), KeyBind("q", declared.assistant_ask), KeyBind("s", declared.assistant_threads_pick), KeyBind("o", declared.assistant),
+                 KeyBind("k", declared.assistant_cancel), KeyBind("e", declared.assistant_explain_at_point), KeyBind("c", declared.assistant_context_pick),
+                 KeyBind("r", declared.assistant_rewind_pick), KeyBind("b", declared.assistant_branches_show)),
+        KeyOffer(LOCAL, KeyBind("c", declared.assistant_submit), KeyBind("n", declared.assistant_submit_now), KeyBind("k", declared.assistant_cancel), at=ASSISTANT),
+        KeyOffer(CTL_C, KeyBind("C-c", declared.assistant_submit), KeyBind("C-n", declared.assistant_submit_now), KeyBind("C-k", declared.assistant_cancel), at=ASSISTANT),
+        KeyOffer(None, *TYPING_KEYS, *LINE_KEYS, KeyDefault(text_insert), at=ASSISTANT, state=TYPING),
         KeyOffer(None, *BROWSE_KEYS, at=ASSISTANT, state=NORMAL),
         KeyOffer(None, *BRANCHES_KEYS, at=BRANCHES),
     )
@@ -83,7 +69,7 @@ class AssistantPlugin(Plugin):
     # managing Threads stay with the user: AgentThreads refuses those calls from agents anyway. Going to
     # another Turn can be undone, files included, so an agent may ask to.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
-        dict.fromkeys((THREADS, TURNS, TURN_DIFF, OPEN_ENTRY), "allow"))
+        dict.fromkeys((declared.assistant_threads_pick.name, declared.assistant_turns_list.name, declared.assistant_turn_diff.name, declared.assistant_entry_open.name), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

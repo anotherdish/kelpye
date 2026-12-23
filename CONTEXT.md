@@ -265,6 +265,10 @@ _Avoid_: auto-mode-alist, hook
 A named action that a user, key or caller can run. Its typed parameters say what input it needs. It is unavailable where it applies only to other Buffer Types, while none of the Activities it is for runs, or where the `commands.disabled` Setting names it: M-x, which-key and agents don't offer it at the View a run would target, and running it there fails, saying why.
 _Avoid_: action, function, interactive
 
+**Abstract Command**:
+A Command's public declaration, apart from what it does: its name, documentation, arguments and result, as a function without behaviour in its owner's `interfaces/commands.py`. Key Binds and callers name the declaration, so it is what a bind leads to and what finds every bind. Any Plugin may implement it; the user's own implementation runs, else that of the Plugin enabled last. Its Agent Permission rules are its declarer's to offer, never an overriding Plugin's. A plain Command (`@command`) is declared and implemented in one function and can't be overridden.
+_Avoid_: command interface, command stub, virtual command
+
 **Command Middleware**:
 A wrapper around Command runs, for plugins that need to intercept or change what Commands do.
 _Avoid_: advice
@@ -278,7 +282,7 @@ One owner's set of Key Binds and Key Mounts, attached to a Scope and either to o
 _Avoid_: bindings table
 
 **Key Bind**:
-A key sequence that runs a Command by name, optionally with fixed arguments. It has no label of its own: displays show the Command's label, else the first line of its docstring.
+A key sequence that runs a Command, optionally with fixed arguments. It names the Command's declaration; which implementation runs is decided when the key is pressed. It has no label of its own: displays show the Command's label, else the first line of its docstring.
 
 **Keyspace**:
 A named set of keys reached only through Key Mounts, such as `file` (the keys after `SPC f`). Its Keymaps are stateless and have no default; the same Keyspace typed through two mounts reaches the same bindings, resolved along the Scopes and Layers the keys were typed in.

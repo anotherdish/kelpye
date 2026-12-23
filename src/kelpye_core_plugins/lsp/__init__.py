@@ -15,16 +15,17 @@ from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.lang import LangPlugin
-from kelpye_core_plugins.lsp.interfaces import AGENT_LSP_SERVERS, LSP_RESTART, LSP_SERVERS, PLUGIN
+from kelpye_core_plugins.lsp.interfaces import AGENT_LSP_SERVERS, PLUGIN
+from kelpye_core_plugins.lsp.interfaces.commands import lsp_restart, lsp_servers_show
 
 
 class LspPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     requires: ClassVar[tuple[type[Plugin], ...]] = (LangPlugin,)
-    keys: ClassVar[tuple[KeyOffer, ...]] = (KeyOffer(LANG, KeyBind("I", LSP_SERVERS), KeyBind("R", LSP_RESTART)),)
+    keys: ClassVar[tuple[KeyOffer, ...]] = (KeyOffer(LANG, KeyBind("I", lsp_servers_show), KeyBind("R", lsp_restart)),)
     # Listing servers only reads; starting, stopping and restarting run programs, so they prompt.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
-        dict.fromkeys((LSP_SERVERS, AGENT_LSP_SERVERS), "allow"))
+        dict.fromkeys((lsp_servers_show.name, AGENT_LSP_SERVERS), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye_core_plugins.lsp.implementations import commands

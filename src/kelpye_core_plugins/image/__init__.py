@@ -11,14 +11,16 @@ from pathlib import PurePosixPath
 from typing import Annotated, ClassVar
 
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye_core_plugins.image.interfaces import IMAGE, PLUGIN, SHOW_IMAGE, SIDE, SIDES, WHERE, WHERES, one_of
-from kelpye.interfaces.runtime.command import Ask, CommandContext, command
+from kelpye_core_plugins.image.interfaces import IMAGE, PLUGIN, SIDE, SIDES, WHERE, WHERES, one_of
+from kelpye.interfaces.runtime.command import Ask, CommandContext
 from kelpye.interfaces.runtime.events import EventRecord, ViewClosed
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.embed import MAX_EMBED_BYTES, Embed, Image
 from kelpye.interfaces.ui.view import AtCenter, Direction, ViewId
 from kelpye_core_plugins.editing import EditingPlugin
+from kelpye.interfaces.runtime.declaration import implements
+from kelpye_core_plugins.image.interfaces import commands as declared
 
 MEDIA_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 FLOAT_SIZE = 0.8
@@ -47,17 +49,13 @@ class ImagePlugin(Plugin):
                 path = os.path.expanduser(path)
             return Location(host, PurePosixPath(posixpath.normpath(posixpath.join(base, path))))
 
-        @command(SHOW_IMAGE, label="show image")
+        @implements(declared.image_show)
         async def show_image(
             ctx: CommandContext,
             path: Annotated[str, Ask("Show image: ")],
-            where: str | None = None,
-            side: str | None = None,
+            where: str | None,
+            side: str | None,
         ) -> None:
-            """Show the PNG, JPEG or WebP image at ``path`` in a new View: a
-            centred float or a split beside this View (``where``, default the
-            ``image.where`` Setting), on ``side`` for a split (default
-            ``image.side``). view-close closes it."""
             scope = ctx.view
             where = one_of(WHERES)(where if where is not None else api.settings.get(WHERE, scope))
             if where == "float" and side is not None:

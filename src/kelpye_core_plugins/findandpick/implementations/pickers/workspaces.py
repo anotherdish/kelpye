@@ -13,14 +13,14 @@ from pathlib import PurePosixPath
 from typing import ClassVar
 
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.core_defaults import (
-    LIST_FAVORITE_WORKSPACES,
-    LIST_WORKSPACES,
-    OPEN_WORKSPACE,
-    SELECT_WORKSPACE,
-    TOGGLE_FAVORITE_WORKSPACE,
-    TRUST_WORKSPACE,
-    UNTRUST_WORKSPACE,
+from kelpye.interfaces.commands import (
+    workspace_favorite_list,
+    workspace_favorite_toggle,
+    workspace_list,
+    workspace_open,
+    workspace_select,
+    workspace_trust,
+    workspace_untrust,
 )
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.hosts.workspace import WorkspaceRecord
@@ -38,9 +38,9 @@ from kelpye_core_plugins.findandpick.interfaces import (
     keys_field,
 )
 
-ACTIONS = {"favorite": TOGGLE_FAVORITE_WORKSPACE, "trust": TRUST_WORKSPACE, "untrust": UNTRUST_WORKSPACE}
+ACTIONS = {"favorite": workspace_favorite_toggle.name, "trust": workspace_trust.name, "untrust": workspace_untrust.name}
 """The actions that keep the picker open, and the Command each runs with ``root=``."""
-CLOSING = {"default": OPEN_WORKSPACE, "select": SELECT_WORKSPACE}
+CLOSING = {"default": workspace_open.name, "select": workspace_select.name}
 """The actions that close it, likewise."""
 
 
@@ -67,7 +67,7 @@ class WorkspacesPicker(Picker[Location]):
     (workspace-select); ``f``, ``t`` and ``T`` (``M-f``, ``M-t``, ``M-u``)
     toggle favorite, trust and untrust it."""
 
-    name: ClassVar[str] = LIST_WORKSPACES
+    command = workspace_list
     short: ClassVar[str] = "workspaces"
     description: ClassVar[str] = "Workspaces, known first then found; s select, f favorite, t trust, T untrust"
     answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_permissions.py)
@@ -159,7 +159,7 @@ class WorkspacesPicker(Picker[Location]):
 class FavoriteWorkspacesPicker(WorkspacesPicker):
     """The favorite Workspaces, with the same actions."""
 
-    name: ClassVar[str] = LIST_FAVORITE_WORKSPACES
+    command = workspace_favorite_list
     short: ClassVar[str] = "favorite-workspaces"
     description: ClassVar[str] = "Favorite Workspaces; s select, f unfavorite, t trust, T untrust"
     favorites_only: ClassVar[bool] = True

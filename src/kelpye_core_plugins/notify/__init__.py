@@ -6,18 +6,26 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from kelpye.interfaces.commands import notification_open, notifications_acknowledge, notifications_show
+from kelpye.interfaces.core_defaults import NOTIFY
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
-from kelpye_core_plugins.notify.interfaces import KEYS, PLUGIN
+from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye_core_plugins.notify.interfaces import PLUGIN, TOASTS
+from kelpye_core_plugins.notify.interfaces import commands as declared
 
 
 class NotifyPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
-    keys: ClassVar[tuple[KeyOffer, ...]] = KEYS
+    keys: ClassVar[tuple[KeyOffer, ...]] = (
+        KeyOffer(NOTIFY, KeyBind("o", notification_open), KeyBind("a", notifications_acknowledge),
+                 KeyBind("h", notifications_show)),
+        KeyOffer(None, KeyBind("<mouse-1>", declared.notify__click), at=TOASTS),
+    )
 
     def activate(self, api: PluginApi) -> None:
-        from kelpye.interfaces.core_defaults import OPEN_NOTIFICATION
         from kelpye.interfaces.core_settings import FOCUSABLE
-        from kelpye.interfaces.runtime.command import CommandContext, command
+        from kelpye.interfaces.runtime.command import CommandContext
         from kelpye.interfaces.runtime.events import (
             ClientAttached,
             ClientDetached,
@@ -26,7 +34,7 @@ class NotifyPlugin(Plugin):
         )
         from kelpye.interfaces.ui.notification import NotificationAcknowledged, NotificationEvent, Notified
         from kelpye_core_plugins.notify.implementations.toasts import Toasts
-        from kelpye_core_plugins.notify.interfaces import CLICK, FACES, SETTINGS, TOASTS
+        from kelpye_core_plugins.notify.interfaces import FACES, SETTINGS, TOASTS
 
         for setting in (*SETTINGS, *FACES):
             api.declare_setting(setting)
@@ -36,15 +44,14 @@ class NotifyPlugin(Plugin):
         toasts = Toasts(api)
         at.view_decorator(toasts.decorate)
 
-        @command(CLICK, label="open clicked notification", applies_to=TOASTS, internal=True)
+        @implements(declared.notify__click)
         async def click(ctx: CommandContext) -> None:
-            """Open the clicked toast's notification in full, acknowledging it."""
             mouse = ctx.mouse
             if mouse is None:
-                raise ValueError(f"{CLICK} is for mouse keys on the toasts")
+                raise ValueError(f"{declared.notify__click.name} is for mouse keys on the toasts")
             id = toasts.at(mouse.view, mouse.pos.line) if mouse.pos is not None else None
             if id is not None:
-                await api.commands.run(OPEN_NOTIFICATION, view=ctx.view, id=id)
+                await api.commands.run(notification_open.with_args(id=id), view=ctx.view)
 
         api.register_command(click)
 

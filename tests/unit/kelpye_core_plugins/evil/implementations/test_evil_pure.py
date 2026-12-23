@@ -13,6 +13,7 @@ from kelpye_core_plugins.evil.implementations import motions as m
 from kelpye_core_plugins.editing.interfaces import Editing
 from kelpye_core_plugins.evil.implementations.registers import Registers
 from kelpye_core_plugins.evil.interfaces import MotionKind, RegisterValue
+from kelpye.interfaces.runtime.declaration import as_call
 from kelpye.interfaces.text.selection import Selection
 from kelpye.interfaces.text.text import Position as P
 from kelpye.interfaces.text.text import Range, Text
@@ -123,17 +124,12 @@ def test_clipboard_adoption() -> None:
 
 
 @async_test
-async def test_every_default_binding_names_a_registered_command_with_valid_args() -> None:
+async def test_every_default_binding_names_a_registered_command() -> None:
     async with core(starter.activate, attach=False) as (api, _):
         tables = [keymaps.normal(), keymaps.visual(), keymaps.operator_pending(), keymaps.insert(), keymaps.goto(), keymaps.view(), keymaps.ctl_x(),
                   keymaps.emacs(), keymaps.prompt()]
         for table in tables:
-            for keys, (name, args) in table.items():
+            for keys, command in table.items():
                 parse_keys(keys)
-                spec = api.commands.get(name)
-                assert spec is not None, f"{keys}: {name}"
-                import inspect
-
-                params = inspect.signature(spec.fn).parameters
-                for arg in args:
-                    assert arg in params, f"{keys}: {name} has no {arg}"
+                name = as_call(command).command.name  # with_args checked the arguments
+                assert api.commands.get(name) is not None, f"{keys}: {name}"

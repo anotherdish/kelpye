@@ -31,8 +31,8 @@ from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarge
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.view import Direction, View
+from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_result_goto
 
-RESULTS_COMMAND = "findandpick-result-goto"
 MAX_NAME_QUERY = 40
 
 
@@ -63,7 +63,7 @@ class ExportKeys(Extension):
     Config: ClassVar[type] = ExportConfig
 
     def attach(self, at: Registrar, target: ScopeTarget) -> None:
-        bind_keys(at, self.config.keys, command=RESULTS_COMMAND)
+        bind_keys(at, self.config.keys, command=findandpick_result_goto)
 
 
 class ExportedResults(Results):

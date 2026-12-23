@@ -12,7 +12,8 @@ from typing import Annotated, Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.runtime.agent import STOP_COMMAND, AgentDetached, AgentTool, DetachReason, ToolContext, tool_spec
+from kelpye.interfaces.commands import session_stop
+from kelpye.interfaces.runtime.agent import AgentDetached, AgentTool, DetachReason, ToolContext, tool_spec
 from kelpye.interfaces.runtime.command import Ask
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.agent import (
@@ -378,7 +379,7 @@ async def test_a_call_after_close_raises_runtime_error() -> None:
 
 async def stop_as_user(api: PluginApi, d: Driver) -> None:
     """Run ``session-stop`` as the user, choosing the first session if asked."""
-    task = asyncio.create_task(api.commands.run(STOP_COMMAND))
+    task = asyncio.create_task(api.commands.run(session_stop))
     await until(lambda: task.done() or client(api).prompt.active is not None)
     if not task.done():
         await d.press("RET")

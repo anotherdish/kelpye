@@ -4,20 +4,20 @@ from __future__ import annotations
 
 from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye_core_plugins import AssistantPlugin, starter
-from kelpye_core_plugins.assistant.interfaces import (
-    ASK,
-    CANCEL,
-    DELETE,
-    EXPLAIN,
-    FILES_UNDO,
-    NEW,
-    OPEN_ENTRY,
-    REWIND,
-    SUBMIT,
-    THREADS,
-    TURN_DIFF,
-    TURN_GOTO,
-    TURNS,
+from kelpye_core_plugins.assistant.interfaces.commands import (
+    assistant_ask,
+    assistant_cancel,
+    assistant_delete,
+    assistant_entry_open,
+    assistant_explain_at_point,
+    assistant_files_undo,
+    assistant_new,
+    assistant_rewind_pick,
+    assistant_submit,
+    assistant_threads_pick,
+    assistant_turn_diff,
+    assistant_turn_goto,
+    assistant_turns_list,
 )
 from tests.unit.interfaces.harness import async_test, core
 
@@ -34,6 +34,6 @@ async def test_agents_may_list_threads_and_open_entries_and_are_asked_for_the_re
         def policy(name: str) -> Policy:
             return decide(name).policy
 
-        assert dict(AssistantPlugin.agent_permissions) == {THREADS: "allow", TURNS: "allow", TURN_DIFF: "allow", OPEN_ENTRY: "allow"}
-        assert (policy(THREADS), policy(OPEN_ENTRY)) == ("allow", "allow")
-        assert {policy(c) for c in (NEW, ASK, EXPLAIN, SUBMIT, CANCEL, DELETE, TURN_GOTO, REWIND, FILES_UNDO)} == {"prompt"}
+        assert dict(AssistantPlugin.agent_permissions) == {assistant_threads_pick.name: "allow", assistant_turns_list.name: "allow", assistant_turn_diff.name: "allow", assistant_entry_open.name: "allow"}
+        assert (policy(assistant_threads_pick.name), policy(assistant_entry_open.name)) == ("allow", "allow")
+        assert {policy(c) for c in (assistant_new.name, assistant_ask.name, assistant_explain_at_point.name, assistant_submit.name, assistant_cancel.name, assistant_delete.name, assistant_turn_goto.name, assistant_rewind_pick.name, assistant_files_undo.name)} == {"prompt"}

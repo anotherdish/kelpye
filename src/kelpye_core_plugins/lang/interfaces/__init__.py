@@ -18,32 +18,6 @@ from kelpye.interfaces.ui.style import Style, UnderlineStyle
 
 PLUGIN = "lang"
 
-# --- commands (applies_to TEXT) --------------------------------------------------------
-
-HOVER = "lang-hover-show"
-DEFINITION = "lang-definition-goto"
-DECLARATION = "lang-declaration-goto"
-TYPE_DEFINITION = "lang-type-definition-goto"
-IMPLEMENTATION = "lang-implementation-goto"
-NEXT_DIAGNOSTIC = "lang-diagnostic-next"
-PREVIOUS_DIAGNOSTIC = "lang-diagnostic-previous"
-RENAME = "lang-rename"
-ACTION = "lang-action-pick"
-FORMAT = "lang-format"
-HOVER_CLOSE = "lang-hover-close"
-
-# --- pickers (findandpick Pickers, each with a command of its name) --------------------
-
-DEFINITIONS_PICKER = "lang-definitions-pick"
-DECLARATIONS_PICKER = "lang-declarations-pick"
-TYPE_DEFINITIONS_PICKER = "lang-type-definitions-pick"
-IMPLEMENTATIONS_PICKER = "lang-implementations-pick"
-REFERENCES_PICKER = "lang-references-pick"
-SYMBOLS_PICKER = "lang-symbols-pick"
-WORKSPACE_SYMBOLS_PICKER = "lang-workspace-symbols-pick"
-DIAGNOSTICS_PICKER = "lang-diagnostics-pick"
-WORKSPACE_DIAGNOSTICS_PICKER = "lang-workspace-diagnostics-pick"
-
 HOVER_BUFFER = "*hover*.md"
 """The hover float's Buffer: Markdown by its name, so the syntax Plugin highlights it."""
 

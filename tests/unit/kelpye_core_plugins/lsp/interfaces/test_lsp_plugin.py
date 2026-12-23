@@ -20,10 +20,6 @@ from kelpye_core_plugins.lsp.interfaces import (
     CATALOGUE,
     IDLE_SECONDS,
     LANGUAGE_SERVERS,
-    LSP_RESTART,
-    LSP_SERVERS,
-    LSP_START,
-    LSP_STOP,
     MAX_MESSAGE_BYTES,
     SERVERS,
     SETTINGS,
@@ -32,6 +28,7 @@ from kelpye_core_plugins.lsp.interfaces import (
     Trace,
 )
 from kelpye_core_plugins.lsp.interfaces.client import Clients, ClientState
+from kelpye_core_plugins.lsp.interfaces.commands import lsp_restart, lsp_servers_show, lsp_start, lsp_stop
 from tests.unit.fakes.lsp import LANG, PROGRAM, SERVER, LspHost, at, lsp_setup
 from tests.unit.interfaces.harness import async_test, core, view
 from tests.unit.interfaces.ui.ui_helpers import until
@@ -127,7 +124,7 @@ def test_the_starter_enables_it_but_names_no_server() -> None:
 
 
 def test_agent_permissions_allow_only_listing() -> None:
-    assert dict(LspPlugin.agent_permissions) == {LSP_SERVERS: "allow", AGENT_LSP_SERVERS: "allow"}
+    assert dict(LspPlugin.agent_permissions) == {lsp_servers_show.name: "allow", AGENT_LSP_SERVERS: "allow"}
 
 
 # --- enabled --------------------------------------------------------------------------------------
@@ -137,14 +134,14 @@ def test_agent_permissions_allow_only_listing() -> None:
 async def test_enable_provides_clients_commands_and_tool() -> None:
     async with core(lambda api: api.enable(LspPlugin), attach=False) as (api, _):
         assert isinstance(api.service(Clients), Clients)
-        for name in (LSP_SERVERS, LSP_START, LSP_STOP, LSP_RESTART):
+        for name in (lsp_servers_show.name, lsp_start.name, lsp_stop.name, lsp_restart.name):
             assert api.commands.get(name) is not None, name
         assert {s.name for s in ALL_SETTINGS} <= {s.name for s in api.settings.declared()}
         assert api.describe_providers(Hover) == []  # nothing until a server runs
 
 
 async def listing(api: PluginApi) -> str:
-    name = await api.commands.run(LSP_SERVERS, view=view(api))
+    name = await api.commands.run(lsp_servers_show, view=view(api))
     b = api.buffers.named(name)
     assert b is not None
     return str(b.text)
@@ -174,10 +171,10 @@ async def test_lsp_stop_start_restart_commands() -> None:
         b = await api.buffers.open(at("/ws/a.tl"))
         view(api).show(b)
         await until(lambda: bool(clients.for_buffer(b)))
-        await api.commands.run(LSP_STOP, view=view(api))
+        await api.commands.run(lsp_stop, view=view(api))
         assert clients.for_buffer(b) == [] and clients.all()[0].state is ClientState.STOPPED
-        await api.commands.run(LSP_START, view=view(api))
+        await api.commands.run(lsp_start, view=view(api))
         await until(lambda: bool(clients.for_buffer(b)))
         assert len(host.servers) == 2
-        await api.commands.run(LSP_RESTART, view=view(api), server=SERVER)
+        await api.commands.run(lsp_restart.with_args(server=SERVER), view=view(api))
         await until(lambda: len(host.servers) == 3 and bool(clients.for_buffer(b)))

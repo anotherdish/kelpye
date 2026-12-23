@@ -2,23 +2,31 @@
 
 from __future__ import annotations
 
-import functools
 import inspect
-import re
 import types
 import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
 from kelpye.interfaces.runtime.activity import Activity
+from kelpye.interfaces.runtime.declaration import (
+    AbstractCommand,
+    CommandMark,
+    CommandRef,
+    Runnable,
+    check_command_name,
+    make_mark,
+    marked,
+    source_of,
+)
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.runtime.events import EventId
 from kelpye.interfaces.hosts.location import HostId
 from kelpye.interfaces.hosts.workspace import Workspace
-from kelpye.interfaces.ui.keymap import MAX_LABEL, ArgValue, Key, Keyboard, KeySequence, check_text
+from kelpye.interfaces.ui.keymap import ArgValue, Key, Keyboard, KeySequence
 from kelpye.interfaces.ui.prompt import Prompt
 from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
 from kelpye.interfaces.config.scope import At, Provenance
@@ -160,8 +168,14 @@ class ClientContext(Protocol):
         """
         ...
 
+    @overload
+    async def submit[R](self, command: Runnable[R], *, view: View | None = None) -> asyncio.Future[R | None]: ...
+    @overload
     async def submit(
         self, command: str, args: Mapping[str, ArgValue] | None = None, *, view: View | None = None
+    ) -> asyncio.Future[Any]: ...
+    async def submit(
+        self, command: Any, args: Mapping[str, ArgValue] | None = None, *, view: View | None = None
     ) -> asyncio.Future[Any]:
         """Queue a run of ``command`` with ``args`` as this Client's input,
         after any input already waiting. It behaves like a key bound to
@@ -428,7 +442,8 @@ class RootArg:
 
 @dataclass(frozen=True, slots=True)
 class CommandSpec:
-    """Built from a function marked with ``@command``.
+    """Built from a function marked with ``@command``, or an
+    ``AbstractCommand`` and the function that ``@implements`` it.
 
     Arguments are filled in this order:
     1. Injected: ``CommandContext``, ``View`` and ``Buffer`` parameters.
@@ -452,21 +467,30 @@ class CommandSpec:
     provenance: Provenance
     params: tuple[CommandParam, ...]
     label: str | None = None  # a short name for which-key and key-describe
-    shadows: CommandSpec | None = None  # the command of the same name this one replaced
+    shadows: CommandSpec | None = None  # the implementation this one overrides
     consequence: str = ""  # its Permission's line for an agent's ask (agent_permissions.HasPermission): the mark's, else doc's first line
     applies_to: tuple[BufferType, ...] = ()  # the mark's; () applies everywhere (Commands.unavailable)
     jump: bool = False  # the mark's
     during: tuple[Activity, ...] = ()  # the mark's; () is available whatever runs (Commands.unavailable)
     internal: bool = False  # the mark's
+    declaration: AbstractCommand[..., Any] | None = None  # what ``fn`` implements; None for a plain ``@command``
+
+    @property
+    def declared_at(self) -> str | None:
+        """``file:line`` of the declaration ``fn`` implements, if any."""
+        return self.declaration.defined_at if self.declaration is not None else None
 
     @property
     def defined_at(self) -> str | None:
         """``file:line`` of the command's function, or None when it has no source."""
-        fn = inspect.unwrap(self.fn)
-        try:
-            return f"{inspect.getsourcefile(fn)}:{inspect.getsourcelines(fn)[1]}"
-        except (TypeError, OSError):
-            return None
+        return source_of(self.fn)
+
+    @property
+    def source_lines(self) -> tuple[str, ...]:
+        """For displays: where to read it, the declaration first."""
+        found = ((("Declared at", self.declared_at), ("Implemented at", self.defined_at)) if self.declaration is not None
+                 else (("Defined at", self.defined_at),))
+        return tuple(f"{what} {where}" for what, where in found if where is not None)
 
 
 type Injected = Literal["ctx", "view", "buffer"]
@@ -494,6 +518,7 @@ class CommandParam:
     has_default: bool = False
     keyword: bool = True
     root: bool = False
+    default: Any = None  # with ``has_default``
 
     @property
     def optional(self) -> bool:
@@ -509,25 +534,6 @@ class CommandParam:
             args = [a for a in typing.get_args(hint) if a is not type(None)]
             hint = args[0] if len(args) == 1 else None
         return hint if hint in (str, int, bool) else None
-
-
-@dataclass(frozen=True, slots=True)
-class CommandMark:
-    """What ``@command`` recorded on a function."""
-
-    name: str
-    doc: str
-    label: str | None = None
-    consequence: str | None = None
-    applies_to: tuple[BufferType, ...] = ()
-    jump: bool = False
-    during: tuple[Activity, ...] = ()
-    internal: bool = False
-
-    def __post_init__(self) -> None:
-        if self.internal != ("--" in self.name):
-            raise ValueError(f"{self.name!r}: an internal command's name has '--' after its prefix "
-                             "(e.g. bufferline--click), and only an internal command's does")
 
 
 def command[F: Callable[..., Any]](
@@ -571,34 +577,12 @@ def command[F: Callable[..., Any]](
 
     Marking doesn't register anything; ``PluginApi.register_command`` does.
     """
-    if name is not None:
-        check_command_name(name)
-    if label is not None:
-        check_text(label, MAX_LABEL)
-    if consequence is not None:
-        from kelpye.interfaces.runtime.agent_permissions import MAX_CONSEQUENCE
-
-        check_text(consequence, MAX_CONSEQUENCE)
-    types = (applies_to,) if isinstance(applies_to, BufferType) else tuple(applies_to)
-    if not all(isinstance(t, BufferType) for t in types):
-        raise TypeError("applies_to takes a BufferType or a sequence of them")
-    activities = (during,) if isinstance(during, Activity) else tuple(during)
-    if not all(isinstance(a, Activity) for a in activities):
-        raise TypeError("during takes an Activity or a sequence of them")
+    make = make_mark(name, label, consequence, applies_to, jump, during, internal)
 
     def mark(fn: F) -> F:
-        cmd_name = name if name is not None else check_command_name(fn.__name__.replace("_", "-"))
-        mark = CommandMark(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "", label, consequence, types,
-                           jump, activities, internal)
-        target = fn
-        if inspect.ismethod(fn):
-
-            @functools.wraps(fn)
-            def target(*args: Any, **kwargs: Any) -> Any:
-                return fn(*args, **kwargs)
-
-        setattr(target, _MARK_ATTR, mark)
-        return target  # type: ignore[return-value]
+        cmd_name = check_command_name(name if name is not None else fn.__name__.replace("_", "-"))
+        mark = make(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "")
+        return marked(fn, _MARK_ATTR, mark)
 
     return mark
 
@@ -610,17 +594,6 @@ def mark_of(fn: Callable[..., Any]) -> CommandMark | None:
 
 
 _MARK_ATTR = "__kelpye_command__"
-_COMMAND_NAME = re.compile(r"[a-z0-9][a-z0-9.-]*")
-
-
-def check_command_name(name: str) -> str:
-    """Return ``name`` if it is a valid Command name (``[a-z0-9][a-z0-9.-]*``).
-    Raises TypeError for a non-str, ValueError for an invalid name."""
-    if not isinstance(name, str):
-        raise TypeError(f"command name must be a str, not {type(name).__name__}; use @command()")
-    if not _COMMAND_NAME.fullmatch(name):
-        raise ValueError(f"invalid command name: {name!r}")
-    return name
 
 
 @dataclass(frozen=True, slots=True)
@@ -656,7 +629,7 @@ class Commands(Protocol):
 
     def all(self) -> Sequence[CommandSpec]: ...
 
-    def unavailable(self, name: str, at: At = None) -> Unavailable | None:
+    def unavailable(self, name: str | CommandRef[..., Any], at: At = None) -> Unavailable | None:
         """Why ``name`` can't run at ``at`` (see ``At``), or None when it
         can. Checked in this order:
 
@@ -679,10 +652,17 @@ class Commands(Protocol):
         """
         ...
 
+    @overload
+    async def run[R](
+        self, command: Runnable[R], /, *, view: View | None = None, unattended: bool = False, chosen: bool = False,
+    ) -> R | None: ...
+    @overload
     async def run(
         self, name: str, /, *, view: View | None = None, unattended: bool = False, chosen: bool = False,
         **args: Any
-    ) -> Any:
+    ) -> Any: ...
+    async def run(self, command: Any, /, *, view: View | None = None, unattended: bool = False,
+                  chosen: bool = False, **args: Any) -> Any:
         """Run the command through the middleware chain.
 
         Who runs it:

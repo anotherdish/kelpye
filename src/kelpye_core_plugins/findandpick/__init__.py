@@ -29,13 +29,12 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import ClassVar
 
+from kelpye.interfaces.commands import workspace_favorite_list, workspace_list
 from kelpye.interfaces.core_defaults import (
     BUFFER,
     FILE,
     HELP,
     LEADER,
-    LIST_FAVORITE_WORKSPACES,
-    LIST_WORKSPACES,
     PROJECT,
     SEARCH,
 )
@@ -63,21 +62,34 @@ from kelpye_core_plugins.findandpick.implementations.pickers import (
     WorkspacesPicker,
 )
 from kelpye_core_plugins.findandpick.interfaces import RESULTS
+from kelpye_core_plugins.findandpick.interfaces.commands import (
+    findandpick,
+    findandpick_buffers,
+    findandpick_commands,
+    findandpick_files,
+    findandpick_grep_word,
+    findandpick_keymaps,
+    findandpick_lines,
+    findandpick_live_grep,
+    findandpick_result_next,
+    findandpick_result_previous,
+    findandpick_resume,
+)
 
 
 class FindAndPickPlugin(Plugin):
     name: ClassVar[str] = "findandpick"
     requires: ClassVar[tuple[type[Plugin], ...]] = (CompletionPlugin,)
     keys: ClassVar[tuple[KeyOffer, ...]] = (
-        KeyOffer(LEADER, KeyBind("SPC", "findandpick"), KeyBind("/", "findandpick-live-grep"),
-                 KeyBind("*", "findandpick-grep-word"), KeyBind("'", "findandpick-resume")),
-        KeyOffer(FILE, KeyBind("f", "findandpick-files")),
-        KeyOffer(BUFFER, KeyBind("b", "findandpick-buffers")),
-        KeyOffer(HELP, KeyBind("k", "findandpick-keymaps"), KeyBind("c", "findandpick-commands")),
-        KeyOffer(SEARCH, KeyBind("s", "findandpick-lines")),
-        KeyOffer(PROJECT, KeyBind("l", LIST_WORKSPACES), KeyBind("f", LIST_FAVORITE_WORKSPACES)),
-        KeyOffer(NEXT_KEYS, KeyBind("q", "findandpick-result-next"), at=RESULTS),
-        KeyOffer(PREVIOUS_KEYS, KeyBind("q", "findandpick-result-previous"), at=RESULTS),
+        KeyOffer(LEADER, KeyBind("SPC", findandpick), KeyBind("/", findandpick_live_grep),
+                 KeyBind("*", findandpick_grep_word), KeyBind("'", findandpick_resume)),
+        KeyOffer(FILE, KeyBind("f", findandpick_files)),
+        KeyOffer(BUFFER, KeyBind("b", findandpick_buffers)),
+        KeyOffer(HELP, KeyBind("k", findandpick_keymaps), KeyBind("c", findandpick_commands)),
+        KeyOffer(SEARCH, KeyBind("s", findandpick_lines)),
+        KeyOffer(PROJECT, KeyBind("l", workspace_list), KeyBind("f", workspace_favorite_list)),
+        KeyOffer(NEXT_KEYS, KeyBind("q", findandpick_result_next), at=RESULTS),
+        KeyOffer(PREVIOUS_KEYS, KeyBind("q", findandpick_result_previous), at=RESULTS),
     )
     # files, live-grep and grep-word read files under the search root, and registers can show
     # your clipboard, so they are left to prompt; findandpick picker=<name> runs the picker's own
@@ -90,7 +102,6 @@ class FindAndPickPlugin(Plugin):
         "findandpick-keymaps",                   # the Command picked is checked itself
         "findandpick-lines", "findandpick-marks", "findandpick-result-next", "findandpick-result-previous",
         "findandpick-result-goto", "findandpick-resume", "findandpick-settings",
-        LIST_WORKSPACES, LIST_FAVORITE_WORKSPACES,  # each action runs a core Command, checked itself
     ), "allow"))
 
     def activate(self, api: PluginApi) -> None:

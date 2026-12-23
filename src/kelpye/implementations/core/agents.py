@@ -38,8 +38,8 @@ from kelpye.implementations.core.agent_permissions import Answer, Use, shown_arg
 from kelpye.implementations.core.owners import Owner, acting, run_as
 from kelpye.implementations.core.registrar import PluginApiImpl, RegistrarImpl
 from kelpye.interfaces import core_settings
+from kelpye.interfaces.commands import config_reload
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Provenance
-from kelpye.interfaces.core_defaults import RELOAD_CONFIG
 from kelpye.interfaces.hosts.host import Host
 from kelpye.interfaces.hosts.programs import ResolvedProgram, resolve_program
 from kelpye.interfaces.hosts.workspace import TrustChoice, Workspace
@@ -777,10 +777,11 @@ class AgentManager:
         info = use.info
         label = root.label or root.name
         kind = _KIND_NAMES[info.kind]
-        lines = [f"{label} asks to use {info.name}, {kind} provided by {info.provenance.source}:",
+        replacing = f", replacing {use.replaces}'s" if use.replaces is not None else ""
+        lines = [f"{label} asks to use {info.name}, {kind} provided by {info.provenance.source}{replacing}:",
                  f"  {info.consequence or '(no description)'}", "", "With the arguments:",
                  f"  {shown_args(use.args)}"]
-        if info.name == RELOAD_CONFIG and getattr(use.provider, "owner", None) is self.core.owner:
+        if info.name == config_reload.name and getattr(use.provider, "owner", None) is self.core.owner:
             changed = self.core.plugins.changed_since_load()
             shown = [f"  {f}" for f in changed[:MAX_SHOWN_FILES]]
             if len(changed) > MAX_SHOWN_FILES:

@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from kelpye import _native
 from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
-from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.events import ClientAttached, EventRecord, LoadEnded
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
@@ -23,14 +24,11 @@ from kelpye_core_plugins.syntax.interfaces import (
     AGENT_LIST,
     BUFFER_NAME,
     CACHE_DIR,
-    CLEAN,
     ENABLED,
     GRAMMAR_NAME,
     INSTALL,
-    INSTALL_COMMAND,
     INSTALL_FROM,
     LANGUAGES,
-    LIST,
     GrammarError,
     GrammarInstallEnded,
     GrammarInstallStarted,
@@ -42,6 +40,7 @@ from kelpye_core_plugins.syntax.interfaces import (
     Origin,
     Trust,
 )
+from kelpye_core_plugins.syntax.interfaces import commands as declared
 
 if TYPE_CHECKING:
     from kelpye._native import GrammarLoader, NativeInventory, NativeTrust
@@ -320,10 +319,8 @@ class SyntaxGrammars:
     def register(self) -> None:
         api = self._api
 
-        @command(INSTALL_COMMAND, label="install grammars",
-                 consequence="Downloads tree-sitter grammars, native code kelpye later loads")
-        async def install_grammars(ctx: CommandContext, names: tuple[str, ...] = ()) -> str:
-            """Install tree-sitter grammars by name, or the missing ones of syntax.languages."""
+        @implements(declared.syntax_grammars_install)
+        async def install_grammars(ctx: CommandContext, names: tuple[str, ...]) -> str:
             names = tuple(names)
             await self.check_names(names)  # and a refused cache fails here, before anything starts
             if not names:
@@ -340,16 +337,14 @@ class SyntaxGrammars:
             note = f" Restart kelpye to use the new {', '.join(sorted(restart))}." if restart else ""
             return f"Installed: {', '.join(i.name for i in installed)}.{note}"
 
-        @command(LIST, label="list grammars")
-        def list_grammars(ctx: CommandContext, all: bool = False) -> str:
-            """Show the tree-sitter grammars wanted or installed (every known one with all), and where each came from."""
+        @implements(declared.syntax_grammars_show)
+        def list_grammars(ctx: CommandContext, all: bool) -> str:
             text = self.listing(self.inventory(), all=all)
             self.show(ctx, text)
             return text
 
-        @command(CLEAN, label="clean grammars")
+        @implements(declared.syntax_grammars_clean)
         async def clean_grammars() -> tuple[str, ...]:
-            """Remove every installed tree-sitter grammar from the cache."""
             store = self.store()
             async with self._lock:
                 removed = tuple(await asyncio.to_thread(store.clean))

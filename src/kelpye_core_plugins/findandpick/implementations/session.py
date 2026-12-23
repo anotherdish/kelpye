@@ -49,6 +49,7 @@ from kelpye_core_plugins.findandpick.interfaces import (
     bind_keys,
     entry_row,
 )
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.command import CommandContext, PendingArg, RootArg, command
 from kelpye.interfaces.runtime.events import EventRecord, KeyStateChanged, PromptChanged
 from kelpye.interfaces.runtime.extension import Attachment, ChildRegistrar
@@ -58,10 +59,11 @@ from kelpye.interfaces.ui.keymap import MAX_LABEL, KeyState
 from kelpye.interfaces.ui.prompt import ActivePrompt, Candidate, Pick
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.findandpick.implementations import settings as S
-from kelpye_core_plugins.findandpick.implementations.export import RESULTS_COMMAND, Exports
+from kelpye_core_plugins.findandpick.implementations.export import Exports
 from kelpye_core_plugins.findandpick.implementations.search import check_query, parse_cwd
 from kelpye_core_plugins.findandpick.implementations.ui import PickerUI
 from kelpye.interfaces.ui.notification import Level
+from kelpye_core_plugins.findandpick.interfaces import commands as declared
 
 log = logging.getLogger("kelpye.findandpick")
 
@@ -572,23 +574,19 @@ class FindAndPick:
         ``findandpick picker=<name>`` or a command of that Plugin's own."""
         api = self.api
 
-        @command("findandpick", label="find and pick")
-        async def findandpick(ctx: CommandContext, picker: str = "", query: str = "",
-                              cwd: Annotated[str, RootArg()] = "", limit: int = DEFAULT_LIMIT) -> Any:
-            """Find and pick with ``picker`` (files, live-grep, grep-word, buffers, lines, commands,
-            keymaps, settings, marks, registers, or any Plugin's), starting with ``query``
-            (at most 1024 characters).
-            ``resume`` reopens this Client's last picker as it was; no picker asks which.
-            ``cwd`` searches there; without it files, live-grep and grep-word start in the
-            Workspace of the Buffer they are opened from, and the others in the Current Workspace.
-
-            Unattended (an agent), or with no Client attached, it opens nothing and returns up
-            to ``limit`` ranked entries, ``[{label, path, line, col, positions}]`` with 1-based
-            line and col; with no picker, ``[{name, description}]``. Without a Client it
-            searches ``cwd``, else the most recently active Client's Current Workspace, else home."""
+        @implements(declared.findandpick)
+        async def findandpick(ctx: CommandContext, picker: str, query: str,
+                              cwd: str, limit: int) -> Any:
             return await self.run(ctx, picker, query, cwd, limit, dispatch=True)
 
         def picker_command(cls: type[AnyPicker]) -> Any:
+            if cls.command is not None:
+                @implements(cls.command)
+                async def opened(ctx: CommandContext, query: str, cwd: str, limit: int) -> Any:
+                    return await self.run(ctx, cls.name, query, cwd, limit)
+
+                return opened
+
             @command(cls.name, doc=f"{cls.description}\n\nThe {cls.short} picker: see ``findandpick``.",
                      label=f"find {cls.short}"[:MAX_LABEL])
             async def run(ctx: CommandContext, query: str = "", cwd: Annotated[str, RootArg()] = "",
@@ -597,25 +595,19 @@ class FindAndPick:
 
             return run
 
-        @command("findandpick-resume", label="resume picker")
+        @implements(declared.findandpick_resume)
         async def findandpick_resume(ctx: CommandContext) -> None:
-            """Reopen this Client's last picker as it was."""
             await self.run(ctx, "resume", "", "", DEFAULT_LIMIT)
 
-        @command("findandpick-result-next", label="next result", during=RESULTS)
-        async def findandpick_next_result(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
-            """Jump to the next exported result."""
+        @implements(declared.findandpick_result_next)
+        async def findandpick_next_result(ctx: CommandContext, count: Annotated[int, PendingArg()]) -> None:
             await findandpick_results(ctx, ResultMove.NEXT, count)
 
-        @command("findandpick-result-previous", label="previous result", during=RESULTS)
-        async def findandpick_previous_result(ctx: CommandContext, count: Annotated[int, PendingArg()] = 1) -> None:
-            """Jump to the previous exported result."""
+        @implements(declared.findandpick_result_previous)
+        async def findandpick_previous_result(ctx: CommandContext, count: Annotated[int, PendingArg()]) -> None:
             await findandpick_results(ctx, ResultMove.PREVIOUS, count)
-        @command("findandpick--action", label="picker action", internal=True)
+        @implements(declared.findandpick__action)
         def findandpick_action(ctx: CommandContext, action: str) -> None:
-            """Do ``action`` in the open picker: next, previous, mark, preview-up and
-            preview-down keep it open; export, refine, default, split, vsplit and the
-            picker's own actions (e.g. kill) act on the marked entries, else the selected one."""
             session = self.current(ctx)
             active = ctx.prompt.active
             if session is None or active is None or session.ask is None:
@@ -627,12 +619,9 @@ class FindAndPick:
                 session.export_marked = active.marks > 0
             ctx.prompt.accept(action)
 
-        @command(RESULTS_COMMAND, label="go to result", during=RESULTS)
-        async def findandpick_results(ctx: CommandContext, action: str = ResultMove.GOTO,
-                                      count: Annotated[int, PendingArg()] = 1) -> None:
-            """Jump to an exported result: ``goto`` the one at the cursor in a results
-            Buffer, or the ``next`` or ``previous`` one (``]q`` / ``[q``) of the export
-            shown in this View, else of the newest."""
+        @implements(declared.findandpick_result_goto)
+        async def findandpick_results(ctx: CommandContext, action: str,
+                                      count: Annotated[int, PendingArg()]) -> None:
             move = ResultMove(action)  # ValueError for another action
             results = self.api.service(Results, at=ctx.view if ctx.has_client else RESULTS)
             entry = None

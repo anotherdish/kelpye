@@ -91,7 +91,6 @@ if TYPE_CHECKING:
     from kelpye.interfaces.ui.decoration import Span
     from kelpye.interfaces.ui.view import View
 
-DESCRIBE = "syntax-at-point-describe"
 AGENT_DESCRIBE = "agent-syntax-at-point-describe"  # {"line": int, "col": int}: the active View's Buffer
 QUERY_FILE = "highlights.scm"
 BASE_QUERIES = Path(__file__).resolve().parent.parent / "queries"

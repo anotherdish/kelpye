@@ -111,8 +111,6 @@ from typing import Any
 from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.config.settings import Setting
 
-SET_VIEW_CHROME = "view-chrome-set"
-
 AGENT_SETTINGS: frozenset[Setting[Any]] = frozenset({cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS, cs.WRAP})
 """The only Settings an Agent Session may set, and only at its own Views' Scopes."""
 

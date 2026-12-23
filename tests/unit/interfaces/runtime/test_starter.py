@@ -15,6 +15,8 @@ from typing import Any, ClassVar
 import pytest
 
 from kelpye.implementations.core.plugins import STARTER
+from kelpye.interfaces import commands
+from kelpye.interfaces.runtime.declaration import AbstractCommand
 from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYS, FILE
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
@@ -87,9 +89,10 @@ def test_the_cores_permissions_name_only_what_the_core_registers() -> None:
 
 
 @async_test
-async def test_core_permissions_are_registered_by_the_core() -> None:
+async def test_core_permissions_are_the_cores_own() -> None:
     async with core(attach=False) as (api, _):
         names = {p.name for p in api.agent_permissions.all() if p.provenance.source == "core"} | {ATTACH.name}
+        names |= {d.name for d in vars(commands).values() if isinstance(d, AbstractCommand)}  # Plugins implement these
         assert set(CORE_AGENT_PERMISSIONS) <= names
 
 

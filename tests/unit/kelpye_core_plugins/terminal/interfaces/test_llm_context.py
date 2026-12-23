@@ -23,7 +23,8 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
 )
 from kelpye.interfaces.runtime.content import TextPart
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
-from kelpye_core_plugins.terminal.interfaces import AGENT_HISTORY, AGENT_READ_SCREEN, PLUGIN, TERMINAL_NEW
+from kelpye_core_plugins.terminal.interfaces import AGENT_HISTORY, AGENT_READ_SCREEN, PLUGIN
+from kelpye_core_plugins.terminal.interfaces.commands import terminal_new
 from tests import own_init
 from tests.unit.interfaces.harness import allow_agents, async_test, core, isolate_home, isolate_state
 from tests.unit.interfaces.ui.ui_helpers import client
@@ -54,7 +55,7 @@ def sent(c: LLMContext) -> str:
 async def test_a_terminal_view_sends_its_screen_and_last_command() -> None:
     async with core(setup) as (api, d):
         assert d is not None
-        await api.commands.run(TERMINAL_NEW)
+        await api.commands.run(terminal_new)
         v = client(api).view
         builder = api.service(LLMContextBuilder)
 

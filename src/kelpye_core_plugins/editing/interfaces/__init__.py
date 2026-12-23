@@ -27,7 +27,6 @@ from typing import Literal
 
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.text.text import Position, Range, Text, TextEdit
-from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view import View
 
 INDENT_UNIT: Setting[str] = Setting(
@@ -66,23 +65,6 @@ class TextObject(StrEnum):
     BRACKET = "bracket"  # char: the opening bracket ( [ { <
     LINE = "line"
     BUFFER = "buffer"
-
-
-LINE_KEYS = (
-    *(KeyBind(k, "move", {"unit": "char", "count": -1}) for k in ("<left>", "C-b")),
-    *(KeyBind(k, "move", {"unit": "char"}) for k in ("<right>", "C-f")),
-    KeyBind("M-b", "move", {"unit": "word-start", "count": -1}), KeyBind("M-f", "move", {"unit": "word-end"}),
-    *(KeyBind(k, "move", {"unit": "line-start"}) for k in ("<home>", "C-a")),
-    *(KeyBind(k, "move", {"unit": "line-end"}) for k in ("<end>", "C-e")),
-    KeyBind("DEL", "delete", {"unit": "char", "count": -1}),
-    *(KeyBind(k, "delete", {"unit": "char"}) for k in ("<delete>", "C-d")),
-    *(KeyBind(k, "delete", {"unit": "word-start", "count": -1}) for k in ("C-w", "M-DEL")),
-    KeyBind("M-d", "delete", {"unit": "word-end"}),
-    KeyBind("C-k", "delete", {"unit": "line-end"}), KeyBind("C-u", "delete", {"unit": "line-start"}),
-    *(KeyBind(k, "undo") for k in ("C-/", "C-_")),
-)
-"""Readline's keys, for a Plugin's own typing Key State, such as the Python
-Console's and the assistant's. ``editing`` itself offers them nowhere."""
 
 
 class CannotMove(Exception):

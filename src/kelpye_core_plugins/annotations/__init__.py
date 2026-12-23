@@ -23,51 +23,53 @@ from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.annotations.interfaces import (
     ANNOTATIONS,
-    ASK,
-    CLEAR,
-    NEXT,
     OUTLINE,
     PLUGIN,
     POPUP,
-    POPUP_CLOSE,
-    PREVIOUS,
-    SHOW,
-    TOGGLE,
     WALKTHROUGH,
-    WALKTHROUGH_ASK,
-    WALKTHROUGH_GOTO,
     WALKTHROUGH_KEYS,
-    WALKTHROUGH_LOAD,
-    WALKTHROUGH_NEXT,
-    WALKTHROUGH_OUTLINE,
-    WALKTHROUGH_PREVIOUS,
-    WALKTHROUGH_SAVE,
-    WALKTHROUGH_STOP,
+)
+from kelpye_core_plugins.annotations.interfaces.commands import (
+    annotations_ask,
+    annotations_clear,
+    annotations_next,
+    annotations_popup_close,
+    annotations_previous,
+    annotations_show,
+    annotations_toggle,
+    annotations_walkthrough_ask,
+    annotations_walkthrough_goto,
+    annotations_walkthrough_load,
+    annotations_walkthrough_next,
+    annotations_walkthrough_outline_show,
+    annotations_walkthrough_previous,
+    annotations_walkthrough_save,
+    annotations_walkthrough_stop,
 )
 
 
 class AnnotationsPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     keys: ClassVar[tuple[KeyOffer, ...]] = (
-        KeyOffer(ANNOTATIONS, KeyBind("m", SHOW), KeyBind("f", ASK), KeyBind("t", TOGGLE), KeyBind("c", CLEAR)),
-        KeyOffer(WALKTHROUGH_KEYS, KeyBind("o", WALKTHROUGH_OUTLINE), KeyBind("g", WALKTHROUGH_GOTO),
-                 KeyBind("s", WALKTHROUGH_SAVE), KeyBind("l", WALKTHROUGH_LOAD), KeyBind("q", WALKTHROUGH_STOP)),
-        KeyOffer(NEXT_KEYS, KeyBind("a", NEXT)),
-        KeyOffer(PREVIOUS_KEYS, KeyBind("a", PREVIOUS)),
-        KeyOffer(NEXT_KEYS, KeyBind("w", WALKTHROUGH_NEXT), at=WALKTHROUGH),
-        KeyOffer(PREVIOUS_KEYS, KeyBind("w", WALKTHROUGH_PREVIOUS), at=WALKTHROUGH),
-        KeyOffer(None, KeyBind("RET", WALKTHROUGH_GOTO), KeyBind("<mouse-1>", WALKTHROUGH_GOTO),
-                 KeyBind("n", WALKTHROUGH_NEXT), KeyBind("p", WALKTHROUGH_PREVIOUS), KeyBind("a", WALKTHROUGH_ASK),
-                 KeyBind("q", WALKTHROUGH_STOP), at=OUTLINE),
-        KeyOffer(None, KeyBind("q", POPUP_CLOSE), KeyBind("RET", ASK), at=POPUP),
+        KeyOffer(ANNOTATIONS, KeyBind("m", annotations_show), KeyBind("f", annotations_ask), KeyBind("t", annotations_toggle), KeyBind("c", annotations_clear)),
+        KeyOffer(WALKTHROUGH_KEYS, KeyBind("o", annotations_walkthrough_outline_show), KeyBind("g", annotations_walkthrough_goto),
+                 KeyBind("s", annotations_walkthrough_save), KeyBind("l", annotations_walkthrough_load), KeyBind("q", annotations_walkthrough_stop)),
+        KeyOffer(NEXT_KEYS, KeyBind("a", annotations_next)),
+        KeyOffer(PREVIOUS_KEYS, KeyBind("a", annotations_previous)),
+        KeyOffer(NEXT_KEYS, KeyBind("w", annotations_walkthrough_next), at=WALKTHROUGH),
+        KeyOffer(PREVIOUS_KEYS, KeyBind("w", annotations_walkthrough_previous), at=WALKTHROUGH),
+        KeyOffer(None, KeyBind("RET", annotations_walkthrough_goto), KeyBind("<mouse-1>", annotations_walkthrough_goto),
+                 KeyBind("n", annotations_walkthrough_next), KeyBind("p", annotations_walkthrough_previous), KeyBind("a", annotations_walkthrough_ask),
+                 KeyBind("q", annotations_walkthrough_stop), at=OUTLINE),
+        KeyOffer(None, KeyBind("q", annotations_popup_close), KeyBind("RET", annotations_ask), at=POPUP),
     )
     # Placing and stepping through notes changes no file; saving writes into the Workspace and loading
     # replays a file's notes, so those ask.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({
         "agent-annotations-*": "allow",
         "annotations-*": "allow",
-        WALKTHROUGH_SAVE: "prompt",
-        WALKTHROUGH_LOAD: "prompt",
+        annotations_walkthrough_save.name: "prompt",
+        annotations_walkthrough_load.name: "prompt",
     })
 
     def activate(self, api: PluginApi) -> None:

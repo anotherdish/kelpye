@@ -42,10 +42,6 @@ from kelpye_core_plugins.lsp.interfaces.jsonrpc import Json
 
 PLUGIN = "lsp"
 
-LSP_SERVERS = "lsp-servers-show"  # () -> the *lsp-servers* Buffer's name, shown in the current View
-LSP_START = "lsp-start"  # (server: str | None) -> the current Buffer's servers; asks again if untrusted
-LSP_STOP = "lsp-stop"  # (server: str | None)
-LSP_RESTART = "lsp-restart"  # (server: str | None); resets the crash backoff
 AGENT_LSP_SERVERS = "agent-lsp-servers-list"
 
 MAX_LOG_BYTES = 1024 * 1024

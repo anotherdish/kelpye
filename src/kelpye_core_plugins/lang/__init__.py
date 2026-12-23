@@ -21,29 +21,28 @@ from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.findandpick import FindAndPickPlugin
-from kelpye_core_plugins.lang.interfaces import (
-    ACTION,
-    DECLARATION,
-    DECLARATIONS_PICKER,
-    DEFINITION,
-    DEFINITIONS_PICKER,
-    DIAGNOSTICS_PICKER,
-    FORMAT,
-    HOVER,
-    HOVER_CLOSE,
-    HOVER_TYPE,
-    IMPLEMENTATION,
-    IMPLEMENTATIONS_PICKER,
-    NEXT_DIAGNOSTIC,
-    PLUGIN,
-    PREVIOUS_DIAGNOSTIC,
-    REFERENCES_PICKER,
-    RENAME,
-    SYMBOLS_PICKER,
-    TYPE_DEFINITION,
-    TYPE_DEFINITIONS_PICKER,
-    WORKSPACE_DIAGNOSTICS_PICKER,
-    WORKSPACE_SYMBOLS_PICKER,
+from kelpye_core_plugins.lang.interfaces import HOVER_TYPE, PLUGIN
+from kelpye_core_plugins.lang.interfaces.commands import (
+    lang_action_pick,
+    lang_declaration_goto,
+    lang_declarations_pick,
+    lang_definition_goto,
+    lang_definitions_pick,
+    lang_diagnostic_next,
+    lang_diagnostic_previous,
+    lang_diagnostics_pick,
+    lang_format,
+    lang_hover_close,
+    lang_hover_show,
+    lang_implementation_goto,
+    lang_implementations_pick,
+    lang_references_pick,
+    lang_rename,
+    lang_symbols_pick,
+    lang_type_definition_goto,
+    lang_type_definitions_pick,
+    lang_workspace_diagnostics_pick,
+    lang_workspace_symbols_pick,
 )
 
 
@@ -51,28 +50,28 @@ class LangPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     requires: ClassVar[tuple[type[Plugin], ...]] = (FindAndPickPlugin,)
     keys: ClassVar[tuple[KeyOffer, ...]] = (
-        KeyOffer(GOTO, KeyBind("d", DEFINITION), KeyBind("D", DECLARATION), KeyBind("r", REFERENCES_PICKER),
-                 KeyBind("y", TYPE_DEFINITION)),
-        KeyOffer(PLAIN, KeyBind("K", HOVER)),
-        KeyOffer(HELP, KeyBind("o", HOVER)),  # Emacs's C-h o describes the symbol at point
-        KeyOffer(NEXT_KEYS, KeyBind("d", NEXT_DIAGNOSTIC)),
-        KeyOffer(PREVIOUS_KEYS, KeyBind("d", PREVIOUS_DIAGNOSTIC)),
-        KeyOffer(LANG, KeyBind("r", RENAME), KeyBind("a", ACTION), KeyBind("f", FORMAT), KeyBind("s", SYMBOLS_PICKER),
-                 KeyBind("S", WORKSPACE_SYMBOLS_PICKER), KeyBind("d", DIAGNOSTICS_PICKER),
-                 KeyBind("D", WORKSPACE_DIAGNOSTICS_PICKER), KeyBind("i", IMPLEMENTATION)),
-        KeyOffer(None, KeyBind("q", HOVER_CLOSE), at=HOVER_TYPE),
+        KeyOffer(GOTO, KeyBind("d", lang_definition_goto), KeyBind("D", lang_declaration_goto), KeyBind("r", lang_references_pick),
+                 KeyBind("y", lang_type_definition_goto)),
+        KeyOffer(PLAIN, KeyBind("K", lang_hover_show)),
+        KeyOffer(HELP, KeyBind("o", lang_hover_show)),  # Emacs's C-h o describes the symbol at point
+        KeyOffer(NEXT_KEYS, KeyBind("d", lang_diagnostic_next)),
+        KeyOffer(PREVIOUS_KEYS, KeyBind("d", lang_diagnostic_previous)),
+        KeyOffer(LANG, KeyBind("r", lang_rename), KeyBind("a", lang_action_pick), KeyBind("f", lang_format), KeyBind("s", lang_symbols_pick),
+                 KeyBind("S", lang_workspace_symbols_pick), KeyBind("d", lang_diagnostics_pick),
+                 KeyBind("D", lang_workspace_diagnostics_pick), KeyBind("i", lang_implementation_goto)),
+        KeyOffer(None, KeyBind("q", lang_hover_close), at=HOVER_TYPE),
     )
     # Reading, moving and formatting the Buffer an agent works in are allowed; rename and code
     # actions can edit and save many files, and run a server's command, so they ask.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({
         **dict.fromkeys((
-            HOVER, HOVER_CLOSE, DEFINITION, DECLARATION, TYPE_DEFINITION, IMPLEMENTATION, NEXT_DIAGNOSTIC,
-            PREVIOUS_DIAGNOSTIC, FORMAT, DEFINITIONS_PICKER, DECLARATIONS_PICKER, TYPE_DEFINITIONS_PICKER,
-            IMPLEMENTATIONS_PICKER, REFERENCES_PICKER, SYMBOLS_PICKER, WORKSPACE_SYMBOLS_PICKER, DIAGNOSTICS_PICKER,
-            WORKSPACE_DIAGNOSTICS_PICKER,
+            lang_hover_show.name, lang_hover_close.name, lang_definition_goto.name, lang_declaration_goto.name, lang_type_definition_goto.name, lang_implementation_goto.name, lang_diagnostic_next.name,
+            lang_diagnostic_previous.name, lang_format.name, lang_definitions_pick.name, lang_declarations_pick.name, lang_type_definitions_pick.name,
+            lang_implementations_pick.name, lang_references_pick.name, lang_symbols_pick.name, lang_workspace_symbols_pick.name, lang_diagnostics_pick.name,
+            lang_workspace_diagnostics_pick.name,
         ), "allow"),
-        RENAME: "prompt",
-        ACTION: "prompt",
+        lang_rename.name: "prompt",
+        lang_action_pick.name: "prompt",
     })
 
     def activate(self, api: PluginApi) -> None:

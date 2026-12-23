@@ -15,7 +15,7 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.prompt import ActivePrompt
-from kelpye_core_plugins.lang.interfaces import RENAME
+from kelpye_core_plugins.lang.interfaces.commands import lang_rename
 from kelpye_core_plugins.lang.interfaces.edits import TextFileEdit, WorkspaceEdit
 from kelpye_core_plugins.lang.interfaces.requests import PrepareRename, Rename, RenameTarget
 from tests.unit.fakes.providers import Slow
@@ -46,7 +46,7 @@ def renaming(location: Location, *, version_offset: int = 0) -> Any:
 
 
 async def prompted(api: UserApi) -> tuple[asyncio.Task[Any], ActivePrompt]:
-    task = asyncio.create_task(api.commands.run(RENAME))
+    task = asyncio.create_task(api.commands.run(lang_rename))
     await until(lambda: task.done() or client(api).prompt.active is not None)
     if task.done():
         task.result()
@@ -117,7 +117,7 @@ async def test_root_is_provider_root(tmp_path: Path) -> None:
         (tmp_path / "out.py").write_text(TEXT)
         outside = Location(at(b).host, tmp_path / "out.py")
         provider(api, "py", {Rename: renaming(outside)}, at=Location(at(b).host, sub))
-        assert await api.commands.run(RENAME, new_name="x") == "refused"
+        assert await api.commands.run(lang_rename.with_args(new_name="x")) == "refused"
         assert (tmp_path / "out.py").read_text() == TEXT
         assert any("refused" in t for t in notified(api, Level.WARNING))
 
@@ -127,7 +127,7 @@ async def test_explicit_name_skips_prompt(tmp_path: Path) -> None:
     async with core(setup) as (api, _):
         b, _v = await shown_file(api, tmp_path, TEXT)
         py = provider(api, "py", {PrepareRename: RenameTarget(NAME, "helper"), Rename: renaming(at(b))})
-        assert await api.commands.run(RENAME, new_name="aid", unattended=True) == "applied"
+        assert await api.commands.run(lang_rename.with_args(new_name="aid"), unattended=True) == "applied"
         assert str(b.text) == "def aid():\n    return aid\n"
         assert py.asked_of(PrepareRename) == []
 
@@ -137,11 +137,11 @@ async def test_refused_warns(tmp_path: Path) -> None:
     async with core(setup) as (api, _):
         b, _v = await shown_file(api, tmp_path, TEXT)
         p = provider(api, "py", {Rename: renaming(at(b), version_offset=-1)})  # made against an older text
-        assert await api.commands.run(RENAME, new_name="aid") == "refused"
+        assert await api.commands.run(lang_rename.with_args(new_name="aid")) == "refused"
         assert str(b.text) == TEXT
         assert any("refused" in t for t in notified(api, Level.WARNING))
         p.set(Rename, None)
-        assert await api.commands.run(RENAME, new_name="aid") is None
+        assert await api.commands.run(lang_rename.with_args(new_name="aid")) is None
         assert "No rename of def found (asked py)" in notified(api, Level.WARNING)
 
 
@@ -152,7 +152,7 @@ async def test_rename_outlasts_providers_timeout(tmp_path: Path) -> None:
         b, _v = await shown_file(api, tmp_path, TEXT)
         api.values.set(PROVIDERS_TIMEOUT, 0.01)
         provider(api, "py", {Rename: Slow(0.1, renaming(at(b)))})
-        assert await api.commands.run(RENAME, new_name="aid", unattended=True) == "applied"
+        assert await api.commands.run(lang_rename.with_args(new_name="aid"), unattended=True) == "applied"
         b, _v = await shown_file(api, tmp_path, TEXT, name="n.py")
         provider(api, "pre", {PrepareRename: RenameTarget(NAME, "helper"), Rename: Slow(0.1, renaming(at(b)))})
         api.values.set(PROVIDERS_ORDER, ("pre",))

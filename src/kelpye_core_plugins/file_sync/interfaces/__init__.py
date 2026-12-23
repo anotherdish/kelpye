@@ -89,25 +89,3 @@ MAX_DIFF_BYTES: Setting[int] = Setting(
     f"{PLUGIN}.max_diff_bytes", int, 2 * 1024 * 1024,
     "Files larger than this aren't diffed: a modified Buffer asks whether to reload instead.",
     read_at="buffer", workspace="always", validate=_size)
-
-REVIEW = "file-sync-review"
-ACCEPT = "file-sync-hunk-accept"
-REJECT = "file-sync-hunk-reject"
-ACCEPT_ALL = "file-sync-hunks-accept"
-REJECT_ALL = "file-sync-hunks-reject"
-NEXT_HUNK = "file-sync-hunk-next"
-PREVIOUS_HUNK = "file-sync-hunk-previous"
-GOTO = "file-sync-hunk-goto"
-DEFER = "file-sync-review-defer"
-
-REVIEW_KEYS: tuple[tuple[str, str], ...] = (
-    ("a", ACCEPT),
-    ("r", REJECT),
-    ("A", ACCEPT_ALL),
-    ("R", REJECT_ALL),
-    ("n", NEXT_HUNK),
-    ("p", PREVIOUS_HUNK),
-    ("RET", GOTO),
-    ("q", DEFER),
-)
-"""The keys bound at ``REVIEW_BUFFER``, with no Key State, as ``(keys, command)``."""

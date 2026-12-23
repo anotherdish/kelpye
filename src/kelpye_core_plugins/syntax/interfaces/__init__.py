@@ -125,9 +125,6 @@ if TYPE_CHECKING:
     from kelpye._native import FailureKind, GrammarLoader
 
 PLUGIN = "syntax"
-INSTALL_COMMAND = "syntax-grammars-install"  # (names: tuple[str, ...] = ())
-LIST = "syntax-grammars-show"  # (all: bool = False)
-CLEAN = "syntax-grammars-clean"
 AGENT_LIST = "agent-syntax-grammars-list"
 BUFFER_NAME = "*grammars*"
 
@@ -370,7 +367,6 @@ CACHE_DIR: Setting[str | None] = Setting(
     "(~/.cache/tree-sitter-language-pack).",
     read_at="global", user_only=True, validate=_cache_dir,
 )
-
 
 
 @dataclass(frozen=True, kw_only=True)

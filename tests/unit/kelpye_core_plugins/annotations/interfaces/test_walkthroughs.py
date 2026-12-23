@@ -13,7 +13,8 @@ from kelpye.interfaces.runtime.events import ActivityEnded
 from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.view import Region
-from kelpye_core_plugins.annotations.interfaces import OUTLINE, WALKTHROUGH, WALKTHROUGH_GOTO
+from kelpye_core_plugins.annotations.interfaces import OUTLINE, WALKTHROUGH
+from kelpye_core_plugins.annotations.interfaces.commands import annotations_walkthrough_goto
 from kelpye_core_plugins.annotations.interfaces.service import (
     WalkthroughControl,
     WalkthroughEnded,
@@ -98,7 +99,7 @@ async def test_outline_keys(tmp_path: Path) -> None:
 async def test_without_a_live_walkthrough_its_commands_are_unavailable(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         with pytest.raises(Exception, match="walkthrough"):
-            await e.api.commands.run(WALKTHROUGH_GOTO, step=1)
+            await e.api.commands.run(annotations_walkthrough_goto.with_args(step=1))
 
 
 @async_test

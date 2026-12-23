@@ -13,13 +13,13 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.core_defaults import (
-    ACKNOWLEDGE_ALL_NOTIFICATIONS,
-    ACKNOWLEDGE_NOTIFICATION,
-    LIST_NOTIFICATIONS,
-    OPEN_NOTIFICATION,
-    RAISE_NOTIFICATION,
-    SHOW_NOTIFICATIONS,
+from kelpye.interfaces.commands import (
+    notification_acknowledge,
+    notification_open,
+    notification_raise,
+    notifications_acknowledge,
+    notifications_list,
+    notifications_show,
 )
 from kelpye.interfaces.runtime.command import CommandContext, NoClient, command
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
@@ -525,7 +525,7 @@ async def test_raise_notification_command_raises_as_the_running_actor() -> None:
     async with core(attach=False) as (api, _):
         bot = agent(api, "bot", "Bot")
         with bot.acting():
-            await api.commands.run(RAISE_NOTIFICATION, body="tests passed", level="success", key="ci")
+            await api.commands.run(notification_raise.with_args(body="tests passed", level="success", key="ci"))
         [n] = api.notifications.history()
         assert (n.text, n.level, n.key, n.source, n.label) == ("tests passed", Level.SUCCESS, "ci", bot.owner, "Bot")
 
@@ -535,7 +535,7 @@ async def test_raise_notification_command_raises_as_the_running_actor() -> None:
 async def test_raise_notification_command_rejects_unknown_enum_values(args: dict[str, Any]) -> None:
     async with core(attach=False) as (api, _):
         with pytest.raises(ValueError):
-            await api.commands.run(RAISE_NOTIFICATION, **args)
+            await api.commands.run(notification_raise.with_args(**args))
 
 
 @async_test
@@ -544,11 +544,11 @@ async def test_list_notifications_returns_data_with_provenance() -> None:
         a = api.notifications.notify("a", Level.WARNING, title="t")
         b = api.notifications.notify("b")
         api.notifications.acknowledge(b.id)
-        rows = await api.commands.run(LIST_NOTIFICATIONS)
+        rows = await api.commands.run(notifications_list)
         assert [r["id"] for r in rows] == [a.id]
         assert {"id", "level", "text", "title", "source", "label", "ack", "acknowledged", "cause"} <= set(rows[0])
         assert (rows[0]["level"], rows[0]["text"], rows[0]["source"]) == ("warning", "a", api.owner)
-        everything = await api.commands.run(LIST_NOTIFICATIONS, live=False)
+        everything = await api.commands.run(notifications_list.with_args(live=False))
         assert [r["id"] for r in everything] == [a.id, b.id]
 
 
@@ -557,9 +557,9 @@ async def test_acknowledge_notification_defaults_to_the_newest_live() -> None:
     async with core(attach=False) as (api, _):
         a = api.notifications.notify("a", Level.ERROR)
         b = api.notifications.notify("b", Level.ERROR)
-        await api.commands.run(ACKNOWLEDGE_NOTIFICATION)
+        await api.commands.run(notification_acknowledge)
         assert current(api, b).acknowledged is AckReason.COMMAND
-        await api.commands.run(ACKNOWLEDGE_NOTIFICATION, id=a.id)
+        await api.commands.run(notification_acknowledge.with_args(id=a.id))
         assert live_ids(api) == []
 
 
@@ -571,7 +571,7 @@ async def test_acknowledge_all_takes_only_what_the_actor_may() -> None:
         bot = agent(api)
         with bot.acting():
             theirs = api.notifications.notify("bot's", Level.ERROR)
-            await api.commands.run(ACKNOWLEDGE_ALL_NOTIFICATIONS)
+            await api.commands.run(notifications_acknowledge)
         assert current(api, theirs).acknowledged is AckReason.COMMAND
         assert current(api, mine).acknowledged is None
 
@@ -581,7 +581,7 @@ async def test_open_notification_shows_the_full_body_and_acknowledges() -> None:
     async with core(editing) as (api, _):
         body = "\n".join(f"line {i}" for i in range(50))
         n = api.notifications.notify(body, Level.ERROR)
-        await api.commands.run(OPEN_NOTIFICATION, id=n.id)
+        await api.commands.run(notification_open.with_args(id=n.id))
         buffer = client(api).view.buffer
         assert body in str(buffer.text)
         assert buffer.read_only
@@ -594,7 +594,7 @@ async def test_show_notifications_lists_history_with_source() -> None:
         with agent(api, "bot", "Bot").acting():
             api.notifications.notify("from the bot")
         api.notifications.notify("from the user plugin")
-        await api.commands.run(SHOW_NOTIFICATIONS)
+        await api.commands.run(notifications_show)
         text = str(client(api).view.buffer.text)
         assert "from the bot" in text and "from the user plugin" in text
         assert "user:bot" in text
@@ -620,7 +620,7 @@ async def test_list_notifications_includes_origin() -> None:
     async with core(attach=False) as (api, _):
         with agent(api, "bot", "Bot").acting():
             api.notifications.notify("x")
-        [row] = await api.commands.run(LIST_NOTIFICATIONS)
+        [row] = await api.commands.run(notifications_list)
         assert row["origin"] == "Bot"
 
 

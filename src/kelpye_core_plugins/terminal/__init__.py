@@ -24,37 +24,33 @@ from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.interfaces import (
     AGENT_HISTORY,
     AGENT_READ_SCREEN,
-    COPY_MODE_KEYS,
-    ESCAPE_KEYS,
     PLUGIN,
     TERMINAL,
-    TERMINAL_COPY_MODE,
-    TERMINAL_DEFAULT,
     TERMINAL_ESCAPE,
-    TERMINAL_INPUT,
-    TERMINAL_KEYS,
-    TERMINAL_MODE,
-    TERMINAL_NEW,
-    TERMINAL_READ_ONLY,
-    TERMINAL_RESTART,
     TERMINAL_TYPE,
 )
-
-
-def _binds(table: Mapping[str, str | tuple[str, Mapping[str, str]]]) -> tuple[KeyBind, ...]:
-    return tuple(KeyBind(k, t) if isinstance(t, str) else KeyBind(k, *t) for k, t in table.items())
+from kelpye_core_plugins.terminal.interfaces.commands import (
+    terminal__input,
+    terminal__read_only,
+    terminal_copy_mode,
+    terminal_copy_mode_stop,
+    terminal_default,
+    terminal_new,
+    terminal_restart,
+)
+from kelpye_core_plugins.terminal.interfaces.keys import COPY_MODE_KEYS, ESCAPE_KEYS, TERMINAL_KEYS
 
 
 class TerminalPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     requires: ClassVar[tuple[type[Plugin], ...]] = (EvilPlugin,)  # copy mode is evil's normal state
     keys: ClassVar[tuple[KeyOffer, ...]] = (
-        KeyOffer(OPEN, KeyBind("t", TERMINAL_NEW), KeyBind("T", TERMINAL_DEFAULT)),
-        KeyOffer(None, *_binds(TERMINAL_KEYS), KeyDefault(TERMINAL_INPUT, keys="all"), at=TERMINAL_TYPE,
+        KeyOffer(OPEN, KeyBind("t", terminal_new), KeyBind("T", terminal_default)),
+        KeyOffer(None, *TERMINAL_KEYS, KeyDefault(terminal__input, keys="all"), at=TERMINAL_TYPE,
                  state=TERMINAL),
-        KeyOffer(None, *_binds(COPY_MODE_KEYS), at=TERMINAL_TYPE, state=NORMAL),
-        KeyOffer(TERMINAL_ESCAPE, *_binds(ESCAPE_KEYS)),
-        KeyOffer(LOCAL, KeyBind("r", TERMINAL_RESTART), at=TERMINAL_TYPE),
+        KeyOffer(None, *COPY_MODE_KEYS, at=TERMINAL_TYPE, state=NORMAL),
+        KeyOffer(TERMINAL_ESCAPE, *ESCAPE_KEYS),
+        KeyOffer(LOCAL, KeyBind("r", terminal_restart), at=TERMINAL_TYPE),
     )
     # Copy mode and back only change a View; reading a terminal's screen and command history is
     # like reading any Buffer. Left to prompt: starting terminals, keys and pastes into them
@@ -62,7 +58,7 @@ class TerminalPlugin(Plugin):
     # program's clipboard read in a terminal an agent has used never goes past
     # agent-read-clipboard.
     agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys(
-        (AGENT_READ_SCREEN, AGENT_HISTORY, TERMINAL_COPY_MODE, TERMINAL_MODE, TERMINAL_READ_ONLY), "allow"))
+        (AGENT_READ_SCREEN, AGENT_HISTORY, terminal_copy_mode.name, terminal_copy_mode_stop.name, terminal__read_only.name), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

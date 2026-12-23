@@ -19,8 +19,6 @@ from kelpye_core_plugins.terminal.interfaces import (
     AGENT_SEND_KEYS,
     MAX_HISTORY,
     SHELL_INTEGRATION,
-    TERMINAL_INPUT,
-    TERMINAL_SEND_KEY,
 )
 from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
 from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
@@ -28,6 +26,7 @@ from kelpye_core_plugins.terminal.implementations import policy
 from kelpye_core_plugins.terminal.implementations.capture import Capture
 from kelpye_core_plugins.terminal.implementations.session import Session
 from kelpye_core_plugins.terminal.implementations.terminals import Terminals
+from kelpye_core_plugins.terminal.interfaces.commands import terminal__input, terminal_keys_send
 
 DEFAULT_TIMEOUT = 60
 MAX_TIMEOUT = 600
@@ -221,10 +220,10 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
             if (keys is None) == (text is None):
                 raise ValueError("give exactly one of keys or text")
             s = await target(args, ctx)
-            if keys is not None:
-                await ctx.api.commands.run(TERMINAL_SEND_KEY, keys=keys, terminal=s.buffer.name)
-            else:
-                await ctx.api.commands.run(TERMINAL_INPUT, text=text, terminal=s.buffer.name)
+            if isinstance(keys, str):
+                await ctx.api.commands.run(terminal_keys_send.with_args(keys=keys, terminal=s.buffer.name))
+            elif isinstance(text, str):
+                await ctx.api.commands.run(terminal__input.with_args(text=text, terminal=s.buffer.name))
             await s.drained()
             return ToolResult.json({"running": await s.running()})
 

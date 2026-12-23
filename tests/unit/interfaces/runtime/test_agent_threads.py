@@ -12,11 +12,11 @@ from typing import Any, ClassVar
 import pytest
 from acp import schema
 
+from kelpye.interfaces.commands import session_stop
 from kelpye.interfaces.core_settings import AGENT_KEEP_THREADS, AGENT_SERVERS
 from kelpye.interfaces.hosts.location import HostId, Location
 from kelpye.interfaces.hosts.workspace import TrustChoice, TrustSource
 from kelpye.interfaces.runtime.agent import (
-    STOP_COMMAND,
     AgentAttached,
     AgentDetached,
     AgentTool,
@@ -611,7 +611,7 @@ async def test_close_ends_the_session_and_stops_the_unused_process(
 async def test_agent_stop_ends_the_thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with threads_core(monkeypatch, tmp_path) as t:
         info = await t.threads.start(SERVER, cwd=CWD)
-        await t.api.commands.run(STOP_COMMAND, session=info.label)
+        await t.api.commands.run(session_stop.with_args(session=info.label))
         await t.until_state(info.id, ThreadState.ENDED)
         await until(lambda: t.process.killed)
         assert [r.event.reason for r in logged(t.api, AgentDetached)] == [DetachReason.STOPPED]

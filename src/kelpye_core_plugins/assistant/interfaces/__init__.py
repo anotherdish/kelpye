@@ -9,7 +9,7 @@ untrusted text in the transcript; who wrote what is drawn by the Plugin as
 Virtual Text and gutter marks, which no agent text can produce.
 
 Its Views start in ``TYPING``, where the cursor stays in the input, text
-inserts and ``TYPING_KEYS`` apply. ESC (``BROWSE``) leaves for evil's
+inserts and ``TYPING_KEYS`` apply. ESC (``assistant-browse``) leaves for evil's
 ``NORMAL``, with ``BROWSE_KEYS``, to move through, search and copy the whole
 Buffer. While no View of a Buffer is ``TYPING`` its input is read-only too
 (``Transcript.lock``), so nothing browsing runs changes the draft.
@@ -28,7 +28,7 @@ A message sent while a turn runs waits below the transcript until the turn
 ends (``AgentThreads.submit``); ``<up>`` in an empty input takes the last
 one back to edit it.
 
-A Thread's Turns are a tree. Going back to one (``REWIND``, ``TURN_GOTO``)
+A Thread's Turns are a tree. Going back to one (``assistant-rewind-pick``, ``assistant-turn-goto``)
 drops nothing: the next message starts a branch there, and what followed
 stays one, to go forward to again. A **Branches Buffer** (``BRANCHES``)
 shows the tree, and each Turn's conversation unfolded. The files go too, if
@@ -55,7 +55,7 @@ from kelpye.interfaces.core_settings import face
 from kelpye.interfaces.runtime.agent_threads import ThreadId
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
-from kelpye.interfaces.ui.keymap import KeyBind, KeyState
+from kelpye.interfaces.ui.keymap import KeyState
 from kelpye.interfaces.ui.style import Style
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.llmcontext.interfaces.models import Entry, ItemRef
@@ -69,54 +69,6 @@ BRANCHES = BufferType("assistant-branches", "Assistant branches", parent=SPECIAL
                       doc="An agent Thread's Turns as a tree, one line each; RET continues from one.")
 
 TYPING = KeyState("assistant")
-
-# --- commands (thread: a ThreadId; default the current Thread) -------------------------
-
-NEW = "assistant-new"  # (agent?) a new Thread in the View's Workspace, shown in its ui.region
-ASK = "assistant-ask"  # (question) the current Thread, with the LLM Context of the asking View
-EXPLAIN = "assistant-explain-at-point"  # ask the current Thread about the selection or word at point; annotate it
-SUBMIT = "assistant-submit"  # the input region of an assistant Buffer; it waits while a turn runs
-SUBMIT_NOW = "assistant-submit-now"  # the input, else the next message queued, without waiting for the turn
-CONTEXT = "assistant-context-pick"  # what the next message is sent with: the picker (and its command) to remove some
-RECALL = "assistant-input-recall"  # (delta: int) -1 an earlier message of the Thread, +1 a later one
-BROWSE = "assistant-browse"  # TYPING -> evil's NORMAL
-TYPE = "assistant-type"  # (at: "here" | "after" | "end") back to TYPING
-MOUSE = "assistant--mouse"  # (action) in TYPING
-OPEN = "assistant"  # (thread?) show the current Thread's Buffer
-OPEN_ENTRY = "assistant-entry-open"  # the location or fold at point
-TOGGLE_ENTRY = "assistant-entry-toggle"  # fold or unfold the entry at point
-CANCEL = "assistant-cancel"  # (thread?) the running turn
-CLOSE = "assistant-stop"  # (thread?) end its Agent Session; the Buffer stays
-RESUME = "assistant-resume"  # (thread?) open an ended Thread again
-DELETE = "assistant-delete"  # (thread?) after asking: forget it and its record
-SET_OPTION = "assistant-option-set"  # (option?, value?) e.g. the agent's mode
-REWIND = "assistant-rewind-pick"  # your messages: the picker (and its command) to go back to before one and edit it
-BRANCHES_SHOW = "assistant-branches-show"  # (thread?) the tree of its Turns
-TURN_GOTO = "assistant-turn-goto"  # (turn?, before?, restore?, thread?) go to after (or before) a Turn; default: at point
-TURN_DIFF = "assistant-turn-diff"  # (turn?, thread?) what a Turn changed in the files; default: at point
-FILES_UNDO = "assistant-files-undo"  # (thread?) put the files back as before the last restore
-TURN_TOGGLE = "assistant-turn-toggle"  # in BRANCHES: fold or unfold the conversation of the Turn at point
-TURNS = "assistant-turns-list"  # (thread?) every Turn of the tree, as data
-THREADS = "assistant-threads-pick"  # the Threads picker (and its command)
-
-
-TYPING_KEYS = (  # offered for TYPING with editing's LINE_KEYS; typed text inserts (the Keymap's default)
-    KeyBind("RET", SUBMIT), KeyBind("M-RET", SUBMIT_NOW),
-    *(KeyBind(k, "newline-insert") for k in ("S-RET", "C-j")),
-    *(KeyBind(k, RECALL, {"delta": -1}) for k in ("<up>", "C-p")),
-    *(KeyBind(k, RECALL, {"delta": 1}) for k in ("<down>", "C-n")),
-    KeyBind("ESC", BROWSE),
-    KeyBind("<mouse-1>", MOUSE, {"action": "click"}), KeyBind("<mouse-1-drag>", MOUSE, {"action": "drag"}),
-    KeyBind("<wheel-up>", MOUSE, {"action": "wheel-up"}), KeyBind("<wheel-down>", MOUSE, {"action": "wheel-down"}),
-)
-BRANCHES_KEYS = (KeyBind("RET", TURN_GOTO), KeyBind("TAB", TURN_TOGGLE), KeyBind("d", TURN_DIFF), KeyBind("u", FILES_UNDO))
-BROWSE_KEYS = (  # offered for evil's NORMAL
-    KeyBind("RET", OPEN_ENTRY), KeyBind("TAB", TOGGLE_ENTRY),
-    *(KeyBind(k, TYPE, {"at": "here"}) for k in ("i", "I", "<insert>")),
-    KeyBind("a", TYPE, {"at": "after"}),
-    *(KeyBind(k, TYPE, {"at": "end"}) for k in ("A", "o", "O", "q")),
-)
-
 
 class AssistantThreads(ABC):
     """A Service at GLOBAL: which Thread a View's questions go to."""
@@ -175,49 +127,7 @@ FACES = (
 )
 
 __all__ = [
-    "AGENT",
-    "ASK",
-    "ASSISTANT",
-    "BRANCHES",
-    "BRANCHES_KEYS",
-    "BRANCHES_SHOW",
-    "BROWSE",
-    "BROWSE_KEYS",
-    "CANCEL",
-    "CLOSE",
-    "CONTEXT",
-    "DEFAULT_AGENT",
-    "DELETE",
-    "EXPLAIN",
-    "FACES",
-    "FILES_UNDO",
-    "FOLDED",
-    "HERE",
-    "MENTION",
-    "MOUSE",
-    "NEW",
-    "OPEN",
-    "OPEN_ENTRY",
-    "PLUGIN",
-    "PROMPT",
-    "RECALL",
-    "RESUME",
-    "REWIND",
-    "SETTINGS",
-    "SET_OPTION",
-    "SUBMIT",
-    "SUBMIT_NOW",
-    "THREADS",
-    "TOGGLE_ENTRY",
-    "TOOL",
-    "TURNS",
-    "TURN_DIFF",
-    "TURN_GOTO",
-    "TURN_TOGGLE",
-    "TYPE",
-    "TYPING",
-    "TYPING_KEYS",
-    "WAITING",
-    "YOU",
+    "AGENT", "ASSISTANT", "BRANCHES", "DEFAULT_AGENT", "FACES", "FOLDED",
+    "HERE", "MENTION", "PLUGIN", "PROMPT", "SETTINGS", "TOOL", "TYPING", "WAITING", "YOU",
     "AssistantThreads",
 ]

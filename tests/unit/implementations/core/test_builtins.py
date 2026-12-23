@@ -13,8 +13,8 @@ import pytest
 
 from kelpye.implementations.core.core import Core, start_core
 from kelpye.interfaces import core_settings as cs
+from kelpye.interfaces.commands import view_wrap_toggle
 from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
-from kelpye.interfaces.core_defaults import TOGGLE_VIEW_WRAP
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied
 from kelpye.interfaces.runtime.command import Unattended
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -227,7 +227,7 @@ async def test_evil_quit_refuses_with_a_guarded_buffer_unless_forced() -> None:
 async def test_toggle_view_wrap_cycles_off_word_char_at_the_view() -> None:
     async with core() as (api, _):
         v = view(api)
-        got = [await api.commands.run(TOGGLE_VIEW_WRAP, view=v) for _ in range(4)]
+        got = [await api.commands.run(view_wrap_toggle, view=v) for _ in range(4)]
         assert got == ["word", "char", "off", "word"]
         r = api.settings.resolve(cs.WRAP, v)
         assert (r.value, r.provenance.source, r.provenance.scope) == (Wrap.WORD, "user", ScopeRef(ScopeKind.VIEW, v.id))
@@ -238,24 +238,24 @@ async def test_toggle_view_wrap_cycles_off_word_char_at_the_view() -> None:
 async def test_toggle_view_wrap_mode_sets_it_and_refuses_others() -> None:
     async with core() as (api, _):
         v = view(api)
-        assert await api.commands.run(TOGGLE_VIEW_WRAP, view=v, mode="char") == "char"
+        assert await api.commands.run(view_wrap_toggle.with_args(mode="char"), view=v) == "char"
         assert api.settings.get(cs.WRAP, v) is Wrap.CHAR
         with pytest.raises(ValueError):
-            await api.commands.run(TOGGLE_VIEW_WRAP, view=v, mode="sideways")
+            await api.commands.run(view_wrap_toggle.with_args(mode="sideways"), view=v)
         assert api.settings.get(cs.WRAP, v) is Wrap.CHAR
 
 
 @pytest.mark.security
 @async_test
 async def test_toggle_view_wrap_by_a_session_writes_as_it_only_at_its_own_views() -> None:
-    async with core(lambda api: allow_agents(api, TOGGLE_VIEW_WRAP)) as (api, _):
+    async with core(lambda api: allow_agents(api, view_wrap_toggle.name)) as (api, _):
         s = api.child("t-session", label="Agent", agent_session=True)
         theirs = view(api)
         with s.acting():
             own = client(api).layout.open(api.buffers.create("a", text="x"), beside=theirs, focus=False)
-            await api.commands.run(TOGGLE_VIEW_WRAP, view=own, mode="word")
+            await api.commands.run(view_wrap_toggle.with_args(mode="word"), view=own)
             with pytest.raises(PermissionDenied):
-                await api.commands.run(TOGGLE_VIEW_WRAP, view=theirs)
+                await api.commands.run(view_wrap_toggle, view=theirs)
         r = api.settings.resolve(cs.WRAP, own)
         assert (r.value, r.provenance.source) == (Wrap.WORD, s.owner)
         assert api.settings.get(cs.WRAP, theirs) is Wrap.OFF
@@ -264,5 +264,5 @@ async def test_toggle_view_wrap_by_a_session_writes_as_it_only_at_its_own_views(
 @async_test
 async def test_toggle_view_wrap_is_allowed_for_agents_by_the_starter() -> None:
     async with core(starter.activate, attach=False) as (api, _):
-        decision = api.agent_permissions.decide(TOGGLE_VIEW_WRAP)
-        assert (decision.policy, decision.key) == ("allow", TOGGLE_VIEW_WRAP)
+        decision = api.agent_permissions.decide(view_wrap_toggle.name)
+        assert (decision.policy, decision.key) == ("allow", view_wrap_toggle.name)

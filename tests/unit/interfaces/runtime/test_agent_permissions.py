@@ -19,8 +19,8 @@ import pytest
 
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
+from kelpye.interfaces.runtime.declaration import abstract_command, implements
 from kelpye.interfaces.runtime.agent import (
-    LOG_COMMAND,
     AgentDetached,
     AgentPermissionChanged,
     AgentSessionInfo,
@@ -34,6 +34,7 @@ from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.agent import AgentChannel, AgentRefused, JsonObject, TextContent, ToolResult, ToolsChanged
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.prompt import USER, ActivePrompt
+from kelpye.interfaces.commands import session_log_show
 from tests.unit.interfaces.harness import (
     AGENT_HELLO,
     APPROVAL_DELAY,
@@ -212,13 +213,25 @@ class Provider(Plugin):
         api.register_extension(ProvidedTool)
 
 
+@abstract_command("t-shared", consequence="append to the test marks")
+def t_shared() -> None:
+    """Append to MARKS."""
+
+
+class Shared(Plugin):
+    name: ClassVar[str] = "t-shared"
+
+    def activate(self, api: PluginApi) -> None:
+        api.register_command(implements(t_shared)(lambda: MARKS.append("shared")))
+
+
 class Shadow(Plugin):
-    """Registers its own ``t-mark``, shadowing the user's."""
+    """Overrides ``t-shared``, which ``Shared`` implements."""
 
     name: ClassVar[str] = "t-shadow"
 
     def activate(self, api: PluginApi) -> None:
-        register(api, lambda: MARKS.append("shadow"), "t-mark")
+        api.register_command(implements(t_shared)(lambda: MARKS.append("shadow")))
 
 
 MARKS: list[str] = []
@@ -359,7 +372,7 @@ async def still_waiting(task: asyncio.Task[Any]) -> None:
 
 async def show_log(api: PluginApi, d: Driver, label: str) -> str:
     """Run ``session-log-show`` as the user and return the Agent Log's text."""
-    task = asyncio.create_task(api.commands.run(LOG_COMMAND))
+    task = asyncio.create_task(api.commands.run(session_log_show))
     await until(lambda: task.done() or client(api).prompt.active is not None)
     if not task.done():
         await d.press("RET")
@@ -1096,10 +1109,12 @@ async def test_an_agent_sessions_grant_is_refused_before_its_arguments_are_check
 async def test_a_grant_doesnt_hold_a_command_that_shadows_the_granted_one() -> None:
     async with core(setup()) as (api, d):
         channel = await attached(api, d)
-        api.grant(await session_owner(api, channel), "t-mark")
+        api.enable(Shared)
+        api.grant(await session_owner(api, channel), "t-shared")
         api.enable(Shadow)
-        call = calling(channel, "agent-t-run", {"command": "t-mark"})
+        call = calling(channel, "agent-t-run", {"command": "t-shared"})
         await ask(api)
+        assert any("provided by t-shadow, replacing t-shared's:" in str(v.buffer.text) for v in client(api).layout.floats())
         await still_waiting(call)
         await answer(cast(Driver, d), "no")
         await finished(call)

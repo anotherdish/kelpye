@@ -13,15 +13,12 @@ import pytest
 
 from kelpye.interfaces.ui.agent import AgentChannel, TextContent, ToolResult
 from kelpye_core_plugins.annotations.implementations import store as store_module
-from kelpye_core_plugins.annotations.interfaces import (
-    AGENT_ADD,
-    AGENT_CLEAR,
-    AGENT_LIST,
-    AGENT_WALKTHROUGH,
-    CLEAR,
-    TOGGLE,
-    WALKTHROUGH_SAVE,
-    WALKTHROUGH_STOP,
+from kelpye_core_plugins.annotations.interfaces import AGENT_ADD, AGENT_CLEAR, AGENT_LIST, AGENT_WALKTHROUGH
+from kelpye_core_plugins.annotations.interfaces.commands import (
+    annotations_clear,
+    annotations_toggle,
+    annotations_walkthrough_save,
+    annotations_walkthrough_stop,
 )
 from kelpye_core_plugins.annotations.interfaces.models import MAX_PER_CALL
 from tests.unit.interfaces.harness import agent, async_test, session_owner
@@ -105,7 +102,7 @@ async def test_a_session_reaches_only_its_own(tmp_path: Path) -> None:
         assert [p.id for p in e.annotations.placed()] == [theirs.id]
         assert len(ok(await channel.call(AGENT_LIST, {}))["annotations"]) == 0
         # the Commands, run by the agent, can't reach the other Origin either
-        for name in (CLEAR, TOGGLE):
+        for name in (annotations_clear.name, annotations_toggle.name):
             ran = ok(await channel.call("agent-command-run", {"command": name, "args": {"origin": OTHER_ORIGIN.owner}}))
             assert ran["outcome"] == "failed" and "of yours" in ran["error"]
         assert e.annotations.origins()[-1].visible
@@ -167,8 +164,8 @@ def test_the_plugin_permissions() -> None:
 
     perms = AnnotationsPlugin.agent_permissions
     assert perms["agent-annotations-*"] == "allow" and perms["annotations-*"] == "allow"
-    assert perms[WALKTHROUGH_SAVE] == "prompt" and perms["annotations-walkthrough-load"] == "prompt"
-    assert WALKTHROUGH_STOP.startswith("annotations-")
+    assert perms[annotations_walkthrough_save.name] == "prompt" and perms["annotations-walkthrough-load"] == "prompt"
+    assert annotations_walkthrough_stop.name.startswith("annotations-")
 
 
 @async_test
@@ -176,5 +173,5 @@ async def test_permissions_decide_as_declared(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         decide = e.api.agent_permissions.decide
         assert decide(AGENT_ADD).policy == "allow" and decide(AGENT_LIST).policy == "allow"
-        assert decide(CLEAR).policy == "allow" and decide(WALKTHROUGH_STOP).policy == "allow"
-        assert decide(WALKTHROUGH_SAVE).policy == "prompt" and decide("annotations-walkthrough-load").policy == "prompt"
+        assert decide(annotations_clear.name).policy == "allow" and decide(annotations_walkthrough_stop.name).policy == "allow"
+        assert decide(annotations_walkthrough_save.name).policy == "prompt" and decide("annotations-walkthrough-load").policy == "prompt"

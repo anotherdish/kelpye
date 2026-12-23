@@ -13,12 +13,13 @@ from __future__ import annotations
 import pytest
 
 from kelpye.interfaces import core_settings as cs
+from kelpye.interfaces.commands import view_chrome_set
 from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import UserApi
-from kelpye.interfaces.ui.chrome import AGENT_SETTINGS, SET_VIEW_CHROME
+from kelpye.interfaces.ui.chrome import AGENT_SETTINGS
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins import starter
 from tests.unit.interfaces.harness import allow_agents, async_test, core, view
@@ -26,7 +27,7 @@ from tests.unit.interfaces.ui.ui_helpers import client, until
 
 
 def setup(api: UserApi) -> None:
-    allow_agents(api, SET_VIEW_CHROME)
+    allow_agents(api, view_chrome_set.name)
 
 
 def session(api: UserApi, name: str = "t-session") -> ChildRegistrar:
@@ -44,7 +45,7 @@ def at_view(v: View) -> ScopeRef:
 
 def test_agent_settings_are_padding_border_radius_and_wrap() -> None:
     assert AGENT_SETTINGS == frozenset({cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS, cs.WRAP})
-    assert SET_VIEW_CHROME == "view-chrome-set"
+    assert view_chrome_set.name == "view-chrome-set"
 
 
 # --- the exception, at the Configuration layer ---------------------------------------------------
@@ -170,7 +171,7 @@ async def test_set_view_chrome_by_a_session_writes_as_the_session_at_its_view() 
         s = session(api)
         opened = opened_by(api, s)
         with s.acting():
-            await api.commands.run(SET_VIEW_CHROME, view=opened, padding_columns=2, padding_rows=1, border=2, radius=8)
+            await api.commands.run(view_chrome_set.with_args(padding_columns=2, padding_rows=1, border=2, radius=8), view=opened)
         for setting, value in ((cs.VIEW_PADDING, (2, 1)), (cs.VIEW_BORDER, 2), (cs.VIEW_RADIUS, 8)):
             r = api.settings.resolve(setting, opened)
             assert r.value == value
@@ -184,7 +185,7 @@ async def test_set_view_chrome_by_a_session_at_a_view_it_doesnt_own_is_permissio
         s = session(api)
         v = view(api)
         with s.acting(), pytest.raises(PermissionDenied):
-            await api.commands.run(SET_VIEW_CHROME, view=v, border=2)
+            await api.commands.run(view_chrome_set.with_args(border=2), view=v)
         assert api.settings.get(cs.VIEW_BORDER, v) == 0
 
 
@@ -194,8 +195,8 @@ async def test_set_view_chrome_none_leaves_a_value_as_it_is() -> None:
         s = session(api)
         opened = opened_by(api, s)
         with s.acting():
-            await api.commands.run(SET_VIEW_CHROME, view=opened, border=2)
-            await api.commands.run(SET_VIEW_CHROME, view=opened, radius=4)
+            await api.commands.run(view_chrome_set.with_args(border=2), view=opened)
+            await api.commands.run(view_chrome_set.with_args(radius=4), view=opened)
         assert api.settings.get(cs.VIEW_BORDER, opened) == 2
         assert api.settings.get(cs.VIEW_RADIUS, opened) == 4
 
@@ -205,9 +206,9 @@ async def test_set_view_chrome_validates_like_the_settings() -> None:
     async with core(setup) as (api, _):
         v = view(api)
         with pytest.raises(ValueError):
-            await api.commands.run(SET_VIEW_CHROME, view=v, border=9)
+            await api.commands.run(view_chrome_set.with_args(border=9), view=v)
         with pytest.raises(ValueError):
-            await api.commands.run(SET_VIEW_CHROME, view=v, padding_columns=5, padding_rows=0)
+            await api.commands.run(view_chrome_set.with_args(padding_columns=5, padding_rows=0), view=v)
 
 
 @async_test
@@ -215,10 +216,10 @@ async def test_set_view_chrome_clear_removes_only_this_writers_values_first() ->
     async with core(setup) as (api, _):
         s = session(api)
         opened = opened_by(api, s)
-        await api.commands.run(SET_VIEW_CHROME, view=opened, radius=5)  # the user's
+        await api.commands.run(view_chrome_set.with_args(radius=5), view=opened)  # the user's
         with s.acting():
-            await api.commands.run(SET_VIEW_CHROME, view=opened, padding_columns=1, padding_rows=1, border=2)
-            await api.commands.run(SET_VIEW_CHROME, view=opened, border=1, clear=True)
+            await api.commands.run(view_chrome_set.with_args(padding_columns=1, padding_rows=1, border=2), view=opened)
+            await api.commands.run(view_chrome_set.with_args(border=1, clear=True), view=opened)
         assert api.settings.get(cs.VIEW_PADDING, opened) == (0, 0)
         border = api.settings.resolve(cs.VIEW_BORDER, opened)
         assert (border.value, border.provenance.source) == (1, s.owner)
@@ -232,10 +233,10 @@ async def test_set_view_chrome_by_the_user_writes_as_the_user_and_outranks_the_s
         s = session(api)
         opened = opened_by(api, s)
         with s.acting():
-            await api.commands.run(SET_VIEW_CHROME, view=opened, border=2)
-        await api.commands.run(SET_VIEW_CHROME, view=opened, border=3)
+            await api.commands.run(view_chrome_set.with_args(border=2), view=opened)
+        await api.commands.run(view_chrome_set.with_args(border=3), view=opened)
         with s.acting():
-            await api.commands.run(SET_VIEW_CHROME, view=opened, border=4)
+            await api.commands.run(view_chrome_set.with_args(border=4), view=opened)
         r = api.settings.resolve(cs.VIEW_BORDER, opened)
         assert (r.value, r.provenance.source, r.provenance.scope) == (3, "user", at_view(opened))
 
@@ -244,7 +245,7 @@ async def test_set_view_chrome_by_the_user_writes_as_the_user_and_outranks_the_s
 async def test_set_view_chrome_by_the_user_works_on_any_view() -> None:
     async with core() as (api, _):
         v = view(api)
-        await api.commands.run(SET_VIEW_CHROME, view=v, padding_columns=1, padding_rows=0)
+        await api.commands.run(view_chrome_set.with_args(padding_columns=1, padding_rows=0), view=v)
         r = api.settings.resolve(cs.VIEW_PADDING, v)
         assert (r.value, r.provenance.source) == ((1, 0), "user")
 
@@ -254,12 +255,12 @@ async def test_set_view_chrome_one_padding_half_keeps_the_other() -> None:
     async with core() as (api, _):
         v = view(api)
         api.values.set(cs.VIEW_PADDING, (3, 2))
-        await api.commands.run(SET_VIEW_CHROME, view=v, padding_columns=1)
+        await api.commands.run(view_chrome_set.with_args(padding_columns=1), view=v)
         assert api.settings.get(cs.VIEW_PADDING, v) == (1, 2)
 
 
 @async_test
 async def test_set_view_chrome_is_allowed_for_agents_by_the_starter() -> None:
     async with core(starter.activate, attach=False) as (api, _):
-        decision = api.agent_permissions.decide(SET_VIEW_CHROME)
-        assert (decision.policy, decision.key) == ("allow", SET_VIEW_CHROME)
+        decision = api.agent_permissions.decide(view_chrome_set.name)
+        assert (decision.policy, decision.key) == ("allow", view_chrome_set.name)

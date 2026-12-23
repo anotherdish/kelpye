@@ -9,7 +9,13 @@ from pathlib import Path
 import pytest
 
 from kelpye.interfaces.runtime.agent_threads import Notice, ThreadId
-from kelpye_core_plugins.assistant.interfaces import BRANCHES_SHOW, FILES_UNDO, TURN_DIFF, TURN_GOTO, TURNS
+from kelpye_core_plugins.assistant.interfaces.commands import (
+    assistant_branches_show,
+    assistant_files_undo,
+    assistant_turn_diff,
+    assistant_turn_goto,
+    assistant_turns_list,
+)
 from tests.unit.fakes.acp_agent import Do, Say, Script, Step
 from tests.unit.interfaces.harness import async_test, edit
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -65,7 +71,7 @@ async def test_going_back_asks_what_goes_and_lists_the_files(monkeypatch: pytest
         await until(lambda: e.info(id).head == "u1" and e.info(id).files_at == "u1")
         await e.shows(id, "Files put back: 2")
         assert "second" not in e.text(id)
-        await e.run(FILES_UNDO, thread=id)
+        await e.run(assistant_files_undo.name, thread=id)
         assert m.read_text() == THREE and m.with_name("new.py").exists() and e.info(id).head == "u1"
         assert "the files are here" in str((await tree(e, id)).buffer.text)
 
@@ -73,10 +79,10 @@ async def test_going_back_asks_what_goes_and_lists_the_files(monkeypatch: pytest
 @async_test
 async def test_only_the_conversation_or_only_the_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with worked(monkeypatch, tmp_path) as (e, id, m):
-        await e.run(TURN_GOTO, turn="u1", restore="conversation", thread=id)
+        await e.run(assistant_turn_goto.name, turn="u1", restore="conversation", thread=id)
         assert m.read_text() == THREE and e.info(id).head == "u1"
-        await e.run(TURN_GOTO, turn="u2", restore="conversation", thread=id)
-        await e.run(TURN_GOTO, turn="u1", before=True, restore="files", thread=id)
+        await e.run(assistant_turn_goto.name, turn="u2", restore="conversation", thread=id)
+        await e.run(assistant_turn_goto.name, turn="u1", before=True, restore="files", thread=id)
         assert m.read_text() == CODE_TEXT and e.info(id).head == "u2" and e.info(id).files_at is None
 
 
@@ -84,7 +90,7 @@ async def test_only_the_conversation_or_only_the_files(monkeypatch: pytest.Monke
 async def test_your_overlapping_edit_is_reviewed_in_its_buffer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with worked(monkeypatch, tmp_path) as (e, id, m):
         m.write_text(THREE.replace("three", "mine"))
-        await e.run(TURN_GOTO, turn="u1", restore="both", thread=id)
+        await e.run(assistant_turn_goto.name, turn="u1", restore="both", thread=id)
 
         def review() -> str:
             return next((str(f.buffer.text) for f in client(e.api).layout.floats()
@@ -102,7 +108,7 @@ async def test_a_buffer_open_on_a_restored_file_keeps_your_unsaved_edits(monkeyp
         b = e.code.buffer
         await until(lambda: str(b.text) == THREE)
         edit(b, b.text.position_at(len(THREE)), "# mine\n")
-        await e.run(TURN_GOTO, turn="u1", restore="both", thread=id)
+        await e.run(assistant_turn_goto.name, turn="u1", restore="both", thread=id)
         await until(lambda: str(b.text) == TWO + "# mine\n")
         assert m.read_text() == TWO
 
@@ -110,10 +116,10 @@ async def test_a_buffer_open_on_a_restored_file_keeps_your_unsaved_edits(monkeyp
 @async_test
 async def test_a_turns_changes_are_shown_and_listed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with worked(monkeypatch, tmp_path) as (e, id, _):
-        text = await e.run(TURN_DIFF, turn="u1", thread=id)
+        text = await e.run(assistant_turn_diff.name, turn="u1", thread=id)
         assert "-    return x" in text and "+    return 2" in text and "new.py" not in text
-        assert [t["files"] for t in await e.run(TURNS, thread=id)] == [["m.py"], ["m.py", "new.py"]]
-        await e.run(BRANCHES_SHOW, thread=id)
+        assert [t["files"] for t in await e.run(assistant_turns_list.name, thread=id)] == [["m.py"], ["m.py", "new.py"]]
+        await e.run(assistant_branches_show.name, thread=id)
         await e.d.press("d")
         await until(lambda: any(b.name == "*turn changes*" and "+new" in str(b.text)
                                 for b in e.api.buffers.all(unlisted=True)))

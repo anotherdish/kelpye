@@ -26,8 +26,6 @@ from kelpye.interfaces.ui.style import Style
 from kelpye_core_plugins.theme.interfaces import (
     BUNDLED,
     DEFAULT,
-    LIST,
-    LOAD,
     MAX_FACES,
     MAX_FILE_BYTES,
     PLUGIN,
@@ -37,6 +35,7 @@ from kelpye_core_plugins.theme.interfaces import (
     ThemeError,
     parse_theme,
 )
+from kelpye_core_plugins.theme.interfaces.commands import theme_list, theme_load
 from tests.unit.interfaces.harness import async_test, core
 from tests.unit.interfaces.runtime.trace_harness import named
 
@@ -131,7 +130,7 @@ def init_report(api: UserApi) -> str:
 
 
 def test_names_and_limits() -> None:
-    assert (PLUGIN, LOAD, LIST, DEFAULT) == ("theme", "theme-load", "theme-list", "default")
+    assert (PLUGIN, theme_load.name, theme_list.name, DEFAULT) == ("theme", "theme-load", "theme-list", "default")
     assert (MAX_FILE_BYTES, MAX_FACES) == (64 * 1024, 256)
 
 
@@ -240,7 +239,7 @@ def test_a_file_at_the_size_limit_is_read_and_one_byte_over_is_not() -> None:
 
 async def listing(config: Path) -> str:
     async with themed(config, enable()) as api:
-        text = await api.commands.run(LIST)
+        text = await api.commands.run(theme_list)
         assert isinstance(text, str)
         return text
 
@@ -276,7 +275,7 @@ async def test_only_regular_files_are_themes(tmp_path: Path) -> None:
     async with themed(config, enable("t-dark")) as api:
         for name in ("t-dir", "t-fifo"):
             with pytest.raises(ThemeError):
-                await asyncio.wait_for(api.commands.run(LOAD, name=name), 5)
+                await asyncio.wait_for(api.commands.run(theme_load.with_args(name=name)), 5)
         assert palette(api)["red"] == DARK["red"]
 
 
@@ -289,7 +288,7 @@ async def test_a_huge_file_is_rejected_without_being_read_whole(tmp_path: Path) 
         f.truncate(1 << 32)  # sparse: 4 GiB, never to be read whole
     async with themed(config, enable("t-dark")) as api:
         with pytest.raises(ThemeError):
-            await asyncio.wait_for(api.commands.run(LOAD, name="t-huge"), 5)
+            await asyncio.wait_for(api.commands.run(theme_load.with_args(name="t-huge")), 5)
 
 
 # --- applying -----------------------------------------------------------------------------------
@@ -373,11 +372,11 @@ async def test_the_users_values_beat_the_themes_per_key_and_per_face(tmp_path: P
 async def test_switching_removes_the_old_themes_values(tmp_path: Path) -> None:
     config = theme_files(tmp_path / "c", t_dark=T_DARK, t_light=T_LIGHT)
     async with themed(config, enable("t-dark")) as api:
-        await api.commands.run(LOAD, name="t-light")
+        await api.commands.run(theme_load.with_args(name="t-light"))
         assert palette(api) == LIGHT  # t-extra went with t-dark
         assert api.settings.get(cs.FACE_FUNCTION) == cs.FACE_FUNCTION.default
         assert api.settings.get(cs.FACE_KEYWORD) == Style(fg="blue")
-        await api.commands.run(LOAD, name=DEFAULT)
+        await api.commands.run(theme_load.with_args(name=DEFAULT))
         assert theme_values(api) == [] and palette(api) == dict(cs.DEFAULT_PALETTE)
 
 
@@ -387,8 +386,8 @@ async def test_applying_a_theme_records_its_name_as_a_label(tmp_path: Path) -> N
     config = theme_files(tmp_path / "c", t_dark=T_DARK, **{long_name: T_LIGHT})
     async with themed(config, enable("t-dark")) as api:
         api.profile.start()
-        await api.commands.run(LOAD, name="t-dark")
-        await api.commands.run(LOAD, name=long_name)
+        await api.commands.run(theme_load.with_args(name="t-dark"))
+        await api.commands.run(theme_load.with_args(name=long_name))
         [short, long] = named(api, "theme.apply")
         assert ("theme", "t-dark") in short.attrs and type(dict(short.attrs)["theme"]) is str
         assert ("theme", long_name) in long.attrs
@@ -398,7 +397,7 @@ async def test_applying_a_theme_records_its_name_as_a_label(tmp_path: Path) -> N
 async def test_load_theme_is_session_state_not_configuration(tmp_path: Path) -> None:
     config = theme_files(tmp_path / "c", t_dark=T_DARK, t_light=T_LIGHT)
     async with themed(config, enable("t-dark")) as api:
-        await api.commands.run(LOAD, name="t-light")
+        await api.commands.run(theme_load.with_args(name="t-light"))
         r = api.settings.resolve(THEME)
         assert r.value == "t-dark" and r.provenance.source == "user"
 
@@ -408,7 +407,7 @@ async def test_load_theme_reads_the_file_again(tmp_path: Path) -> None:
     config = theme_files(tmp_path / "c", t_dark=T_DARK)
     async with themed(config, enable("t-dark")) as api:
         theme_files(config, t_dark=T_DARK.replace(DARK["red"], "#ee0000"))
-        await api.commands.run(LOAD, name="t-dark")
+        await api.commands.run(theme_load.with_args(name="t-dark"))
         assert palette(api)["red"] == "#ee0000"
 
 
@@ -417,9 +416,9 @@ async def test_an_invalid_file_raises_and_keeps_the_previous_theme(tmp_path: Pat
     config = theme_files(tmp_path / "c", t_dark=T_DARK, t_bad=toml(palette={"blue": "#000000"}))
     async with themed(config, enable("t-dark")) as api:
         with pytest.raises(ThemeError):
-            await api.commands.run(LOAD, name="t-bad")
+            await api.commands.run(theme_load.with_args(name="t-bad"))
         with pytest.raises(ThemeError):
-            await api.commands.run(LOAD, name="t-nowhere")
+            await api.commands.run(theme_load.with_args(name="t-nowhere"))
         assert palette(api) == {**DARK, "t-extra": "#123456"}
 
 
@@ -428,7 +427,7 @@ async def test_a_users_file_shadows_the_bundled_one_and_list_themes_says_so(tmp_
     config = theme_files(tmp_path / "c", gruvbox_dark=T_LIGHT)
     async with themed(config, enable("gruvbox-dark")) as api:
         assert palette(api) == LIGHT
-        listing = await api.commands.run(LIST)
+        listing = await api.commands.run(theme_list)
         assert isinstance(listing, str)
         assert listing.index(DEFAULT) < listing.index("gruvbox-dark")
         assert "shadows" in listing and str(BUNDLED / "gruvbox-dark.toml") in listing
@@ -439,7 +438,7 @@ async def test_load_theme_without_a_name_asks_from_the_themes_found() -> None:
     from tests.unit.interfaces.ui.ui_helpers import client, until
 
     async with core(enable()) as (api, _):  # no config directory: the bundled themes only
-        task = asyncio.create_task(api.commands.run(LOAD))
+        task = asyncio.create_task(api.commands.run(theme_load))
         await until(lambda: task.done() or client(api).prompt.active is not None)
         active = client(api).prompt.active
         assert active is not None and {c.label for c in active.candidates} == {DEFAULT, "gruvbox-dark"}
@@ -454,10 +453,10 @@ async def test_an_agent_sessions_load_theme_is_refused_whatever_its_permissions(
     from tests.unit.interfaces.harness import allow_agents
 
     config = theme_files(tmp_path / "c", t_dark=T_DARK, t_light=T_LIGHT)
-    async with themed(config, enable("t-dark"), lambda api: allow_agents(api, LOAD)) as api:
+    async with themed(config, enable("t-dark"), lambda api: allow_agents(api, theme_load.name)) as api:
         session = api.child("t-session", label="Agent", agent_session=True)
         with session.acting(), pytest.raises(ConfigurationRefused):
-            await api.commands.run(LOAD, name=name)
+            await api.commands.run(theme_load.with_args(name=name))
         assert palette(api) == {**DARK, "t-extra": "#123456"}
 
 

@@ -45,9 +45,10 @@ import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, IntFlag
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from kelpye.interfaces.config.scope import At, Layer, ScopeRef
+from kelpye.interfaces.runtime.declaration import CommandCall, CommandRef, NoArgs, Runnable, as_call
 from kelpye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
@@ -301,12 +302,14 @@ def check_args(args: Mapping[str, ArgValue], limit: int) -> tuple[tuple[str, Arg
     return tuple(out)
 
 
-def command_name(command: str | Callable[..., object]) -> str:
+def command_name(command: str | NoArgs[Any] | Callable[..., object]) -> str:
     """The command name a binding stores: ``command`` itself, or the name a
     function marked with ``@command`` carries. Raises ValueError for an
     empty name and TypeError for anything else, an unmarked callable
     included, so every binding names a registered command.
     """
+    if isinstance(command, CommandRef):
+        return command.name
     if isinstance(command, str):
         if not command:
             raise ValueError("a binding needs a command name")
@@ -344,8 +347,9 @@ class KeyBind:
     keys: KeySequence
     command: str
     args: tuple[tuple[str, ArgValue], ...] = ()
+    ref: CommandRef[..., Any] | None = field(default=None, compare=False, repr=False)  # None: bound by name
 
-    def __init__(self, keys: str | KeyChord | KeySequence, command: str | Callable[..., object],
+    def __init__(self, keys: str | KeyChord | KeySequence, command: Runnable[Any] | str | Callable[..., object],
                  args: Mapping[str, ArgValue] = {}) -> None:
         seq = key_sequence(keys)
         if C_G in seq:
@@ -355,8 +359,15 @@ class KeyBind:
         if len(seq) > 1 and any(c.is_mouse for c in seq):
             raise ValueError("a mouse key can only be bound on its own")
         object.__setattr__(self, "keys", seq)
+        ref: CommandRef[..., Any] | None = None
+        if isinstance(command, (CommandRef, CommandCall)):
+            if args:
+                raise TypeError("give a Command's arguments with with_args")
+            call = as_call(command)
+            command, args, ref = call.command.name, dict(call.args), call.command
         object.__setattr__(self, "command", command_name(command))
         object.__setattr__(self, "args", check_args(args, MAX_BINDING_ARGS))
+        object.__setattr__(self, "ref", ref)
 
 
 @dataclass(frozen=True, slots=True)
@@ -505,7 +516,7 @@ class Keymap(Protocol):
         """
         ...
 
-    def set_default(self, command: str | Callable[..., object] | None, *, keys: DefaultKeys = "text") -> None:
+    def set_default(self, command: NoArgs[Any] | str | Callable[..., object] | None, *, keys: DefaultKeys = "text") -> None:
         """The command to run for keys this Keymap doesn't bind or prefix (a
         name or an ``@command`` function, see ``command_name``); None
         removes it. The run reads the key from ``CommandContext.key`` and
@@ -633,6 +644,22 @@ class KeyChoice:
 
 
 @dataclass(frozen=True, slots=True)
+class BindSite:
+    """One place that binds a Command (``KeyResolver.binds``): the binding,
+    its Keymap, and where config code bound it, as in ``Bound``. ``keys`` is
+    what that Keymap holds, so in a Keyspace it leaves out the mount's keys."""
+
+    keys: KeySequence
+    owner: str
+    scope: ScopeRef
+    state: KeyState | None
+    keyspace: Keyspace | None
+    offered_by: str | None = None
+    file: str | None = None
+    line: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class KeymapInfo:
     """One owner's Keymap at one Scope, as bound: what ``describe-*``
     commands list. ``file`` names the user config file of each binding,
@@ -722,10 +749,16 @@ class KeyResolver(Protocol):
         """
         ...
 
-    def where_is(self, command: str, at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
+    def where_is(self, command: str | CommandRef[..., Any], at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
         """Sequences that resolve to ``command`` here (for command-describe),
         through mounts too: a binding in ``FILE`` mounted under ``SPC f``
         and ``M-SPC f`` is found at both."""
+        ...
+
+    def binds(self, command: str | CommandRef[..., Any]) -> Sequence[BindSite]:
+        """Every binding of ``command`` in any Keymap, whether or not a View
+        reaches it: where to look to change its keys. ``where_is`` gives the
+        keys that run it at a View."""
         ...
 
     def keymaps(self, scope: ScopeRef | BufferType) -> Sequence[KeymapInfo]:
@@ -817,7 +850,7 @@ class Keyboard(Protocol):
     def transient(
         self,
         *binds: KeyBind,
-        default: str | Callable[..., object] | None = None,
+        default: NoArgs[Any] | str | Callable[..., object] | None = None,
         once: bool = False,
         label: str | None = None,
         on_end: Callable[[EndReason], None] | None = None,
@@ -948,7 +981,7 @@ class Keyboard(Protocol):
         as ``KeyResolver.describe`` does, Transient Keymaps' included."""
         ...
 
-    def where_is(self, command: str) -> Sequence[KeySequence]:
+    def where_is(self, command: str | CommandRef[..., Any]) -> Sequence[KeySequence]:
         """Sequences that run ``command`` now, Transient Keymaps' chords included."""
         ...
 

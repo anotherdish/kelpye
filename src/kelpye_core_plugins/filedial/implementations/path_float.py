@@ -1,5 +1,5 @@
 """The float a path is edited in. It is a ``MOVE_PATH`` Buffer, so evil
-treats it as a prompt's one line; ``MOVE_FINISH`` accepts or cancels it."""
+treats it as a prompt's one line; ``filedial--move-finish`` accepts or cancels it."""
 
 from __future__ import annotations
 

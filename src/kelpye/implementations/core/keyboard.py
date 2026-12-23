@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING, Any, cast
 from kelpye.implementations.core.keys import bound_to
 from kelpye.implementations.core.owners import Owner, actor, check_may_ask, run_as
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.core_defaults import SHOW_KEYS
+from kelpye.interfaces.commands import keys_show
+from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs
 from kelpye.interfaces.runtime.events import KeyInput, KeyPending
 from kelpye.interfaces.ui.embed import EmbedInstance
 from kelpye.interfaces.ui.keymap import (
@@ -165,7 +166,7 @@ class KeyboardImpl:
     def transient(
         self,
         *binds: KeyBind,
-        default: str | Callable[..., object] | None = None,
+        default: NoArgs[Any] | str | Callable[..., object] | None = None,
         once: bool = False,
         label: str | None = None,
         on_end: Callable[[EndReason], None] | None = None,
@@ -331,7 +332,8 @@ class KeyboardImpl:
             default=default,
         )
 
-    def where_is(self, command: str) -> Sequence[KeySequence]:
+    def where_is(self, command: str | CommandRef[..., Any]) -> Sequence[KeySequence]:
+        command = command_name(command)
         view = self.client.layout.active
         out = [(chord,) for t in reversed(self.transients) for chord, kb in t.bindings.items() if kb.command == command]
         out += [s for s in self.core.keys.where_is(command, view, view.key_state) if s not in out]
@@ -478,7 +480,7 @@ class KeyboardImpl:
             self._set_pending(view, seq, pending.args, who.name)
             return layer, "prefix", None, len(seq)
         if pending.keys and r is not None and self._prefix_help(chord):
-            help = bound_to(self.core.commands.get, SHOW_KEYS, (("prefix", format_keys(pending.keys)),),
+            help = bound_to(self.core.commands.get, keys_show.name, (("prefix", format_keys(pending.keys)),),
                             owner="core", via="keymap")
             self._run(help, view=view, key=key, keys=seq, text=text, mouse=None, who=who)
             return "prefix-help", "run", help, len(seq)

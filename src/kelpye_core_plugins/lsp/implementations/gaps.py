@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from kelpye.interfaces.core_defaults import TRUST_WORKSPACE
+from kelpye.interfaces.commands import workspace_trust
 from kelpye.interfaces.hosts.host import HostUnavailable
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.hosts.workspace import WorkspaceReasonKind, too_broad
@@ -16,7 +16,7 @@ from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.provider import Handler
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye_core_plugins.lang.interfaces.requests import Gap, ProviderGaps
-from kelpye_core_plugins.lsp.interfaces import LANGUAGE_SERVERS, LSP_RESTART, LSP_START, PLUGIN
+from kelpye_core_plugins.lsp.interfaces import LANGUAGE_SERVERS, PLUGIN
 from kelpye_core_plugins.lsp.interfaces.client import (
     ClientKey,
     Clients,
@@ -25,6 +25,7 @@ from kelpye_core_plugins.lsp.interfaces.client import (
     NotStarted,
     NotStartedReason,
 )
+from kelpye_core_plugins.lsp.interfaces.commands import lsp_restart, lsp_start
 
 WHY: Mapping[NotStartedReason, str] = {
     NotStartedReason.NO_ROOT: "no root (no root marker or Workspace, and it isn't single_file)",
@@ -72,7 +73,7 @@ async def _not_started(api: PluginApi, n: NotStarted, buffer: Buffer) -> Gap:
             trustable = not too_broad(binding.workspace.root.path, (await api.host(n.root.host)).home)
         except HostUnavailable:
             pass
-    hints = ((TRUST_WORKSPACE, LSP_START) if trustable else (LSP_START,)) if n.reason in _ASK_AGAIN else ()
+    hints = ((workspace_trust.name, lsp_start.name) if trustable else (lsp_start.name,)) if n.reason in _ASK_AGAIN else ()
     why = served(buffer, n.root) if n.root is not None else None
     return Gap(n.server, not_started(n) + (f" ({why})" if why else ""), hints)
 
@@ -90,9 +91,9 @@ def _client(api: PluginApi, q: ProviderGaps, status: ClientStatus) -> Gap | None
         case ClientState.STARTING:
             return Gap(server, "is starting", starting=True)
         case ClientState.STOPPING | ClientState.STOPPED:
-            return Gap(server, f"is stopped{reason}", (LSP_START,))
+            return Gap(server, f"is stopped{reason}", (lsp_start.name,))
         case ClientState.FAILED:
-            return Gap(server, f"failed{reason}", (LSP_RESTART,))
+            return Gap(server, f"failed{reason}", (lsp_restart.name,))
 
 
 def gaps(api: PluginApi, clients: Clients) -> Handler[tuple[Gap, ...]]:

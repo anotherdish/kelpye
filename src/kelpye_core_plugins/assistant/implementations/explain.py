@@ -23,7 +23,7 @@ from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Range
 from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.view import ViewId
-from kelpye_core_plugins.annotations.interfaces import SHOW
+from kelpye_core_plugins.annotations.interfaces.commands import annotations_show
 from kelpye_core_plugins.annotations.interfaces.models import (
     MAX_AFFIX,
     MAX_BODY,
@@ -151,6 +151,6 @@ class Explains:
         if r.start <= head <= r.end:  # the user is still there: show it without moving them elsewhere
             view.select(SelectionSet.cursor(r.start))
             try:
-                await self.api.commands.run(SHOW, view=view)
+                await self.api.commands.run(annotations_show, view=view)
             except ValueError:
                 log.debug("explain: the popup wasn't shown", exc_info=True)
