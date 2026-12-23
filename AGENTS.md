@@ -24,6 +24,7 @@
 - Prefer to not use strings to denote types, instead use variables/structs/enums to denote types, and use type hinting to enforce type safety. 
 - Agressively delete stale tests and code that are no longer needed
 - When building out unit tests for plugins associated with keybinds, dont test things associated with configuration (like the default keybinds a plugin uses for a command), but rather test configurabilitiy. this allows me to make default keybind changes without breaking any existing tests
+- After completing a full interface or an implementation pass, automatically do a review of the code you just added before proceeding to the next phase
 
 
 

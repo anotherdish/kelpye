@@ -170,7 +170,7 @@ def activate(api: UserApi) -> None:
         KeyMount("b", BUFFER),
         KeyMount("h", HELP),
         KeyMount("s", SEARCH),
-        KeyMount("w", WINDOW),
+        KeyMount("v", WINDOW),
         KeyMount("l", LANG),
         KeyMount("e", EVAL),
         KeyMount("n", NOTIFY),
