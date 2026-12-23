@@ -43,8 +43,8 @@ def setup(holder: Holder) -> Callable[[UserApi], None]:
             if head != Position(0, 0):
                 ctx.view.buffer.apply([TextEdit(Range(t.position_at(t.offset_of(head) - 1), head), "")])
 
-        register(api, t_backspace, "t-backspace")
-        api.keymap.bind(KeyBind("C-h", "t-backspace"))
+        t_backspace = register(api, t_backspace, "t-backspace")
+        api.keymap.bind(KeyBind("C-h", t_backspace))
         owner = holder["owner"] = api.child("t-owner")
         with owner.acting():
             b = api.buffers.create("*t-transcript*", text="one\n", read_only=True)

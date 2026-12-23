@@ -40,7 +40,7 @@ from kelpye_core_plugins import (
     SettingsPicker,
 )
 from tests import own_init
-from tests.unit.interfaces.harness import Driver, agent, async_test, core, edit, session_owner, view
+from tests.unit.interfaces.harness import Driver, agent, async_test, cmd, core, edit, session_owner, view
 from tests.unit.interfaces.ui.ui_helpers import until
 
 needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
@@ -147,7 +147,7 @@ async def test_lines_skips_blank_lines_and_moves_the_cursor(tmp_path: Path) -> N
 async def test_commands_keymaps_and_settings_show_provenance(tmp_path: Path) -> None:
     class Offering(Plugin):
         name: ClassVar[str] = "offering"
-        keys: ClassVar[tuple[KeyOffer, ...]] = (KeyOffer(FILE, KeyBind("<f7>", "buffer-save")),)
+        keys: ClassVar[tuple[KeyOffer, ...]] = (KeyOffer(FILE, KeyBind("<f7>", cmd("buffer-save"))),)
 
         def activate(self, api: PluginApi) -> None: ...
 

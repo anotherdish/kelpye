@@ -11,10 +11,12 @@ import pytest
 
 from kelpye.implementations.core.agent_permissions import consequence_line, deciding_key, shown_args
 from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
-from kelpye.interfaces.runtime.agent_permissions import MAX_CONSEQUENCE
+from kelpye.interfaces.runtime.agent_permissions import MAX_CONSEQUENCE, Glob
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import JsonObject, ToolResult
 from tests.unit.interfaces.harness import (
+    cmd,
+    permissions,
     agent,
     allow_agents,
     approve,
@@ -86,10 +88,10 @@ def test_shown_args_escape_line_breaks_and_format_characters() -> None:
 
 
 def test_deciding_key_prefers_exact_then_the_longest_prefix() -> None:
-    rules = {"*": "deny", "t-*": "allow", "t-m*": "prompt", "t-mark": "allow"}
-    assert deciding_key(rules, "t-mark") == "t-mark"  # type: ignore[arg-type]
-    assert deciding_key(rules, "t-more") == "t-m*"  # type: ignore[arg-type]
-    assert deciding_key(rules, "x") == "*"  # type: ignore[arg-type]
+    rules = permissions({"*": "deny", "t-*": "allow", "t-m*": "prompt", "t-mark": "allow"})
+    assert deciding_key(rules, "t-mark") == cmd("t-mark")
+    assert deciding_key(rules, "t-more") == Glob("t-m*")
+    assert deciding_key(rules, "x") == Glob("*")
     assert deciding_key({}, "x") is None
 
 

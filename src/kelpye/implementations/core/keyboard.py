@@ -18,7 +18,7 @@ from kelpye.implementations.core.keys import bound_to
 from kelpye.implementations.core.owners import Owner, actor, check_may_ask, run_as
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.commands import keys_show
-from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs
+from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs, bare
 from kelpye.interfaces.runtime.events import KeyInput, KeyPending
 from kelpye.interfaces.ui.embed import EmbedInstance
 from kelpye.interfaces.ui.keymap import (
@@ -43,7 +43,6 @@ from kelpye.interfaces.ui.keymap import (
     TransientInfo,
     check_args,
     check_text,
-    command_name,
     format_keys,
     parse_keys,
 )
@@ -142,7 +141,7 @@ class TransientImpl:
     def bound_at(self, chord: KeyChord | None) -> Bound | None:
         """What this Transient Keymap's explicit binding for ``chord`` runs."""
         kb = self.bindings.get(chord) if chord is not None else None
-        return None if kb is None else self.bound(kb.command, kb.args)
+        return None if kb is None else self.bound(kb.command.name, kb.args)
 
     def info(self) -> TransientInfo:
         return TransientInfo(self._label, self._owner.name, self.once, self.default, tuple(self.bindings.values()))
@@ -166,7 +165,7 @@ class KeyboardImpl:
     def transient(
         self,
         *binds: KeyBind,
-        default: NoArgs[Any] | str | Callable[..., object] | None = None,
+        default: NoArgs[Any] | None = None,
         once: bool = False,
         label: str | None = None,
         on_end: Callable[[EndReason], None] | None = None,
@@ -179,7 +178,7 @@ class KeyboardImpl:
             if len(kb.keys) != 1:
                 raise ValueError(f"a Transient Keymap binds single chords, not {format_keys(kb.keys)!r}")
             chords[kb.keys[0]] = kb
-        fallback = None if default is None else command_name(default)
+        fallback = None if default is None else bare(default).name
         if label is not None:
             check_text(label, MAX_LABEL)
         return self._push(chords, fallback, once, label, on_end)
@@ -313,8 +312,8 @@ class KeyboardImpl:
             merged: dict[KeyChord, KeyChoice | None] = {}  # None: an unavailable Command's chord
             for t in reversed(self.transients):
                 for chord, kb in t.bindings.items():
-                    available = self.core.commands.available(kb.command, view)
-                    merged.setdefault(chord, KeyChoice(chord, t.bound(kb.command, kb.args)) if available else None)
+                    available = self.core.commands.available(kb.command.name, view)
+                    merged.setdefault(chord, KeyChoice(chord, t.bound(kb.command.name, kb.args)) if available else None)
                 if default is None and t.default is not None:
                     default = t.bound(t.default)
             for choice in found:
@@ -333,9 +332,10 @@ class KeyboardImpl:
         )
 
     def where_is(self, command: str | CommandRef[..., Any]) -> Sequence[KeySequence]:
-        command = command_name(command)
+        name = command if isinstance(command, str) else command.name
         view = self.client.layout.active
-        out = [(chord,) for t in reversed(self.transients) for chord, kb in t.bindings.items() if kb.command == command]
+        out = [(chord,) for t in reversed(self.transients) for chord, kb in t.bindings.items()
+               if kb.command.name == name]
         out += [s for s in self.core.keys.where_is(command, view, view.key_state) if s not in out]
         return out
 

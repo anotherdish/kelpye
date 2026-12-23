@@ -12,7 +12,7 @@ from types import MappingProxyType
 from typing import ClassVar
 
 from kelpye.interfaces.core_defaults import FILE
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.file_sync.interfaces import PLUGIN, REVIEW_BUFFER
@@ -34,8 +34,10 @@ class FileSyncPlugin(Plugin):
     )
     # Moving through a review. Left to prompt: file-sync-review, and accepting or rejecting
     # hunks (they reconcile a Buffer with its file on disk).
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
-        dict.fromkeys((file_sync_review_defer.name, file_sync_hunk_goto.name, file_sync_hunk_next.name, file_sync_hunk_previous.name), "allow"))
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType(
+        dict.fromkeys((
+            file_sync_review_defer, file_sync_hunk_goto, file_sync_hunk_next, file_sync_hunk_previous,
+        ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

@@ -160,11 +160,13 @@ async def test_a_session_going_away_ends_its_origin(tmp_path: Path) -> None:
 
 
 def test_the_plugin_permissions() -> None:
+    from kelpye.interfaces.runtime.agent_permissions import Glob
     from kelpye_core_plugins.annotations import AnnotationsPlugin
+    from kelpye_core_plugins.annotations.interfaces.commands import annotations_walkthrough_load
 
     perms = AnnotationsPlugin.agent_permissions
-    assert perms["agent-annotations-*"] == "allow" and perms["annotations-*"] == "allow"
-    assert perms[annotations_walkthrough_save.name] == "prompt" and perms["annotations-walkthrough-load"] == "prompt"
+    assert perms[Glob("agent-annotations-*")] == "allow" and perms[Glob("annotations-*")] == "allow"
+    assert perms[annotations_walkthrough_save] == "prompt" and perms[annotations_walkthrough_load] == "prompt"
     assert annotations_walkthrough_stop.name.startswith("annotations-")
 
 

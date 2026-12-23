@@ -23,7 +23,7 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import CORE_TYPES, PROMPT, SPECIAL, TEXT, BufferType
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, KeyState, parse_keys
-from tests.unit.interfaces.harness import async_test, core, edit, file, logged, workspace
+from tests.unit.interfaces.harness import async_test, cmd, core, edit, file, logged, workspace
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 PYTHON = BufferType("python", "Python", parent=TEXT)
@@ -362,7 +362,7 @@ class Lsp(Extension):
     Config: ClassVar[type] = make_dataclass("Config", [], frozen=True)
 
     def attach(self, at: Registrar, target: ScopeTarget) -> None:
-        at.keymap.bind(KeyBind("C-c l", "t-lsp"))
+        at.keymap.bind(KeyBind("C-c l", cmd("t-lsp")))
 
 
 def lsp_for_python(api: UserApi) -> None:
@@ -459,7 +459,7 @@ async def test_an_agent_cannot_bind_or_set_at_a_type(t: BufferType) -> None:
         session = api.child("s", label="Agent", agent_session=True)
         with session.acting():
             with pytest.raises(ConfigurationRefused):
-                session.at(t).keymap.bind(KeyBind("C-c x", "t-x"))
+                session.at(t).keymap.bind(KeyBind("C-c x", cmd("t-x")))
             with pytest.raises(ConfigurationRefused):
                 session.at(t).values.set(NOTE, "agent")
 
@@ -512,7 +512,7 @@ async def test_a_type_scope_ref_is_refused_wherever_a_scope_is_taken() -> None:
 @async_test
 async def test_keys_at_a_type_apply_to_its_buffers_only() -> None:
     async with core(with_types(PYTHON), attach=False) as (api, _):
-        api.at(PYTHON).keymap.bind(KeyBind("C-c r", "t-run"))
+        api.at(PYTHON).keymap.bind(KeyBind("C-c r", cmd("t-run")))
         assert resolve(api, "C-c r", api.buffers.create("a", type=PYTHON)) == "t-run"
         assert resolve(api, "C-c r", api.buffers.create("b")) is None
 
@@ -521,10 +521,10 @@ async def test_keys_at_a_type_apply_to_its_buffers_only() -> None:
 async def test_layers_are_buffer_then_type_then_parent_then_user() -> None:
     async with core(with_types(PYTHON, DJANGO), attach=False) as (api, _):
         b = api.buffers.create("a", type=DJANGO)
-        api.keymap.bind(*(KeyBind(f"C-c {k}", "t-user") for k in "abcd"))
-        api.at(PYTHON).keymap.bind(*(KeyBind(f"C-c {k}", "t-python") for k in "abc"))
-        api.at(DJANGO).keymap.bind(*(KeyBind(f"C-c {k}", "t-django") for k in "ab"))
-        api.at(b).keymap.bind(KeyBind("C-c a", "t-buffer"))
+        api.keymap.bind(*(KeyBind(f"C-c {k}", cmd("t-user")) for k in "abcd"))
+        api.at(PYTHON).keymap.bind(*(KeyBind(f"C-c {k}", cmd("t-python")) for k in "abc"))
+        api.at(DJANGO).keymap.bind(*(KeyBind(f"C-c {k}", cmd("t-django")) for k in "ab"))
+        api.at(b).keymap.bind(KeyBind("C-c a", cmd("t-buffer")))
         got = [resolve(api, f"C-c {k}", b) for k in "abcd"]
         assert got == ["t-buffer", "t-django", "t-python", "t-user"]
 
@@ -533,8 +533,8 @@ async def test_layers_are_buffer_then_type_then_parent_then_user() -> None:
 async def test_a_state_keymap_at_a_type_beats_the_users_for_that_state() -> None:
     async with core(with_types(PYTHON), attach=False) as (api, _):
         b = api.buffers.create("a", type=PYTHON)
-        api.state_keymap(NORMAL).bind(KeyBind("x", "t-user"))
-        api.at(PYTHON).state_keymap(NORMAL).bind(KeyBind("x", "t-python"))
+        api.state_keymap(NORMAL).bind(KeyBind("x", cmd("t-user")))
+        api.at(PYTHON).state_keymap(NORMAL).bind(KeyBind("x", cmd("t-python")))
         assert resolve(api, "x", b, NORMAL) == "t-python"
 
 
@@ -544,9 +544,9 @@ async def test_a_state_nobody_else_binds_keeps_their_state_keymaps_out() -> None
     stateless GLOBAL keys still do."""
     repl = Repl()
     async with core(repl.setup, attach=False) as (api, _):
-        api.state_keymap(NORMAL).bind(KeyBind("d", "t-delete"))
-        api.keymap.bind(KeyBind("M-x", "t-execute"))
-        api.at(REPL).state_keymap(IPYTHON).bind(KeyBind("RET", "t-submit"))
+        api.state_keymap(NORMAL).bind(KeyBind("d", cmd("t-delete")))
+        api.keymap.bind(KeyBind("M-x", cmd("t-execute")))
+        api.at(REPL).state_keymap(IPYTHON).bind(KeyBind("RET", cmd("t-submit")))
         assert repl.console is not None
         console = repl.console
         assert resolve(api, "d", console, IPYTHON) is None
@@ -557,7 +557,7 @@ async def test_a_state_nobody_else_binds_keeps_their_state_keymaps_out() -> None
 @async_test
 async def test_contributions_at_an_unregistered_type_wait_for_it() -> None:
     async with core(attach=False) as (api, _):
-        api.at(PYTHON).keymap.bind(KeyBind("C-c r", "t-run"))
+        api.at(PYTHON).keymap.bind(KeyBind("C-c r", cmd("t-run")))
         api.enable(types_plugin(PYTHON))
         assert resolve(api, "C-c r", api.buffers.create("a", type=PYTHON)) == "t-run"
 

@@ -10,6 +10,7 @@ import json
 import os
 from typing import Annotated, Any
 
+from kelpye.interfaces.runtime.agent_permissions import Tool
 from kelpye.interfaces.core_settings import DOCK_LEFT_SIZE
 from kelpye.interfaces.runtime.command import Ask, command
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -29,7 +30,7 @@ EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TER
 
 def setup(api: UserApi) -> None:
     own_init.activate(api)
-    allow_agents(api, "agent-read-clipboard")
+    allow_agents(api, Tool("agent-read-clipboard"))
 
     def t_add(a: int, b: int = 0) -> int:
         """Add two numbers.
@@ -42,11 +43,11 @@ def setup(api: UserApi) -> None:
     def t_quit() -> None:
         raise PromptCancelled()
 
-    register(api, t_add, "t-add")
+    t_add = register(api, t_add, "t-add")
     register(api, t_login, "t-login")
     register(api, t_quit, "t-quit")
     register(api, command("t--click", internal=True)(lambda: None))
-    api.keymap.bind(KeyBind("<f5> a", "t-add"))
+    api.keymap.bind(KeyBind("<f5> a", t_add.with_args(a=1)))
 
 
 def payload(result: ToolResult) -> Any:

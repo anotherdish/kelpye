@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from kelpye.implementations.core.agent_permissions import check_rules
+from kelpye.interfaces.runtime.agent_permissions import Glob
 from kelpye.implementations.core.owners import Owner, check_configuration_write, config_file, run_as
 from kelpye.implementations.core.registrar import PluginApiImpl, RegistrarImpl, UserApiImpl
 from kelpye.implementations.core.reload import (
@@ -556,16 +557,15 @@ class PluginManager:
         owned = self.core.commands.names_owned_by(plugin.name, _package(plugin)) | self.core.extensions.tools_owned_by(plugin.name)
         registered = {p.name for p in self.core.agent_permissions.all()}
         for key in rules:
-            if key == "*":
+            if key == Glob("*"):
                 return f"{plugin.name}.agent_permissions can't set '*': it covers every Permission"
-            if not key.endswith("*"):
-                if key not in owned:
-                    return f"{plugin.name}.agent_permissions names {key!r}, which isn't {plugin.name}'s own"
+            if not isinstance(key, Glob):
+                if key.name not in owned:
+                    return f"{plugin.name}.agent_permissions names {key.name!r}, which isn't {plugin.name}'s own"
                 continue
-            prefix = key[:-1]
-            foreign = sorted(n for n in registered - owned if n.startswith(prefix))
-            if foreign or not any(n.startswith(prefix) for n in owned):
-                return (f"{plugin.name}.agent_permissions' {key!r} matches "
+            foreign = sorted(n for n in registered - owned if key.matches(n))
+            if foreign or not any(key.matches(n) for n in owned):
+                return (f"{plugin.name}.agent_permissions' {key.pattern!r} matches "
                         f"{', '.join(foreign[:5]) or 'none of its own Permissions'}")
         return None
 

@@ -248,7 +248,7 @@ async def test_toggle_view_wrap_mode_sets_it_and_refuses_others() -> None:
 @pytest.mark.security
 @async_test
 async def test_toggle_view_wrap_by_a_session_writes_as_it_only_at_its_own_views() -> None:
-    async with core(lambda api: allow_agents(api, view_wrap_toggle.name)) as (api, _):
+    async with core(lambda api: allow_agents(api, view_wrap_toggle)) as (api, _):
         s = api.child("t-session", label="Agent", agent_session=True)
         theirs = view(api)
         with s.acting():

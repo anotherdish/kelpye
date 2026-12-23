@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import ClassVar
 
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye_core_plugins.prettyview.interfaces import PLUGIN
 from kelpye_core_plugins.prettyview.interfaces.commands import prettyview_preset_set
@@ -18,7 +18,7 @@ from kelpye_core_plugins.prettyview.interfaces.commands import prettyview_preset
 class PrettyviewPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     # It writes Configuration, so agents are refused it anyway; deny says so up front.
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({prettyview_preset_set.name: "deny"})
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType({prettyview_preset_set: "deny"})
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces.runtime.events import SettingChanged

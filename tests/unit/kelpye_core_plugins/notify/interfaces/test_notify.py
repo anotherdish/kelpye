@@ -131,7 +131,7 @@ async def test_transient_notifications_stay_in_the_echo_area() -> None:
             ctx.notify("Wrote x", ack=Ack.TRANSIENT)
 
         api.register_command(say)
-        api.keymap.bind(KeyBind("C-c s", "t-say"))
+        api.keymap.bind(KeyBind("C-c s", say))
         await d.press("C-c s")
         assert "Wrote x" in d.echo()
         assert "Wrote x" not in toast_text(api, d)

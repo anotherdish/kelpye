@@ -346,7 +346,7 @@ def register(api: PluginApi) -> None:
             where = (f"{info.keyspace.name} keyspace" if info.keyspace is not None
                      else f"{info.state.name} state" if info.state is not None else "any state")
             lines.append(f"  {where}, bound by {info.owner}:")
-            lines += [f"    {format_keys(kb.keys)}  {kb.command}" + (f" {dict(kb.args)}" if kb.args else "")
+            lines += [f"    {format_keys(kb.keys)}  {kb.command.name}" + (f" {dict(kb.args)}" if kb.args else "")
                       + (f"  ({file})" if file else "") for kb, file in info.bindings]
             lines += [f"    {format_keys(m.keys) if m.keys else '(included)'}  +{m.label or m.keyspace.label}"
                       f" ({m.keyspace.name} keyspace)" for m in info.mounts]
@@ -379,7 +379,7 @@ def register(api: PluginApi) -> None:
             for info in api.keys.keymaps(activity.scope):
                 where = (f"{info.keyspace.name} keyspace" if info.keyspace is not None
                          else f"{info.state.name} state" if info.state is not None else "any state")
-                lines += [f"    {format_keys(kb.keys)}  {kb.command}  ({where}, {who(info.owner, file, None)})"
+                lines += [f"    {format_keys(kb.keys)}  {kb.command.name}  ({where}, {who(info.owner, file, None)})"
                           for kb, file in info.bindings]
         body = "\n".join([*lines, ""])
         show_help(ctx, body)

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import unicodedata
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
@@ -33,11 +32,16 @@ from kelpye.interfaces.runtime.agent_permissions import (
     ATTACH,
     MAX_CONSEQUENCE,
     Decision,
+    Glob,
     PermissionDenied,
     PermissionInfo,
+    PermissionKey,
     PermissionKind,
     Policy,
+    Tool,
+    key_text,
 )
+from kelpye.interfaces.runtime.declaration import CommandRef
 from kelpye.interfaces.ui import agent as ui_agent
 from kelpye.interfaces.ui.prompt import ANYONE, USER as USER_ANSWERS, Answerer
 from kelpye.interfaces.commands import config_reload
@@ -47,7 +51,6 @@ if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
 
 POLICIES: tuple[Policy, ...] = ("allow", "prompt", "deny")
-_KEY = re.compile(r"[a-z0-9][a-z0-9.-]*\*?|\*")
 MAX_ARGS_SHOWN = 1024
 WAIT_POLL_SECONDS = 0.05
 """Characters of a call's arguments an ask shows."""
@@ -64,27 +67,32 @@ approval: ContextVar[str | None] = ContextVar("kelpye.agent_permission_approval"
 through (``config-reload``'s ``approved_by``); None for an unchecked run."""
 
 
-def check_rules(value: Any) -> Mapping[str, Policy]:
+def check_rules(value: Any) -> Mapping[PermissionKey, Policy]:
     """``core_settings.AGENT_PERMISSIONS``' validator: a read-only copy."""
     if not isinstance(value, Mapping):
-        raise ValueError("agent.permissions is a table of Permission names or prefixes to allow, prompt or deny")
-    out: dict[str, Policy] = {}
+        raise ValueError("agent.permissions is a table of Commands, Tools or Globs to allow, prompt or deny")
+    out: dict[PermissionKey, Policy] = {}
+    seen: dict[str, PermissionKey] = {}
     for key, policy in value.items():
-        if not isinstance(key, str) or not _KEY.fullmatch(key):
-            raise ValueError(f"invalid agent.permissions key {key!r:.80}: a Permission name, a prefix ending in *, or *")
+        if not isinstance(key, (CommandRef, Tool, PermissionInfo, Glob)):
+            raise ValueError(f"an agent.permissions key is a Command, a Tool or a Glob, not {key!r:.80}")
+        text = key_text(key)
+        if seen.setdefault(text, key) != key:
+            raise ValueError(f"agent.permissions has two keys for {text}, from different declarations")
         if not isinstance(policy, str) or policy not in POLICIES:
-            raise ValueError(f"agent.permissions[{key!r}] must be allow, prompt or deny, not {policy!r:.40}")
+            raise ValueError(f"agent.permissions[{text}] must be allow, prompt or deny, not {policy!r:.40}")
         out[key] = policy  # type: ignore[assignment]
     return MappingProxyType(out)
 
 
-def deciding_key(rules: Mapping[str, Policy], permission: str) -> str | None:
-    """The key that decides ``permission``: exact, else the longest matching prefix."""
-    if permission in rules:
-        return permission
-    best: str | None = None
+def deciding_key(rules: Mapping[PermissionKey, Policy], permission: str) -> PermissionKey | None:
+    """The key that decides ``permission``: the one naming it, else the longest matching ``Glob``."""
+    best: Glob | None = None
     for key in rules:
-        if key.endswith("*") and permission.startswith(key[:-1]) and (best is None or len(key) > len(best)):
+        if not isinstance(key, Glob):
+            if key.name == permission:
+                return key
+        elif key.matches(permission) and (best is None or len(key.pattern) > len(best.pattern)):
             best = key
     return best
 
@@ -168,7 +176,7 @@ class AgentPermissionsImpl:
         if key is None:
             return Decision(permission, "prompt", None, None)
         keys = resolved.keys or {}
-        return Decision(permission, rules[key], key, keys.get(key, resolved.provenance))
+        return Decision(permission, rules[key], key_text(key), keys.get(key, resolved.provenance))
 
     def answerer(self) -> Answerer:
         """``AgentPermissions.answerer``: from the actor, which in a Command
@@ -339,11 +347,12 @@ class AgentPermissionsImpl:
         return None
 
     def unknown_keys(self) -> list[str]:
-        """Exact ``agent.permissions`` keys naming no registered Permission (Init Report).
+        """``agent.permissions`` keys naming no registered Permission (Init Report).
         The core's own offers aren't listed: a Plugin may implement the Command they are for."""
         rules = self.core.settings.get(core_settings.AGENT_PERMISSIONS)
         names = {s.name for s in self.all()}
-        return sorted(k for k in rules if not k.endswith("*") and k not in names and k not in CORE_AGENT_PERMISSIONS)
+        return sorted(k.name for k in rules
+                      if not isinstance(k, Glob) and k.name not in names and k not in CORE_AGENT_PERMISSIONS)
 
 
 def tool_consequence(cls: type[Any]) -> str:

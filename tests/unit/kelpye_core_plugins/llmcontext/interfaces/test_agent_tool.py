@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from kelpye.interfaces.runtime.agent_permissions import Tool
 from kelpye.interfaces.ui.agent import TextContent, ToolResult
 from kelpye_core_plugins.agent.interfaces import ASK, DESCRIBE_REQUESTS, READ_BUFFER
 from kelpye_core_plugins.llmcontext import LLMContextPlugin
@@ -26,7 +27,7 @@ def payload(result: ToolResult) -> Any:
 
 
 def test_the_plugin_offers_allow_for_its_tool() -> None:
-    assert dict(LLMContextPlugin.agent_permissions) == {AGENT_GET: "allow"}
+    assert dict(LLMContextPlugin.agent_permissions) == {Tool(AGENT_GET): "allow"}
 
 
 @pytest.mark.security

@@ -22,13 +22,13 @@ from kelpye.interfaces.core_settings import (
 )
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.hosts.workspace import TrustSource, Workspace
-from kelpye.interfaces.runtime.agent_permissions import PermissionDenied
+from kelpye.interfaces.runtime.agent_permissions import PermissionDenied, PermissionKey
 from kelpye.interfaces.runtime.command import command
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye_core_plugins import FavoriteWorkspacesPicker, WorkspacesPicker
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, FindOptions, Picker
 from tests import own_init
-from tests.unit.interfaces.harness import async_test, core, view
+from tests.unit.interfaces.harness import async_test, cmd, core, view
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 
@@ -44,7 +44,7 @@ def project(root: Path, *markers: str) -> Path:
 
 @asynccontextmanager
 async def ready(tmp_path: Path, depth: int = 3, *,
-                denied: tuple[str, ...] = (), allowed: tuple[str, ...] = ()
+                denied: tuple[PermissionKey, ...] = (), allowed: tuple[PermissionKey, ...] = ()
                 ) -> AsyncIterator[tuple[UserApi, FindContext]]:
     def setup(api: UserApi) -> None:
         own_init.activate(api)
@@ -134,7 +134,7 @@ async def test_trust_actions_run_the_commands_so_an_agent_is_checked(tmp_path: P
     """The actions run inside the picker's own run (here ``t-pick``, allowed),
     where only a chosen run is checked again."""
     a = project(tmp_path / "src" / "a")
-    async with ready(tmp_path, denied=(workspace_trust.name, workspace_select.name), allowed=("t-pick",)) as (api, ctx):
+    async with ready(tmp_path, denied=(workspace_trust, workspace_select), allowed=(cmd("t-pick"),)) as (api, ctx):
         picker = make(WorkspacesPicker)
         [entry] = await found(picker, ctx)
 

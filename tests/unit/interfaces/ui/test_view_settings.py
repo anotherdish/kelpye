@@ -13,7 +13,7 @@ from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.ui.client import Mouse, MouseKind, ViewFrame
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view import AtCorner, Corner, Direction, ViewDedicated, ViewId
-from tests.unit.interfaces.harness import Driver, async_test, core, logged, register, view
+from tests.unit.interfaces.harness import Driver, async_test, cmd, core, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt, until
 
 TOP_RIGHT = AtCorner(Corner.TOP_RIGHT)
@@ -165,7 +165,7 @@ async def test_mouse_keys_on_an_unfocusable_view_resolve_at_it():
         layout, v = client(api).layout, view(api)
         u = layout.open(api.buffers.create("u", text="x"), beside=v, side=Direction.RIGHT, focus=False)
         api.at(u).values.set(FOCUSABLE, False)
-        api.at(u).keymap.bind(KeyBind("<mouse-1>", "t-click"))
+        api.at(u).keymap.bind(KeyBind("<mouse-1>", cmd("t-click")))
         await until(lambda: drawn(d, u.id) is not None)
         vf = d.view_frame(u.id)
         assert vf is not None

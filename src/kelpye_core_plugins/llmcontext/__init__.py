@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import ClassVar
 
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy, Tool
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye_core_plugins.llmcontext.interfaces import AGENT_GET, PLUGIN
 
@@ -20,7 +20,7 @@ from kelpye_core_plugins.llmcontext.interfaces import AGENT_GET, PLUGIN
 class LLMContextPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     # The tool returns only what the session's other Permissions already let it read.
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({AGENT_GET: "allow"})
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType({Tool(AGENT_GET): "allow"})
 
     def activate(self, api: PluginApi) -> None:
         from kelpye_core_plugins.llmcontext.implementations import commands, sources

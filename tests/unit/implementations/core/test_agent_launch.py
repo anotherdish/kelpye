@@ -17,6 +17,7 @@ from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.agent import AgentAttached, AgentDetached, AgentTool, DetachReason, ToolContext
 from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import ATTACH
 from kelpye.interfaces.runtime.agent_threads import AgentServer, LaunchRefusal, LaunchRefused, ThreadId
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import (
@@ -59,7 +60,7 @@ def setup(attach: Policy = "prompt") -> Callable[[UserApi], None]:
         allow_agents(api)
         api.register_extension(MakeTool)
         api.values.set(AGENT_SERVERS, SERVERS)
-        api.values.update(AGENT_PERMISSIONS, {"agent-attach": attach})
+        api.values.update(AGENT_PERMISSIONS, {ATTACH: attach})
 
     return init
 

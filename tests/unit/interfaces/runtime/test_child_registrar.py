@@ -25,6 +25,7 @@ from kelpye.interfaces.ui.view import AtCorner, Corner
 from tests.unit.interfaces.harness import (
     Driver,
     async_test,
+    cmd,
     core,
     logged,
     register,
@@ -106,7 +107,7 @@ async def test_close_twice_does_nothing() -> None:
 async def test_acting_makes_child_the_source_and_owner() -> None:
     async with core(attach=False) as (api, _):
         c = api.child("c")
-        name = register(api, lambda: None, "t-noop")
+        name = register(api, lambda: None, "t-noop").name
         with c.acting():
             api.emit(Ping(scope=GLOBAL_PATH, n=1))
             b = api.buffers.create("b")
@@ -161,7 +162,7 @@ async def test_close_removes_everything_the_child_registered_or_created() -> Non
         c = api.child("c")
         heard: list[Ping] = []
         c.subscribe(Ping, lambda r: heard.append(r.event))
-        c.keymap.bind(KeyBind("C-c a", "t-a"))
+        c.keymap.bind(KeyBind("C-c a", cmd("t-a")))
         c.values.set(SIZE, 9)
         with c.acting():
             b = api.buffers.create("b")
@@ -195,7 +196,7 @@ async def test_close_ends_transient_keymaps() -> None:
         ended: list[str] = []
         c = api.child("c")
         with c.acting():
-            client.keyboard.transient(KeyBind("a", "t-a"), on_end=ended.append)
+            client.keyboard.transient(KeyBind("a", cmd("t-a")), on_end=ended.append)
         c.close()
         assert ended == ["owner-gone"]
 

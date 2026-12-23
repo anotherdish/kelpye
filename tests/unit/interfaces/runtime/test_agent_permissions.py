@@ -16,10 +16,9 @@ from typing import Any, ClassVar, cast
 
 import pytest
 
-
+from kelpye.interfaces.commands import session_log_show
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
-from kelpye.interfaces.runtime.declaration import abstract_command, implements
 from kelpye.interfaces.runtime.agent import (
     AgentDetached,
     AgentPermissionChanged,
@@ -27,14 +26,23 @@ from kelpye.interfaces.runtime.agent import (
     AgentTool,
     ToolContext,
 )
-from kelpye.interfaces.runtime.agent_permissions import ATTACH, MAX_CONSEQUENCE, Policy, PermissionDenied, PermissionInfo
+from kelpye.interfaces.runtime.agent_permissions import (
+    ATTACH,
+    MAX_CONSEQUENCE,
+    Glob,
+    PermissionDenied,
+    PermissionInfo,
+    PermissionKey,
+    Policy,
+    Tool,
+)
 from kelpye.interfaces.runtime.command import command
+from kelpye.interfaces.runtime.declaration import abstract_command, implements
 from kelpye.interfaces.runtime.events import CommandFailed
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.agent import AgentChannel, AgentRefused, JsonObject, TextContent, ToolResult, ToolsChanged
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.prompt import USER, ActivePrompt
-from kelpye.interfaces.commands import session_log_show
 from tests.unit.interfaces.harness import (
     AGENT_HELLO,
     APPROVAL_DELAY,
@@ -44,10 +52,12 @@ from tests.unit.interfaces.harness import (
     agent,
     async_test,
     clients_core,
+    cmd,
     core,
     isolate_state,
     logged,
     no_installed_plugins,
+    permissions,
     prompted,
     register,
     run,
@@ -57,7 +67,6 @@ from tests.unit.interfaces.harness import (
 )
 from tests.unit.interfaces.runtime.trace_harness import named
 from tests.unit.interfaces.ui.ui_helpers import client, until
-
 
 type Rules = Mapping[str, Policy]
 
@@ -272,7 +281,7 @@ def base(api: UserApi) -> None:
     register(api, t_outer, "t-outer")
     register(api, t_pick, "t-pick")
     register(api, t_long, "t-long")
-    api.keymap.bind(KeyBind("C-t", "t-mark"))
+    api.keymap.bind(KeyBind("C-t", t_mark))
 
 
 HELPERS: Rules = {
@@ -295,9 +304,9 @@ def setup(rules: Rules | None = None, *, merged: bool = True) -> Setup:
     def init(api: UserApi) -> None:
         base(api)
         if merged:
-            api.values.update(AGENT_PERMISSIONS, {**HELPERS, **(rules or {})})
+            api.values.update(AGENT_PERMISSIONS, permissions({**HELPERS, **(rules or {})}))
         else:
-            api.values.set(AGENT_PERMISSIONS, rules or {})
+            api.values.set(AGENT_PERMISSIONS, permissions(rules or {}))
 
     return init
 
@@ -422,17 +431,18 @@ def test_agent_permissions_is_user_only_and_never_set_by_a_workspace() -> None:
         {"agent-attach": "allow", "agent-t-echo": "prompt"},
     ],
 )
-def test_validate_accepts_permission_names_and_prefixes_mapped_to_policies(rules: dict[str, Policy]) -> None:
-    assert dict(validate(rules)) == rules
+def test_validate_accepts_permissions_and_globs_mapped_to_policies(rules: dict[str, Policy]) -> None:
+    assert dict(validate(permissions(rules))) == permissions(rules)
 
 
 def test_validate_returns_a_read_only_copy() -> None:
-    given: dict[str, Policy] = {"t-mark": "allow"}
+    mark = Glob("t-mark*")
+    given: dict[PermissionKey, Policy] = {mark: "allow"}
     checked = validate(given)
-    given["t-mark"] = "deny"
-    assert checked["t-mark"] == "allow"
+    given[mark] = "deny"
+    assert checked[mark] == "allow"
     with pytest.raises(TypeError):
-        cast(Any, checked)["t-mark"] = "deny"
+        cast(Any, checked)[mark] = "deny"
 
 
 @pytest.mark.security
@@ -441,14 +451,15 @@ def test_validate_returns_a_read_only_copy() -> None:
     [
         None,
         "allow",
-        [("*", "allow")],
-        {"*": "yes"},
-        {"*": "Allow"},
-        {"*": True},
-        {"*": None},
-        {"t-mark": {"policy": "allow"}},
+        [(Glob("*"), "allow")],
+        {Glob("*"): "yes"},
+        {Glob("*"): "Allow"},
+        {Glob("*"): True},
+        {Glob("*"): None},
+        {Glob("*"): {"policy": "allow"}},
         {1: "allow"},
-        {"": "allow"},
+        {"*": "allow"},
+        {"t-mark": "allow"},
     ],
     ids=repr,
 )
@@ -458,10 +469,26 @@ def test_validate_rejects_anything_but_keys_mapped_to_allow_prompt_or_deny(value
 
 
 @pytest.mark.security
-@pytest.mark.parametrize("key", ["*-x", "evil*-x", "a*b", "**x", "e*v*"])
-def test_validate_rejects_a_star_anywhere_but_at_the_end(key: str) -> None:
+@pytest.mark.parametrize("key", ["*-x", "evil*-x", "a*b", "**x", "e*v*", "evil", ""])
+def test_a_glob_has_a_star_only_at_the_end(key: str) -> None:
     with pytest.raises(ValueError):
-        validate({key: "allow"})
+        Glob(key)
+
+
+@pytest.mark.security
+def test_two_declarations_of_one_name_cant_both_have_a_policy() -> None:
+    @command("t-mark")
+    def another() -> None: ...
+
+    with pytest.raises(ValueError, match="two keys for t-mark"):
+        validate({cmd("t-mark"): "deny", another: "allow"})
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("name", ["", "t-mark", "agent-*", "Agent-x"])
+def test_a_tool_key_is_an_agent_tools_name(name: str) -> None:
+    with pytest.raises(ValueError):
+        Tool(name)
 
 
 # --- patterns -----------------------------------------------------------------------------------
@@ -549,7 +576,7 @@ class PermissionSetter(Plugin):
     raised: ClassVar[list[BaseException | None]] = []
 
     def activate(self, api: PluginApi) -> None:
-        allow_all: Rules = {"*": "allow"}
+        allow_all = permissions({"*": "allow"})
         for write in (lambda: api.values.set(AGENT_PERMISSIONS, allow_all), lambda: api.values.update(AGENT_PERMISSIONS, allow_all)):
             try:
                 write()
@@ -579,7 +606,7 @@ async def test_a_child_of_the_user_cant_set_agent_permissions() -> None:
 
     def init(api: UserApi) -> None:
         base(api)
-        allow_all: Rules = {"*": "allow"}
+        allow_all = permissions({"*": "allow"})
         try:
             api.child("helper").values.set(AGENT_PERMISSIONS, allow_all)
         except Exception as e:
@@ -595,7 +622,7 @@ async def test_a_child_of_the_user_cant_set_agent_permissions() -> None:
 async def test_an_agent_session_cant_set_agent_permissions() -> None:
     async with core(setup(), attach=False) as (api, _):
         session = api.child("t-session", label="Agent", agent_session=True)
-        allow_all: Rules = {"*": "allow"}
+        allow_all = permissions({"*": "allow"})
         with session.acting():
             with pytest.raises((ConfigurationRefused, PermissionError)):
                 session.values.update(AGENT_PERMISSIONS, allow_all)
@@ -781,7 +808,7 @@ async def test_a_policy_change_sends_tools_changed_without_the_denied_tool(no_pl
 
     def init(api: UserApi) -> None:
         base(api)
-        api.values.update(AGENT_PERMISSIONS, {**HELPERS, **rules})
+        api.values.update(AGENT_PERMISSIONS, permissions({**HELPERS, **rules}))
 
     async with core(init) as (api, d):
         channel = await attached(api, d)

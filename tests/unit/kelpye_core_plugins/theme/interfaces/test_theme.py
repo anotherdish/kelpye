@@ -453,7 +453,7 @@ async def test_an_agent_sessions_load_theme_is_refused_whatever_its_permissions(
     from tests.unit.interfaces.harness import allow_agents
 
     config = theme_files(tmp_path / "c", t_dark=T_DARK, t_light=T_LIGHT)
-    async with themed(config, enable("t-dark"), lambda api: allow_agents(api, theme_load.name)) as api:
+    async with themed(config, enable("t-dark"), lambda api: allow_agents(api, theme_load)) as api:
         session = api.child("t-session", label="Agent", agent_session=True)
         with session.acting(), pytest.raises(ConfigurationRefused):
             await api.commands.run(theme_load.with_args(name=name))

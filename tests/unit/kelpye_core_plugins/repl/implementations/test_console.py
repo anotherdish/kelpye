@@ -39,7 +39,7 @@ def state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 def setup(api: UserApi) -> None:
     editing(api)
-    allow_agents(api, "repl", "repl-console-submit")
+    allow_agents(api, repl, repl_console_submit)
 
     def t_backspace(ctx: CommandContext) -> None:
         head = ctx.view.selections.main.head
@@ -47,8 +47,8 @@ def setup(api: UserApi) -> None:
         if head != Position(0, 0):
             ctx.view.buffer.apply([TextEdit(Range(t.position_at(t.offset_of(head) - 1), head), "")])
 
-    register(api, t_backspace, "t-backspace")
-    api.keymap.bind(KeyBind("C-h", "t-backspace"))
+    t_backspace = register(api, t_backspace, "t-backspace")
+    api.keymap.bind(KeyBind("C-h", t_backspace))
     api.enable(ReplPlugin)
     own_init.bind(api, *own_init.REPL)
 

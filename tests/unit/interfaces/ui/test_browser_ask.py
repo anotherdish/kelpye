@@ -33,8 +33,8 @@ def setup(api: UserApi) -> None:
     async def t_read(ctx: CommandContext) -> None:
         ctx.notify("read " + await ctx.prompt.read_text("Name: "))
 
-    register(api, t_read, "t-read")
-    api.keymap.bind(KeyBind("C-x r", "t-read"))
+    t_read = register(api, t_read, "t-read")
+    api.keymap.bind(KeyBind("C-x r", t_read))
 
 
 @asynccontextmanager

@@ -29,8 +29,9 @@ from typing import Any, ClassVar
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent import AgentAttached, AgentTool, ToolContext
-from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.runtime.command import CommandContext, command, mark_of
+from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, ATTACH, Glob, PermissionKey, Policy, Tool
+from kelpye.interfaces.runtime.command import Command, CommandContext, command
+from kelpye.interfaces.runtime.declaration import CommandCall, abstract_command
 from kelpye.interfaces.runtime.events import Event, EventRecord
 from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer
@@ -52,7 +53,7 @@ from kelpye.interfaces.ui.client import (
     serve,
     start_core,
 )
-from kelpye.interfaces.ui.keymap import Key, KeyBind, parse_keys
+from kelpye.interfaces.ui.keymap import ArgValue, Key, KeyBind, parse_keys
 from kelpye.interfaces.ui.view import View, ViewId
 
 HELLO = Hello(
@@ -229,16 +230,34 @@ def clients_core(api: UserApi) -> Core:
     return _client_cores[id(api)]
 
 
-def register(api: PluginApi, fn: Callable[..., Any], name: str | None = None) -> str:
-    """Mark ``fn`` with ``@command`` (unless already marked), register it,
-    and return its name.
+def register(api: PluginApi, fn: Callable[..., Any], name: str | None = None) -> Command[Any]:
+    """Make ``fn`` a Command (unless it is one), register it,
+    and return it.
     """
-    if mark_of(fn) is None:
-        fn = command(name)(fn)
-    api.register_command(fn)
-    mark = mark_of(fn)
-    assert mark is not None
-    return mark.name
+    made = fn if isinstance(fn, Command) else command(name)(fn)
+    api.register_command(made)
+    return made
+
+
+def cmd(name: str, **args: ArgValue) -> Any:
+    """A Command known only by ``name``, for a binding: nothing need
+    implement it, and a key bound to it runs whatever is registered as ``name``."""
+    command = abstract_command(name, internal="--" in name)(_by_name)
+    return CommandCall(command, tuple(args.items())) if args else command
+
+
+def _by_name() -> None: ...
+
+
+def permissions(table: Mapping[str, Policy]) -> dict[PermissionKey, Policy]:
+    """``agent.permissions`` for the names and globs of ``table``."""
+    def key(text: str) -> PermissionKey:
+        if text.endswith("*"):
+            return Glob(text)
+        core = next((p for p in (ATTACH, *ACP_PERMISSIONS) if p.name == text), None)
+        return core or (Tool(text) if text.startswith("agent-") else cmd(text))
+
+    return {key(text): policy for text, policy in table.items()}
 
 
 def editing(api: PluginApi) -> None:
@@ -276,10 +295,10 @@ def editing(api: PluginApi) -> None:
 
     for fn in (t_insert, t_accept, t_next, t_prev):
         api.register_command(fn)
-    api.keymap.set_default("t-insert")
-    api.keymap.bind(KeyBind("RET", "t-accept"))
-    api.keymap.bind(KeyBind("C-n", "t-next"))
-    api.keymap.bind(KeyBind("C-p", "t-prev"))
+    api.keymap.set_default(t_insert)
+    api.keymap.bind(KeyBind("RET", t_accept))
+    api.keymap.bind(KeyBind("C-n", t_next))
+    api.keymap.bind(KeyBind("C-p", t_prev))
 
 
 def logged[E: Event](api: PluginApi, type: type[E]) -> list[EventRecord[E]]:
@@ -347,12 +366,12 @@ class EchoTool(AgentTool):
         return ToolResult.json(dict(args))
 
 
-TEST_PERMISSIONS: Mapping[str, Policy] = {"agent-*": "allow", "t-*": "allow", "agent-attach": "prompt"}
+TEST_PERMISSIONS: Mapping[PermissionKey, Policy] = {Glob("agent-*"): "allow", Glob("t-*"): "allow", ATTACH: "prompt"}
 """``agent.permissions`` entries for tests whose subject isn't Agent Permissions:
 Agent Tools and ``t-`` Commands run; attaching still asks."""
 
 
-def allow_agents(api: UserApi, *exact: str) -> None:
+def allow_agents(api: UserApi, *exact: PermissionKey) -> None:
     """Merge ``TEST_PERMISSIONS``, and allow for each of ``exact`` (beating an
     exact key the starter sets), into ``agent.permissions``, from a ``setup``."""
     api.values.update(AGENT_PERMISSIONS, {**TEST_PERMISSIONS, **dict.fromkeys(exact, "allow")})

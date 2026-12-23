@@ -25,6 +25,7 @@ from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.agent import Peer
 from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.view import ViewId
 from kelpye.interfaces.ui.visit import Visit
 
@@ -54,7 +55,8 @@ class Wait:
         self._ok = True
         self.result: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._owner = core.owner.instance("core:visit-wait")
-        keys = core.settings.get(core_settings.VISIT_KEYS)
+        named = core.settings.get(core_settings.VISIT_KEYS)  # a config file's text
+        keys = {chord: spec.command for chord, name in named.items() if (spec := core.commands.get(name)) is not None}
         for b in self.pending.values():
             keymap = RegistrarImpl(core, self._owner, b.ref).keymap
             for chord, command in keys.items():
@@ -65,8 +67,10 @@ class Wait:
         if not self.pending:
             self._end(False)
             return
-        hint = ", ".join(f"{k} {c}" for k, c in keys.items())
+        hint = ", ".join(f"{k} {c.name}" for k, c in keys.items())
         client.notify(f"A Visit waits for this file (kelpye --wait): {hint}")
+        if unknown := sorted(set(named.values()) - {c.name for c in keys.values()}):
+            client.notify(f"visit.keys names no Command: {', '.join(unknown)}", Level.WARNING)
 
     def finish(self, buffer: Buffer, ok: bool) -> None:
         """``buffer`` is finished (ok) or aborted. Shows the next waiting

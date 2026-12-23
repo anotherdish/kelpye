@@ -14,11 +14,13 @@ only refuses what the agent asks about; it is not a sandbox.
 The Setting ``agent.permissions`` (``core_settings.AGENT_PERMISSIONS``) maps keys to
 a ``Policy`` and is the one place that decides what agents may do:
 
-- A key is a Permission name (``[a-z0-9][a-z0-9.-]*``), or such a prefix
-  ending in ``*`` (``evil-*``, ``agent-read-*``), or ``*``; anything else,
-  and a policy other than "allow", "prompt" or "deny", raises ValueError. An exact key beats every pattern; among
-  patterns the longest prefix wins, so two keys never tie. A Permission no key
-  matches is ``"prompt"``.
+- A key is a ``PermissionKey``: a Command (``buffer_save``), a ``Tool``, one
+  of the core's own Permissions (``ATTACH``, ``ACP_PERMISSIONS``), or a
+  ``Glob`` (``Glob("evil-*")``, ``Glob("*")``). Anything else,
+  two keys of one name, and a policy other than "allow", "prompt" or
+  "deny" raise ValueError. A key naming one Permission beats
+  every ``Glob``; among those the longest prefix wins, so two keys never
+  tie. A Permission no key matches is ``"prompt"``.
 - Nothing is allowed until the user's config says so: each Plugin offers
   rules for its own Permissions (``Plugin.agent_permissions``) and the core
   for its own (``core_defaults.CORE_AGENT_PERMISSIONS``), which ``init.py``
@@ -31,7 +33,7 @@ a ``Policy`` and is the one place that decides what agents may do:
   boundary against Plugin code. The Setting merges (``Setting.merge``):
   later entries beat earlier ones key by key, ``SettingValues.remove``
   drops one and ``SettingValues.clear`` drops them all; ``Resolved.keys``
-  records which file set each key. An exact key that names no Permission
+  records which file set each key. A key that names no Permission
   registered when a load ends is flagged in its Init Report.
 
 Checks, only for actors that are Agent Sessions (or act for one,
@@ -90,12 +92,14 @@ constrain arguments; plain strings stay valid.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from kelpye.interfaces.config.scope import Provenance
+from kelpye.interfaces.runtime.declaration import CommandRef
 from kelpye.interfaces.ui.prompt import Answerer
 
 type Policy = Literal["allow", "prompt", "deny"]
@@ -142,9 +146,45 @@ class PermissionInfo:
     """One Permission. ``provenance`` is who provides it."""
 
     name: str
-    consequence: str
+    consequence: str = field(repr=False)
     kind: PermissionKind
-    provenance: Provenance
+    provenance: Provenance = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Tool:
+    """An Agent Tool's Permission, by the name agents call the tool by.
+    Raises ValueError for a name that isn't an Agent Tool's."""
+
+    name: str
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"agent-[a-z0-9.-]+", self.name):
+            raise ValueError(f"not an Agent Tool's name: {self.name!r:.80}")
+
+
+@dataclass(frozen=True, slots=True)
+class Glob:
+    """Every Permission whose name starts with what precedes the ``*`` that
+    ends ``pattern``. Raises ValueError for any other pattern."""
+
+    pattern: str
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"([a-z0-9][a-z0-9.-]*)?\*", self.pattern):
+            raise ValueError(f"a Glob is a prefix ending in *, or *, not {self.pattern!r:.80}")
+
+    def matches(self, permission: str) -> bool:
+        return permission.startswith(self.pattern[:-1])
+
+
+type PermissionKey = CommandRef[..., Any] | Tool | PermissionInfo | Glob
+"""What an ``agent.permissions`` rule is for."""
+
+
+def key_text(key: PermissionKey) -> str:
+    """``key`` as displays show it: the Permission's name, or the pattern."""
+    return key.pattern if isinstance(key, Glob) else key.name
 
 
 _CORE = Provenance("core", None)
@@ -178,7 +218,7 @@ provided by the core. Answers are advisory (see the module docstring)."""
 @dataclass(frozen=True, slots=True)
 class Decision:
     """The configured policy for a Permission, without session grants. ``key``
-    is the ``agent.permissions`` key that decided it, None when none matched;
+    is the text of the ``agent.permissions`` key that decided it, None when none matched;
     ``provenance`` is where that key was set."""
 
     permission: str
@@ -208,6 +248,6 @@ class AgentPermissions(Protocol):
 
 
 __all__ = [
-    "ACP_PERMISSIONS", "ATTACH", "MAX_CONSEQUENCE", "AgentPermissions", "Decision", "HasPermission", "PermissionDenied",
-    "PermissionInfo", "PermissionKind", "Policy",
+    "ACP_PERMISSIONS", "ATTACH", "MAX_CONSEQUENCE", "AgentPermissions", "Decision", "Glob", "HasPermission", "PermissionDenied",
+    "PermissionInfo", "PermissionKey", "PermissionKind", "Policy", "Tool", "key_text",
 ]

@@ -16,7 +16,7 @@ from kelpye.interfaces.runtime.events import CommandInvoked, Event, EventId, Key
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import AgentChannel, JsonObject, ToolResult
 from kelpye.interfaces.ui.keymap import KeyBind
-from tests.unit.interfaces.harness import Driver, agent, allow_agents, async_test, core, register, session_owner, tooled
+from tests.unit.interfaces.harness import Driver, agent, allow_agents, async_test, cmd, core, register, session_owner, tooled
 
 
 
@@ -166,7 +166,7 @@ async def test_raw_keys_are_left_out_and_command_keys_are_emptied() -> None:
     async with core(setup) as (api, d):
         assert d is not None
         channel = await attached(api, d)
-        api.keymap.bind(KeyBind("C-c m", "t-mark"))
+        api.keymap.bind(KeyBind("C-c m", cmd("t-mark")))
         await d.press("C-c m")
         page = await read(channel)
         assert not any(isinstance(r.event, (KeyInput, KeyPending)) for r in page.records)

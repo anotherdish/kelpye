@@ -29,7 +29,7 @@ from tests.unit.implementations.core.presentation_helpers import (
     text,
     view_frame,
 )
-from tests.unit.interfaces.harness import async_test, view
+from tests.unit.interfaces.harness import async_test, cmd, view
 
 _PALETTE = cs.DEFAULT_PALETTE
 FG, BG = _PALETTE["base-5"], _PALETTE["base-0"]  # "#d4d4d4", "#1e1e1e"
@@ -195,8 +195,8 @@ async def test_the_newest_labelled_transient_is_shown_with_its_owner_label_on_an
         assert c is not None
         helper = api.child("helper", label="Helper")
         with helper.acting():
-            c.keyboard.transient(KeyBind("a", "x"), label="isearch")
-        c.keyboard.transient(KeyBind("b", "y"))  # unlabelled: the labelled one still shows
+            c.keyboard.transient(KeyBind("a", cmd("x")), label="isearch")
+        c.keyboard.transient(KeyBind("b", cmd("y")))  # unlabelled: the labelled one still shows
         frame = await d.refresh()
         ml = view_frame(frame, view(api).id).mode_line
         assert ml is not None and "".join(r.text for r in ml) == " Helper  [isearch] custom"

@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import ClassVar
 
 from kelpye.interfaces.core_defaults import TYPING
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.completion.interfaces import PLUGIN
@@ -30,9 +30,9 @@ from kelpye_core_plugins.completion.interfaces.commands import (
 class CompletionPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     keys: ClassVar[tuple[KeyOffer, ...]] = (KeyOffer(TYPING, KeyBind("C-n", completion)),)
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys((
-        completion.name, completion_select.name, completion_accept.name, completion_enter.name,
-        completion_close.name,
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType(dict.fromkeys((
+        completion, completion_select, completion_accept, completion_enter,
+        completion_close,
     ), "allow"))
 
     def activate(self, api: PluginApi) -> None:

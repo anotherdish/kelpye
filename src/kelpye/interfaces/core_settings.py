@@ -15,7 +15,7 @@ from kelpye.interfaces.ui.style import HEX_COLOUR, PALETTE_KEY, PaletteKey, Styl
 from kelpye.interfaces.ui.keymap import KeyState, parse_keys
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.agent_threads import SERVER_NAME, AgentServer
 from kelpye.interfaces.runtime.provider import DisabledProvider
 from kelpye.interfaces.runtime.trace import LABEL
@@ -524,19 +524,18 @@ AGENT_FEED_SIZE: Setting[int] = Setting(
 )
 
 
-def _permission_rules(value: Any) -> Mapping[str, Policy]:
-    """``agent.permissions``: a mapping of keys (a Permission name, or a prefix ending
-    in ``*``; see ``runtime/agent_permissions.py``) to "allow", "prompt" or "deny".
+def _permission_rules(value: Any) -> Mapping[PermissionKey, Policy]:
+    """``agent.permissions``: a mapping of keys to "allow", "prompt" or "deny".
     Returns a read-only copy; raises ValueError."""
     from kelpye.implementations.core.agent_permissions import check_rules
 
     return check_rules(value)
 
 
-AGENT_PERMISSIONS: Setting[Mapping[str, Policy]] = Setting(
+AGENT_PERMISSIONS: Setting[Mapping[PermissionKey, Policy]] = Setting(
     "agent.permissions", Mapping, MappingProxyType({}),
-    "What Agent Sessions may do (runtime/agent_permissions.py): Permission names, or prefixes ending in *, mapped to "
-    '"allow", "prompt" or "deny"; an exact name beats any prefix, the longest prefix wins, and an unmatched '
+    "What Agent Sessions may do (runtime/agent_permissions.py): Commands, Tools and Globs mapped to "
+    '"allow", "prompt" or "deny"; a named one beats any Glob, the longest Glob wins, and an unmatched '
     "Permission is prompt. Plugins offer rules for their own Permissions (Plugin.agent_permissions) for init.py "
     "to merge: api.values.update adds or replaces single entries, api.values.remove drops one.",
     read_at="global", user_only=True, validate=_permission_rules, merge=True,

@@ -7,6 +7,7 @@ downloads).
 
 from __future__ import annotations
 
+from kelpye.interfaces.runtime.agent_permissions import Tool
 from kelpye_core_plugins import starter
 
 import hashlib
@@ -82,7 +83,7 @@ def syntax_plugin() -> type[Any]:
 def enable(**config: Any) -> Callable[[UserApi], None]:
     def step(api: UserApi) -> None:
         api.enable(syntax_plugin(), **config)
-        allow_agents(api, AGENT_LIST)
+        allow_agents(api, Tool(AGENT_LIST))
 
     return step
 
@@ -217,8 +218,9 @@ def test_grammar_error_says_its_kind() -> None:
 async def test_its_offered_rules_let_agents_list_grammars_but_asks_before_installing_or_cleaning() -> None:
     async with core(starter.activate, attach=False) as (api, _):
         rules = api.settings.get(AGENT_PERMISSIONS)
-        assert {k: rules[k] for k in (syntax_grammars_show.name, AGENT_LIST, syntax_grammars_install.name, syntax_grammars_clean.name)} == {
-            syntax_grammars_show.name: "allow", AGENT_LIST: "allow", syntax_grammars_install.name: "prompt", syntax_grammars_clean.name: "prompt"}
+        offered = {syntax_grammars_show: "allow", Tool(AGENT_LIST): "allow", syntax_grammars_install: "prompt",
+                   syntax_grammars_clean: "prompt"}
+        assert {k: rules[k] for k in offered} == offered
 
 
 # --- the Plugin ---------------------------------------------------------------------------------

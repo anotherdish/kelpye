@@ -393,8 +393,8 @@ async def test_a_click_in_a_views_padding_belongs_to_that_view_clamped_into_its_
             assert pos is not None
             clicked.append((ctx.mouse.view.id, pos.line, pos.col))
 
-        register(api, t_click, "t-click")
-        api.keymap.bind(KeyBind("<mouse-1>", "t-click"))
+        t_click = register(api, t_click, "t-click")
+        api.keymap.bind(KeyBind("<mouse-1>", t_click))
 
     async with core(setup) as (api, d):
         assert d is not None
@@ -417,8 +417,8 @@ async def test_a_click_in_a_gap_does_nothing():
             assert ctx.mouse is not None
             clicked.append(ctx.mouse.view.id)
 
-        register(api, t_click, "t-click")
-        api.keymap.bind(KeyBind("<mouse-1>", "t-click"))
+        t_click = register(api, t_click, "t-click")
+        api.keymap.bind(KeyBind("<mouse-1>", t_click))
 
     async with core(setup) as (api, d):
         assert d is not None

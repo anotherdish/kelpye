@@ -13,7 +13,7 @@ from typing import ClassVar
 from kelpye.interfaces.core_defaults import BUFFER, PLAIN
 from kelpye.interfaces.core_defaults import NEXT as NEXT_KEYS
 from kelpye.interfaces.core_defaults import PREVIOUS as PREVIOUS_KEYS
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy, Tool
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.notification import Level
@@ -45,8 +45,10 @@ class BufferlinePlugin(Plugin):
     )
     # Reading and moving between tabs and hiding the bar only change Views and the Plugin's
     # order. Left to prompt: the close commands (they can drop unsaved changes).
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
-        dict.fromkeys((AGENT_LIST, bufferline_goto.name, bufferline_move.name, bufferline_pick.name, bufferline_toggle.name), "allow"))
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType(
+        dict.fromkeys((
+            Tool(AGENT_LIST), bufferline_goto, bufferline_move, bufferline_pick, bufferline_toggle,
+        ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces.core_settings import SHOW_MODE_LINE

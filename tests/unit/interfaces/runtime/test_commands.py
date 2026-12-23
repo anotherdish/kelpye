@@ -32,7 +32,7 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.prompt import PromptCancelled
 from kelpye.interfaces.ui.view import View
-from tests.unit.interfaces.harness import async_test, core, edit, editing, logged, register, view
+from tests.unit.interfaces.harness import async_test, cmd, core, edit, editing, logged, register, view
 from kelpye.interfaces.ui.keymap import KeyState
 
 NORMAL = KeyState("normal")
@@ -63,7 +63,7 @@ async def test_run_unknown_name_raises_keyerror() -> None:
 @async_test
 async def test_get_and_all_list_registered_command() -> None:
     async with core() as (api, _):
-        name = register(api, lambda: None, "t-noop")
+        name = register(api, lambda: None, "t-noop").name
         spec = api.commands.get(name)
         assert spec is not None and spec.name == "t-noop"
         assert any(s.name == "t-noop" for s in api.commands.all())
@@ -369,8 +369,8 @@ class Owning(Plugin):
             edit(state["b"], ORIGIN, "fresh")
 
         register(api, make, "owning-make")
-        register(api, refresh, "owning-refresh")
-        api.keymap.bind(KeyBind("C-c r", "owning-refresh"))
+        owning_refresh = register(api, refresh, "owning-refresh")
+        api.keymap.bind(KeyBind("C-c r", owning_refresh))
 
 
 @async_test
@@ -396,8 +396,8 @@ async def test_key_press_run_has_source_user_and_the_key() -> None:
         def key(ctx: CommandContext) -> None:
             keys.append(ctx.key)
 
-        register(api, key, "t-key")
-        api.keymap.bind(KeyBind("C-c k", "t-key"))
+        t_key = register(api, key, "t-key")
+        api.keymap.bind(KeyBind("C-c k", t_key))
 
     keys: list[Any] = []
     async with core(setup) as (api, d):
@@ -419,10 +419,10 @@ async def test_pending_arguments_and_previous_command_from_keys() -> None:
         def look(ctx: CommandContext) -> None:
             seen.append((dict(ctx.pending), ctx.previous_command))
 
-        register(api, universal, "t-universal")
-        register(api, look, "t-look")
-        api.keymap.bind(KeyBind("C-c u", "t-universal"))
-        api.keymap.bind(KeyBind("C-c l", "t-look"))
+        t_universal = register(api, universal, "t-universal")
+        t_look = register(api, look, "t-look")
+        api.keymap.bind(KeyBind("C-c u", t_universal))
+        api.keymap.bind(KeyBind("C-c l", t_look))
 
     async with core(setup) as (_, d):
         assert d is not None
@@ -442,11 +442,11 @@ async def test_pending_arg_fills_a_parameter_and_explicit_args_win() -> None:
                  reg: Annotated[str | None, PendingArg("register")] = None) -> None:
             got.append((count, reg))
 
-        register(api, pend, "t-pend")
-        register(api, take, "t-take")
-        api.keymap.bind(KeyBind("C-c p", "t-pend"))
-        api.keymap.bind(KeyBind("C-c t", "t-take"))
-        api.keymap.bind(KeyBind("C-c f", "t-take", {"count": 9}))
+        t_pend = register(api, pend, "t-pend")
+        t_take = register(api, take, "t-take")
+        api.keymap.bind(KeyBind("C-c p", t_pend))
+        api.keymap.bind(KeyBind("C-c t", t_take))
+        api.keymap.bind(KeyBind("C-c f", cmd("t-take", count=9)))
 
     async with core(setup) as (api, d):
         assert d is not None
@@ -465,8 +465,8 @@ async def test_pending_args_are_not_taken_by_runs_from_code() -> None:
         def take(count: Annotated[int, PendingArg()] = 1) -> None:
             got.append(count)
 
-        register(api, take, "t-take")
-        api.keymap.bind(KeyBind("C-c t", "t-take"))
+        t_take = register(api, take, "t-take")
+        api.keymap.bind(KeyBind("C-c t", t_take))
 
     async with core(setup) as (api, d):
         assert d is not None
@@ -486,8 +486,8 @@ async def test_a_pending_value_of_the_wrong_type_is_ignored() -> None:
         def take(count: Annotated[int, PendingArg()] = 1) -> None:
             got.append(count)
 
-        register(api, take, "t-take")
-        api.keymap.bind(KeyBind("C-c t", "t-take"))
+        t_take = register(api, take, "t-take")
+        api.keymap.bind(KeyBind("C-c t", t_take))
 
     async with core(setup) as (api, d):
         assert d is not None
@@ -527,10 +527,10 @@ async def test_pending_arg_with_ask_asks_only_when_nothing_is_pending() -> None:
         def take(n: Annotated[int, PendingArg("count"), Ask("Count: ")]) -> None:
             got.append(n)
 
-        register(api, pend, "t-pend")
-        register(api, take, "t-take")
-        api.keymap.bind(KeyBind("C-c p", "t-pend"))
-        api.keymap.bind(KeyBind("C-c t", "t-take"))
+        t_pend = register(api, pend, "t-pend")
+        t_take = register(api, take, "t-take")
+        api.keymap.bind(KeyBind("C-c p", t_pend))
+        api.keymap.bind(KeyBind("C-c t", t_take))
 
     async with core(setup) as (api, d):
         assert d is not None
@@ -552,9 +552,9 @@ async def test_ctx_keys_text_and_binding_provenance() -> None:
         def look(ctx: CommandContext, mode: str = "") -> None:
             seen.append((ctx.keys, ctx.text))
 
-        register(api, look, "t-look")
-        api.keymap.bind(KeyBind("C-c l", "t-look", {"mode": "x"}))
-        api.state_keymap(NORMAL).bind(KeyBind("l", "t-look"))
+        t_look = register(api, look, "t-look")
+        api.keymap.bind(KeyBind("C-c l", cmd("t-look", mode="x")))
+        api.state_keymap(NORMAL).bind(KeyBind("l", t_look))
 
     async with core(setup) as (api, d):
         assert d is not None
@@ -898,5 +898,5 @@ async def test_a_root_arg_is_one_str_passed_by_name() -> None:
         for bad in (not_str, positional, two):
             with pytest.raises(ValueError, match="RootArg"):
                 register(api, bad, "t-bad")
-        spec = api.commands.get(register(api, good, "t-good"))
+        spec = api.commands.get(register(api, good, "t-good").name)
         assert spec is not None and [p.name for p in spec.params if p.root] == ["cwd"]

@@ -33,6 +33,7 @@ from tests.unit.interfaces.runtime.trace_harness import (
     records,
     run,
 )
+from tests.unit.interfaces.harness import cmd
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -148,7 +149,7 @@ def test_one_key_is_one_input_root() -> None:
     async def go() -> None:
         def setup(api: UserApi) -> None:
             noop_command(api)
-            api.keymap.bind(KeyBind("C-c t", "t-noop"))
+            api.keymap.bind(KeyBind("C-c t", cmd("t-noop")))
 
         async with core(setup) as (api, session):
             api.profile.start()
@@ -271,7 +272,7 @@ def test_view_decorator_spans_sit_under_frame_build() -> None:
 
         async with core(setup) as (api, session):
             api.profile.start()
-            api.keymap.bind(KeyBind("C-c t", "t-noop"))
+            api.keymap.bind(KeyBind("C-c t", cmd("t-noop")))
             noop_command(api)
             await press(session, "C-c t")
             spans = named(api, "view.decorate")
@@ -359,7 +360,7 @@ def test_waiting_for_the_user_is_its_own_span() -> None:
                 await ctx.prompt.read_text("Name: ")
 
             api.register_command(fn)
-            api.keymap.bind(KeyBind("C-c a", "t-ask"))
+            api.keymap.bind(KeyBind("C-c a", fn))
 
         async with core(setup) as (api, session):
             api.profile.start()
@@ -454,9 +455,9 @@ def test_no_native_spans_while_a_secret_prompt_is_active() -> None:
 
             for fn in (secret, insert, accept):
                 api.register_command(fn)
-            api.keymap.bind(KeyBind("C-c s", "t-secret"))
-            api.keymap.bind(KeyBind("RET", "t-accept"))
-            api.keymap.set_default("t-insert")
+            api.keymap.bind(KeyBind("C-c s", secret))
+            api.keymap.bind(KeyBind("RET", accept))
+            api.keymap.set_default(insert)
 
         async with core(setup) as (api, session):
             api.profile.start()
@@ -633,9 +634,9 @@ def test_nothing_is_recorded_while_a_secret_prompt_is_active() -> None:
 
             for fn_ in (fn, insert, accept):
                 api.register_command(fn_)
-            api.keymap.bind(KeyBind("C-c s", "t-secret"))
-            api.keymap.bind(KeyBind("RET", "t-accept"))
-            api.keymap.set_default("t-insert")
+            api.keymap.bind(KeyBind("C-c s", fn))
+            api.keymap.bind(KeyBind("RET", accept))
+            api.keymap.set_default(insert)
 
         async with core(setup) as (api, session):
             api.profile.start()
@@ -661,7 +662,7 @@ def test_keys_and_typed_text_are_never_recorded() -> None:
                 view.buffer.apply([TextEdit(Range(at, at), ctx.key.text)])
 
             api.register_command(insert)
-            api.keymap.set_default("t-insert")
+            api.keymap.set_default(insert)
 
         async with core(setup) as (api, session):
             api.profile.start()

@@ -38,6 +38,7 @@ from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, ATTACH,
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.command import (
+    Command,
     CommandParam,
     CommandSpec,
     CommandUnavailable,
@@ -46,7 +47,6 @@ from kelpye.interfaces.runtime.command import (
     NoClient,
     Unavailable,
     UnavailableRule,
-    mark_of,
 )
 from kelpye.interfaces.runtime.declaration import AbstractCommand, CommandRef, as_call, implemented_by
 from kelpye.interfaces.runtime.events import CommandCompleted, CommandFailed, CommandInvoked, EventId
@@ -107,10 +107,11 @@ class CommandRegistry:
     # --- registration ---------------------------------------------------------------
 
     def register(self, fn: Callable[..., Any], owner: Owner) -> None:
-        declaration = implemented_by(fn)
-        mark = declaration.mark if declaration is not None else mark_of(fn)
-        if mark is None:
-            raise ValueError(f"{getattr(fn, '__name__', fn)!r} isn't marked with @command or @implements")
+        command = fn if isinstance(fn, Command) else implemented_by(fn)
+        if command is None:
+            raise ValueError(f"{getattr(fn, '__name__', fn)!r} isn't an @command or marked with @implements")
+        mark, declaration = command.mark, command if isinstance(command, AbstractCommand) else None
+        fn = command.fn if declaration is None else fn
         if (mark.name == ATTACH.name or any(p.name == mark.name for p in ACP_PERMISSIONS)
                 or self.core.extensions.tool_provider(mark.name) is not None):
             raise ValueError(f"{mark.name!r} is an Agent Tool's or one of the core's own Permissions' name")
@@ -121,9 +122,9 @@ class CommandRegistry:
                                  "overridden, with @implements")
         sig, params = _params(fn, declaration)
         consequence = mark.consequence if mark.consequence is not None else consequence_line(mark.doc)
-        spec = CommandSpec(mark.name, mark.doc, fn, Provenance(owner.name, GLOBAL), params, mark.label,
+        spec = CommandSpec(mark.name, mark.doc, fn, Provenance(owner.name, GLOBAL), params, command, mark.label,
                            consequence=consequence, applies_to=mark.applies_to, jump=mark.jump, during=mark.during,
-                           internal=mark.internal, declaration=declaration)
+                           internal=mark.internal)
         entry = _Entry(spec, owner, sig)
         stack = self._stacks.setdefault(mark.name, [])
         stack.append(entry)
@@ -162,12 +163,12 @@ class CommandRegistry:
         return list(self._specs.values())
 
     def find(self, command: str | CommandRef[..., Any]) -> CommandSpec | None:
-        """The registered Command ``command`` names: for a declaration, None
+        """The registered Command ``command`` names: for an object, None
         too when its name belongs to a different one."""
         if isinstance(command, str):
             return self._specs.get(command)
         spec = self._specs.get(command.name)
-        return spec if spec is not None and spec.declaration == command else None
+        return spec if spec is not None and spec.command == command else None
 
     def _named(self, command: str | CommandRef[..., Any]) -> str:
         """``command``'s name, once it is known to be registered; KeyError."""

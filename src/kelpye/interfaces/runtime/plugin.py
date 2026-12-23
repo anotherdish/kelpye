@@ -22,7 +22,7 @@ from kelpye.interfaces.runtime.activity import Activities, Activity, ActivityRun
 from kelpye.interfaces.text.buffer import Buffer, Buffers
 from kelpye.interfaces.text.buffer_type import BufferType, BufferTypes
 from kelpye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
-from kelpye.interfaces.runtime.declaration import NoArgs
+from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs, bare
 from kelpye.interfaces.runtime.events import EventLog, Subscription
 from kelpye.interfaces.runtime.extension import ActivationRule, ChildRegistrar, Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.trace import Profile
@@ -35,7 +35,6 @@ from kelpye.interfaces.ui.keymap import (
     KeySequence,
     Keyspace,
     KeyState,
-    command_name,
 )
 from kelpye.interfaces.hosts.location import HostId
 from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeRef
@@ -46,7 +45,7 @@ from kelpye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.agent import AgentSessionInfo
-    from kelpye.interfaces.runtime.agent_permissions import AgentPermissions, Policy
+    from kelpye.interfaces.runtime.agent_permissions import AgentPermissions, PermissionKey, Policy
     from kelpye.interfaces.runtime.agent_threads import AgentThreads
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
@@ -55,16 +54,15 @@ if TYPE_CHECKING:
 @dataclass(frozen=True, slots=True, init=False)
 class KeyDefault:
     """In a root ``KeyOffer``: the Keymap's default (``Keymap.set_default``),
-    such as a terminal sending every key to its program. ``command`` is a
-    name or an ``@command`` function (``command_name``)."""
+    such as a terminal sending every key to its program."""
 
-    command: str
+    command: CommandRef[..., Any]
     keys: DefaultKeys = "text"
 
-    def __init__(self, command: NoArgs[Any] | str | Callable[..., object], keys: DefaultKeys = "text") -> None:
+    def __init__(self, command: NoArgs[Any], keys: DefaultKeys = "text") -> None:
         if keys not in ("text", "all"):
             raise ValueError(f"a default takes \"text\" or \"all\" keys, not {keys!r:.40}")
-        object.__setattr__(self, "command", command_name(command))
+        object.__setattr__(self, "command", bare(command))
         object.__setattr__(self, "keys", keys)
 
 
@@ -73,7 +71,7 @@ class KeyOffer:
     """Keys a Plugin offers (``Plugin.keys``) for ``UserApi.bind_keys``:
     ``entries`` bound into ``keyspace``, or with ``keyspace`` None into the
     root Keymap for ``state`` (None: stateless), at ``at``'s Scope (None:
-    GLOBAL). E.g. ``KeyOffer(FILE, KeyBind("s", "buffer-save"))``,
+    GLOBAL). E.g. ``KeyOffer(FILE, KeyBind("s", buffer_save))``,
     ``KeyOffer(NEXT, KeyBind("q", ...), at=RESULTS)``,
     ``KeyOffer(None, KeyBind("RET", ...), at=REVIEW, state=NORMAL)``.
     Root offers are for the Plugin's own Buffer Types, Key States and
@@ -547,15 +545,15 @@ class Plugin(ABC):
     - ``agent_permissions``: Agent Permission rules for its own commands and
       Agent Tools, merged with ``api.values.update(AGENT_PERMISSIONS, ...)``.
       Every key must be a Permission of its own (a Command it only
-      implements is its declarer's), or a prefix
-      ``"x-*"`` that only they match; ``enable`` raises ValueError otherwise.
+      implements is its declarer's), or a ``Glob``
+      that only they match; ``enable`` raises ValueError otherwise.
     """
 
     name: ClassVar[str]
     requires: ClassVar[tuple[type[Plugin], ...]] = ()
     capabilities: ClassVar[frozenset[str]] = frozenset()
     keys: ClassVar[tuple[KeyOffer, ...]] = ()
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({})
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType({})
 
     @abstractmethod
     def activate(self, api: PluginApi) -> None:

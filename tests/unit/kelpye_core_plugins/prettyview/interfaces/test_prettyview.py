@@ -228,7 +228,7 @@ async def test_a_reload_returns_to_the_configured_preset(monkeypatch: pytest.Mon
 @async_test
 async def test_an_agent_sessions_choice_is_refused_whatever_its_permissions() -> None:
     def after(api: UserApi) -> None:
-        allow_agents(api, prettyview_preset_set.name)
+        allow_agents(api, prettyview_preset_set)
 
     async with core(enabled("rounded", after=after), attach=False) as (api, _):
         session = api.child("t-session", label="Agent", agent_session=True)

@@ -21,7 +21,7 @@ from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYS, FILE
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.agent_permissions import ATTACH
+from kelpye.interfaces.runtime.agent_permissions import ATTACH, Glob, key_text
 from kelpye.interfaces.runtime.command import CommandContext, command
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.client import start_core
@@ -29,6 +29,8 @@ from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins import EditingPlugin, starter
 from kelpye_core_plugins.lsp.interfaces import CATALOGUE, LANGUAGE_SERVERS
 from kelpye_core_plugins.lsp.interfaces.client import Clients, NotStarted
+from kelpye_core_plugins.editing.interfaces.commands import buffer_save, buffers_save, undo
+from tests.unit.interfaces.harness import permissions as rules_of
 from tests.unit.interfaces.harness import async_test, core
 from tests.unit.interfaces.ui.ui_helpers import until
 
@@ -67,7 +69,7 @@ async def test_every_offered_key_names_a_registered_command_and_is_bound() -> No
         for offer in (*CORE_KEYS, *(o for p in starter.PLUGINS for o in p.keys)):
             infos = [i for i in api.keys.keymaps(offer.scope) if (i.keyspace, i.state) == (offer.keyspace, offer.state)]
             for e in offer.entries:
-                assert api.commands.get(e.command) is not None, e.command
+                assert api.commands.get(e.command.name) is not None, e.command
                 if isinstance(e, KeyBind):
                     assert any(kb == e for i in infos for kb, _ in i.bindings), e
 
@@ -84,8 +86,8 @@ async def test_the_starter_merges_every_offered_permission() -> None:
 
 
 def test_the_cores_permissions_name_only_what_the_core_registers() -> None:
-    assert ATTACH.name in CORE_AGENT_PERMISSIONS
-    assert all(not k.endswith("*") for k in CORE_AGENT_PERMISSIONS)
+    assert ATTACH in CORE_AGENT_PERMISSIONS
+    assert all(not isinstance(k, Glob) for k in CORE_AGENT_PERMISSIONS)
 
 
 @async_test
@@ -93,7 +95,7 @@ async def test_core_permissions_are_the_cores_own() -> None:
     async with core(attach=False) as (api, _):
         names = {p.name for p in api.agent_permissions.all() if p.provenance.source == "core"} | {ATTACH.name}
         names |= {d.name for d in vars(commands).values() if isinstance(d, AbstractCommand)}  # Plugins implement these
-        assert set(CORE_AGENT_PERMISSIONS) <= names
+        assert {key_text(k) for k in CORE_AGENT_PERMISSIONS} <= names
 
 
 @async_test
@@ -170,7 +172,7 @@ def own_thing(ctx: CommandContext) -> None:
 def offering(permissions: dict[str, str], keys: object = ()) -> type[Plugin]:
     class Offering(Plugin):
         name: ClassVar[str] = "offering"
-        agent_permissions = MappingProxyType(permissions)  # type: ignore[assignment]
+        agent_permissions = MappingProxyType(rules_of(permissions))  # type: ignore[assignment]
 
         def activate(self, api: PluginApi) -> None:
             api.register_command(own_thing)
@@ -266,14 +268,14 @@ async def test_describe_plugins_lists_installed_and_enabled() -> None:
 
 @async_test
 async def test_describe_plugins_shows_offers_and_what_holds_now() -> None:
-    plugin = offering({}, (KeyOffer(FILE, KeyBind("<f7>", "buffer-save"), KeyBind("<f8>", "buffers-save")),))
+    plugin = offering({}, (KeyOffer(FILE, KeyBind("<f7>", buffer_save), KeyBind("<f8>", buffers_save)),))
 
     def setup(api: UserApi) -> None:
         api.enable(EditingPlugin)
         api.enable(plugin)
         api.bind_keys(plugin)
         api.keyspace(FILE).unbind("<f8>")
-        api.values.update(AGENT_PERMISSIONS, {"undo": "deny"})
+        api.values.update(AGENT_PERMISSIONS, {undo: "deny"})
 
     async with core(setup) as (api, _):
         body = await api.commands.run("plugins-show")
@@ -283,8 +285,8 @@ async def test_describe_plugins_shows_offers_and_what_holds_now() -> None:
         assert save.split()[0] == "file" and "bound (user" in save
         [save_all] = [line for line in offered.splitlines() if " buffers-save " in line]
         assert save_all.rstrip().endswith("not bound")
-        [undo] = [line for line in editing.splitlines() if line.strip().startswith("undo ")]
-        assert "offers allow" in undo and "now deny" in undo
+        [rule] = [line for line in editing.splitlines() if line.strip().startswith("undo ")]
+        assert "offers allow" in rule and "now deny" in rule
         [redo] = [line for line in editing.splitlines() if line.strip().startswith("redo ")]
         assert "now not set (decided prompt)" in redo
 

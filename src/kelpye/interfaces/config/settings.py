@@ -247,7 +247,7 @@ class SettingValues(Protocol):
 
         Use it to replace a merged value whole, e.g. to lock agents down:
         ``clear(AGENT_PERMISSIONS)`` then ``update`` with your own rules,
-        since ``{"*": "deny"}`` alone doesn't beat the exact allows below
+        since ``{Glob("*"): "deny"}`` alone doesn't beat the named allows below
         it. Raises like ``set``, and TypeError for a Setting that doesn't
         merge.
         """

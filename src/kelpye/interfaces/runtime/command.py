@@ -2,23 +2,23 @@
 
 from __future__ import annotations
 
+import functools
 import inspect
 import types
 import typing
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
 from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.runtime.declaration import (
+    ASKED,
     AbstractCommand,
-    CommandMark,
     CommandRef,
     Runnable,
     check_command_name,
     make_mark,
-    marked,
     source_of,
 )
 from kelpye.interfaces.text.buffer import Buffer
@@ -466,6 +466,7 @@ class CommandSpec:
     fn: Callable[..., Any]
     provenance: Provenance
     params: tuple[CommandParam, ...]
+    command: CommandRef[..., Any]  # what a binding or a run names
     label: str | None = None  # a short name for which-key and key-describe
     shadows: CommandSpec | None = None  # the implementation this one overrides
     consequence: str = ""  # its Permission's line for an agent's ask (agent_permissions.HasPermission): the mark's, else doc's first line
@@ -473,7 +474,11 @@ class CommandSpec:
     jump: bool = False  # the mark's
     during: tuple[Activity, ...] = ()  # the mark's; () is available whatever runs (Commands.unavailable)
     internal: bool = False  # the mark's
-    declaration: AbstractCommand[..., Any] | None = None  # what ``fn`` implements; None for a plain ``@command``
+
+    @property
+    def declaration(self) -> AbstractCommand[..., Any] | None:
+        """What ``fn`` implements; None for a plain ``@command``."""
+        return self.command if isinstance(self.command, AbstractCommand) else None
 
     @property
     def declared_at(self) -> str | None:
@@ -536,15 +541,43 @@ class CommandParam:
         return hint if hint in (str, int, bool) else None
 
 
-def command[F: Callable[..., Any]](
+class Command[R](CommandRef[..., R]):
+    """A Command declared and implemented in one function, what ``@command``
+    returns: bind it, run it or register it. Calling it calls the function.
+    It can't be overridden; an ``AbstractCommand`` can."""
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return self.fn(*args, **kwargs)
+
+    def __get__(self, instance: object, owner: type | None = None) -> Command[R]:
+        """As a method: the Command of the bound method."""
+        return self if instance is None else Command(self.mark, self.fn.__get__(instance, owner))
+
+    @functools.cached_property
+    def signature(self) -> inspect.Signature:
+        """The arguments a caller may give, by name: not the injected ones,
+        and those a run can fill itself may be left out."""
+        from kelpye.implementations.core.params import command_params
+
+        return inspect.Signature([
+            inspect.Parameter(p.name, inspect.Parameter.KEYWORD_ONLY, annotation=Any if p.type is None else p.type,
+                              default=p.default if p.has_default else ASKED if p.optional else inspect.Parameter.empty)
+            for p in command_params(self.fn) if p.inject is None and p.keyword])
+
+
+class _Make(Protocol):
+    @overload
+    def __call__[R](self, fn: Callable[..., Coroutine[Any, Any, R]], /) -> Command[R]: ...
+    @overload
+    def __call__[R](self, fn: Callable[..., R], /) -> Command[R]: ...
+
+
+def command(
     name: str | None = None, *, doc: str | None = None, label: str | None = None, consequence: str | None = None,
     applies_to: BufferType | Sequence[BufferType] = (), jump: bool = False,
     during: Activity | Sequence[Activity] = (), internal: bool = False,
-) -> Callable[[F], F]:
-    """Mark ``fn`` as a command, used as ``@command()`` or ``@command("name")``.
-    Returns ``fn`` itself, or, for a callable that can't carry the mark (a
-    bound method), a ``functools.wraps`` wrapper of it, so marking never
-    changes the function behind the method.
+) -> _Make:
+    """Make ``fn`` a ``Command``, used as ``@command()`` or ``@command("name")``.
 
     The name defaults to ``fn.__name__`` with underscores turned into
     dashes, and must match ``[a-z0-9][a-z0-9.-]*`` (ValueError otherwise).
@@ -575,25 +608,15 @@ def command[F: Callable[..., Any]](
     ``--`` after its prefix (``bufferline--click``); ``internal`` and a
     ``--`` in the name disagreeing raises ValueError.
 
-    Marking doesn't register anything; ``PluginApi.register_command`` does.
+    This doesn't register anything; ``PluginApi.register_command`` does.
     """
     make = make_mark(name, label, consequence, applies_to, jump, during, internal)
 
-    def mark(fn: F) -> F:
+    def to_command(fn: Callable[..., Any]) -> Command[Any]:
         cmd_name = check_command_name(name if name is not None else fn.__name__.replace("_", "-"))
-        mark = make(cmd_name, doc if doc is not None else inspect.getdoc(fn) or "")
-        return marked(fn, _MARK_ATTR, mark)
+        return Command(make(cmd_name, doc if doc is not None else inspect.getdoc(fn) or ""), fn)
 
-    return mark
-
-
-def mark_of(fn: Callable[..., Any]) -> CommandMark | None:
-    """The mark ``@command`` put on ``fn``, or None if it isn't marked."""
-    mark = getattr(fn, _MARK_ATTR, None)
-    return mark if isinstance(mark, CommandMark) else None
-
-
-_MARK_ATTR = "__kelpye_command__"
+    return to_command
 
 
 @dataclass(frozen=True, slots=True)

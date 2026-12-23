@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from kelpye.interfaces.runtime.agent_permissions import Glob
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.runtime.provider import Excluded
@@ -44,7 +45,7 @@ def setup(api: UserApi) -> None:
     own_init.activate(api)
     api.enable(TerminalPlugin, shell=(BASH,))
     allow_agents(api)
-    api.values.update(AGENT_PERMISSIONS, {"terminal-*": "allow"})
+    api.values.update(AGENT_PERMISSIONS, {Glob("terminal-*"): "allow"})
 
 
 def sent(c: LLMContext) -> str:

@@ -77,7 +77,7 @@ async def raised_by_command(api: PluginApi, d: Driver, body: str, **kw: Any) -> 
         out.append(ctx.notify(body, **kw))
 
     api.register_command(say)
-    api.keymap.bind(KeyBind("C-c s", "t-say"))
+    api.keymap.bind(KeyBind("C-c s", say))
     await d.press("C-c s")
     return out[0]
 
@@ -304,8 +304,8 @@ async def test_the_user_may_acknowledge_anyones_as_user() -> None:
 
     def setup(api: UserApi) -> None:
         editing(api)
-        register(api, lambda: api.notifications.acknowledge(target[0]), "t-ack")
-        api.keymap.bind(KeyBind("C-c a", "t-ack"))
+        t_ack = register(api, lambda: api.notifications.acknowledge(target[0]), "t-ack")
+        api.keymap.bind(KeyBind("C-c a", t_ack))
 
     async with core(setup) as (api, d):
         assert d is not None

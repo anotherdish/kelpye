@@ -11,6 +11,7 @@ from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins import EditingPlugin
+from kelpye_core_plugins.editing.interfaces.commands import buffer_save
 from tests.unit.interfaces.harness import async_test, core, view
 
 NOTES = BufferType("notes", "Notes", parent=TEXT, doc="Plain notes.")
@@ -22,7 +23,7 @@ class NotesPlugin(Plugin):
     def activate(self, api: PluginApi) -> None:
         api.register_buffer_type(NOTES)
         at = api.at(NOTES)
-        at.keymap.bind(KeyBind("C-c n", "buffer-save"))
+        at.keymap.bind(KeyBind("C-c n", buffer_save))
         at.values.set(TAB_WIDTH, 2)
 
 
@@ -53,7 +54,7 @@ async def test_describe_buffer_type_lists_what_waits_for_an_unregistered_type() 
 
     def waiting(api: UserApi) -> None:
         setup(api)
-        api.at(later).keymap.bind(KeyBind("C-c l", "buffer-save"))
+        api.at(later).keymap.bind(KeyBind("C-c l", buffer_save))
 
     async with core(waiting) as (api, _):
         body = await api.commands.run("buffer-type-describe", view=view(api), name="later")

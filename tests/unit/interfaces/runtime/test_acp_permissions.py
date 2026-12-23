@@ -14,7 +14,7 @@ from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, PermissionKind
 from kelpye.interfaces.runtime.command import CommandContext, command
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from tests.unit.interfaces.harness import agent, async_test, core, session_owner, tooled
+from tests.unit.interfaces.harness import agent, async_test, core, permissions, session_owner, tooled
 
 KINDS = ("read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch-mode", "other")
 
@@ -35,7 +35,7 @@ async def test_all_lists_the_acp_permissions_as_the_cores() -> None:
 
 
 def test_the_core_offers_allow_for_reading_searching_and_thinking_only() -> None:
-    offered = {k: v for k, v in CORE_AGENT_PERMISSIONS.items() if k.startswith("acp-")}
+    offered = {p.name: CORE_AGENT_PERMISSIONS[p] for p in ACP_PERMISSIONS if p in CORE_AGENT_PERMISSIONS}
     assert offered == {"acp-read": "allow", "acp-search": "allow", "acp-think": "allow"}
 
 
@@ -74,7 +74,7 @@ async def test_attach_still_cant_be_granted() -> None:
 
 class OffersAcp(Plugin):
     name: ClassVar[str] = "offers-acp"
-    agent_permissions = MappingProxyType({"acp-edit": "allow"})  # type: ignore[assignment]
+    agent_permissions = MappingProxyType(permissions({"acp-edit": "allow"}))  # type: ignore[assignment]
 
     def activate(self, api: PluginApi) -> None:
         pass

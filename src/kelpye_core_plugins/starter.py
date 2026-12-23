@@ -185,7 +185,7 @@ def activate(api: UserApi) -> None:
 
     # What Agent Sessions may do (findandpick picker=agent-permissions lists it). Each Plugin
     # offers rules for its own Commands and Agent Tools; anything no rule names asks you.
-    # Change one after these, e.g. api.values.update(AGENT_PERMISSIONS, {"buffer-save": "allow"}).
+    # Change one after these, e.g. api.values.update(AGENT_PERMISSIONS, {buffer_save: "allow"}).
     api.values.update(AGENT_PERMISSIONS, CORE_AGENT_PERMISSIONS)
     for plugin in PLUGINS:
         api.values.update(AGENT_PERMISSIONS, plugin.agent_permissions)

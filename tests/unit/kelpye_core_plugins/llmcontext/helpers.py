@@ -28,6 +28,7 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
 from kelpye.interfaces.runtime.content import Capabilities
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 from tests import own_init
+from tests.unit.interfaces.harness import permissions as rules_of
 from tests.unit.interfaces.harness import Driver, core, file, view, workspace
 
 CODE = "def f(x):\n    return x\n\n\nclass A:\n    pass\n"
@@ -82,7 +83,7 @@ async def env(tmp_path: Path, permissions: Mapping[str, Policy] | None = None,
     def setup(api: UserApi) -> None:
         own_init.activate(api)
         if permissions:
-            api.values.update(AGENT_PERMISSIONS, dict(permissions))
+            api.values.update(AGENT_PERMISSIONS, rules_of(permissions))
         if then is not None:
             then(api)
 

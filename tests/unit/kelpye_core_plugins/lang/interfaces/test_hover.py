@@ -42,7 +42,7 @@ def keyed(api: UserApi) -> None:
         v.select(SelectionSet.cursor(Position(p.line, p.col + 1)))
 
     api.register_command(right)
-    api.keymap.bind(KeyBind("K", lang_hover_show), KeyBind("C-f", "t-right"))
+    api.keymap.bind(KeyBind("K", lang_hover_show), KeyBind("C-f", right))
     api.at(HOVER_TYPE).keymap.bind(KeyBind("q", lang_hover_close))  # what LangPlugin offers there
 
 

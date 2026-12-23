@@ -23,6 +23,7 @@ from kelpye.interfaces.ui.agent import TOKEN_ENV, AgentHello, Peer, ToolResult
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION
 from tests.unit.fakes.acp_agent import AgentProcess, Script, ScriptedAgent
 from tests.unit.fakes.hosts import FakeHost
+from tests.unit.interfaces.harness import permissions as rules_of
 from tests.unit.interfaces.harness import Driver, allow_agents, core, tooled
 from tests.unit.interfaces.ui.ui_helpers import until
 
@@ -129,7 +130,7 @@ async def threads_core(
         allow_agents(api)
         api.values.set(AGENT_SERVERS, {SERVER: AgentServer(("fake-acp",))})
         api.values.set(AGENT_IDLE_SECONDS, idle)
-        api.values.update(AGENT_PERMISSIONS, {"agent-attach": "allow", **(permissions or {})})
+        api.values.update(AGENT_PERMISSIONS, rules_of({"agent-attach": "allow", **(permissions or {})}))
         if setup is not None:
             setup(api)
 

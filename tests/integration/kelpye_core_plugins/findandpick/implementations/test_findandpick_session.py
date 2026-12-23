@@ -31,6 +31,7 @@ from kelpye_core_plugins import FilesPicker, LiveGrepPicker
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
 from kelpye_core_plugins.findandpick.implementations.pickers.search import SWITCH
 from kelpye_core_plugins.findandpick.interfaces import RESULTS, Results
+from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_files, findandpick_grep_word, findandpick_live_grep
 from tests import own_init
 from tests.unit.interfaces.harness import HELLO, Driver, allow_agents, async_test, core, isolate_home, workspace
 from tests.unit.interfaces.ui.ui_helpers import until
@@ -46,7 +47,7 @@ FILES = {
 
 def FILE_PICKERS(api: UserApi) -> None:  # noqa: N802 - a setup, like the others
     """The starter leaves the pickers that read files to prompt; these tests are about the pickers."""
-    allow_agents(api, "findandpick-files", "findandpick-live-grep", "findandpick-grep-word")
+    allow_agents(api, findandpick_files, findandpick_live_grep, findandpick_grep_word)
 
 
 @asynccontextmanager

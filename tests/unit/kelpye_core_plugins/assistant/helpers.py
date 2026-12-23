@@ -24,6 +24,7 @@ from kelpye_core_plugins.assistant.interfaces import TYPING, AssistantThreads
 from kelpye_core_plugins.assistant.interfaces.commands import assistant_new
 from tests import own_init
 from tests.unit.fakes.acp_agent import Script
+from tests.unit.interfaces.harness import permissions as rules_of
 from tests.unit.interfaces.harness import Driver
 from tests.unit.interfaces.runtime.threads_harness import SERVER, Threads, threads_core
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -100,7 +101,7 @@ async def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *scripts: Script,
     def setup(api: UserApi) -> None:
         api.keymap.set_default(None)  # threads_core's stand-in self-insert would beat evil's states
         own_init.activate(api)
-        api.values.update(AGENT_PERMISSIONS, {"agent-attach": "allow", **(permissions or {})})
+        api.values.update(AGENT_PERMISSIONS, rules_of({"agent-attach": "allow", **(permissions or {})}))
         if then is not None:
             then(api)
 

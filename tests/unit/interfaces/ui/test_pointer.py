@@ -21,7 +21,7 @@ from kelpye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Page
 from kelpye.interfaces.ui.keymap import KeyBind, Pending
 from kelpye.interfaces.ui.style import StyledRun
 from kelpye.interfaces.ui.view import View, Wrap
-from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, editing, logged, register, view
+from tests.unit.interfaces.harness import HELLO, Driver, async_test, cmd, core, editing, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, recorder
 
 EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})
@@ -88,7 +88,7 @@ async def test_a_drag_and_release_stay_with_the_view_the_press_hit(button: int) 
     async with core() as (api, d):
         assert d is not None
         runs = recorder(api, "t-record")
-        api.keymap.bind(KeyBind(f"<mouse-{button}-drag>", "t-record"), KeyBind(f"<mouse-{button}-release>", "t-record"))
+        api.keymap.bind(KeyBind(f"<mouse-{button}-drag>", cmd("t-record")), KeyBind(f"<mouse-{button}-release>", cmd("t-record")))
         v, other, vf, of = await two_views(api, d)
         await d.send(press(vf, button=button))
         await d.send(Mouse(MouseKind.DRAG, of.area.top, of.area.left + 1, button=button))
@@ -106,7 +106,7 @@ async def test_a_drag_after_its_press_view_closed_goes_nowhere() -> None:
     async with core() as (api, d):
         assert d is not None
         runs = recorder(api, "t-record")
-        api.keymap.bind(KeyBind("<mouse-3-drag>", "t-record"), KeyBind("<mouse-3-release>", "t-record"))
+        api.keymap.bind(KeyBind("<mouse-3-drag>", cmd("t-record")), KeyBind("<mouse-3-release>", cmd("t-record")))
         _, other, vf, of = await two_views(api, d)
         await d.send(press(of, button=3))
         client(api).layout.close(other)
@@ -133,7 +133,7 @@ async def test_a_press_in_another_view_clears_a_pending_prefix() -> None:
     async with core() as (api, d):
         assert d is not None
         recorder(api, "t-record")
-        api.keymap.bind(KeyBind("C-x a", "t-record"))
+        api.keymap.bind(KeyBind("C-x a", cmd("t-record")))
         _, other, _, of = await two_views(api, d)
         kb = client(api).keyboard
         await d.press("C-x")
@@ -153,8 +153,8 @@ def recording_clicks(clicks: list[object]):  # type: ignore[no-untyped-def]
             assert ctx.mouse is not None
             clicks.append(ctx.mouse.pos)
 
-        register(api, t_click, "t-click")
-        api.keymap.bind(KeyBind("<mouse-1>", "t-click"))
+        t_click = register(api, t_click, "t-click")
+        api.keymap.bind(KeyBind("<mouse-1>", t_click))
 
     return setup
 

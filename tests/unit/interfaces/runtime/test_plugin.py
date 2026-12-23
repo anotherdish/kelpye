@@ -20,7 +20,7 @@ from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.client import start_core
 from kelpye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
-from tests.unit.interfaces.harness import HELLO, async_test, core, register, view
+from tests.unit.interfaces.harness import HELLO, async_test, cmd, core, register, view
 from kelpye.interfaces.ui.keymap import KeyState
 
 NORMAL = KeyState("normal")
@@ -182,7 +182,7 @@ async def test_failed_activate_removes_everything_it_registered() -> None:
     def activate(api: PluginApi) -> None:
         api.register_command(fn_named("bad-cmd"))
         api.declare_setting(Setting("bad.x", int, 0, "", read_at="global"))
-        api.keymap.bind(KeyBind("C-c b", "bad-cmd"))
+        api.keymap.bind(KeyBind("C-c b", cmd("bad-cmd")))
         api.buffers.create("bad-buffer")
         raise RuntimeError("boom")
 
@@ -232,11 +232,11 @@ async def test_disable_removes_what_the_plugin_registered() -> None:
     def activate(api: PluginApi) -> None:
         api.register_command(fn_named("p-cmd"))
         api.add_middleware(mw)
-        api.keymap.bind(KeyBind("C-c p", "p-cmd"))
+        api.keymap.bind(KeyBind("C-c p", cmd("p-cmd")))
 
     p = plugin("p", activate)
     async with core(lambda api: api.enable(p), attach=False) as (api, _):
-        name = register(api, lambda: None, "t-noop")
+        name = register(api, lambda: None, "t-noop").name
         api.disable(p)
         await api.commands.run(name)
         assert seen == []

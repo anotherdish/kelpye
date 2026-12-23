@@ -87,7 +87,7 @@ class CommandRef[**P, R]:
         return hash((self.name, self.origin))
 
     def __repr__(self) -> str:
-        return f"<{type(self).__name__} {self.name} ({self.origin})>"
+        return f"<{self.name}>"
 
     @functools.cached_property
     def signature(self) -> inspect.Signature:
@@ -97,7 +97,10 @@ class CommandRef[**P, R]:
     def with_args(self, *args: P.args, **kwargs: P.kwargs) -> CommandCall[R]:
         """This Command with arguments, for a binding or a run. Raises
         TypeError here, at the caller's line, for arguments it doesn't take."""
-        bound = self.signature.bind(*args, **kwargs)
+        try:
+            bound = self.signature.bind(*args, **kwargs)
+        except TypeError as e:
+            raise TypeError(f"{self.name}: {e}") from None
         for name, value in bound.arguments.items():
             wanted = self.signature.parameters[name].annotation
             if not _fits(value, wanted):
@@ -147,6 +150,15 @@ class _Declare(Protocol):
     def __call__[**P, R](self, fn: Callable[P, R], /) -> AbstractCommand[P, R]: ...
 
 
+def bare(command: NoArgs[Any]) -> CommandRef[..., Any]:
+    """``command`` itself, for where no arguments can be given. Raises
+    TypeError for anything else, or for one with a required argument."""
+    if not isinstance(command, CommandRef):
+        raise TypeError(f"expected a Command without arguments, not {command!r:.80}")
+    command.with_args()
+    return command
+
+
 def abstract_command(name: str, *, label: str | None = None, consequence: str | None = None,
                      applies_to: BufferType | Sequence[BufferType] = (), jump: bool = False,
                      during: Activity | Sequence[Activity] = (), internal: bool = False) -> _Declare:
@@ -177,24 +189,21 @@ def implements[R](command: AbstractCommand[..., R]) -> _Implement[R]:
     if not isinstance(command, AbstractCommand):
         raise TypeError(f"only an @abstract_command can be implemented, not {command!r:.80}")
 
-    return lambda fn: marked(fn, _IMPLEMENTS, command)
+    def mark(fn: Any) -> Any:
+        target = fn
+        if inspect.ismethod(fn):
+
+            @functools.wraps(fn)
+            def target(*args: Any, **kwargs: Any) -> Any:
+                return fn(*args, **kwargs)
+
+        setattr(target, _IMPLEMENTS, command)
+        return target
+
+    return mark
 
 
 _IMPLEMENTS = "__kelpye_implements__"
-
-
-def marked(fn: Any, attr: str, value: object) -> Any:
-    """``fn`` carrying ``value`` as ``attr``: itself, or for a bound method,
-    which can't, a wrapper, so the function behind it is unchanged."""
-    target = fn
-    if inspect.ismethod(fn):
-
-        @functools.wraps(fn)
-        def target(*args: Any, **kwargs: Any) -> Any:
-            return fn(*args, **kwargs)
-
-    setattr(target, attr, value)
-    return target
 
 
 def implemented_by(fn: Callable[..., Any]) -> AbstractCommand[..., Any] | None:

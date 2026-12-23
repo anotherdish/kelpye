@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from kelpye.implementations.core.owners import Owner, check_configuration_write
 from kelpye.implementations.core.scopes import path_of_at
 from kelpye.interfaces.config.scope import At, Layer, ScopePath, ScopeRef
-from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs
+from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs, bare
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.keymap import (
     MAX_ARG_TEXT,
@@ -47,7 +47,6 @@ from kelpye.interfaces.ui.keymap import (
     MountStep,
     Prefix,
     Unbound,
-    command_name,
     format_keys,
     key_sequence,
 )
@@ -118,7 +117,7 @@ class KeymapImpl:
         self.entries: dict[KeySequence, _Entry] = {}
         self.includes: list[_Entry] = []
         self.hidden: dict[KeySequence, Site] = {}
-        self.default: str | None = None
+        self.default: CommandRef[..., Any] | None = None
         self.default_keys: DefaultKeys = "text"
         self.default_offered_by: str | None = None
         self._under: dict[KeySequence, int] = {}
@@ -212,11 +211,11 @@ class KeymapImpl:
                 if not self._next[p]:
                     del self._next[p]
 
-    def set_default(self, command: NoArgs[Any] | str | Callable[..., object] | None, *, keys: DefaultKeys = "text") -> None:
+    def set_default(self, command: NoArgs[Any] | None, *, keys: DefaultKeys = "text") -> None:
         check_configuration_write("set a Keymap default")
         self.set_default_offered(None, command, keys)
 
-    def set_default_offered(self, offered_by: str | None, command: NoArgs[Any] | str | Callable[..., object] | None,
+    def set_default_offered(self, offered_by: str | None, command: NoArgs[Any] | None,
                             keys: DefaultKeys = "text") -> None:
         if self._keyspace is not None:
             raise ValueError(f"the {self._keyspace.name} Keyspace has no default")
@@ -224,7 +223,7 @@ class KeymapImpl:
             raise ValueError(f"a default takes \"text\" or \"all\" keys, not {keys!r:.40}")
         if keys == "all" and self._state is None:
             raise ValueError("only a Keymap with a Key State can have a default taking every key")
-        self.default = None if command is None else command_name(command)
+        self.default = None if command is None else bare(command)
         self.default_keys = "text" if command is None else keys
         self.default_offered_by = None if command is None else offered_by
 
@@ -246,7 +245,7 @@ class KeymapImpl:
         if entry is None or not isinstance(entry.item, KeyBind):
             return None
         kb = entry.item
-        return bound_to(self._registry.lookup, kb.command, kb.args, owner=self.owner.name, via="keymap",
+        return bound_to(self._registry.lookup, kb.command.name, kb.args, owner=self.owner.name, via="keymap",
                         scope=self.scope, state=self._state, site=entry.site, layer=self.owner.layer, path=path,
                         offered_by=entry.offered_by)
 
@@ -294,14 +293,15 @@ class KeymapImpl:
     def default_bound(self) -> Bound | None:
         if self.default is None:
             return None
-        return bound_to(self._registry.lookup, self.default, owner=self.owner.name, via="default",
+        return bound_to(self._registry.lookup, self.default.name, owner=self.owner.name, via="default",
                         scope=self.scope, state=self._state, layer=self.owner.layer,
                         offered_by=self.default_offered_by)
 
     def info(self) -> KeymapInfo:
         binds = [(e.item, e) for e in self.entries.values() if isinstance(e.item, KeyBind)]
         return KeymapInfo(self.owner.name, self._state, tuple((kb, e.site[0]) for kb, e in binds),
-                          tuple(e.item for e in self.mounts() if isinstance(e.item, KeyMount)), self.default,
+                          tuple(e.item for e in self.mounts() if isinstance(e.item, KeyMount)),
+                          None if self.default is None else self.default.name,
                           self.default_keys, tuple(self.tombstone(seq) for seq in self.hidden), self._keyspace,
                           tuple(e.offered_by for _, e in binds))
 
@@ -511,7 +511,7 @@ class KeyRegistry:
         return tuple(out)
 
     def where_is(self, command: str | CommandRef[..., Any], at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
-        command = command_name(command)
+        name = command if isinstance(command, str) else command.name
         path = path_of_at(at)
         found: dict[KeySequence, None] = {}
         walked: set[tuple[Keyspace | None, KeySequence]] = set()
@@ -525,7 +525,7 @@ class KeyRegistry:
                     for seq, entry in km.entries.items():
                         keys = (*prefix, *seq)
                         if isinstance(entry.item, KeyBind):
-                            if entry.item.command == command:
+                            if entry.item.command.name == name:
                                 found[keys] = None
                         elif len(keys) < MAX_SEQUENCE:
                             walk(keys, None, entry.item.keyspace)
@@ -537,7 +537,7 @@ class KeyRegistry:
         out: list[KeySequence] = []
         for seq in found:
             r = self._find(seq, path, state, None, (), False)
-            if isinstance(r, Bound) and r.command == command and all(
+            if isinstance(r, Bound) and r.command == name and all(
                     isinstance(self._find(seq[:i], path, state, None, (), False), (Prefix, _AtMount))
                     for i in range(1, len(seq))):
                 out.append(seq)
@@ -579,10 +579,10 @@ class KeyRegistry:
         return out
 
     def binds(self, command: str | CommandRef[..., Any]) -> Sequence[BindSite]:
-        name = command_name(command)
+        name = command if isinstance(command, str) else command.name
         return [BindSite(seq, km.owner.name, km.scope, km.state, km.keyspace, e.offered_by, *e.site)
                 for maps in self._maps.values() for km in maps for seq, e in km.entries.items()
-                if isinstance(e.item, KeyBind) and e.item.command == name]
+                if isinstance(e.item, KeyBind) and e.item.command.name == name]
 
     def unregistered(self) -> list[str]:
         """A line for each binding whose Command no enabled Plugin provides."""
@@ -591,10 +591,10 @@ class KeyRegistry:
             for km in maps:
                 for seq, e in km.entries.items():
                     kb = e.item
-                    if isinstance(kb, KeyBind) and self.core.commands.find(kb.ref or kb.command) is None:
+                    if isinstance(kb, KeyBind) and self.core.commands.find(kb.command) is None:
                         at = f" ({e.site[0]}:{e.site[1]})" if e.site[0] else ""
-                        decl = f", declared at {kb.ref.defined_at}" if kb.ref is not None else ""
-                        out.append(f"{format_keys(seq)}{at} runs {kb.command}, which no enabled Plugin provides{decl}")
+                        out.append(f"{format_keys(seq)}{at} runs {kb.command.name}, which no enabled Plugin provides, "
+                                   f"declared at {kb.command.defined_at}")
         return out
 
     def unplaced(self) -> list[Keyspace]:

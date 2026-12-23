@@ -20,7 +20,7 @@ from types import MappingProxyType
 from typing import Any, ClassVar
 
 from kelpye.interfaces.core_defaults import GOTO, SEARCH, VIEW
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.ui.keymap import KeyBind
@@ -28,7 +28,43 @@ from kelpye_core_plugins.editing import EditingPlugin
 from kelpye_core_plugins.editing.interfaces.commands import text_insert
 from kelpye_core_plugins.evil.implementations import keymaps
 from kelpye_core_plugins.evil.interfaces import CTL_X, EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL
-from kelpye_core_plugins.evil.interfaces.commands import evil_search_clear
+from kelpye_core_plugins.evil.interfaces.commands import (
+    evil__mouse,
+    evil__normal_escape,
+    evil_anchor_set,
+    evil_argument_digit,
+    evil_char_case_toggle,
+    evil_char_replace,
+    evil_ex,
+    evil_insert,
+    evil_jump,
+    evil_line_cut,
+    evil_line_open,
+    evil_lines_join,
+    evil_macro_execute,
+    evil_macro_toggle,
+    evil_mark_set,
+    evil_marks_list,
+    evil_move,
+    evil_normal,
+    evil_normal_once,
+    evil_operator_apply,
+    evil_operator_start,
+    evil_region_cut,
+    evil_register_use,
+    evil_repeat,
+    evil_search,
+    evil_search_clear,
+    evil_selection_search,
+    evil_state_set,
+    evil_to_indent_delete,
+    evil_undo_boundary_set,
+    evil_visual,
+    evil_visual_exchange,
+    evil_visual_insert,
+    evil_visual_object_select,
+    evil_visual_restore,
+)
 
 _TYPING = KeyDefault(text_insert)
 
@@ -52,17 +88,17 @@ class EvilPlugin(Plugin):
     # Motions, operators, states, search, marks, macros. With clipboard="unnamedplus" yanks and
     # deletes also write your clipboard. Left to prompt: evil-paste, evil-register-insert (can
     # read your clipboard).
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys((
-        "evil-to-indent-delete", "evil-argument-digit",
-        "evil-ex",                               # each Command a line runs is checked itself
-        "evil-macro-execute",                    # replayed keys are checked as the agent's own
-        "evil-insert", "evil-normal-once", "evil-lines-join", "evil-jump", "evil-line-cut",
-        "evil-region-cut", "evil-macro-toggle", "evil-marks-list", "evil--mouse", "evil-move",
-        "evil--normal-escape", "evil-normal", "evil-line-open", "evil-operator-apply", "evil-operator-start",
-        "evil-repeat",                           # the repeated Command is checked itself
-        "evil-char-replace", "evil-search", "evil-search-clear", "evil-selection-search", "evil-anchor-set",
-        "evil-mark-set", "evil-state-set", "evil-char-case-toggle", "evil-undo-boundary-set", "evil-register-use",
-        "evil-visual", "evil-visual-exchange", "evil-visual-insert", "evil-visual-object-select", "evil-visual-restore",
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType(dict.fromkeys((
+        evil_to_indent_delete, evil_argument_digit,
+        evil_ex,                                 # each Command a line runs is checked itself
+        evil_macro_execute,                      # replayed keys are checked as the agent's own
+        evil_insert, evil_normal_once, evil_lines_join, evil_jump, evil_line_cut,
+        evil_region_cut, evil_macro_toggle, evil_marks_list, evil__mouse, evil_move,
+        evil__normal_escape, evil_normal, evil_line_open, evil_operator_apply, evil_operator_start,
+        evil_repeat,                             # the repeated Command is checked itself
+        evil_char_replace, evil_search, evil_search_clear, evil_selection_search, evil_anchor_set,
+        evil_mark_set, evil_state_set, evil_char_case_toggle, evil_undo_boundary_set, evil_register_use,
+        evil_visual, evil_visual_exchange, evil_visual_insert, evil_visual_object_select, evil_visual_restore,
     ), "allow"))
 
     def activate(self, api: PluginApi) -> None:

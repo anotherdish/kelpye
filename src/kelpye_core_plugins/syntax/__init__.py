@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import ClassVar
 
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy, Tool
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 from kelpye_core_plugins.syntax.interfaces import AGENT_LIST, PLUGIN
 from kelpye_core_plugins.syntax.interfaces.commands import (
@@ -25,10 +25,12 @@ class SyntaxPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     # Listing Grammars and describing a position read kelpye's state. Installing downloads and
     # later loads native code, and cleaning deletes the cache: prompt.
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({
-        **dict.fromkeys((syntax_grammars_show.name, AGENT_LIST, syntax_at_point_describe.name, AGENT_DESCRIBE), "allow"),
-        syntax_grammars_install.name: "prompt",
-        syntax_grammars_clean.name: "prompt",
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType({
+        **dict.fromkeys((
+            syntax_grammars_show, Tool(AGENT_LIST), syntax_at_point_describe, Tool(AGENT_DESCRIBE),
+        ), "allow"),
+        syntax_grammars_install: "prompt",
+        syntax_grammars_clean: "prompt",
     })
 
     def activate(self, api: PluginApi) -> None:

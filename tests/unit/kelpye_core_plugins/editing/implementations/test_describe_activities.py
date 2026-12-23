@@ -11,6 +11,7 @@ from kelpye.interfaces.runtime.command import command
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins import EditingPlugin
+from kelpye_core_plugins.editing.interfaces.commands import buffer_save
 from tests.unit.interfaces.harness import async_test, core, view
 
 TOUR = Activity("tour", "Tour", "A test walkthrough.")
@@ -32,7 +33,7 @@ class TourPlugin(Plugin):
 def setup(api: UserApi) -> None:
     api.enable(EditingPlugin)
     api.enable(TourPlugin)
-    api.at(TOUR).keymap.bind(KeyBind("C-c n", "buffer-save"))
+    api.at(TOUR).keymap.bind(KeyBind("C-c n", buffer_save))
 
 
 @async_test

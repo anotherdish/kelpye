@@ -48,7 +48,7 @@ from enum import Enum, IntFlag
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from kelpye.interfaces.config.scope import At, Layer, ScopeRef
-from kelpye.interfaces.runtime.declaration import CommandCall, CommandRef, NoArgs, Runnable, as_call
+from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs, Runnable, as_call
 from kelpye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
@@ -302,55 +302,30 @@ def check_args(args: Mapping[str, ArgValue], limit: int) -> tuple[tuple[str, Arg
     return tuple(out)
 
 
-def command_name(command: str | NoArgs[Any] | Callable[..., object]) -> str:
-    """The command name a binding stores: ``command`` itself, or the name a
-    function marked with ``@command`` carries. Raises ValueError for an
-    empty name and TypeError for anything else, an unmarked callable
-    included, so every binding names a registered command.
-    """
-    if isinstance(command, CommandRef):
-        return command.name
-    if isinstance(command, str):
-        if not command:
-            raise ValueError("a binding needs a command name")
-        return command
-    if callable(command):
-        from kelpye.interfaces.runtime.command import mark_of  # command.py imports this module
-
-        mark = mark_of(command)
-        if mark is not None:
-            return mark.name
-        raise TypeError(f"{getattr(command, '__name__', command)!r} isn't marked with @command")
-    raise TypeError(f"a binding's command is a name or an @command function, not {type(command).__name__}")
-
-
 @dataclass(frozen=True, slots=True, init=False)
 class KeyBind:
-    """One binding: ``keys`` run ``command`` with ``args``.
+    """One binding: ``keys`` run ``command``.
 
     ``keys`` is ``parse_keys`` notation, a ``KeyChord`` or a
-    ``KeySequence``, and is stored as a ``KeySequence``. ``command`` is a command name, resolved when the key is pressed,
-    or a function marked with ``@command``, stored as its name. What the
+    ``KeySequence``, and is stored as a ``KeySequence``. ``command`` is the
+    Command itself, an ``AbstractCommand`` or an ``@command``; which
+    implementation runs is decided when the key is pressed. ``with_args``
+    gives it explicit arguments, so one command can serve a family of keys:
+    ``KeyBind("w", evil_move.with_args(motion="word"))``. What the
     binding shows in which-key and key-describe comes from the command (its
     label and docstring), never from the binding.
 
-    ``args`` are passed to the command as explicit arguments (see
-    ``CommandSpec``), so one command can serve a family of keys, e.g.
-    ``KeyBind("w", "vi.operator", {"motion": "word"})``.
-
     Raises ValueError for C-g anywhere in ``keys``, more than
     ``MAX_SEQUENCE`` chords, a mouse chord inside a longer sequence, or
-    ``args`` that fail ``check_args`` (at most ``MAX_BINDING_ARGS``); see
-    ``command_name`` for ``command``.
+    arguments that fail ``check_args`` (at most ``MAX_BINDING_ARGS``);
+    TypeError for a ``command`` that isn't one (a name included).
     """
 
     keys: KeySequence
-    command: str
+    command: CommandRef[..., Any]
     args: tuple[tuple[str, ArgValue], ...] = ()
-    ref: CommandRef[..., Any] | None = field(default=None, compare=False, repr=False)  # None: bound by name
 
-    def __init__(self, keys: str | KeyChord | KeySequence, command: Runnable[Any] | str | Callable[..., object],
-                 args: Mapping[str, ArgValue] = {}) -> None:
+    def __init__(self, keys: str | KeyChord | KeySequence, command: Runnable[Any]) -> None:
         seq = key_sequence(keys)
         if C_G in seq:
             raise ValueError("C-g can't be bound")
@@ -359,15 +334,9 @@ class KeyBind:
         if len(seq) > 1 and any(c.is_mouse for c in seq):
             raise ValueError("a mouse key can only be bound on its own")
         object.__setattr__(self, "keys", seq)
-        ref: CommandRef[..., Any] | None = None
-        if isinstance(command, (CommandRef, CommandCall)):
-            if args:
-                raise TypeError("give a Command's arguments with with_args")
-            call = as_call(command)
-            command, args, ref = call.command.name, dict(call.args), call.command
-        object.__setattr__(self, "command", command_name(command))
-        object.__setattr__(self, "args", check_args(args, MAX_BINDING_ARGS))
-        object.__setattr__(self, "ref", ref)
+        call = as_call(command)
+        object.__setattr__(self, "command", call.command)
+        object.__setattr__(self, "args", check_args(dict(call.args), MAX_BINDING_ARGS))
 
 
 @dataclass(frozen=True, slots=True)
@@ -516,10 +485,9 @@ class Keymap(Protocol):
         """
         ...
 
-    def set_default(self, command: NoArgs[Any] | str | Callable[..., object] | None, *, keys: DefaultKeys = "text") -> None:
-        """The command to run for keys this Keymap doesn't bind or prefix (a
-        name or an ``@command`` function, see ``command_name``); None
-        removes it. The run reads the key from ``CommandContext.key`` and
+    def set_default(self, command: NoArgs[Any] | None, *, keys: DefaultKeys = "text") -> None:
+        """The command to run for keys this Keymap doesn't bind or prefix;
+        None removes it. The run reads the key from ``CommandContext.key`` and
         committed text from ``CommandContext.text``.
 
         ``keys`` says which keys reach it:
@@ -850,7 +818,7 @@ class Keyboard(Protocol):
     def transient(
         self,
         *binds: KeyBind,
-        default: NoArgs[Any] | str | Callable[..., object] | None = None,
+        default: NoArgs[Any] | None = None,
         once: bool = False,
         label: str | None = None,
         on_end: Callable[[EndReason], None] | None = None,
@@ -859,7 +827,7 @@ class Keyboard(Protocol):
         incremental search, C-u, vim's ``f``/``r`` and similar commands.
         Each ``KeyBind`` is a single chord, mouse chords allowed; a longer
         one raises ValueError, and a later one replaces an earlier one for
-        the same chord. ``default`` (see ``command_name``) runs for a
+        the same chord. ``default`` runs for a
         printable chord or committed text the bindings don't cover.
 
         Transient Keymaps form a stack and the newest is checked first,

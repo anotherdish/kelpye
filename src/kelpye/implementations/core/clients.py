@@ -38,7 +38,7 @@ from kelpye.interfaces.ui.client import (
 )
 from kelpye.interfaces.ui.embed import EmbedId
 from kelpye.interfaces.runtime.declaration import as_call
-from kelpye.interfaces.ui.keymap import ArgValue, command_name
+from kelpye.interfaces.ui.keymap import ArgValue
 from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
 from kelpye.interfaces.ui.view import DOCKS, View, ViewId
 
@@ -286,8 +286,8 @@ class ClientContextImpl:
             call = as_call(command)
             command, args = call.command, dict(call.args)
         if client.core.commands.find(command) is None:
-            raise KeyError(command_name(command))
-        command = command_name(command)
+            raise KeyError(command if isinstance(command, str) else command.name)
+        command = command if isinstance(command, str) else command.name
         target: ViewImpl | None = None
         if view is not None:
             target = client.core.clients.view(view.id)

@@ -34,6 +34,7 @@ async def test_agents_may_list_threads_and_open_entries_and_are_asked_for_the_re
         def policy(name: str) -> Policy:
             return decide(name).policy
 
-        assert dict(AssistantPlugin.agent_permissions) == {assistant_threads_pick.name: "allow", assistant_turns_list.name: "allow", assistant_turn_diff.name: "allow", assistant_entry_open.name: "allow"}
+        assert dict(AssistantPlugin.agent_permissions) == dict.fromkeys(
+            (assistant_threads_pick, assistant_turns_list, assistant_turn_diff, assistant_entry_open), "allow")
         assert (policy(assistant_threads_pick.name), policy(assistant_entry_open.name)) == ("allow", "allow")
         assert {policy(c) for c in (assistant_new.name, assistant_ask.name, assistant_explain_at_point.name, assistant_submit.name, assistant_cancel.name, assistant_delete.name, assistant_turn_goto.name, assistant_rewind_pick.name, assistant_files_undo.name)} == {"prompt"}

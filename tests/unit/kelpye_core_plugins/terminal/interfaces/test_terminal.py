@@ -28,6 +28,7 @@ from typing import Any
 
 import pytest
 
+from kelpye.interfaces.runtime.agent_permissions import Glob, Tool
 from kelpye.interfaces.config.scope import directory
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, REGION, VIEW_TITLE
 from kelpye.interfaces.hosts.location import LOCAL, Location
@@ -144,7 +145,7 @@ def with_terminal(
         api.enable(cls, **config)
         if agents:
             allow_agents(api)
-            api.values.update(AGENT_PERMISSIONS, {"terminal-*": "allow"})
+            api.values.update(AGENT_PERMISSIONS, {Glob("terminal-*"): "allow"})
         if then is not None:
             then(api)
 
@@ -1634,7 +1635,7 @@ async def test_read_screen_names_the_users_terminal() -> None:
 async def test_agent_keys_into_the_users_terminal_are_checked_as_terminal_input(tmp_path: Path) -> None:
     def then(api: UserApi) -> None:
         allow_agents(api)  # the tools; terminal--input is checked like any Command
-        api.values.update(AGENT_PERMISSIONS, {terminal__input.name: "prompt"})
+        api.values.update(AGENT_PERMISSIONS, {terminal__input: "prompt"})
 
     setup, log = probe(tmp_path, then=then)
     async with core(setup) as (api, d):
@@ -1684,7 +1685,7 @@ reads ``go``, asks to read the clipboard and then for device attributes."""
 
 
 def read_clipboard_permission(policy: str) -> Callable[[UserApi], None]:
-    return lambda api: api.values.update(AGENT_PERMISSIONS, {"agent-read-clipboard": policy})
+    return lambda api: api.values.update(AGENT_PERMISSIONS, {Tool("agent-read-clipboard"): policy})
 
 
 @pytest.mark.security

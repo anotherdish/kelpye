@@ -11,6 +11,7 @@ from typing import Annotated, Any
 
 import pytest
 
+from kelpye.interfaces.runtime.agent_permissions import Tool
 from kelpye.implementations.core.params import command_params
 from kelpye.interfaces.config.scope import GLOBAL, Provenance
 from kelpye.interfaces.runtime.activity import Activity
@@ -40,7 +41,7 @@ from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
 
 
 def spec(fn: Callable[..., Any]) -> CommandSpec:
-    return CommandSpec("t-cmd", "", fn, Provenance("user", GLOBAL), command_params(fn))
+    return CommandSpec("t-cmd", "", fn, Provenance("user", GLOBAL), command_params(fn), command("t-cmd")(fn))
 
 
 def injected(ctx: CommandContext, view: View, buffer: Buffer, name: str) -> None: ...
@@ -117,7 +118,7 @@ NAMES: list[str] = []
 
 def setup(api: UserApi) -> None:
     own_init.activate(api)
-    allow_agents(api, "agent-read-clipboard")
+    allow_agents(api, Tool("agent-read-clipboard"))
     def t_add(a: int, b: int) -> int:
         return a + b
 

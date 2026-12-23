@@ -13,7 +13,7 @@ from types import MappingProxyType
 from typing import ClassVar
 
 from kelpye.interfaces.core_defaults import CTL_C, EVAL, LOCAL, OPEN
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.editing import EditingPlugin
@@ -46,8 +46,8 @@ class ReplPlugin(Plugin):
     )
     # agent-repl-eval and agent-repl-complete run Python in kelpye's process, which reaches
     # everything: left to prompt. The Console's eval Commands refuse agents anyway.
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
-        dict.fromkeys((repl.name, repl_console_history_move.name, repl_eval_cancel.name), "allow"))
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType(
+        dict.fromkeys((repl, repl_console_history_move, repl_eval_cancel), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

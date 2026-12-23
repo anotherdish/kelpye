@@ -20,7 +20,7 @@ from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, COMMANDS_DISABLED
 from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.keymap import Bound, Hidden, KeyBind, KeyState, Prefix, Unbound, parse_keys
-from tests.unit.interfaces.harness import async_test, core, file, view, workspace
+from tests.unit.interfaces.harness import async_test, cmd, core, file, permissions, view, workspace
 
 NORMAL = KeyState("normal")
 
@@ -102,7 +102,7 @@ async def test_provenance_records_the_line_of_the_users_config_code_that_set_it(
         lines.append(frame.f_lineno + 1)
         api.values.set(SIZE, 2)
         lines.append(frame.f_lineno + 1)
-        api.keymap.bind(KeyBind("C-c o", "t-cmd"))
+        api.keymap.bind(KeyBind("C-c o", cmd("t-cmd")))
 
     async with core(setup, attach=False) as (api, _):
         r = api.settings.resolve(SIZE)
@@ -335,9 +335,9 @@ async def test_clear_then_a_star_deny_locks_agents_out_of_what_was_allowed_exact
     ``clear`` it decides every Permission."""
 
     def lock_down(api: UserApi) -> None:
-        api.values.update(AGENT_PERMISSIONS, {"t-mark": "allow"})
+        api.values.update(AGENT_PERMISSIONS, permissions({"t-mark": "allow"}))
         api.values.clear(AGENT_PERMISSIONS)
-        api.values.update(AGENT_PERMISSIONS, {"*": "deny"})
+        api.values.update(AGENT_PERMISSIONS, permissions({"*": "deny"}))
 
     async with core(lock_down, attach=False) as (api, _):
         d = api.agent_permissions.decide("t-mark")
@@ -348,8 +348,8 @@ async def test_clear_then_a_star_deny_locks_agents_out_of_what_was_allowed_exact
 @async_test
 async def test_a_star_deny_alone_does_not_beat_an_exact_allow() -> None:
     def setup(api: UserApi) -> None:
-        api.values.update(AGENT_PERMISSIONS, {"t-mark": "allow"})
-        api.values.update(AGENT_PERMISSIONS, {"*": "deny"})
+        api.values.update(AGENT_PERMISSIONS, permissions({"t-mark": "allow"}))
+        api.values.update(AGENT_PERMISSIONS, permissions({"*": "deny"}))
 
     async with core(setup, attach=False) as (api, _):
         assert api.agent_permissions.decide("t-mark").policy == "allow"
@@ -361,9 +361,9 @@ async def test_a_star_deny_alone_does_not_beat_an_exact_allow() -> None:
 @async_test
 async def test_a_preset_is_a_child_whose_values_and_keymaps_are_configured() -> None:
     def activate(api: PluginApi) -> None:
-        api.keymap.bind(KeyBind("C-c o", "t-plug"))
+        api.keymap.bind(KeyBind("C-c o", cmd("t-plug")))
         dark = api.preset("dark")
-        dark.keymap.bind(KeyBind("C-c o", "t-dark"))
+        dark.keymap.bind(KeyBind("C-c o", cmd("t-dark")))
         with pytest.raises(ValueError):
             api.preset("dark")  # in use, as for ``child``
         dark.child("sub").values.set(SIZE, 2)  # a preset's children stay configured
@@ -416,9 +416,9 @@ async def test_core_and_user_are_reserved_plugin_names() -> None:
 async def test_a_narrower_scope_beats_a_higher_layer_for_keys() -> None:
     p = plugin("p")
 
-    async with core(lambda api: (api.keymap.bind(KeyBind("C-c o", "t-user")), api.enable(p))) as (api, _):
+    async with core(lambda api: (api.keymap.bind(KeyBind("C-c o", cmd("t-user"))), api.enable(p))) as (api, _):
         v = view(api)
-        p.apis[0].at(v.buffer).keymap.bind(KeyBind("C-c o", "t-plug"))
+        p.apis[0].at(v.buffer).keymap.bind(KeyBind("C-c o", cmd("t-plug")))
         bound = resolve_keys(api, "C-c o", v)
         assert isinstance(bound, Bound) and bound.command == "t-plug"
 
@@ -426,11 +426,11 @@ async def test_a_narrower_scope_beats_a_higher_layer_for_keys() -> None:
 @async_test
 async def test_a_higher_layers_stateless_binding_beats_a_lower_layers_state_keymap() -> None:
     def activate(api: PluginApi) -> None:
-        api.state_keymap(NORMAL).bind(KeyBind("x", "t-plug-normal"))
-        api.state_keymap(NORMAL).set_default("t-plug-all", keys="all")
+        api.state_keymap(NORMAL).bind(KeyBind("x", cmd("t-plug-normal")))
+        api.state_keymap(NORMAL).set_default(cmd("t-plug-all"), keys="all")
 
-    async with core(lambda api: (api.enable(plugin("p", activate)), api.keymap.bind(KeyBind("C-c o", "t-user")),
-                                 api.keymap.bind(KeyBind("x", "t-user-x")))) as (api, _):
+    async with core(lambda api: (api.enable(plugin("p", activate)), api.keymap.bind(KeyBind("C-c o", cmd("t-user"))),
+                                 api.keymap.bind(KeyBind("x", cmd("t-user-x"))))) as (api, _):
         v = view(api)
         assert [b.command for b in (resolve_keys(api, k, v, NORMAL) for k in ("x", "C-c o"))] == ["t-user-x", "t-user"]
         bound = resolve_keys(api, "y", v, NORMAL)
@@ -439,10 +439,10 @@ async def test_a_higher_layers_stateless_binding_beats_a_lower_layers_state_keym
 
 @async_test
 async def test_bound_layer_is_the_keymap_owners_layer() -> None:
-    p = plugin("p", lambda api: api.keymap.bind(KeyBind("C-c p", "t-plug")))
+    p = plugin("p", lambda api: api.keymap.bind(KeyBind("C-c p", cmd("t-plug"))))
 
-    async with core(lambda api: (api.enable(p), api.keymap.bind(KeyBind("C-c u", "t-user")),
-                                 api.child("c").keymap.bind(KeyBind("C-c c", "t-child")))) as (api, _):
+    async with core(lambda api: (api.enable(p), api.keymap.bind(KeyBind("C-c u", cmd("t-user"))),
+                                 api.child("c").keymap.bind(KeyBind("C-c c", cmd("t-child"))))) as (api, _):
         found = [resolve_keys(api, k) for k in ("C-c u", "C-c c", "C-c p")]
         assert [(b.command, b.layer) for b in found] == [("t-user", "user"), ("t-child", "plugin"), ("t-plug", "plugin")]
 
@@ -451,8 +451,8 @@ async def test_bound_layer_is_the_keymap_owners_layer() -> None:
 
 
 def _binds(api: PluginApi) -> None:
-    api.keymap.bind(KeyBind("C-c o", "t-plug"), KeyBind("C-c p q", "t-plug-pq"))
-    api.keymap.set_default("t-insert")
+    api.keymap.bind(KeyBind("C-c o", cmd("t-plug")), KeyBind("C-c p q", cmd("t-plug-pq")))
+    api.keymap.set_default(cmd("t-insert"))
 
 
 @async_test
@@ -470,7 +470,7 @@ async def test_hide_makes_other_owners_bindings_prefixes_and_defaults_unbound() 
 
 @async_test
 async def test_hide_hides_a_plugins_state_bindings() -> None:
-    p = plugin("p", lambda api: api.state_keymap(NORMAL).bind(KeyBind("SPC f F", "t-plug")))
+    p = plugin("p", lambda api: api.state_keymap(NORMAL).bind(KeyBind("SPC f F", cmd("t-plug"))))
     async with core(lambda api: (api.enable(p), api.keymap.hide("SPC f F")), attach=False) as (api, _):
         assert resolve_keys(api, "SPC f F", None, NORMAL) == Unbound()
         assert resolve_keys(api, "SPC f", None, NORMAL) == Prefix()
@@ -482,7 +482,7 @@ async def test_hide_hides_only_what_is_below_it() -> None:
 
     async with core(lambda api: (api.enable(p), api.keymap.hide("C-c o"))) as (api, _):
         v = view(api)
-        p.apis[0].at(v.buffer).keymap.bind(KeyBind("C-c o", "t-plug"))
+        p.apis[0].at(v.buffer).keymap.bind(KeyBind("C-c o", cmd("t-plug")))
         bound = resolve_keys(api, "C-c o", v)
         assert isinstance(bound, Bound) and bound.command == "t-plug"  # a narrower Scope is above the tombstone
         assert resolve_keys(api, "C-c o") == Unbound()
@@ -492,7 +492,7 @@ async def test_hide_hides_only_what_is_below_it() -> None:
 async def test_bind_replaces_a_tombstone_and_unbind_removes_it() -> None:
     async with core(lambda api: api.enable(plugin("p", _binds))) as (api, _):
         api.keymap.hide("C-c o")
-        api.keymap.bind(KeyBind("C-c o", "t-user"))
+        api.keymap.bind(KeyBind("C-c o", cmd("t-user")))
         assert resolve_keys(api, "C-c o").command == "t-user"
         api.keymap.hide("C-c o")
         api.keymap.unbind("C-c o")
@@ -502,7 +502,7 @@ async def test_bind_replaces_a_tombstone_and_unbind_removes_it() -> None:
 @async_test
 async def test_hide_refuses_what_bind_refuses_in_its_own_keymap() -> None:
     async with core() as (api, _):
-        api.keymap.bind(KeyBind("C-c o", "t-user"))
+        api.keymap.bind(KeyBind("C-c o", cmd("t-user")))
         for keys in ("C-c", "C-c o x"):
             with pytest.raises(ValueError):
                 api.keymap.hide("C-c z", keys)  # all or none

@@ -25,10 +25,10 @@ def dispatches(api: Any) -> list[dict[str, Any]]:
 async def test_each_layer_and_result_is_recorded() -> None:
     async with core() as (api, d):
         assert d is not None
-        register(api, lambda: None, "t-noop")
-        api.keymap.bind(KeyBind("C-c a", "t-noop"))
-        api.keymap.set_default("t-noop")
-        api.state_keymap(KeyState("normal")).bind(KeyBind("j", "t-noop"))
+        t_noop = register(api, lambda: None, "t-noop")
+        api.keymap.bind(KeyBind("C-c a", t_noop))
+        api.keymap.set_default(t_noop)
+        api.state_keymap(KeyState("normal")).bind(KeyBind("j", t_noop))
         api.profile.start()
         await d.press("C-c a")
         await d.press("x")
@@ -38,7 +38,7 @@ async def test_each_layer_and_result_is_recorded() -> None:
         assert client is not None
         client.view.set_key_state(KeyState("normal"))
         await d.press("j")
-        client.keyboard.transient(KeyBind("t", "t-noop"))
+        client.keyboard.transient(KeyBind("t", t_noop))
         await d.press("t")
         await d.press("C-g")
         got = dispatches(api)
@@ -62,8 +62,8 @@ async def test_each_layer_and_result_is_recorded() -> None:
 async def test_dispatch_spans_hold_no_keys_or_text() -> None:
     async with core() as (api, d):
         assert d is not None
-        register(api, lambda: None, "t-noop")
-        api.keymap.set_default("t-noop")
+        t_noop = register(api, lambda: None, "t-noop")
+        api.keymap.set_default(t_noop)
         api.profile.start()
         await d.press("q")
         await d.send(TextInput("secretword"))

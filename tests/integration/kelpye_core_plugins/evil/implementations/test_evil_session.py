@@ -26,7 +26,7 @@ from kelpye.interfaces.runtime.command import command
 from kelpye.interfaces.core_settings import WRAP
 from kelpye.interfaces.ui.view import View, Wrap
 from tests import own_init
-from tests.unit.interfaces.harness import Driver, async_test, core, file, logged, run, view
+from tests.unit.interfaces.harness import Driver, async_test, cmd, core, file, logged, run, view
 from tests.unit.interfaces.ui.ui_helpers import until
 
 
@@ -105,7 +105,7 @@ async def test_dot_repeats_inserted_text_after_completion_accept() -> None:
 
     def setup(api: UserApi) -> None:
         api.register_command(accept)
-        api.state_keymap(INSERT).bind(KeyBind("<f5>", "t-accept"))
+        api.state_keymap(INSERT).bind(KeyBind("<f5>", accept))
 
     async with evil("foo\nfoo\nfoo", setup) as (_, d, v):
         await d.press("A")
@@ -135,7 +135,7 @@ async def test_undo_takes_back_the_whole_insert() -> None:
 async def test_evil_leaves_a_view_in_another_key_state_alone() -> None:
     other = KeyState("other")
     async with evil("x") as (api, d, v):
-        api.state_keymap(other).set_default("text-insert")
+        api.state_keymap(other).set_default(cmd("text-insert"))
         v.set_key_state(other)
         await d.type("ij")
         await d.press("<f20>")
@@ -332,7 +332,7 @@ async def test_command_jump_pushes_evil_jump() -> None:
     def setup(api: UserApi) -> None:
         for fn in (far, near, stay):
             api.register_command(fn)
-        api.keymap.bind(KeyBind("<f5>", "t-far"), KeyBind("<f6>", "t-near"), KeyBind("<f7>", "t-stay"))
+        api.keymap.bind(KeyBind("<f5>", far), KeyBind("<f6>", near), KeyBind("<f7>", stay))
 
     async with evil("zero\none\ntwo\nthree", setup) as (_, d, v):
         await d.press("j l <f7> <f5>")

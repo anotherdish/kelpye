@@ -14,6 +14,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import TextContent, ToolResult
 from kelpye.interfaces.text.buffer_type import SPECIAL
 from kelpye.interfaces.ui.keymap import Bound, parse_keys
+from kelpye_core_plugins.image.interfaces.commands import image_show
 from tests import own_init
 from tests.unit.interfaces.harness import agent, allow_agents, async_test, core
 from tests.unit.interfaces.ui.test_read_embed import PNG
@@ -21,7 +22,7 @@ from tests.unit.interfaces.ui.test_read_embed import PNG
 
 def setup(api: UserApi) -> None:
     own_init.activate(api)
-    allow_agents(api, "image-show")
+    allow_agents(api, image_show)
 
 
 def payload(result: ToolResult) -> Any:

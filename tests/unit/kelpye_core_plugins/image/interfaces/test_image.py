@@ -19,6 +19,7 @@ from kelpye.interfaces.text.buffer_type import SPECIAL
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
 from kelpye.interfaces.ui.view import Direction, View
 from kelpye_core_plugins import ImagePlugin
+from kelpye_core_plugins.editing.interfaces.commands import view_close
 from tests.unit.interfaces.harness import HELLO, async_test, core, isolate_state
 from tests.unit.interfaces.ui.test_read_embed import PNG
 from tests.unit.interfaces.ui.ui_helpers import client, until
@@ -40,7 +41,7 @@ def png(tmp_path: Path, name: str = "plot.png", data: bytes = PNG) -> str:
 def enable(**config: str) -> Callable[[UserApi], None]:
     def init(api: UserApi) -> None:
         api.enable(ImagePlugin, **config)
-        api.at(SPECIAL).keymap.bind(KeyBind("q", "view-close"))  # the Plugin binds no keys; config does
+        api.at(SPECIAL).keymap.bind(KeyBind("q", view_close))  # the Plugin binds no keys; config does
 
     return init
 

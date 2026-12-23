@@ -46,7 +46,7 @@ async def test_commands_applies_to() -> None:
 @async_test
 async def test_agent_permissions_offer() -> None:
     offer = LangPlugin.agent_permissions
-    assert offer[lang_rename.name] == "prompt" and offer[lang_action_pick.name] == "prompt"
-    assert {k for k, v in offer.items() if v != "allow"} == {lang_rename.name, lang_action_pick.name}
+    assert offer[lang_rename] == "prompt" and offer[lang_action_pick] == "prompt"
+    assert {k for k, v in offer.items() if v != "allow"} == {lang_rename, lang_action_pick}
     async with core(setup) as (api, _):
-        assert set(lang_commands(api)) == set(offer)  # every command has a policy, and nothing else does
+        assert set(lang_commands(api)) == {k.name for k in offer}  # every command has a policy, and nothing else does

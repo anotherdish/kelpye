@@ -68,7 +68,7 @@ from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYS
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.agent import DetachReason
-from kelpye.interfaces.runtime.agent_permissions import PermissionDenied, Policy
+from kelpye.interfaces.runtime.agent_permissions import Glob, PermissionDenied, PermissionKey, Policy, key_text
 from kelpye.interfaces.runtime.command import Ask, CommandContext
 from kelpye.interfaces.runtime.events import CommandInvoked, KeyInput
 from kelpye.interfaces.runtime.plugin import KeyOffer
@@ -202,7 +202,7 @@ def register(core: Core) -> None:
         ctx.view.show(buffer)
         return body
 
-    def _offers(name: str, keys: Sequence[KeyOffer], permissions: Mapping[str, Policy]) -> str:
+    def _offers(name: str, keys: Sequence[KeyOffer], permissions: Mapping[PermissionKey, Policy]) -> str:
         """``name``'s offered keys and Agent Permission rules, each with what holds now."""
         lines: list[str] = []
         for offer in keys:
@@ -213,23 +213,23 @@ def register(core: Core) -> None:
             infos = [i for i in core.keys.keymaps(offer.scope) if i.keyspace == offer.keyspace and i.state == offer.state]
             for e in offer.entries:
                 if not isinstance(e, KeyBind):
-                    lines.append(f"  {where:24} {'default':8} {e.command}")
+                    lines.append(f"  {where:24} {'default':8} {e.command.name}")
                     continue
                 now = [f"{i.owner}{', ' + file if file else ''}" for i in infos
                        for kb, file in i.bindings if kb == e]
-                lines.append(f"  {where:24} {format_keys(e.keys):8} {e.command:30} "
+                lines.append(f"  {where:24} {format_keys(e.keys):8} {e.command.name:30} "
                              f"{'bound (' + '; '.join(now) + ')' if now else 'not bound'}")
         if permissions:
             resolved = core.settings.resolve(core_settings.AGENT_PERMISSIONS)
             for key, policy in permissions.items():
                 live = resolved.value.get(key)
                 if live is None:
-                    now = "not set" + ("" if key.endswith("*") else
-                                       f" (decided {core.agent_permissions.decide(key).policy})")
+                    now = "not set" + ("" if isinstance(key, Glob) else
+                                       f" (decided {core.agent_permissions.decide(key.name).policy})")
                 else:
                     where = (resolved.keys or {}).get(key)
                     now = f"{live}" + (f" ({where.file or where.source})" if where is not None else "")
-                lines.append(f"  {key:47} offers {policy:6}  now {now}")
+                lines.append(f"  {key_text(key):47} offers {policy:6}  now {now}")
         settings = sorted(s.name for s in core.settings.declared_by(name)) if name != "core" else []
         if settings:
             lines.append(f"  settings (setting-describe): {', '.join(settings)}")

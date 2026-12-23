@@ -34,6 +34,7 @@ from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view import View
 from kelpye.interfaces.commands import session_log_show
 from tests.unit.interfaces.harness import (
+    cmd,
     Driver,
     EchoTool,
     agent,
@@ -214,7 +215,7 @@ class ConfigTool(AgentTool):
 
     async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
         for write in (
-            lambda: ctx.api.keymap.bind(KeyBind("C-c z", "t-mark")),
+            lambda: ctx.api.keymap.bind(KeyBind("C-c z", cmd("t-mark"))),
             lambda: ctx.api.values.set(TAB_WIDTH, 3),
         ):
             try:

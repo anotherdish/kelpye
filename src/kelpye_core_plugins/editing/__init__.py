@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import ClassVar
 
 from kelpye.interfaces.core_defaults import BUFFER, FILE, HELP, WINDOW
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import Glob, PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.text.buffer_type import SPECIAL
 from kelpye.interfaces.ui.keymap import KeyBind
@@ -22,16 +22,48 @@ from kelpye.interfaces.ui.view import Axis, Direction, Region
 from kelpye_core_plugins.editing.interfaces import Editing
 from kelpye_core_plugins.editing.interfaces.commands import (
     activities_show,
+    argument_digit,
+    argument_negative,
+    argument_universal,
     buffer_kill,
+    buffer_next,
+    buffer_previous,
     buffer_revert,
     buffer_save,
+    buffer_select,
+    buffer_switch,
     buffer_write,
     buffers_save,
+    case_change,
+    chars_transpose,
     command_describe,
+    delete,
     dock_focus,
     dock_toggle,
+    edits_apply,
     face_describe,
+    ignore,
+    indent_insert,
+    key_describe,
+    line_goto,
+    line_open,
+    lines_join,
+    lines_shift,
+    move,
+    newline_insert,
+    object_select,
+    page_scroll,
+    range_delete,
+    range_replace,
+    ranges_select,
+    recenter,
+    redo,
+    scroll,
+    selections_collapse,
     setting_describe,
+    text_insert,
+    undo,
+    undo_travel,
     view_balance,
     view_close,
     view_focus,
@@ -77,19 +109,19 @@ class EditingPlugin(Plugin):
     # Text, Selections, Views, Buffers by name, prompts and help. Left to prompt: file-open,
     # buffer-revert (read files), buffer-save, buffers-save, buffer-write (write them), buffer-kill
     # (can drop unsaved changes), activity-stop (ends what another Plugin began).
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({
-        "prompt-*": "allow",                     # answering prompts the agent may answer
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType({
+        Glob("prompt-*"): "allow",                     # answering prompts the agent may answer
         **dict.fromkeys((
-            "edits-apply", "case-change", "view-others-close", "view-close", "selections-collapse", "delete",
-            "range-delete", "activities-show", "command-describe", "key-describe", "setting-describe",
-            "face-describe",
-            "argument-digit",
-            "view-focus", "line-goto", "ignore", "newline-insert", "indent-insert", "text-insert", "lines-join",
-            "move", "view-move", "argument-negative", "buffer-next", "line-open", "buffer-previous", "recenter",
-            "redo", "range-replace", "scroll", "page-scroll", "buffer-select", "object-select", "ranges-select",
-            "lines-shift", "view-split", "buffer-switch", "view-zoom-toggle", "chars-transpose", "undo",
-            "undo-travel", "argument-universal", "view-resize", "view-balance", "view-region-move", "dock-toggle",
-            "dock-focus",
+            edits_apply, case_change, view_others_close, view_close, selections_collapse, delete,
+            range_delete, activities_show, command_describe, key_describe, setting_describe,
+            face_describe,
+            argument_digit,
+            view_focus, line_goto, ignore, newline_insert, indent_insert, text_insert, lines_join,
+            move, view_move, argument_negative, buffer_next, line_open, buffer_previous, recenter,
+            redo, range_replace, scroll, page_scroll, buffer_select, object_select, ranges_select,
+            lines_shift, view_split, buffer_switch, view_zoom_toggle, chars_transpose, undo,
+            undo_travel, argument_universal, view_resize, view_balance, view_region_move, dock_toggle,
+            dock_focus,
         ), "allow"),
     })
 

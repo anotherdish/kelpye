@@ -25,7 +25,7 @@ from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, Unbound, parse_keys
 from kelpye.interfaces.ui.view import View
-from tests.unit.interfaces.harness import async_test, core, file, logged, register, view
+from tests.unit.interfaces.harness import async_test, cmd, core, file, logged, register, view
 
 KEYS = "C-c e"
 
@@ -59,7 +59,7 @@ def extension(
 
         def attach(self, at: Registrar, target: ScopeTarget) -> None:
             calls.append(Attach(at.owner, at.scope, target, self.config))
-            at.keymap.bind(KeyBind("C-c e", "t-ext"))
+            at.keymap.bind(KeyBind("C-c e", cmd("t-ext")))
             if on_attach is not None:
                 on_attach(self, at, target)
 

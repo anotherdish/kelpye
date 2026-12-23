@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from kelpye.interfaces.runtime.agent_permissions import Glob
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye_core_plugins.repl.interfaces import CONSOLE, IPYTHON, PLUGIN, REPL
 from kelpye.interfaces.runtime.agent import AgentTool
@@ -87,7 +88,7 @@ def with_repl(cls: type[Plugin], *, grant: bool = False, **config: Any) -> Calla
         own_init.bind(api, *own_init.REPL)
         api.keymap.bind(KeyMount("C-c", CTL_C))
         if grant:
-            api.values.update(AGENT_PERMISSIONS, {"agent-repl-*": "allow"})
+            api.values.update(AGENT_PERMISSIONS, {Glob("agent-repl-*"): "allow"})
 
     return init
 

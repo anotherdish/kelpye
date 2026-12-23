@@ -22,7 +22,7 @@ from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, KeyState, parse_keys
 from kelpye.interfaces.ui.prompt import PromptCancelled
-from tests.unit.interfaces.harness import async_test, core, editing, logged, register, view
+from tests.unit.interfaces.harness import async_test, cmd, core, editing, logged, register, view
 from tests.unit.interfaces.runtime.trace_harness import named
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
@@ -185,11 +185,11 @@ async def test_activity_keys_beat_global_keys_lose_to_buffer_type_keys_and_wait_
     w = Walker()
 
     def bind(api: UserApi) -> None:
-        register(api, lambda: None, "t-global")
-        register(api, lambda: None, "t-walk")
-        api.state_keymap(NORMAL).bind(KeyBind("x", "t-global"))
-        api.at(WALK).keymap.bind(KeyBind("x", "t-walk"))  # before WALK is registered: it waits
-        api.at(PROMPT).keymap.set_default("t-insert")
+        t_global = register(api, lambda: None, "t-global")
+        t_walk = register(api, lambda: None, "t-walk")
+        api.state_keymap(NORMAL).bind(KeyBind("x", t_global))
+        api.at(WALK).keymap.bind(KeyBind("x", t_walk))  # before WALK is registered: it waits
+        api.at(PROMPT).keymap.set_default(cmd("t-insert"))
 
     async with core(w.setup(bind)) as (api, driver):
         assert driver is not None
@@ -247,7 +247,7 @@ async def test_an_agent_session_cannot_bind_keys_at_an_activity() -> None:
     async with core(w.setup(), attach=False) as (api, _):
         session = api.child("session", label="Agent", agent_session=True)
         with session.acting(), pytest.raises(ConfigurationRefused):
-            session.at(WALK).keymap.bind(KeyBind("x", "t-insert"))
+            session.at(WALK).keymap.bind(KeyBind("x", cmd("t-insert")))
 
 
 # --- commands for an Activity ------------------------------------------------------------
@@ -263,7 +263,7 @@ async def test_a_command_during_an_activity_is_unavailable_until_a_run_is_live()
             pass
 
         api.register_command(step)
-        api.state_keymap(NORMAL).bind(KeyBind("s", "t-step"))
+        api.state_keymap(NORMAL).bind(KeyBind("s", step))
 
     async with core(w.setup(setup)) as (api, _):
         v = view(api)
@@ -291,7 +291,7 @@ def test_during_takes_only_activities() -> None:
 @async_test
 async def test_started_and_ended_are_published_with_cause_source_and_reason() -> None:
     w = Walker()
-    async with core(w.setup(lambda api: api.keymap.bind(KeyBind("C-c w", "t-walk-begin")))) as (api, driver):
+    async with core(w.setup(lambda api: api.keymap.bind(KeyBind("C-c w", cmd("t-walk-begin"))))) as (api, driver):
         assert driver is not None
         api.profile.start()
         await driver.press("C-c w")

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal, assert_type
 
-from kelpye.interfaces.runtime.command import Commands
+from kelpye.interfaces.runtime.command import CommandContext, Commands, command
 from kelpye.interfaces.runtime.declaration import ASKED, CommandCall, abstract_command, implements
 from kelpye.interfaces.ui.keymap import KeyBind
 
@@ -29,7 +29,15 @@ def goto(line: int) -> None:
     """Go to a line."""
 
 
+@command("t-plain")
+async def plain(ctx: CommandContext, count: int = 1) -> str:
+    """A Command in one piece."""
+    return ""
+
+
 BINDS = (
+    KeyBind("p", plain),
+    KeyBind("q", plain.with_args(count=2)),
     KeyBind("a", split),
     KeyBind("b", split.with_args(side="down")),
     KeyBind("c", open_file),  # asked for
@@ -37,6 +45,8 @@ BINDS = (
     KeyBind("e", goto.with_args(3)),
 )
 
+KeyBind("f", "t-split")  # pyrefly: ignore[bad-argument-type]
+KeyBind("g", goto)  # pyrefly: ignore[bad-argument-type]
 split.with_args(side="up")  # pyrefly: ignore[bad-argument-type]
 split.with_args(sdie="down")  # pyrefly: ignore[unexpected-keyword]
 goto.with_args()  # pyrefly: ignore[missing-argument]
@@ -51,4 +61,5 @@ async def runs(commands: Commands) -> None:
     assert_type(open_file.with_args(line=1), CommandCall[bool])
     assert_type(await commands.run(open_file), bool | None)
     assert_type(await commands.run(open_file.with_args("x")), bool | None)
+    assert_type(await commands.run(plain), str | None)
     await commands.run("t-open", path="x")

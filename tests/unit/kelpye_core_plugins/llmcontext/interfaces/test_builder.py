@@ -223,7 +223,7 @@ async def test_built_event_counts_and_cause(tmp_path: Path) -> None:
             q = Question("q", ctx.view, cause=ctx.invocation)
             got.append((await e.api.service(LLMContextBuilder).build(q, SESSION), ctx.invocation))
 
-        name = register(e.api, t_build, "t-build")
+        name = register(e.api, t_build, "t-build").name
         await e.api.commands.run(name)
         [(c, invocation)] = got
         [built] = logged(e.api, LLMContextBuilt)

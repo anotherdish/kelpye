@@ -30,6 +30,7 @@ from kelpye.interfaces.ui.keymap import Key, KeyBind, Unbound, format_keys, pars
 from kelpye_core_plugins import EvilPlugin
 from kelpye.interfaces.commands import init_report_close
 from tests.unit.interfaces.harness import (
+    cmd,
     HELLO,
     Driver,
     approve,
@@ -196,7 +197,7 @@ async def test_an_edited_init_applies_and_runtime_settings_and_bindings_are_disc
         api = user_api(c)
         assert api.settings.get(TAB_WIDTH) == 2
         api.values.set(TAB_WIDTH, 7)
-        api.keymap.bind(KeyBind("C-c z", "tplug-version"))
+        api.keymap.bind(KeyBind("C-c z", cmd("tplug-version")))
         write(setup.config / "init.py", INIT.format(tab=3))
         await reload(c)
         api = user_api(c)
@@ -379,7 +380,7 @@ def _slow_setup(gate: asyncio.Event, version: list[int]) -> Any:
             seen.append(n)
 
         api.register_command(which)
-        api.keymap.bind(KeyBind("C-c k", "t-which"))
+        api.keymap.bind(KeyBind("C-c k", which))
 
     seen: list[int] = []
     setup.seen = seen  # type: ignore[attr-defined]

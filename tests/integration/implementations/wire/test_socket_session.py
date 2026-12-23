@@ -33,7 +33,7 @@ from kelpye.interfaces.ui.client import (
 )
 from kelpye.interfaces.ui.embed import Asset, Page
 from tests.unit.implementations.core.presentation_helpers import HELLO_EMBEDS, Recorder
-from tests.unit.interfaces.harness import async_test, editing
+from tests.unit.interfaces.harness import async_test, cmd, editing
 from tests.unit.interfaces.ui.ui_helpers import client, start_prompt
 
 
@@ -112,7 +112,7 @@ async def test_committed_text_of_one_code_point_runs_its_key_binding() -> None:
             runs.append(ctx.text or "")
 
         api.register_command(command("t-e-acute")(e_acute))
-        api.keymap.bind(KeyBind("é", "t-e-acute"))
+        api.keymap.bind(KeyBind("é", cmd("t-e-acute")))
         await d.send(TextInput("é"))
         assert runs == ["é"]
 
@@ -124,7 +124,7 @@ async def test_c_g_cancels_a_command_parked_on_a_prompt_after_typing_into_it() -
             await ctx.prompt.read_text("Name: ")
 
         api.register_command(command("t-ask")(ask))
-        api.keymap.bind(KeyBind("C-c a", "t-ask"))
+        api.keymap.bind(KeyBind("C-c a", cmd("t-ask")))
         await d.press("C-c a")
         await d.type("abc")
         await d.press("C-g")
@@ -136,7 +136,7 @@ async def test_c_g_cancels_a_command_parked_on_a_prompt_after_typing_into_it() -
 async def test_fed_keys_are_attributed_to_the_feeding_child_in_the_event_log() -> None:
     async with over_socket() as (api, d):
         api.register_command(command("t-noop")(lambda: None))
-        api.keymap.bind(KeyBind("C-c n", "t-noop"))
+        api.keymap.bind(KeyBind("C-c n", cmd("t-noop")))
         helper = api.child("helper", label="Helper")
         with helper.acting():
             await client(api).keyboard.feed("C-c n")

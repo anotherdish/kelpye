@@ -266,7 +266,7 @@ A named action that a user, key or caller can run. Its typed parameters say what
 _Avoid_: action, function, interactive
 
 **Abstract Command**:
-A Command's public declaration, apart from what it does: its name, documentation, arguments and result, as a function without behaviour in its owner's `interfaces/commands.py`. Key Binds and callers name the declaration, so it is what a bind leads to and what finds every bind. Any Plugin may implement it; the user's own implementation runs, else that of the Plugin enabled last. Its Agent Permission rules are its declarer's to offer, never an overriding Plugin's. A plain Command (`@command`) is declared and implemented in one function and can't be overridden.
+A Command's public declaration, apart from what it does: its name, documentation, arguments and result, as a function without behaviour in its owner's `interfaces/commands.py`. Key Binds and callers name the declaration, so it is what a bind leads to and what finds every bind. Any Plugin may implement it; the user's own implementation runs, else that of the Plugin enabled last. Its Agent Permission rules are its declarer's to offer, never an overriding Plugin's. A plain Command (`@command`) is declared and implemented in one function, is bound the same way, and can't be overridden.
 _Avoid_: command interface, command stub, virtual command
 
 **Command Middleware**:
@@ -282,7 +282,7 @@ One owner's set of Key Binds and Key Mounts, attached to a Scope and either to o
 _Avoid_: bindings table
 
 **Key Bind**:
-A key sequence that runs a Command, optionally with fixed arguments. It names the Command's declaration; which implementation runs is decided when the key is pressed. It has no label of its own: displays show the Command's label, else the first line of its docstring.
+A key sequence that runs a Command, optionally with fixed arguments. It holds the Command itself, never its name; which implementation runs is decided when the key is pressed. It has no label of its own: displays show the Command's label, else the first line of its docstring.
 
 **Keyspace**:
 A named set of keys reached only through Key Mounts, such as `file` (the keys after `SPC f`). Its Keymaps are stateless and have no default; the same Keyspace typed through two mounts reaches the same bindings, resolved along the Scopes and Layers the keys were typed in.
@@ -407,7 +407,7 @@ A named operation an Agent Session calls with JSON arguments, advertised by the 
 _Avoid_: MCP tool, function
 
 **Agent Permission**:
-What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching, and `acp-<kind>` for a launched agent's own tools, which is advisory: the agent runs as the user, so deny is no sandbox). The user's `agent.permissions` Setting maps names and prefixes to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `command-execute` or `:w`) is checked as itself. Not a configuration Scope.
+What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching, and `acp-<kind>` for a launched agent's own tools, which is advisory: the agent runs as the user, so deny is no sandbox). The user's `agent.permissions` Setting maps Commands, Agent Tools (`Tool`) and prefixes (`Glob`) to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `command-execute` or `:w`) is checked as itself. Not a configuration Scope.
 _Avoid_: scope, capability, privilege
 
 **Annotation**:

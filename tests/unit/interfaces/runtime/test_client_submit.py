@@ -16,7 +16,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.client import Key
 from kelpye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Page
 from kelpye.interfaces.ui.keymap import KeyBind, Pending, parse_keys
-from tests.unit.interfaces.harness import HELLO, Driver, async_test, clients_core, core, editing, logged, register, view
+from tests.unit.interfaces.harness import HELLO, Driver, async_test, clients_core, cmd, core, editing, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
 
 EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})  # the core draws Terminals
@@ -91,10 +91,10 @@ async def test_submit_queues_after_input_already_waiting() -> None:
             await ctx.submit("t-y")
             log.order.append("macro")
 
-        register(api, macro, "t-macro")
-        api.keymap.bind(KeyBind("m", "t-macro"))
-        api.keymap.bind(KeyBind("x", "t-x"))
-        api.keymap.bind(KeyBind("z", "t-x"))
+        t_macro = register(api, macro, "t-macro")
+        api.keymap.bind(KeyBind("m", t_macro))
+        api.keymap.bind(KeyBind("x", cmd("t-x")))
+        api.keymap.bind(KeyBind("z", cmd("t-x")))
         await d.session.send(key("m"))
         await d.send(key("z"))
         assert log.order == ["macro", "x", "y", "x"]
@@ -120,8 +120,8 @@ async def test_submit_returns_at_once_inside_a_run_from_this_clients_input() -> 
             seen.append(future.done())
             log.order.append("outer")
 
-        register(api, outer, "t-outer")
-        api.keymap.bind(KeyBind("o", "t-outer"))
+        t_outer = register(api, outer, "t-outer")
+        api.keymap.bind(KeyBind("o", t_outer))
         await d.press("o")
         await d.press("C-g")  # a later input: everything before it is handled
         assert seen == [False] and log.order == ["outer", "x"]
@@ -277,8 +277,8 @@ async def test_cancelling_submit_before_its_input_is_handled_withdraws_it() -> N
             started.set()
             await gate.wait()
 
-        register(api, busy, "t-busy")
-        api.keymap.bind(KeyBind("b", "t-busy"))
+        t_busy = register(api, busy, "t-busy")
+        api.keymap.bind(KeyBind("b", t_busy))
         await d.session.send(key("b"))
         await asyncio.wait_for(started.wait(), 5)
         submit = asyncio.create_task(client(api).submit("t-x"))
@@ -294,7 +294,7 @@ async def test_cancelling_submit_before_its_input_is_handled_withdraws_it() -> N
 async def test_submit_ends_a_transient_keymap_as_another_key() -> None:
     async with core(setup_with(Log())) as (api, _):
         ended: list[str] = []
-        client(api).keyboard.transient(KeyBind("a", "t-y"), on_end=ended.append)
+        client(api).keyboard.transient(KeyBind("a", cmd("t-y")), on_end=ended.append)
         await client(api).submit("t-x")
         assert ended == ["other-key"]
 

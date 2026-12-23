@@ -18,7 +18,7 @@ from kelpye.interfaces.ui.client import Mouse, MouseKind, TextInput
 from kelpye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Image, Page
 from kelpye.interfaces.ui.keymap import MAX_FEED, MAX_TRANSIENT_DEPTH, Key, KeyBind, KeyChord, Pending, parse_keys
 from kelpye.interfaces.ui.view import ViewId
-from tests.unit.interfaces.harness import HELLO, allow_agents, async_test, clients_core, core, editing, logged, register, view
+from tests.unit.interfaces.harness import HELLO, allow_agents, async_test, clients_core, cmd, core, editing, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, recorder, start_prompt, until
 from kelpye.interfaces.ui.keymap import KeyState
 
@@ -52,8 +52,8 @@ async def test_transient_is_checked_before_keymaps():
     async with core() as (api, d):
         user = recorder(api, "user-a")
         cap = recorder(api, "cap-a")
-        api.keymap.bind(KeyBind("a", "user-a"))
-        client(api).keyboard.transient(KeyBind("a", "cap-a"))
+        api.keymap.bind(KeyBind("a", cmd("user-a")))
+        client(api).keyboard.transient(KeyBind("a", cmd("cap-a")))
         await d.press("a")
         assert (len(cap), len(user)) == (1, 0)
         [rec] = [r for r in logged(api, CommandInvoked) if r.event.command == "cap-a"]
@@ -64,7 +64,7 @@ async def test_transient_is_checked_before_keymaps():
 async def test_transient_accepts_keychord_keys():
     async with core() as (api, d):
         cap = recorder(api, "cap-a")
-        client(api).keyboard.transient(KeyBind(chord("C-a"), "cap-a"))
+        client(api).keyboard.transient(KeyBind(chord("C-a"), cmd("cap-a")))
         await d.press("C-a")
         assert len(cap) == 1
 
@@ -73,7 +73,7 @@ async def test_transient_accepts_keychord_keys():
 async def test_transient_stays_active_for_keys_it_binds():
     async with core() as (api, d):
         cap = recorder(api, "cap-a")
-        client(api).keyboard.transient(KeyBind("a", "cap-a"))
+        client(api).keyboard.transient(KeyBind("a", cmd("cap-a")))
         await d.press("a a")
         assert len(cap) == 2
 
@@ -85,9 +85,9 @@ async def test_unhandled_key_ends_transient_and_is_dispatched_normally():
         user_b = recorder(api, "user-b")
         user_a = recorder(api, "user-a")
         cap = recorder(api, "cap-a")
-        api.keymap.bind(KeyBind("b", "user-b"))
-        api.keymap.bind(KeyBind("a", "user-a"))
-        client(api).keyboard.transient(KeyBind("a", "cap-a"), on_end=ended.append)
+        api.keymap.bind(KeyBind("b", cmd("user-b")))
+        api.keymap.bind(KeyBind("a", cmd("user-a")))
+        client(api).keyboard.transient(KeyBind("a", cmd("cap-a")), on_end=ended.append)
         await d.press("b")
         assert (len(user_b), ended) == (1, ["other-key"])
         await d.press("a")
@@ -98,7 +98,7 @@ async def test_unhandled_key_ends_transient_and_is_dispatched_normally():
 async def test_transient_default_handles_printable_chords_and_text():
     async with core() as (api, d):
         runs = recorder(api, "cap-default")
-        client(api).keyboard.transient(default="cap-default")
+        client(api).keyboard.transient(default=cmd("cap-default"))
         await d.press("x y")
         await d.send(TextInput("é"))
         await d.send(TextInput("日本"))
@@ -110,7 +110,7 @@ async def test_transient_default_does_not_handle_non_printable_chords():
     async with core() as (api, d):
         ended: list[str] = []
         runs = recorder(api, "cap-default")
-        client(api).keyboard.transient(default="cap-default", on_end=ended.append)
+        client(api).keyboard.transient(default=cmd("cap-default"), on_end=ended.append)
         await d.press("C-x")
         assert (runs, ended) == ([], ["other-key"])
 
@@ -120,8 +120,8 @@ async def test_text_ends_a_transient_without_default_and_goes_to_keymap_defaults
     async with core() as (api, d):
         ended: list[str] = []
         runs = recorder(api, "insert")
-        api.keymap.set_default("insert")
-        client(api).keyboard.transient(KeyBind("a", "x"), on_end=ended.append)
+        api.keymap.set_default(cmd("insert"))
+        client(api).keyboard.transient(KeyBind("a", cmd("x")), on_end=ended.append)
         await d.send(TextInput("日本"))
         assert ended == ["other-key"] and [r.text for r in runs] == ["日本"]
 
@@ -131,10 +131,10 @@ async def test_bad_transient_bindings_raise():
     async with core() as (api, _):
         kb = client(api).keyboard
         with pytest.raises(ValueError):
-            kb.transient(KeyBind("C-c a", "cmd"))  # a Transient Keymap binds single chords
+            kb.transient(KeyBind("C-c a", cmd("cmd")))  # a Transient Keymap binds single chords
         for keys in ("C-g", chord("C-g")):
             with pytest.raises(ValueError):
-                KeyBind(keys, "cmd")
+                KeyBind(keys, cmd("cmd"))
         with pytest.raises(TypeError):
             kb.transient({"a": "cmd"})  # type: ignore[arg-type]
         with pytest.raises(ValueError):
@@ -147,9 +147,9 @@ async def test_transient_depth_is_capped():
     async with core() as (api, _):
         kb = client(api).keyboard
         for _ in range(MAX_TRANSIENT_DEPTH):
-            kb.transient(KeyBind("a", "x"))
+            kb.transient(KeyBind("a", cmd("x")))
         with pytest.raises(RuntimeError):
-            kb.transient(KeyBind("a", "x"))
+            kb.transient(KeyBind("a", cmd("x")))
 
 
 @async_test
@@ -158,8 +158,8 @@ async def test_newest_transient_is_checked_first():
         one = recorder(api, "one")
         two = recorder(api, "two")
         kb = client(api).keyboard
-        kb.transient(KeyBind("a", "one"))
-        kb.transient(KeyBind("a", "two"))
+        kb.transient(KeyBind("a", cmd("one")))
+        kb.transient(KeyBind("a", cmd("two")))
         await d.press("a")
         assert (len(one), len(two)) == (0, 1)
 
@@ -171,8 +171,8 @@ async def test_key_unhandled_by_newest_transient_goes_to_the_next():
         one_b = recorder(api, "one-b")
         recorder(api, "two-a")
         kb = client(api).keyboard
-        kb.transient(KeyBind("b", "one-b"), on_end=lambda r: ended.append(f"one:{r}"))
-        kb.transient(KeyBind("a", "two-a"), on_end=lambda r: ended.append(f"two:{r}"))
+        kb.transient(KeyBind("b", cmd("one-b")), on_end=lambda r: ended.append(f"one:{r}"))
+        kb.transient(KeyBind("a", cmd("two-a")), on_end=lambda r: ended.append(f"two:{r}"))
         await d.press("b")
         assert (len(one_b), ended) == (1, ["two:other-key"])
 
@@ -182,7 +182,7 @@ async def test_a_once_transient_ends_after_one_use():
     async with core() as (api, d):
         ended: list[str] = []
         runs = recorder(api, "find-char")
-        client(api).keyboard.transient(default="find-char", once=True, on_end=ended.append)
+        client(api).keyboard.transient(default=cmd("find-char"), once=True, on_end=ended.append)
         await d.press("x y")
         assert [r.text for r in runs] == ["x"] and ended == ["used"]
 
@@ -192,8 +192,8 @@ async def test_c_g_can_not_be_bound_and_ends_the_newest_transient():
     async with core() as (api, d):
         ended: list[str] = []
         kb = client(api).keyboard
-        kb.transient(KeyBind("a", "x"), on_end=lambda r: ended.append(f"one:{r}"))
-        kb.transient(KeyBind("b", "y"), on_end=lambda r: ended.append(f"two:{r}"))
+        kb.transient(KeyBind("a", cmd("x")), on_end=lambda r: ended.append(f"one:{r}"))
+        kb.transient(KeyBind("b", cmd("y")), on_end=lambda r: ended.append(f"two:{r}"))
         await d.press("C-g")
         assert ended == ["two:quit"]
         await d.press("C-g")
@@ -207,7 +207,7 @@ async def test_c_g_ends_a_transient_and_clears_pending_in_one_press_then_cancels
         ended: list[str] = []
         kb = client(api).keyboard
         kb.pend(count=2)
-        kb.transient(KeyBind("a", "x"), on_end=ended.append)
+        kb.transient(KeyBind("a", cmd("x")), on_end=ended.append)
         await d.press("C-g")
         assert ended == ["quit"] and kb.pending == Pending()
         assert client(api).prompt.active is not None
@@ -219,7 +219,7 @@ async def test_c_g_ends_a_transient_and_clears_pending_in_one_press_then_cancels
 async def test_end_calls_on_end_once():
     async with core() as (api, _):
         ended: list[str] = []
-        t = client(api).keyboard.transient(KeyBind("a", "x"), on_end=ended.append)
+        t = client(api).keyboard.transient(KeyBind("a", cmd("x")), on_end=ended.append)
         t.end()
         t.end()
         assert ended == ["ended"]
@@ -229,7 +229,7 @@ async def test_end_calls_on_end_once():
 async def test_ended_transient_no_longer_handles_keys():
     async with core() as (api, d):
         runs = recorder(api, "cap-a")
-        client(api).keyboard.transient(KeyBind("a", "cap-a")).end()
+        client(api).keyboard.transient(KeyBind("a", cmd("cap-a"))).end()
         await d.press("a")
         assert runs == []
 
@@ -241,7 +241,7 @@ async def test_transient_ends_with_its_owner_and_on_end_runs_as_it():
         runs = recorder(api, "cap-a")
         owner = api.child("mode")
         with owner.acting():
-            t = client(api).keyboard.transient(KeyBind("a", "cap-a"), label="mode", on_end=ended.append)
+            t = client(api).keyboard.transient(KeyBind("a", cmd("cap-a")), label="mode", on_end=ended.append)
         assert t.owner == "user:mode"
         owner.close()
         await d.press("a")
@@ -254,7 +254,7 @@ async def test_a_failing_on_end_is_logged_not_raised():
         def boom(reason: str) -> None:
             raise RuntimeError("boom")
 
-        client(api).keyboard.transient(KeyBind("a", "x"), on_end=boom)
+        client(api).keyboard.transient(KeyBind("a", cmd("x")), on_end=boom)
         await d.press("b")
         assert client(api).keyboard.describe().transients == ()
 
@@ -265,7 +265,7 @@ async def test_transient_ends_on_focus_change():
         ended: list[str] = []
         c = client(api)
         other = c.layout.split(view(api), focus=False)
-        c.keyboard.transient(KeyBind("a", "x"), on_end=ended.append)
+        c.keyboard.transient(KeyBind("a", cmd("x")), on_end=ended.append)
         c.layout.focus(other)
         assert ended == ["focus"]
 
@@ -274,7 +274,7 @@ async def test_transient_ends_on_focus_change():
 async def test_transient_ends_when_the_client_detaches():
     async with core() as (api, d):
         ended: list[str] = []
-        client(api).keyboard.transient(KeyBind("a", "x"), on_end=ended.append)
+        client(api).keyboard.transient(KeyBind("a", cmd("x")), on_end=ended.append)
         await d.close()
         await until(lambda: ended == ["client-gone"])
 
@@ -284,7 +284,7 @@ async def test_mouse_keys_use_transient_bindings_and_never_end_one():
     async with core() as (api, d):
         ended: list[str] = []
         clicks = recorder(api, "t-click")
-        client(api).keyboard.transient(KeyBind("<mouse-1>", "t-click"), on_end=ended.append)
+        client(api).keyboard.transient(KeyBind("<mouse-1>", cmd("t-click")), on_end=ended.append)
         await d.send(Mouse(MouseKind.PRESS, 0, 0, button=1))
         await d.send(Mouse(MouseKind.PRESS, 0, 0, button=3))
         assert len(clicks) == 1 and ended == []
@@ -297,7 +297,7 @@ async def test_mouse_keys_use_transient_bindings_and_never_end_one():
 async def test_read_key_consumes_the_next_key():
     async with core() as (api, d):
         user = recorder(api, "user-a")
-        api.keymap.bind(KeyBind("a", "user-a"))
+        api.keymap.bind(KeyBind("a", cmd("user-a")))
         waiting = asyncio.Event()
 
         @command("t-read")
@@ -337,7 +337,7 @@ async def test_read_key_takes_one_code_point_text_as_a_key():
 async def test_read_key_lets_mouse_keys_through():
     async with core() as (api, d):
         clicks = recorder(api, "t-click")
-        api.keymap.bind(KeyBind("<mouse-1>", "t-click"))
+        api.keymap.bind(KeyBind("<mouse-1>", cmd("t-click")))
         task = await reading(api)
         await d.send(Mouse(MouseKind.PRESS, 0, 0, button=1))
         assert len(clicks) == 1 and not task.done()
@@ -349,9 +349,9 @@ async def test_read_key_lets_mouse_keys_through():
 async def test_a_double_and_triple_click_are_their_own_mouse_keys():
     async with core() as (api, d):
         single, double, triple = recorder(api, "t-1"), recorder(api, "t-2"), recorder(api, "t-3")
-        api.keymap.bind(KeyBind("<mouse-1>", "t-1"))
-        api.keymap.bind(KeyBind("<double-mouse-1>", "t-2"))
-        api.keymap.bind(KeyBind("<triple-mouse-1>", "t-3"))
+        api.keymap.bind(KeyBind("<mouse-1>", cmd("t-1")))
+        api.keymap.bind(KeyBind("<double-mouse-1>", cmd("t-2")))
+        api.keymap.bind(KeyBind("<triple-mouse-1>", cmd("t-3")))
         for n in (1, 2, 3):
             await d.send(Mouse(MouseKind.PRESS, 0, 0, button=1, clicks=n))
         assert (len(single), len(double), len(triple)) == (1, 1, 1)
@@ -381,7 +381,7 @@ async def waiting_for_user(api, answer: asyncio.Future[str]) -> asyncio.Task:  #
         return await ctx.wait_for_user(answer)
 
     api.register_command(t_wait)
-    api.keymap.bind(KeyBind("w", "t-wait"))
+    api.keymap.bind(KeyBind("w", t_wait))
     task = asyncio.create_task(began.wait())
     return task
 
@@ -396,7 +396,7 @@ async def test_wait_for_user_lets_later_input_through_to_finish_it():
             answer.set_result("yes")
 
         api.register_command(t_answer)
-        api.keymap.bind(KeyBind("a", "t-answer"))
+        api.keymap.bind(KeyBind("a", t_answer))
         began = await waiting_for_user(api, answer)
         await d.press("w")
         await asyncio.wait_for(began, 5)
@@ -433,7 +433,7 @@ async def test_one_read_key_at_a_time():
 @async_test
 async def test_a_prefix_cleared_by_a_focus_change_is_published_at_the_old_view():
     async with core() as (api, d):
-        api.keymap.bind(KeyBind("C-c a", "x"))
+        api.keymap.bind(KeyBind("C-c a", cmd("x")))
         v = view(api)
         other = client(api).layout.split(v, focus=False)
         await d.press("C-c")
@@ -447,7 +447,7 @@ async def test_a_prefix_cleared_by_a_focus_change_is_published_at_the_old_view()
 async def test_mouse_keys_never_join_pending_and_an_unbound_one_keeps_it():
     async with core() as (api, d):
         runs = recorder(api, "c-a")
-        api.keymap.bind(KeyBind("C-c a", "c-a"))
+        api.keymap.bind(KeyBind("C-c a", cmd("c-a")))
         await d.press("C-c")
         await d.send(Mouse(MouseKind.PRESS, 0, 0, button=1))
         await d.send(Mouse(MouseKind.RELEASE, 0, 0, button=1))
@@ -459,7 +459,7 @@ async def test_mouse_keys_never_join_pending_and_an_unbound_one_keeps_it():
 @async_test
 async def test_pending_is_cleared_by_a_key_state_change_and_a_prompt():
     async with core(editing) as (api, d):
-        api.keymap.bind(KeyBind("C-c a", "x"))
+        api.keymap.bind(KeyBind("C-c a", cmd("x")))
         kb = client(api).keyboard
         await d.press("C-c")
         view(api).set_key_state(NORMAL)
@@ -484,7 +484,7 @@ async def test_an_unbound_key_clears_pending_arguments():
 async def test_pend_merges_and_publishes_and_only_the_same_view_takes_it():
     async with core() as (api, d):
         runs = recorder(api, "look")
-        api.keymap.bind(KeyBind("l", "look"))
+        api.keymap.bind(KeyBind("l", cmd("look")))
         kb = client(api).keyboard
         v = view(api)
         kb.pend(count=3)
@@ -505,7 +505,7 @@ async def test_a_command_that_pends_again_is_never_seen_with_its_pending_taken()
             ctx.keyboard.pend(count=int(ctx.pending.get("count", 0)) + 1)
 
         api.register_command(count_up)
-        api.keymap.bind(KeyBind("u", "count-up"))
+        api.keymap.bind(KeyBind("u", count_up))
         kb = client(api).keyboard
         seen: list[dict[str, object]] = []
         api.subscribe(KeyPending, lambda r: seen.append(dict(kb.pending.args)))
@@ -539,7 +539,7 @@ async def test_pend_validates_and_caps():
 async def test_keys_from_another_actor_never_complete_a_sequence():
     async with core() as (api, d):
         runs = recorder(api, "c-a")
-        api.keymap.bind(KeyBind("C-c a", "c-a"))
+        api.keymap.bind(KeyBind("C-c a", cmd("c-a")))
         await d.press("C-c")
         helper = api.child("helper", label="Helper")
         with helper.acting():
@@ -554,7 +554,7 @@ async def test_keys_from_another_actor_never_complete_a_sequence():
 async def test_fed_keys_are_attributed_to_the_feeding_actor():
     async with core() as (api, d):
         runs = recorder(api, "c-a")
-        api.keymap.bind(KeyBind("C-c a", "c-a"))
+        api.keymap.bind(KeyBind("C-c a", cmd("c-a")))
         helper = api.child("helper", label="Helper")
         with helper.acting():
             await client(api).keyboard.feed("C-c a")
@@ -572,12 +572,12 @@ async def test_keys_fed_by_an_agent_session_can_not_reach_the_configuration():
 
         def binder() -> None:
             try:
-                api.keymap.bind(KeyBind("z", "x"))
+                api.keymap.bind(KeyBind("z", cmd("x")))
             except ConfigurationRefused:
                 errors.append("refused")
 
-        register(api, binder, "t-binder")
-        api.keymap.bind(KeyBind("C-c b", "t-binder"))
+        t_binder = register(api, binder, "t-binder")
+        api.keymap.bind(KeyBind("C-c b", t_binder))
         session = api.child("session-1", label="Agent", agent_session=True)
         with session.acting():
             await client(api).keyboard.feed("C-c b")
@@ -605,12 +605,9 @@ async def test_keys_fed_from_an_input_run_go_ahead_of_later_input():
             await ctx.keyboard.feed("x y")
             order.append("macro")
 
-        register(api, macro, "t-macro")
-        register(api, lambda: order.append("x"), "t-x")
-        register(api, lambda: order.append("y"), "t-y")
-        register(api, lambda: order.append("z"), "t-z")
-        for k, c in (("m", "t-macro"), ("x", "t-x"), ("y", "t-y"), ("z", "t-z")):
-            api.keymap.bind(KeyBind(k, c))
+        api.keymap.bind(KeyBind("m", register(api, macro, "t-macro")))
+        for k in "xyz":
+            api.keymap.bind(KeyBind(k, register(api, lambda k=k: order.append(k), f"t-{k}")))
         await d.session.send(Key(chord("m"), "m"))
         seq = await d.session.send(Key(chord("z"), "z"))
         await d.settle(seq)
@@ -621,7 +618,7 @@ async def test_keys_fed_from_an_input_run_go_ahead_of_later_input():
 async def test_fed_keys_are_marked_fed_in_key_input():
     async with core() as (api, d):
         recorder(api, "c-a")
-        api.keymap.bind(KeyBind("a", "c-a"))
+        api.keymap.bind(KeyBind("a", cmd("c-a")))
         await d.press("a")
         await client(api).keyboard.feed("a")
         assert [r.event.fed for r in logged(api, KeyInput)] == [False, True]
@@ -631,7 +628,7 @@ async def test_fed_keys_are_marked_fed_in_key_input():
 async def test_an_unbound_fed_key_drops_the_rest_of_the_feed():
     async with core() as (api, d):
         runs = recorder(api, "c-a")
-        api.keymap.bind(KeyBind("a", "c-a"))
+        api.keymap.bind(KeyBind("a", cmd("c-a")))
         await client(api).keyboard.feed("a q a a")
         assert len(runs) == 1
 
@@ -648,11 +645,8 @@ async def test_a_failing_run_drops_the_rest_of_the_feed_and_its_outer_feeds():
             order.append("macro")
             await ctx.keyboard.feed("x f x")
 
-        register(api, macro, "t-macro")
-        register(api, fail, "t-fail")
-        register(api, lambda: order.append("x"), "t-x")
-        for k, c in (("m", "t-macro"), ("x", "t-x"), ("f", "t-fail")):
-            api.keymap.bind(KeyBind(k, c))
+        api.keymap.bind(KeyBind("m", register(api, macro, "t-macro")), KeyBind("f", register(api, fail, "t-fail")),
+                        KeyBind("x", register(api, lambda: order.append("x"), "t-x")))
         await client(api).keyboard.feed("m x")  # the inner failure ends the outer feed too
         assert order == ["macro", "x", "fail"]
         await d.press("x")
@@ -670,8 +664,8 @@ async def test_a_recursive_macro_ends_at_its_first_failure():
                 raise RuntimeError("can't move")
             await ctx.keyboard.feed("r")
 
-        register(api, step, "t-step")
-        api.keymap.bind(KeyBind("r", "t-step"))
+        t_step = register(api, step, "t-step")
+        api.keymap.bind(KeyBind("r", t_step))
         await d.press("r")
         assert count[0] == 6
 
@@ -680,7 +674,7 @@ async def test_a_recursive_macro_ends_at_its_first_failure():
 async def test_c_g_drops_queued_fed_keys():
     async with core() as (api, d):
         runs = recorder(api, "c-a")
-        api.keymap.bind(KeyBind("a", "c-a"))
+        api.keymap.bind(KeyBind("a", cmd("c-a")))
         gate, fed = asyncio.Event(), asyncio.Event()
 
         async def slow(ctx: CommandContext) -> None:
@@ -688,8 +682,8 @@ async def test_c_g_drops_queued_fed_keys():
             fed.set()
             await gate.wait()
 
-        register(api, slow, "t-slow")
-        api.keymap.bind(KeyBind("s", "t-slow"))
+        t_slow = register(api, slow, "t-slow")
+        api.keymap.bind(KeyBind("s", t_slow))
         await d.session.send(Key(chord("s"), "s"))
         await fed.wait()
         seq = await d.session.send(Key(chord("C-g"), None))
@@ -714,13 +708,13 @@ async def test_feed_refuses_mouse_keys_and_too_many_keys():
 @async_test
 async def test_describe_merges_transients_state_and_the_pending_prefix():
     async with core() as (api, d):
-        api.keymap.bind(KeyBind("C-c a", "c-a"))
-        api.keymap.set_default("insert")
-        api.state_keymap(NORMAL).bind(KeyBind("j", "down"))
+        api.keymap.bind(KeyBind("C-c a", cmd("c-a")))
+        api.keymap.set_default(cmd("insert"))
+        api.state_keymap(NORMAL).bind(KeyBind("j", cmd("down")))
         kb = client(api).keyboard
         v = view(api)
         v.set_key_state(NORMAL)
-        kb.transient(KeyBind("q", "quit-it"), label="isearch")
+        kb.transient(KeyBind("q", cmd("quit-it")), label="isearch")
         desc = kb.describe()
         assert desc.view == v.id and desc.state == NORMAL
         assert [t.label for t in desc.transients] == ["isearch"]
@@ -790,7 +784,7 @@ def embedded_page(api):  # type: ignore[no-untyped-def]
 async def test_pass_through_drops_keys_and_ends_on_an_escape_chord():
     async with core(hello=EMBEDS) as (api, d):
         runs = recorder(api, "user-a")
-        api.keymap.bind(KeyBind("a", "user-a"))
+        api.keymap.bind(KeyBind("a", cmd("user-a")))
         embedded_page(api)
         kb = client(api).keyboard
         await d.press("a")
@@ -822,7 +816,7 @@ async def test_starting_pass_through_clears_pending_and_ends_transients():
         ended: list[str] = []
         kb = client(api).keyboard
         kb.pend(count=2)
-        kb.transient(KeyBind("a", "x"), on_end=ended.append)
+        kb.transient(KeyBind("a", cmd("x")), on_end=ended.append)
         embedded_page(api)
         assert kb.pending == Pending() and ended == ["focus"]
 
@@ -837,7 +831,7 @@ async def test_unattended_run_cannot_push_transients_or_read_keys():
 
         @command("t-transient")
         def t_transient(ctx: CommandContext) -> None:
-            ctx.keyboard.transient(KeyBind("a", "x"))
+            ctx.keyboard.transient(KeyBind("a", cmd("x")))
 
         @command("t-read")
         async def t_read(ctx: CommandContext) -> None:
@@ -862,9 +856,9 @@ async def test_transient_bindings_carry_args_and_are_described():
 
         api.register_command(cap)
         kb = client(api).keyboard
-        kb.transient(KeyBind("a", "cap", {"n": 1}), label="caps")
+        kb.transient(KeyBind("a", cmd("cap", n=1)), label="caps")
         [info] = kb.describe().transients
-        assert info.bindings == (KeyBind("a", "cap", {"n": 1}),)
+        assert info.bindings == (KeyBind("a", cmd("cap", n=1)),)
         [choice] = [c for c in kb.describe().choices if c.chord == chord("a")]
         assert choice.bound is not None and choice.bound.args == (("n", 1),)
         await d.press("a")

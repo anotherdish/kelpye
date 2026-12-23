@@ -34,7 +34,7 @@ from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
 from kelpye.interfaces.ui.view import ViewId
-from tests.unit.interfaces.harness import async_test, core, logged, register
+from tests.unit.interfaces.harness import async_test, cmd, core, logged, register
 
 
 
@@ -144,7 +144,7 @@ async def test_at_a_host_root_works_before_it_connects() -> None:
 async def test_at_registrations_go_away_when_target_closes() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
-        api.at(b).keymap.bind(KeyBind("C-c a", "t-a"))
+        api.at(b).keymap.bind(KeyBind("C-c a", cmd("t-a")))
         api.buffers.close(b)
         assert isinstance(api.keys.resolve(parse_keys("C-c a"), b), Unbound)
 

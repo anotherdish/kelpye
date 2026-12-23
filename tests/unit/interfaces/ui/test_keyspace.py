@@ -14,7 +14,7 @@ from kelpye.interfaces.core_settings import PREFIX_HELP_KEY
 from kelpye.interfaces.runtime.plugin import KeyConflict, KeyDefault, KeyOffer, Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, KeyMount, Keyspace, KeyState, Prefix, Unbound, parse_keys
-from tests.unit.interfaces.harness import async_test, core, view
+from tests.unit.interfaces.harness import async_test, cmd, core, view
 from tests.unit.interfaces.ui.ui_helpers import at_view, recorder
 
 FILES = Keyspace("files", "file")
@@ -51,17 +51,17 @@ def test_a_mount_checks_its_keys() -> None:
 
 
 def test_an_offer_checks_its_entries() -> None:
-    assert KeyOffer(FILES, KeyBind("f", "find")).entries == (KeyBind("f", "find"),)
+    assert KeyOffer(FILES, KeyBind("f", cmd("find"))).entries == (KeyBind("f", cmd("find")),)
     with pytest.raises(TypeError):
         KeyOffer(FILES, KeyMount("x", LEADER))  # type: ignore[arg-type]
     with pytest.raises(ValueError):
-        KeyOffer(FILES, KeyBind("f", "a"), state=NORMAL)
+        KeyOffer(FILES, KeyBind("f", cmd("a")), state=NORMAL)
     with pytest.raises(ValueError):
-        KeyOffer(FILES, KeyDefault("text-insert"))
+        KeyOffer(FILES, KeyDefault(cmd("text-insert")))
     with pytest.raises(ValueError):
-        KeyOffer(None, KeyDefault("t-input", keys="all"))  # every key, but no Key State
+        KeyOffer(None, KeyDefault(cmd("t-input"), keys="all"))  # every key, but no Key State
     with pytest.raises(ValueError):
-        KeyOffer(None, KeyBind("f", "a"), KeyBind("f", "b"))
+        KeyOffer(None, KeyBind("f", cmd("a")), KeyBind("f", cmd("b")))
 
 
 # --- resolving through mounts ------------------------------------------------------------------------
@@ -70,7 +70,7 @@ def test_an_offer_checks_its_entries() -> None:
 @async_test
 async def test_a_keyspace_is_typed_through_each_mount() -> None:
     async with core() as (api, _):
-        api.keyspace(FILES).bind(KeyBind("f", "find"))
+        api.keyspace(FILES).bind(KeyBind("f", cmd("find")))
         api.keyspace(LEADER).bind(KeyMount("f", FILES))
         api.keymap.bind(KeyMount("M-SPC", LEADER), KeyMount("C-c f", FILES))
         api.state_keymap(NORMAL).bind(KeyMount("SPC", LEADER))
@@ -86,8 +86,8 @@ async def test_a_keyspace_is_typed_through_each_mount() -> None:
 async def test_a_keyspace_resolves_along_the_scope_it_is_reached_from() -> None:
     async with core() as (api, _):
         api.keymap.bind(KeyMount("C-c", FILES))
-        api.keyspace(FILES).bind(KeyBind("a", "global-a"))
-        api.at(CODE).keyspace(FILES).bind(KeyBind("a", "code-a"))
+        api.keyspace(FILES).bind(KeyBind("a", cmd("global-a")))
+        api.at(CODE).keyspace(FILES).bind(KeyBind("a", cmd("code-a")))
         assert command(api, "C-c a", CODE) == "code-a"
         assert command(api, "C-c a", TEXT) == "global-a"
 
@@ -95,7 +95,7 @@ async def test_a_keyspace_resolves_along_the_scope_it_is_reached_from() -> None:
 @async_test
 async def test_an_include_adds_a_keyspace_at_the_root() -> None:
     async with core() as (api, _):
-        api.keyspace(FILES).bind(KeyBind("K", "hover"))
+        api.keyspace(FILES).bind(KeyBind("K", cmd("hover")))
         api.state_keymap(NORMAL).bind(KeyMount((), FILES))
         assert command(api, "K", state=NORMAL) == "hover"
         assert command(api, "K") is None
@@ -104,7 +104,7 @@ async def test_an_include_adds_a_keyspace_at_the_root() -> None:
 @async_test
 async def test_a_hide_masks_a_mount_below_it() -> None:
     async with core() as (api, _):
-        api.keyspace(FILES).bind(KeyBind("f", "find"))
+        api.keyspace(FILES).bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyMount("M-SPC", FILES))
         at_view(api, view(api)).keymap.hide("M-SPC")
         assert resolve(api, "M-SPC f") == Unbound()
@@ -114,7 +114,7 @@ async def test_a_hide_masks_a_mount_below_it() -> None:
 async def test_an_unbound_key_in_a_keyspace_falls_through() -> None:
     async with core() as (api, _):
         api.keymap.bind(KeyMount((), FILES))
-        api.child("later").keymap.bind(KeyBind("x", "later-x"))
+        api.child("later").keymap.bind(KeyBind("x", cmd("later-x")))
         assert command(api, "x") == "later-x"
 
 
@@ -122,13 +122,13 @@ async def test_an_unbound_key_in_a_keyspace_falls_through() -> None:
 async def test_keyspace_keymaps_have_no_default() -> None:
     async with core() as (api, _):
         with pytest.raises(ValueError):
-            api.keyspace(FILES).set_default("text-insert")
+            api.keyspace(FILES).set_default(cmd("text-insert"))
 
 
 @async_test
 async def test_describe_and_where_is_cross_mounts() -> None:
     async with core() as (api, _):
-        api.keyspace(FILES).bind(KeyBind("f", "find"))
+        api.keyspace(FILES).bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyMount("C-c f", FILES), KeyMount("M-f", FILES))
         [choice] = api.keys.describe(parse_keys("C-c"), view(api))
         assert choice.label == "file" and choice.keyspace == FILES and choice.under == 1
@@ -144,7 +144,7 @@ async def test_the_prefix_help_key_after_a_prefix_runs_keys_show_for_it() -> Non
         assert d is not None
         api.values.set(PREFIX_HELP_KEY, "<f1>")
         recorder(api, "find")
-        api.keyspace(FILES).bind(KeyBind("f", "find"))
+        api.keyspace(FILES).bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyMount("C-c", FILES))
         await d.press("C-c <f1>")
         keys = api.buffers.named("*keys*")
@@ -157,7 +157,7 @@ async def test_a_binding_of_the_prefix_help_key_after_a_prefix_wins() -> None:
         assert d is not None
         api.values.set(PREFIX_HELP_KEY, "<f1>")
         runs = recorder(api, "t-help")
-        api.keyspace(FILES).bind(KeyBind("<f1>", "t-help"))
+        api.keyspace(FILES).bind(KeyBind("<f1>", cmd("t-help")))
         api.keymap.bind(KeyMount("C-c", FILES))
         await d.press("C-c <f1>")
         assert len(runs) == 1
@@ -167,7 +167,7 @@ async def test_a_binding_of_the_prefix_help_key_after_a_prefix_wins() -> None:
 async def test_keys_show_lists_the_keys_under_a_prefix_and_how_each_is_reached() -> None:
     async with core() as (api, _):
         recorder(api, "find")
-        api.keyspace(FILES).bind(KeyBind("f", "find"))
+        api.keyspace(FILES).bind(KeyBind("f", cmd("find")))
         api.keyspace(LEADER).bind(KeyMount("x", FILES))
         api.keymap.bind(KeyMount("C-c", LEADER))
         assert "+file (files Keyspace)" in await api.commands.run(keys_show.with_args(prefix="C-c"), view=view(api))
@@ -185,7 +185,7 @@ def offering(name: str, *offers: KeyOffer) -> type[Plugin]:
         keys: ClassVar[tuple[KeyOffer, ...]] = offers
 
         def activate(self, api: PluginApi) -> None:
-            for c in {e.command for o in offers for e in o.entries}:
+            for c in {e.command.name for o in offers for e in o.entries}:
                 recorder(api, c)
 
     Offering.name = name  # type: ignore[misc]
@@ -194,8 +194,8 @@ def offering(name: str, *offers: KeyOffer) -> type[Plugin]:
 
 @async_test
 async def test_bind_keys_lets_the_later_plugin_win_and_reports_it() -> None:
-    first = offering("first", KeyOffer(FILES, KeyBind("f", "one")))
-    second = offering("second", KeyOffer(FILES, KeyBind("f", "two")))
+    first = offering("first", KeyOffer(FILES, KeyBind("f", cmd("one"))))
+    second = offering("second", KeyOffer(FILES, KeyBind("f", cmd("two"))))
     conflicts: list[KeyConflict] = []
 
     def setup(api: UserApi) -> None:
@@ -215,13 +215,13 @@ async def test_bind_keys_lets_the_later_plugin_win_and_reports_it() -> None:
 
 @async_test
 async def test_a_key_bound_after_bind_keys_replaces_the_offer_under_every_mount() -> None:
-    plugin = offering("first", KeyOffer(FILES, KeyBind("f", "one")))
+    plugin = offering("first", KeyOffer(FILES, KeyBind("f", cmd("one"))))
 
     def setup(api: UserApi) -> None:
         api.enable(plugin)
         api.bind_keys(plugin)
         api.keymap.bind(KeyMount("C-c", FILES), KeyMount("M-f", FILES))
-        api.keyspace(FILES).bind(KeyBind("f", "mine"))
+        api.keyspace(FILES).bind(KeyBind("f", cmd("mine")))
 
     async with core(setup) as (api, _):
         assert command(api, "C-c f") == command(api, "M-f f") == "mine"
@@ -229,7 +229,7 @@ async def test_a_key_bound_after_bind_keys_replaces_the_offer_under_every_mount(
 
 @async_test
 async def test_bind_keys_refuses_a_plugin_that_is_not_enabled() -> None:
-    plugin = offering("lonely", KeyOffer(FILES, KeyBind("f", "one")))
+    plugin = offering("lonely", KeyOffer(FILES, KeyBind("f", cmd("one"))))
 
     def setup(api: UserApi) -> None:
         with pytest.raises(ValueError):
@@ -241,7 +241,7 @@ async def test_bind_keys_refuses_a_plugin_that_is_not_enabled() -> None:
 
 @async_test
 async def test_a_keyspace_no_mount_reaches_is_reported() -> None:
-    plugin = offering("stranded", KeyOffer(FILES, KeyBind("f", "one")))
+    plugin = offering("stranded", KeyOffer(FILES, KeyBind("f", cmd("one"))))
 
     def setup(api: UserApi) -> None:
         api.enable(plugin)

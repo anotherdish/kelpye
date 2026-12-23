@@ -14,6 +14,7 @@ import pytest
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye.interfaces.runtime.agent_permissions import Glob
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import TextContent, ToolResult
 from kelpye_core_plugins import TerminalPlugin
@@ -32,7 +33,7 @@ def terminal(api: UserApi) -> None:
     assert BASH is not None
     api.enable(TerminalPlugin, shell=(BASH,))
     allow_agents(api)
-    api.values.update(AGENT_PERMISSIONS, {"terminal-*": "allow"})
+    api.values.update(AGENT_PERMISSIONS, {Glob("terminal-*"): "allow"})
 
 
 def ok(result: ToolResult) -> Any:

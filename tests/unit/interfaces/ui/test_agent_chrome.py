@@ -27,7 +27,7 @@ from tests.unit.interfaces.ui.ui_helpers import client, until
 
 
 def setup(api: UserApi) -> None:
-    allow_agents(api, view_chrome_set.name)
+    allow_agents(api, view_chrome_set)
 
 
 def session(api: UserApi, name: str = "t-session") -> ChildRegistrar:

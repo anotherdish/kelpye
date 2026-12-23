@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from kelpye.interfaces.commands import command_execute, workspace_favorite_list, workspace_list
-from kelpye.interfaces.runtime.agent_permissions import ATTACH, Policy
+from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, ATTACH, PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer
 from kelpye.interfaces.ui.keymap import KeyBind, Keyspace
 from kelpye.interfaces.commands import (
@@ -88,38 +88,36 @@ CORE_KEYS: tuple[KeyOffer, ...] = (
 # Prompt (unlisted): config-reload (its ask lists the changed config files), kelpye-exit,
 # window-close (detaches or exits), files-visit (opens files), visit-done and visit-cancel
 # (save or close a Buffer a Visit waits for), buffer-type-set.
-CORE_AGENT_PERMISSIONS: Mapping[str, Policy] = MappingProxyType({
-    ATTACH.name: "prompt",          # an agent attaching asks you yes or no
-    session_stop.name: "allow",          # stops only the agent itself
-    session_log_show.name: "allow",
-    plugins_show.name: "allow",
-    providers_describe.name: "allow",
-    keys_show.name: "allow",
-    command_execute.name: "allow",  # M-x: the Command picked is checked itself
-    workspace_list.name: "allow",   # each action runs a core Command, checked itself
-    workspace_favorite_list.name: "allow",
-    init_report_close.name: "allow",
-    view_chrome_set.name: "allow",       # padding, Outline and rounding of its own Views only
-    view_wrap_toggle.name: "allow",      # wrapping of its own Views only
-    buffer_show.name: "allow",
-    workspace_trust.name: "prompt",      # lets the Workspace's config files and programs act for you
-    workspace_untrust.name: "allow",     # only takes trust away
-    workspace_select.name: "prompt",     # moves your Current Workspace
-    workspace_open.name: "prompt",       # moves your Current Workspace and opens its file picker
-    workspace_current_from_buffer.name: "prompt",  # moves your Current Workspace
-    buffer_workspace_set.name: "prompt",  # changes which tooling serves a Buffer; an untrusted file's asks you itself
-    workspace_favorite_toggle.name: "allow",  # a mark that grants nothing
-    workspaces_show.name: "allow",
-    buffer_workspace_describe.name: "allow",
+CORE_AGENT_PERMISSIONS: Mapping[PermissionKey, Policy] = MappingProxyType({
+    ATTACH: "prompt",          # an agent attaching asks you yes or no
+    session_stop: "allow",          # stops only the agent itself
+    session_log_show: "allow",
+    plugins_show: "allow",
+    providers_describe: "allow",
+    keys_show: "allow",
+    command_execute: "allow",  # M-x: the Command picked is checked itself
+    workspace_list: "allow",   # each action runs a core Command, checked itself
+    workspace_favorite_list: "allow",
+    init_report_close: "allow",
+    view_chrome_set: "allow",       # padding, Outline and rounding of its own Views only
+    view_wrap_toggle: "allow",      # wrapping of its own Views only
+    buffer_show: "allow",
+    workspace_trust: "prompt",      # lets the Workspace's config files and programs act for you
+    workspace_untrust: "allow",     # only takes trust away
+    workspace_select: "prompt",     # moves your Current Workspace
+    workspace_open: "prompt",       # moves your Current Workspace and opens its file picker
+    workspace_current_from_buffer: "prompt",  # moves your Current Workspace
+    buffer_workspace_set: "prompt",  # changes which tooling serves a Buffer; an untrusted file's asks you itself
+    workspace_favorite_toggle: "allow",  # a mark that grants nothing
+    workspaces_show: "allow",
+    buffer_workspace_describe: "allow",
     # Always labelled with the agent and capped per owner; an agent can only acknowledge its own.
-    notification_raise.name: "allow",
-    notifications_list.name: "allow",
-    notification_open.name: "allow",
-    notification_acknowledge.name: "allow",
-    notifications_acknowledge.name: "allow",
-    notifications_show.name: "allow",
+    notification_raise: "allow",
+    notifications_list: "allow",
+    notification_open: "allow",
+    notification_acknowledge: "allow",
+    notifications_acknowledge: "allow",
+    notifications_show: "allow",
     # A launched agent's own tools (advisory: it runs as you). Others prompt.
-    "acp-read": "allow",
-    "acp-search": "allow",
-    "acp-think": "allow",
+    **{p: "allow" for p in ACP_PERMISSIONS if p.name in ("acp-read", "acp-search", "acp-think")},
 })

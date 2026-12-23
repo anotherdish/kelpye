@@ -27,7 +27,7 @@ from types import MappingProxyType
 from typing import ClassVar
 
 from kelpye.interfaces.core_defaults import AGENTS, CTL_C, LOCAL
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.annotations import AnnotationsPlugin
@@ -68,8 +68,11 @@ class AssistantPlugin(Plugin):
     # Listing Threads, their Turns and what those changed, and opening what an entry points at change nothing. Prompting, cancelling and
     # managing Threads stay with the user: AgentThreads refuses those calls from agents anyway. Going to
     # another Turn can be undone, files included, so an agent may ask to.
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(
-        dict.fromkeys((declared.assistant_threads_pick.name, declared.assistant_turns_list.name, declared.assistant_turn_diff.name, declared.assistant_entry_open.name), "allow"))
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType(
+        dict.fromkeys((
+            declared.assistant_threads_pick, declared.assistant_turns_list, declared.assistant_turn_diff,
+            declared.assistant_entry_open,
+        ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

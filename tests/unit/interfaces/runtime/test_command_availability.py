@@ -264,7 +264,7 @@ async def test_a_nested_run_is_checked_only_when_chosen() -> None:
 async def test_a_mouse_key_is_checked_at_the_view_under_the_pointer() -> None:
     def with_click(api: UserApi) -> None:
         setup(api)
-        api.keymap.bind(KeyBind("<mouse-1>", "t-md"))
+        api.keymap.bind(KeyBind("<mouse-1>", t_md))
 
     async with core(with_click) as (api, d):
         assert d is not None
@@ -283,7 +283,7 @@ async def test_a_mouse_key_is_checked_at_the_view_under_the_pointer() -> None:
 async def test_an_unavailable_binding_still_resolves_and_fails_when_run() -> None:
     def with_key(api: UserApi) -> None:
         setup(api)
-        api.keymap.bind(KeyBind("C-c m", "t-md"))
+        api.keymap.bind(KeyBind("C-c m", t_md))
 
     async with core(with_key) as (api, d):
         assert d is not None
@@ -301,7 +301,7 @@ async def test_an_unavailable_binding_still_resolves_and_fails_when_run() -> Non
 
 def with_keys(api: UserApi) -> None:
     setup(api)
-    api.keymap.bind(KeyBind("C-c a", "t-any"), KeyBind("C-c m", "t-md"), KeyBind("C-d m", "t-md"))
+    api.keymap.bind(KeyBind("C-c a", t_any), KeyBind("C-c m", t_md), KeyBind("C-d m", t_md))
 
 
 @async_test

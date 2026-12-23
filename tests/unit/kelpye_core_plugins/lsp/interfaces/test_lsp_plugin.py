@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 import kelpye_core_plugins
+from kelpye.interfaces.runtime.agent_permissions import Tool
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye_core_plugins.lang.interfaces.requests import Hover
 from kelpye_core_plugins.lsp import LspPlugin
@@ -124,7 +125,7 @@ def test_the_starter_enables_it_but_names_no_server() -> None:
 
 
 def test_agent_permissions_allow_only_listing() -> None:
-    assert dict(LspPlugin.agent_permissions) == {lsp_servers_show.name: "allow", AGENT_LSP_SERVERS: "allow"}
+    assert dict(LspPlugin.agent_permissions) == {lsp_servers_show: "allow", Tool(AGENT_LSP_SERVERS): "allow"}
 
 
 # --- enabled --------------------------------------------------------------------------------------

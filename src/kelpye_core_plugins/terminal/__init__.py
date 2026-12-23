@@ -16,7 +16,7 @@ from types import MappingProxyType
 from typing import ClassVar
 
 from kelpye.interfaces.core_defaults import LOCAL, OPEN
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy, Tool
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.evil import EvilPlugin
@@ -57,8 +57,11 @@ class TerminalPlugin(Plugin):
     # (they run programs), opening links, agent-terminal-run and agent-terminal-keys-send. A
     # program's clipboard read in a terminal an agent has used never goes past
     # agent-read-clipboard.
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys(
-        (AGENT_READ_SCREEN, AGENT_HISTORY, terminal_copy_mode.name, terminal_copy_mode_stop.name, terminal__read_only.name), "allow"))
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType(dict.fromkeys(
+        (
+            Tool(AGENT_READ_SCREEN), Tool(AGENT_HISTORY), terminal_copy_mode, terminal_copy_mode_stop,
+            terminal__read_only,
+        ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings

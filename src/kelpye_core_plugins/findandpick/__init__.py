@@ -40,7 +40,7 @@ from kelpye.interfaces.core_defaults import (
 )
 from kelpye.interfaces.core_defaults import NEXT as NEXT_KEYS
 from kelpye.interfaces.core_defaults import PREVIOUS as PREVIOUS_KEYS
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.completion import CompletionPlugin
@@ -64,6 +64,8 @@ from kelpye_core_plugins.findandpick.implementations.pickers import (
 from kelpye_core_plugins.findandpick.interfaces import RESULTS
 from kelpye_core_plugins.findandpick.interfaces.commands import (
     findandpick,
+    findandpick__action,
+    findandpick_agent_permissions,
     findandpick_buffers,
     findandpick_commands,
     findandpick_files,
@@ -71,9 +73,12 @@ from kelpye_core_plugins.findandpick.interfaces.commands import (
     findandpick_keymaps,
     findandpick_lines,
     findandpick_live_grep,
+    findandpick_marks,
+    findandpick_result_goto,
     findandpick_result_next,
     findandpick_result_previous,
     findandpick_resume,
+    findandpick_settings,
 )
 
 
@@ -94,14 +99,14 @@ class FindAndPickPlugin(Plugin):
     # files, live-grep and grep-word read files under the search root, and registers can show
     # your clipboard, so they are left to prompt; findandpick picker=<name> runs the picker's own
     # command, so the same policy applies.
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType(dict.fromkeys((
-        "findandpick", "findandpick--action",
-        "findandpick-agent-permissions",         # only your typing picks in it
-        "findandpick-buffers",
-        "findandpick-commands",                  # the Command picked is checked itself
-        "findandpick-keymaps",                   # the Command picked is checked itself
-        "findandpick-lines", "findandpick-marks", "findandpick-result-next", "findandpick-result-previous",
-        "findandpick-result-goto", "findandpick-resume", "findandpick-settings",
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType(dict.fromkeys((
+        findandpick, findandpick__action,
+        findandpick_agent_permissions,         # only your typing picks in it
+        findandpick_buffers,
+        findandpick_commands,                    # the Command picked is checked itself
+        findandpick_keymaps,                     # the Command picked is checked itself
+        findandpick_lines, findandpick_marks, findandpick_result_next, findandpick_result_previous,
+        findandpick_result_goto, findandpick_resume, findandpick_settings,
     ), "allow"))
 
     def activate(self, api: PluginApi) -> None:

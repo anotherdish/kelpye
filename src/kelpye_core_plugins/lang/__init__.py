@@ -17,7 +17,7 @@ from typing import ClassVar
 from kelpye.interfaces.core_defaults import GOTO, HELP, LANG, PLAIN
 from kelpye.interfaces.core_defaults import NEXT as NEXT_KEYS
 from kelpye.interfaces.core_defaults import PREVIOUS as PREVIOUS_KEYS
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.findandpick import FindAndPickPlugin
@@ -63,15 +63,16 @@ class LangPlugin(Plugin):
     )
     # Reading, moving and formatting the Buffer an agent works in are allowed; rename and code
     # actions can edit and save many files, and run a server's command, so they ask.
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType({
         **dict.fromkeys((
-            lang_hover_show.name, lang_hover_close.name, lang_definition_goto.name, lang_declaration_goto.name, lang_type_definition_goto.name, lang_implementation_goto.name, lang_diagnostic_next.name,
-            lang_diagnostic_previous.name, lang_format.name, lang_definitions_pick.name, lang_declarations_pick.name, lang_type_definitions_pick.name,
-            lang_implementations_pick.name, lang_references_pick.name, lang_symbols_pick.name, lang_workspace_symbols_pick.name, lang_diagnostics_pick.name,
-            lang_workspace_diagnostics_pick.name,
+            lang_hover_show, lang_hover_close, lang_definition_goto, lang_declaration_goto, lang_type_definition_goto,
+            lang_implementation_goto, lang_diagnostic_next, lang_diagnostic_previous, lang_format,
+            lang_definitions_pick, lang_declarations_pick, lang_type_definitions_pick, lang_implementations_pick,
+            lang_references_pick, lang_symbols_pick, lang_workspace_symbols_pick, lang_diagnostics_pick,
+            lang_workspace_diagnostics_pick,
         ), "allow"),
-        lang_rename.name: "prompt",
-        lang_action_pick.name: "prompt",
+        lang_rename: "prompt",
+        lang_action_pick: "prompt",
     })
 
     def activate(self, api: PluginApi) -> None:

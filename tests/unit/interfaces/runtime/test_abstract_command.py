@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 
 import pytest
 
+from kelpye.interfaces.runtime.agent_permissions import Glob, PermissionKey
 from kelpye.interfaces.runtime.command import Ask, CommandContext, PendingArg, command
 from kelpye.interfaces.runtime.declaration import ASKED, AbstractCommand, abstract_command, implements
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
@@ -157,9 +158,9 @@ async def test_a_plain_command_is_redefined_only_by_its_owner() -> None:
 
 
 @pytest.mark.security
-@pytest.mark.parametrize("key", ["t-step", "t-st*"])
+@pytest.mark.parametrize("key", [t_step, Glob("t-st*")])
 @async_test
-async def test_an_overriding_plugin_cant_offer_a_policy_for_the_command(key: str) -> None:
+async def test_an_overriding_plugin_cant_offer_a_policy_for_the_command(key: PermissionKey) -> None:
     owner, rival = implementer("owner"), implementer("rival")
     for cls in (owner, rival):
         cls.agent_permissions = MappingProxyType({key: "allow"})

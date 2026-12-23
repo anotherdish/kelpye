@@ -100,7 +100,7 @@ async def test_git_may_run_only_where_saved_trust_covers_the_root(tmp_path: Path
             fctx = await fap.context(ctx, cwd)
             got.append((fctx.root, fctx.options.trusted))
 
-        name = register(api, t_context, "t-context")
+        name = register(api, t_context, "t-context").name
 
         async def trusted(cwd: str | None = None) -> bool:
             await api.commands.run(name, cwd=cwd)

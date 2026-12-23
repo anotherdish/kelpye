@@ -18,7 +18,7 @@ from typing import ClassVar
 
 from kelpye.interfaces.core_defaults import NEXT as NEXT_KEYS
 from kelpye.interfaces.core_defaults import PREVIOUS as PREVIOUS_KEYS
-from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_permissions import Glob, PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.annotations.interfaces import (
@@ -65,11 +65,11 @@ class AnnotationsPlugin(Plugin):
     )
     # Placing and stepping through notes changes no file; saving writes into the Workspace and loading
     # replays a file's notes, so those ask.
-    agent_permissions: ClassVar[Mapping[str, Policy]] = MappingProxyType({
-        "agent-annotations-*": "allow",
-        "annotations-*": "allow",
-        annotations_walkthrough_save.name: "prompt",
-        annotations_walkthrough_load.name: "prompt",
+    agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType({
+        Glob("agent-annotations-*"): "allow",
+        Glob("annotations-*"): "allow",
+        annotations_walkthrough_save: "prompt",
+        annotations_walkthrough_load: "prompt",
     })
 
     def activate(self, api: PluginApi) -> None:

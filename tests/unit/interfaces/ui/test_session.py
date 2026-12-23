@@ -42,8 +42,8 @@ def busy_command(events: list[str]) -> Callable[[UserApi], None]:
 
     def setup(api: UserApi) -> None:
         editing(api)
-        register(api, wait_forever, "t-busy")
-        api.keymap.bind(KeyBind("b", "t-busy"))
+        t_busy = register(api, wait_forever, "t-busy")
+        api.keymap.bind(KeyBind("b", t_busy))
 
     async def wait_forever() -> None:
         events.append("started")
@@ -152,8 +152,8 @@ async def test_a_click_maps_cells_to_positions_through_wide_characters_and_tabs(
             assert ctx.mouse is not None
             clicks.append(ctx.mouse.pos)
 
-        register(api, t_click, "t-click")
-        api.keymap.bind(KeyBind("<mouse-1>", "t-click"))
+        t_click = register(api, t_click, "t-click")
+        api.keymap.bind(KeyBind("<mouse-1>", t_click))
 
     async with core(setup) as (api, d):
         assert d is not None
@@ -288,10 +288,10 @@ async def test_a_resumed_command_finishes_before_the_next_input() -> None:
             await asyncio.sleep(0.05)
             order.append("asked")
 
-        register(api, ask, "t-ask")
-        register(api, lambda: order.append("x"), "t-x")
-        api.keymap.bind(KeyBind("C-c a", "t-ask"))
-        api.keymap.bind(KeyBind("C-c x", "t-x"))
+        t_ask = register(api, ask, "t-ask")
+        t_x = register(api, lambda: order.append("x"), "t-x")
+        api.keymap.bind(KeyBind("C-c a", t_ask))
+        api.keymap.bind(KeyBind("C-c x", t_x))
 
     async with core(setup) as (api, d):
         assert d is not None
@@ -313,8 +313,8 @@ async def test_c_g_reaches_a_command_parked_behind_later_commands() -> None:
         async def ask(ctx: CommandContext) -> None:
             await ctx.prompt.read_text("Name: ")
 
-        register(api, ask, "t-ask")
-        api.keymap.bind(KeyBind("C-c a", "t-ask"))
+        t_ask = register(api, ask, "t-ask")
+        api.keymap.bind(KeyBind("C-c a", t_ask))
 
     async with core(setup) as (api, d):
         assert d is not None
@@ -346,8 +346,8 @@ async def test_the_queued_c_g_after_the_fast_path_does_nothing_more() -> None:
 async def test_one_code_point_of_text_is_handled_exactly_like_its_key() -> None:
     def setup(api: UserApi) -> None:
         editing(api)
-        register(api, lambda: None, "t-e-acute")
-        api.keymap.bind(KeyBind("é", "t-e-acute"))
+        t_e_acute = register(api, lambda: None, "t-e-acute")
+        api.keymap.bind(KeyBind("é", t_e_acute))
 
     async with core(setup) as (api, d):
         assert d is not None
