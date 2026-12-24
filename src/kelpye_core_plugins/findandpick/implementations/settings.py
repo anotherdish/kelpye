@@ -3,8 +3,8 @@
 Search options (``hidden``, ``follow_symlinks``, ``max_results``, ``rg_args``,
 ``debounce``) are read at the search root, so a
 trusted Workspace can set them for its files. Everything that changes what
-runs or what gets read (``rg_args``, ``keys``, ``preview_max_bytes``,
-``preview_opens_buffers``) can only be set by the user.
+runs or what gets read (``search_start``, ``rg_args``, ``keys``,
+``preview_max_bytes``, ``preview_opens_buffers``) can only be set by the user.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Any
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.settings import Setting, Settings
 from kelpye.interfaces.hosts.location import Location
-from kelpye_core_plugins.findandpick.interfaces import FindOptions, KeyTable, check_keys
+from kelpye_core_plugins.findandpick.interfaces import FindOptions, KeyTable, SearchStart, check_keys
 from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.ui.style import Style
 from kelpye_core_plugins.findandpick.implementations.search import check_rg_args
@@ -63,6 +63,11 @@ DEFAULT_KEYS: KeyTable = {
     },
 }
 
+SEARCH_START: Setting[SearchStart] = Setting(
+    "findandpick.search_start", SearchStart, SearchStart.CURRENT,
+    "Where files, live-grep and grep-word start: 'current' (the Current Workspace, else home) or 'effective' "
+    "(the Workspace of the Buffer they are opened from, else as 'current').",
+    read_at="global", validate=SearchStart)
 HIDDEN: Setting[bool] = Setting(
     "findandpick.hidden", bool, False, "Include hidden files and directories (names starting with '.').",
     read_at="directory")
@@ -108,8 +113,8 @@ KEYS: Setting[KeyTable] = Setting(
     read_at="global", validate=check_keys)
 
 SETTINGS: tuple[Setting[Any], ...] = (
-    HIDDEN, FOLLOW_SYMLINKS, MAX_RESULTS, DEBOUNCE, PREVIEW_MAX_BYTES, LAYOUT, WIDTH, HEIGHT, RG_ARGS,
-    PREVIEW_OPENS_BUFFERS, KEYS,
+    SEARCH_START, HIDDEN, FOLLOW_SYMLINKS, MAX_RESULTS, DEBOUNCE, PREVIEW_MAX_BYTES, LAYOUT, WIDTH, HEIGHT,
+    RG_ARGS, PREVIEW_OPENS_BUFFERS, KEYS,
 )
 
 FACES: tuple[Setting[Style], ...] = (

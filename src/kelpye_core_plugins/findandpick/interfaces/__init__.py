@@ -203,9 +203,10 @@ class FindOptions:
 
 
 class SearchStart(StrEnum):
-    """Where a Picker opened by a person without ``cwd=`` runs first."""
+    """Where a search opened by a person without ``cwd=`` starts: the values of
+    ``findandpick.search_start``."""
 
-    CURRENT = "current"  # Workspaces.working_root
+    CURRENT = "current"  # Workspaces.working_root: the Current Workspace, else home
     EFFECTIVE = "effective"  # the Effective Workspace of the Buffer it was opened from, else CURRENT
 
 
@@ -218,7 +219,7 @@ class FindContext:
     ``available``. Pass ``view`` as ``at`` to resolve Settings, keys and
     Services (``at=None``, globally, without one).
     ``host`` and ``root`` are where searches run: the ``cwd=`` given, else
-    where the Picker starts (``Picker.starts_at``).
+    where the Picker starts (``Picker.uses_search_start``).
     ``workspace`` is the Client's Current Workspace (None without a
     Client), which the default ``open_context`` gives; ``effective`` is the
     Effective Workspace of ``view``'s Buffer. Both are as the picker opened.
@@ -273,7 +274,8 @@ class Picker[T](Extension):
     (a dispatcher, ``runtime/agent_permissions.py``): the ``findandpick`` run's
     source (``AgentPermissions.answerer``). ``show_root`` draws the search root in
     a row above the results, for a Picker that moves it (``Reroot``).
-    ``starts_at`` is the search root of one opened without ``cwd=``.
+    ``uses_search_start`` starts one a person opens without ``cwd=`` where
+    ``findandpick.search_start`` says; the others start at ``SearchStart.CURRENT``.
     """
 
     name: ClassVar[str]
@@ -286,7 +288,7 @@ class Picker[T](Extension):
     live: ClassVar[bool] = False
     answerer: ClassVar[Answerer] = ANYONE
     show_root: ClassVar[bool] = False
-    starts_at: ClassVar[SearchStart] = SearchStart.CURRENT
+    uses_search_start: ClassVar[bool] = False
     Config: ClassVar[type[PickerConfig]] = PickerConfig
     read_at: ClassVar[ReadAt] = "global"
     config: PickerConfig

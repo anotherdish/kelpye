@@ -9,8 +9,9 @@ by registering it. ``TAB`` marks, ``C-q`` exports the results to a Buffer
 any View until it closes), ``C-SPC`` freezes the results and
 filters them again, ``C-v`` / ``C-s`` open in a split, ``C-u`` / ``C-d``
 scroll the preview, and ``findandpick picker=resume`` reopens the last
-picker as it was. files, live-grep and grep-word start in the Workspace of
-the Buffer they are opened from; ``M-w`` switches to the Current one and back.
+picker as it was. files, live-grep and grep-word start in the Current
+Workspace (``findandpick.search_start``); ``M-w`` switches to that of the Buffer
+they are opened from and back.
 An agent running it unattended gets the ranked entries.
 ``findandpick picker=agent-permissions`` lists every Agent Permission with how
 ``agent.permissions`` decides it and which sessions hold it, and revokes.

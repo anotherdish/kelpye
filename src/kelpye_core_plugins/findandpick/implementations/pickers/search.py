@@ -1,6 +1,6 @@
 """Pickers over files under the root: files, live-grep and grep-word. They
-start in the Effective Workspace of the Buffer they are opened from, and
-``M-w`` switches between it and the Current Workspace."""
+start where ``findandpick.search_start`` says, and ``M-w`` switches between the
+Current Workspace and the Effective one of the Buffer they are opened from."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from kelpye_core_plugins.findandpick.interfaces import (
     PickerConfig,
     Preview,
     Reroot,
-    SearchStart,
     keys_field,
 )
 from kelpye.interfaces.text.text import Position, Range
@@ -71,10 +70,10 @@ class SearchConfig(PickerConfig):
 
 
 class WorkspaceSearch[T](Picker[T]):
-    """A search of the Effective Workspace that can switch to the Current one and back."""
+    """A search that can switch between the Current Workspace and the Effective one."""
 
     show_root: ClassVar[bool] = True
-    starts_at: ClassVar[SearchStart] = SearchStart.EFFECTIVE
+    uses_search_start: ClassVar[bool] = True
     Config: ClassVar[type[PickerConfig]] = SearchConfig
 
     async def act(self, action: str, entries: Sequence[Entry[T]], ctx: FindContext) -> bool | Reroot:

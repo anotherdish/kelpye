@@ -22,19 +22,29 @@ from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.hosts.location import HostId, Location
 from kelpye.interfaces.hosts.workspace import TrustSource, Workspace
 from kelpye.interfaces.runtime.command import ClientContext, UnavailableRule
-from kelpye.interfaces.runtime.events import ActivityEnded
+from kelpye.interfaces.runtime.events import ActivityEnded, ConfigFileLoaded
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.client import Hello, Mouse, MouseKind
 from kelpye.interfaces.ui.keymap import Bound, parse_keys
 from kelpye.interfaces.ui.prompt import ActivePrompt
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins import FilesPicker, LiveGrepPicker
+from kelpye_core_plugins import FilesPicker, FindAndPickPlugin, LiveGrepPicker
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
 from kelpye_core_plugins.findandpick.implementations.pickers.search import SWITCH
-from kelpye_core_plugins.findandpick.interfaces import RESULTS, Entry, Results
+from kelpye_core_plugins.findandpick.interfaces import RESULTS, Entry, Results, SearchStart
 from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_files, findandpick_grep_word, findandpick_live_grep
 from tests import own_init
-from tests.unit.interfaces.harness import HELLO, Driver, allow_agents, async_test, core, isolate_home, workspace, within
+from tests.unit.interfaces.harness import (
+    HELLO,
+    Driver,
+    allow_agents,
+    async_test,
+    core,
+    isolate_home,
+    logged,
+    within,
+    workspace,
+)
 from tests.unit.interfaces.ui.ui_helpers import until
 
 needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
@@ -580,20 +590,33 @@ def query(client: ClientContext) -> str:
     return str(active(client).view.buffer.text)
 
 
+def start_effective(api: UserApi) -> None:
+    api.enable(FindAndPickPlugin, search_start=SearchStart.EFFECTIVE)
+
+
 @needs_rg
+@pytest.mark.parametrize("name, text, in_root", [("findandpick-files", "", 3), ("findandpick-live-grep", "alpha", 4),
+                                                 ("findandpick-grep-word", "", 3)])
+@pytest.mark.parametrize("setup, effective", [(None, False), (start_effective, True)], ids=["default", "effective"])
 @async_test
-async def test_live_grep_starts_in_the_buffers_workspace_and_switches(tmp_path: Path) -> None:
-    async with two_workspaces(tmp_path) as (api, d, client, root, other):
-        run = start(api, client, "findandpick-live-grep", query="alpha")
-        await searching(client, other, 1)
+async def test_a_search_starts_where_search_start_says_and_switches(
+        tmp_path: Path, setup: Any, effective: bool, name: str, text: str, in_root: int) -> None:
+    async with two_workspaces(tmp_path, setup) as (api, d, client, root, other):
+        current, buffers = (root, in_root), (other, 1)
+        first, second = (buffers, current) if effective else (current, buffers)
+        run = start(api, client, name, query=text)
+        await searching(client, *first)
         await do(api, client, "mark")
         assert active(client).marks == 1
         await do(api, client, SWITCH)
-        await searching(client, root, 4)
-        assert query(client) == "alpha" and active(client).marks == 0
+        await searching(client, *second)
+        assert query(client) == text and active(client).marks == 0
         await do(api, client, SWITCH)
-        await searching(client, other, 1)
+        await searching(client, *first)
         assert client.workspace == at(root)  # switching never moves it
+        if not effective:
+            await do(api, client, SWITCH)
+            await searching(client, *buffers)
         await d.press("RET")
         await asyncio.wait_for(run, 5)
         assert client.view.buffer.location == Location.parse((other / "near.py").as_uri())
@@ -601,20 +624,34 @@ async def test_live_grep_starts_in_the_buffers_workspace_and_switches(tmp_path: 
 
 @needs_rg
 @async_test
-async def test_files_and_grep_word_start_in_the_buffers_workspace_too(tmp_path: Path) -> None:
-    async with two_workspaces(tmp_path) as (api, d, client, root, other):
-        for name in ("findandpick-files", "findandpick-grep-word"):
-            run = start(api, client, name)
-            await searching(client, other, 1)
-            await do(api, client, SWITCH)
-            await searching(client, root, 3)
-            await quit_picker(d, run)
+async def test_effective_starts_in_the_current_workspace_for_a_buffer_with_none(tmp_path: Path) -> None:
+    async with two_workspaces(tmp_path, start_effective) as (api, d, client, root, _other):
+        client.view.show(api.buffers.create("loose"))
+        run = start(api, client, "findandpick-files")
+        await searching(client, root, 3)
+        await quit_picker(d, run)
+
+
+@pytest.mark.security
+@async_test
+async def test_a_trusted_workspaces_config_cant_set_search_start(tmp_path: Path) -> None:
+    async with picker_core(tmp_path) as (api, _d, _client, _root):
+        theirs = tmp_path / "theirs"
+        (theirs / ".git").mkdir(parents=True)
+        (theirs / ".kelpye").mkdir()
+        config = theirs / ".kelpye" / "settings.toml"
+        config.write_text('"findandpick.search_start" = "effective"\n')
+        (theirs / "a.py").write_text("")
+        await api.workspaces.trust(at(theirs).root, TrustSource.COMMAND)
+        await api.buffers.open(Location.parse((theirs / "a.py").as_uri()))
+        loaded = [r.event for r in logged(api, ConfigFileLoaded) if r.event.file == Location.parse(config.as_uri())]
+        assert loaded and all("findandpick.search_start" in e.ignored for e in loaded)
 
 
 @needs_rg
 @async_test
 async def test_switching_works_with_no_matches_and_leaves_a_refine(tmp_path: Path) -> None:
-    async with two_workspaces(tmp_path) as (api, d, client, root, other):
+    async with two_workspaces(tmp_path, start_effective) as (api, d, client, root, other):
         run = start(api, client, "findandpick-live-grep", query="alpha_too")
         await searching(client, other, 0)
         await do(api, client, SWITCH)
@@ -648,7 +685,7 @@ async def test_with_nothing_to_switch_to_the_picker_and_its_marks_stay(tmp_path:
 @needs_rg
 @async_test
 async def test_an_unreachable_host_keeps_the_picker_open_and_doesnt_stop_it_opening(tmp_path: Path) -> None:
-    async with two_workspaces(tmp_path) as (api, d, client, _root, other):
+    async with two_workspaces(tmp_path, start_effective) as (api, d, client, _root, other):
         client.set_workspace(Workspace(Location(HostId("gone"), Location.parse("file:///w").path)))
         run = start(api, client, "findandpick-live-grep", query="alpha")
         await searching(client, other, 1)
@@ -676,7 +713,7 @@ async def test_an_explicit_cwd_wins_then_switches_to_the_buffers_workspace(tmp_p
 @needs_rg
 @async_test
 async def test_resume_searches_where_the_picker_did_wherever_the_focus_is(tmp_path: Path) -> None:
-    async with two_workspaces(tmp_path) as (api, d, client, root, other):
+    async with two_workspaces(tmp_path, start_effective) as (api, d, client, root, other):
         near, readme = client.view.buffer, next(b for b in api.buffers.all() if b.name == "README.md")
         run = start(api, client, "findandpick-live-grep", query="alpha")
         await searching(client, other, 1)
@@ -701,12 +738,12 @@ async def test_the_switch_key_is_configurable(tmp_path: Path) -> None:
 
     async with two_workspaces(tmp_path, bind) as (api, d, client, root, other):
         run = start(api, client, "findandpick-live-grep", query="alpha")
-        await searching(client, other, 1)
-        await d.press("C-c o")
         await searching(client, root, 4)
+        await d.press("C-c o")
+        await searching(client, other, 1)
         active(client).view.enter(NORMAL)
         await d.press("o")
-        await searching(client, other, 1)
+        await searching(client, root, 4)
         await quit_picker(d, run)
 
 
@@ -726,8 +763,8 @@ async def test_workspace_open_picks_in_the_workspace_it_opened(tmp_path: Path) -
 
 @needs_rg
 @async_test
-async def test_an_unattended_run_searches_the_current_workspace(tmp_path: Path) -> None:
-    async with two_workspaces(tmp_path) as (api, _d, client, root, _other):
+async def test_an_unattended_run_searches_the_current_workspace_whatever_search_start_says(tmp_path: Path) -> None:
+    async with two_workspaces(tmp_path, start_effective) as (api, _d, client, root, _other):
         rows = await api.commands.run("findandpick", picker="live-grep", query="alpha_", view=client.view,
                                       unattended=True)
         assert [r["path"] for r in rows] == [str(root / "src/beta.py")]

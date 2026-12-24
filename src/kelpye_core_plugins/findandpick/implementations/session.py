@@ -435,7 +435,8 @@ class FindAndPick:
         client = self.api.client_for(ctx.view)
         if client is None:
             raise ValueError("no Client for this View")
-        fctx = await self.context(ctx, state.cwd, state.picker.starts_at)
+        start = self.api.settings.get(S.SEARCH_START) if state.picker.uses_search_start else SearchStart.CURRENT
+        fctx = await self.context(ctx, state.cwd, start)
         state.cwd = Location(fctx.host.id, fctx.root)  # so resume searches there again, wherever the focus is then
         if not self.build(state.picker).available(fctx):
             raise ValueError(f"{state.picker.short} isn't available here")

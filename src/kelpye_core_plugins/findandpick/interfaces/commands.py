@@ -16,8 +16,9 @@ def findandpick(picker: str = "", query: str = "", cwd: Annotated[str, RootArg()
     keymaps, settings, marks, registers, or any Plugin's), starting with ``query``
     (at most 1024 characters).
     ``resume`` reopens this Client's last picker as it was; no picker asks which.
-    ``cwd`` searches there; without it files, live-grep and grep-word start in the
-    Workspace of the Buffer they are opened from, and the others in the Current Workspace.
+    ``cwd`` searches there; without it files, live-grep and grep-word start where
+    ``findandpick.search_start`` says (by default the Current Workspace), and the others
+    in the Current Workspace.
 
     Unattended (an agent), or with no Client attached, it opens nothing and returns up
     to ``limit`` ranked entries, ``[{label, path, line, col, positions}]`` with 1-based
@@ -99,7 +100,7 @@ def findandpick_settings(query: str = "", cwd: Annotated[str, RootArg()] = "", l
 
 @abstract_command("findandpick-files", label="find files")
 def findandpick_files(query: str = "", cwd: Annotated[str, RootArg()] = "", limit: int = DEFAULT_LIMIT) -> Any:
-    """Files in this Buffer's Workspace; M-w switches to the Current one and back.
+    """Find files by name; M-w switches Workspace.
 
     The files picker: see ``findandpick``."""
 
