@@ -1,6 +1,6 @@
 """Agent Tools and what a call does in the core (runtime/agent.py): tool
 names and specs, registration, Events and Causes, Configuration refusals,
-profiling, the Agent Log and the indicator.
+profiling and the Agent Log.
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.agent import AgentChannel, JsonObject, ToolResult
 from kelpye.interfaces.ui.keymap import KeyBind
-from kelpye.interfaces.ui.view import View
 from kelpye.interfaces.commands import session_log_show
 from tests.unit.interfaces.harness import (
     cmd,
@@ -412,52 +411,19 @@ async def test_an_agent_log_never_shown_closes_with_its_session() -> None:
         await until(lambda: api.buffers.named(name) is None)
 
 
-# --- the indicator --------------------------------------------------------------------
-
-
-def indicator(api: PluginApi, d: Driver, label: str) -> View | None:
-    """The Floating View whose drawn lines show ``label``."""
-    if d.frame is None:
-        return None
-    for vf in d.frame.floats:
-        drawn = [*("".join(r.text for r in line.runs) for line in vf.lines)]
-        if vf.mode_line is not None:
-            drawn.append("".join(r.text for r in vf.mode_line))
-        if any(label in line for line in drawn):
-            return api.view(vf.view)
-    return None
-
-
 @async_test
-async def test_every_client_shows_the_sessions_indicator() -> None:
+async def test_a_live_sessions_log_shows_again_after_the_user_closed_it() -> None:
     async with core(setup) as (api, d):
         assert d is not None
-        channel = await attached(api, d)
-        await until(lambda: indicator(api, d, channel.label) is not None)
-
-
-@async_test
-async def test_a_closed_indicator_reopens_while_the_session_is_attached() -> None:
-    async with core(setup) as (api, d):
-        assert d is not None
-        channel = await attached(api, d)
-        await until(lambda: indicator(api, d, channel.label) is not None)
-        shown = indicator(api, d, channel.label)
-        assert shown is not None
-        client(api).layout.close(shown)
-        await d.press("C-g")  # any input, so a new Frame arrives
-        await until(lambda: indicator(api, d, channel.label) is not None)
-
-
-@async_test
-async def test_the_indicator_goes_away_with_the_session() -> None:
-    async with core(setup) as (api, d):
-        assert d is not None
-        channel = await attached(api, d)
-        await until(lambda: indicator(api, d, channel.label) is not None)
-        await channel.close()
-        await d.press("C-g")
-        await until(lambda: indicator(api, d, channel.label) is None)
+        first = await attached(api, d)
+        name = f"*{first.label}*"
+        await api.commands.run(session_log_show.name, session=first.label)
+        buffer = api.buffers.named(name)
+        assert buffer is not None
+        api.buffers.close(buffer)
+        await attached(api, d)  # another session starting mustn't forget the first one's log
+        await api.commands.run(session_log_show.name, session=first.label)
+        assert api.buffers.named(name) is not None
 
 
 # --- forging --------------------------------------------------------------------------

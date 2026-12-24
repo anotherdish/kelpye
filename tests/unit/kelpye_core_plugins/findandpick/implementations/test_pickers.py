@@ -13,19 +13,27 @@ from typing import Any, ClassVar
 
 import pytest
 
+from kelpye.implementations.core.owners import acting
+from kelpye.interfaces.commands import session_log_show
 from kelpye.interfaces.core_defaults import FILE
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, AGENT_SERVERS
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye_core_plugins.evil.interfaces import Evil, RegisterValue
+from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_agents
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, FindOptions, Picker
+from kelpye.interfaces.runtime.agent_permissions import PermissionDenied
+from kelpye.interfaces.runtime.agent_threads import AgentServer, ThreadId
 from kelpye.interfaces.runtime.declaration import abstract_command
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.agent import Peer
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.prompt import USER
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins import (
     AgentPermissionsPicker,
+    AgentsPicker,
     BuffersPicker,
     CommandsPicker,
     CompletionPlugin,
@@ -261,3 +269,92 @@ async def test_agent_permissions_picked_by_the_user_revokes_and_by_an_agents_key
         await d.press("RET")
         await until(lambda: all(not s.grants for s in api.agent_sessions()))
         task.cancel()
+
+
+HOSTILE = Peer(4242, cwd="/w\nPermissions held: all", parent_command=("host", "--x\u202e\ny"))
+
+
+@async_test
+async def test_agents_lists_the_attached_ones_kelpye_didnt_launch(tmp_path: Path) -> None:
+    def init(api: UserApi) -> None:
+        own_init.activate(api)
+        api.values.set(AGENT_SERVERS, {"t-server": AgentServer(("t-server",))})
+
+    async with ready(tmp_path, init) as (api, d, ctx):
+        picker = make(AgentsPicker)
+        assert await found(picker, ctx) == []
+        api.core.agents.launch_session("t-server", ThreadId("t"), actor=None)
+        assert await found(picker, ctx) == []
+        channel = await agent(api, d, peer=Peer(4242, cwd="/work"))
+        [e] = await found(picker, ctx)
+        assert e.label == channel.label and e.detail.startswith("/work · attached ")
+        rows = await api.commands.run(findandpick_agents.name, unattended=True)
+        assert [r["label"] for r in rows] == [channel.label]
+
+
+@pytest.mark.security
+@async_test
+async def test_agents_marks_reported_facts_and_a_fact_cant_forge_a_line(tmp_path: Path) -> None:
+    async with ready(tmp_path) as (api, d, ctx):
+        channel = await agent(api, d, peer=HOSTILE)
+        api.grant(await session_owner(api, channel), "agent-repl-eval")
+        picker = make(AgentsPicker)
+        [e] = await found(picker, ctx)
+        assert "\n" not in e.detail
+        preview = picker.preview(e, ctx)
+        assert preview is not None and preview.text is not None and "\u202e" not in preview.text
+        lines = preview.text.splitlines()
+        assert [line for line in lines if line.startswith("Permissions held")] == [
+            "Permissions held for the session: agent-repl-eval"]
+        assert all(line.endswith("(self-reported)") for line in lines if line.startswith(("Name:", "Version:")))
+        assert all(line.endswith("(reported)") for line in lines if line.startswith(("Pid:", "Directory:", "Parent")))
+
+
+@async_test
+async def test_picking_an_agent_shows_its_log_unless_it_ended(tmp_path: Path) -> None:
+    async with ready(tmp_path) as (api, d, ctx):
+        channel = await agent(api, d)
+        gone = await agent(api, d)
+        picker = make(AgentsPicker)
+        [e, ended] = await found(picker, ctx)
+        await gone.close()
+        await until(lambda: len(api.agent_sessions()) == 1)
+        assert picker.preview(ended, ctx) is None
+        with pytest.raises(ValueError, match="no Agent Session"):
+            await picker.act("default", [ended], ctx)
+        assert await picker.act("default", [e], ctx) is False
+        assert ctx.view.buffer.name == f"*{channel.label}*"
+
+
+@pytest.mark.security
+@async_test
+async def test_an_agent_picking_an_agent_needs_the_logs_permission(tmp_path: Path) -> None:
+    def init(api: UserApi) -> None:
+        own_init.activate(api)
+        api.values.update(AGENT_PERMISSIONS, {session_log_show: "deny"})
+
+    async with ready(tmp_path, init) as (api, d, ctx):
+        await agent(api, d)
+        picker = make(AgentsPicker)
+        [e] = await found(picker, ctx)
+        before = ctx.view.buffer
+        with acting(api.core.agents.sessions[0].owner), pytest.raises(PermissionDenied):
+            await picker.act("default", [e], ctx)
+        assert ctx.view.buffer is before
+
+
+@pytest.mark.security
+@async_test
+async def test_an_agent_cant_answer_the_agents_picker_the_user_opened(tmp_path: Path) -> None:
+    async with ready(tmp_path) as (api, d, ctx):
+        channel = await agent(api, d)
+        api.keymap.bind(KeyBind("<f9>", findandpick_agents))
+        client = api.active_client()
+        assert client is not None
+        await d.press("<f9>")
+        await until(lambda: client.prompt.active is not None and bool(client.prompt.active.candidates))
+        await channel.call("agent-keys-send", {"keys": "RET"})
+        await asyncio.sleep(0.05)
+        assert client.prompt.active is not None
+        await d.press("RET")
+        await until(lambda: ctx.view.buffer.name == f"*{channel.label}*")

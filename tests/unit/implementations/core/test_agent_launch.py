@@ -108,6 +108,8 @@ async def test_launching_is_the_approval_and_never_asks(attach: Policy) -> None:
         assert info.label.startswith("agent:claude#") and (info.server, info.thread, info.name) == ("claude", THREAD, "claude")
         await until(lambda: any(r.event.label == info.label for r in logged(api, AgentAttached)))
         assert info.owner in {s.owner for s in api.agent_sessions()}
+        await bind(api, launched.token)
+        assert not [n for n in api.notifications.history() if n.key == ATTACH.name]  # only an unasked attach is notified
 
 
 @pytest.mark.security

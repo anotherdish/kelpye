@@ -1,7 +1,6 @@
 """Agent Sessions (runtime/agent.py, ui/agent.py, runtime/agent_threads.py):
 attach, launch and bind, each session's channels, tool dispatch, Event
-Feed and Agent Log, the indicator every Client shows while a session is
-attached, and the core's Agent Permission asks.
+Feed and Agent Log, and the core's Agent Permission asks.
 
 A session is the core's sub-owner ``core:agent-<n>``, so it survives a
 Reload, and everything it creates closes with it. A session holds the
@@ -36,7 +35,7 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.agent_permissions import Answer, Use, shown_args, tool_consequence
 from kelpye.implementations.core.owners import Owner, acting, run_as
-from kelpye.implementations.core.registrar import PluginApiImpl, RegistrarImpl
+from kelpye.implementations.core.registrar import PluginApiImpl
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.commands import config_reload
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Provenance
@@ -61,18 +60,15 @@ from kelpye.interfaces.runtime.agent_threads import (
     LaunchRefusal,
     LaunchRefused,
     ThreadId,
-    ThreadState,
     TurnId,
 )
 from kelpye.interfaces.runtime.events import (
-    BufferClosed,
     CommandInvoked,
     Event,
     EventId,
     EventRecord,
     KeyInput,
     KeyPending,
-    ViewClosed,
 )
 from kelpye.interfaces.ui import agent as ui_agent
 from kelpye.interfaces.ui import prompt as ui_prompt
@@ -89,8 +85,9 @@ from kelpye.interfaces.ui.agent import (
     ToolSpec,
 )
 from kelpye.interfaces.ui.client import ClientId, Exit
+from kelpye.interfaces.ui.notification import Ack, Level
 from kelpye.interfaces.ui.prompt import Candidate, PromptCancelled
-from kelpye.interfaces.ui.view import AtCenter, AtCorner, Corner, ViewId
+from kelpye.interfaces.ui.view import AtCenter, ViewId
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
@@ -352,8 +349,7 @@ class AgentSession:
     """One Agent Session: its owner, info, Feed, log and channels.
     ``launched`` sessions outlive their channels; ``token`` and ``pid`` are
     the current launch token and the local process it was issued for.
-    ``turn`` is its Thread's running turn, which its tool calls carry, and
-    ``state`` its Thread's state, which the indicator shows."""
+    ``turn`` is its Thread's running turn, which its tool calls carry."""
 
     def __init__(self, manager: AgentManager, owner: Owner, info: AgentSessionInfo, *, launched: bool) -> None:
         self.manager = manager
@@ -364,7 +360,6 @@ class AgentSession:
         self.token: bytes | None = None
         self.pid: int | None = None
         self.turn: TurnId | None = None
-        self.state: ThreadState | None = None
         self.channels: list[SessionChannel] = []
         self.feed = EventFeedImpl(self._core, owner.name)
         self.log = AgentLog(self._core, info.label)
@@ -558,7 +553,7 @@ _KIND_NAMES = {PermissionKind.COMMAND: "a Command", PermissionKind.TOOL: "an Age
 
 class AgentManager:
     """The core's Agent Sessions: attach, launch and bind, the tool list,
-    the Feeds, the indicator, and asking the user about Agent Permissions."""
+    the Feeds, and asking the user about Agent Permissions."""
 
     def __init__(self, core: Core) -> None:
         self.core = core
@@ -567,11 +562,7 @@ class AgentManager:
         self._attaching = False
         self._asks: dict[object, ClientState] = {}  # open asks, withdrawn by a Reload
         self._withdrawn: set[object] = set()
-        self._logs: list[AgentLog] = []  # of every session, ended ones too, while their Buffer is open
-        self._indicator: BufferImpl | None = None
-        registrar = RegistrarImpl(core, core.owner, GLOBAL)
-        registrar.subscribe(ViewClosed, lambda r: self._repair())
-        registrar.subscribe(BufferClosed, lambda r: self._repair())
+        self._logs: list[AgentLog] = []  # see ``logs``
 
     # --- tools ----------------------------------------------------------------------
 
@@ -632,7 +623,12 @@ class AgentManager:
                 span.set_core("kelpye.agent.answer", "none")
         if len(self.sessions) >= ui_agent.MAX_SESSIONS:
             raise AgentRefused(f"{ui_agent.MAX_SESSIONS} Agent Sessions are already attached")
-        return self._start(hello.name, hello.version, peer, launched=False).open_channel()
+        channel = self._start(hello.name, hello.version, peer, launched=False).open_channel()
+        if d.policy == "allow":  # the core's, so the agent can't acknowledge it; one key, so attaching again can't flood
+            self.core.notifications.notify(
+                self.core.owner, f"{channel.label} attached without asking ({ATTACH.name} is allow)",
+                Level.INFO, key=ATTACH.name, ack=Ack.TIMED)
+        return channel
 
     # --- launch and bind (runtime/agent_threads.py) ------------------------------------
 
@@ -718,12 +714,6 @@ class AgentManager:
     def close(self, session: AgentSession, reason: DetachReason) -> None:
         """End ``session``, e.g. when its Thread closes (``THREAD_CLOSED``)."""
         session.end(reason)
-
-    def set_state(self, session: AgentSession, state: ThreadState | None) -> None:
-        """Its Thread's state, shown in the indicator while running or waiting for the user."""
-        if session.state is not state:
-            session.state = state
-            self._show_indicators()
 
     async def resolve_server(self, server: str, host: Host,
                              workspace: Workspace | None) -> tuple[ResolvedProgram, AgentServer]:
@@ -857,7 +847,6 @@ class AgentManager:
         session = self._session(root)
         if session is not None:
             session.info = replace(session.info, grants=self.core.agent_permissions.held(root))
-        self._show_indicators()
 
     def _session(self, root: Owner) -> AgentSession | None:
         return next((s for s in self.sessions if s.owner is root), None)
@@ -872,11 +861,9 @@ class AgentManager:
         info = AgentSessionInfo(owner.name, label, name, version, peer, time.time(), thread=thread, server=server)
         session = AgentSession(self, owner, info, launched=launched)
         self.sessions.append(session)
-        self._logs = [g for g in self._logs if g.buffer is not None]
-        self._logs.append(session.log)
+        self._logs = [*self.logs(), session.log]
         session.log.open()
         self.core.publish(AgentAttached(scope=GLOBAL_PATH, session=owner.name, label=label), source=owner.name)
-        self._show_indicators()
         return session
 
     def ended(self, session: AgentSession) -> None:
@@ -885,7 +872,6 @@ class AgentManager:
         for client in self.core.clients.all():
             client.prompt.ended(session.owner)
         session.log.discard()
-        self._show_indicators()
 
     def close_all(self) -> None:
         """The core is shutting down."""
@@ -908,50 +894,9 @@ class AgentManager:
         return next((s for s in self.sessions if owner is not None and owner.within(s.owner)), None)
 
     def logs(self) -> list[AgentLog]:
-        """Agent Logs whose Buffer is still open, oldest session first."""
-        return [g for g in self._logs if g.buffer is not None]
-
-    # --- the indicator --------------------------------------------------------------------
-
-    def client_attached(self, client: ClientState) -> None:
-        self._show_indicators()
-
-    def _repair(self) -> None:
-        """Show the indicator again after a View or Buffer closed, in case
-        it was the indicator's (``float`` is idempotent)."""
-        if self.sessions:
-            self._show_indicators()
-
-    def _show_indicators(self) -> None:
-        """Every Client shows one core-owned float at its top-right corner
-        listing the attached sessions' labels, each followed by the Permissions
-        it holds for the session; with none, it goes away."""
-        core = self.core
-        labels = [line for s in self.sessions
-                  for line in (s.label + _SHOWN_STATES.get(s.state, ""), *(f"  +{g}" for g in sorted(s.info.grants)))]
-        clients = [c for c in core.clients.all() if not c.closed]
-        if not labels:
-            buffer, self._indicator = self._indicator, None
-            if buffer is not None and not buffer.closed:
-                core.buffers.close(buffer)
-            return
-        text = "\n".join(labels)
-        width, height = max(len(label) for label in labels), len(labels)
-        with run_as(core.owner):
-            buffer = self._indicator
-            if buffer is None or buffer.closed:
-                buffer = core.buffers.create("*agents*", listed=False, read_only=True)
-                buffer.user_closes = True
-                core.settings.set_value(core.owner, core_settings.FOCUSABLE, False, buffer.scope)
-                self._indicator = buffer
-            if str(buffer.text) != text:
-                buffer.reset_text(text)
-            anchor = AtCorner(Corner.TOP_RIGHT)
-            for client in clients:
-                client.layout.float(buffer, anchor, width=width, height=height, face="owner-label")
-
-
-_SHOWN_STATES: dict[ThreadState | None, str] = {ThreadState.RUNNING: " (running)", ThreadState.NEEDS_YOU: " (needs you)"}
+        """Agent Logs of attached sessions, and of ended ones whose Buffer is still open, oldest session first."""
+        attached = {s.label for s in self.sessions}
+        return [g for g in self._logs if g.label in attached or g.buffer is not None]
 
 
 def _pid(peer: Peer | None) -> str:

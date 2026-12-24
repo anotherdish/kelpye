@@ -42,6 +42,7 @@ from kelpye.interfaces.runtime.events import CommandFailed
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.agent import AgentChannel, AgentRefused, JsonObject, TextContent, ToolResult, ToolsChanged
 from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.notification import NOTIFICATION_TIMEOUTS, Ack, AckReason, Level, Notification
 from kelpye.interfaces.ui.prompt import USER, ActivePrompt
 from tests.unit.interfaces.harness import (
     AGENT_HELLO,
@@ -1161,13 +1162,56 @@ async def test_ending_the_session_ends_its_grants_publishing_only_agent_detached
         assert all(s.owner != owner for s in api.agent_sessions())
 
 
+# --- attaching without asking -------------------------------------------------------------------
+
+
+def attach_notices(api: UserApi, *, live: bool = False) -> list[Notification]:
+    return [n for n in api.notifications.history(live=live) if n.key == ATTACH.name]
+
+
+@pytest.mark.security
 @async_test
-async def test_the_indicator_lists_the_permissions_the_session_holds() -> None:
-    async with core(setup(), hello=WIDE) as (api, d):
-        assert d is not None
+async def test_an_attach_that_didnt_ask_is_notified_and_kept_in_history() -> None:
+    def init(api: UserApi) -> None:
+        setup()(api)
+        api.values.set(NOTIFICATION_TIMEOUTS[Level.INFO], 0.05)
+
+    async with core(init) as (api, d):
         channel = await attached(api, d)
-        api.grant(await session_owner(api, channel), "agent-t-count")
-        await until(lambda: "agent-t-count" in screen(d))
+        [n] = attach_notices(api)
+        assert channel.label in n.text and (n.level, n.ack, n.source) == (Level.INFO, Ack.TIMED, "core")
+        await until(lambda: not attach_notices(api, live=True))
+        [n] = attach_notices(api)
+        assert n.acknowledged is AckReason.TIMEOUT
+
+
+@async_test
+async def test_an_attach_the_user_approved_isnt_notified() -> None:
+    async with core(setup({"agent-attach": "prompt"})) as (api, d):
+        await attached(api, d)
+        assert attach_notices(api) == []
+
+
+@pytest.mark.security
+@async_test
+async def test_attaching_repeatedly_keeps_one_live_notification() -> None:
+    async with core(setup()) as (api, d):
+        for _ in range(4):
+            channel = await attached(api, d)
+            await channel.close()
+        [n] = attach_notices(api, live=True)
+        assert channel.label in n.text
+        assert len(attach_notices(api)) == 4
+
+
+@pytest.mark.security
+@async_test
+async def test_an_agent_cant_acknowledge_the_notification_of_its_attach() -> None:
+    async with core(setup({"notifications-acknowledge": "allow"})) as (api, d):
+        channel = await attached(api, d)
+        await channel.call("agent-t-run", {"command": "notifications-acknowledge"})
+        assert RunTool.got == [0]
+        assert len(attach_notices(api, live=True)) == 1
 
 
 # --- command runs -------------------------------------------------------------------------------

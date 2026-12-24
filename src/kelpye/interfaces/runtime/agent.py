@@ -6,8 +6,8 @@ the Settings are ``core_settings.AGENT_FOCUS`` and ``AGENT_FEED_SIZE``.
 Attach (``Core.attach_agent``):
 
 - The Permission ``agent-attach`` (``runtime/agent_permissions.py``) decides: ``allow``
-  attaches without asking and without the facts below, ``deny`` refuses,
-  ``prompt`` asks as follows.
+  attaches without asking and without the facts below, and a core-owned
+  notification says so; ``deny`` refuses; ``prompt`` asks as follows.
 - The core asks on the active Client with a prompt only the user's own
   typing can answer (``answerer=USER``, ``ui/prompt.py``), with the
   candidates "yes" and "no": "no" selected first; accepting doing nothing
@@ -37,12 +37,7 @@ Sessions:
   tool list is looked up again afterwards and ``ToolsChanged`` is sent.
   What the session created survives too, and is listed among the Init
   Report's leftovers.
-- A session acts on the user's own Clients and has none of its own. While
-  one is attached, every Client, including any that attaches later, shows
-  its indicator: a core-owned Floating View at the top-right corner
-  labelled with the session's Owner Label. Closing it while the session
-  is attached reopens it.
-- The indicator also lists the Permissions the session holds for the session.
+- A session acts on the user's own Clients and has none of its own.
 - ``session-stop`` ends a session, chosen from those
   attached; an Agent Session may stop only itself.
 - A session kelpye launched (``runtime/agent_threads.py``) attaches without

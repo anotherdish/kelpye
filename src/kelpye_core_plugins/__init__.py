@@ -18,6 +18,7 @@ from kelpye_core_plugins.file_sync import FileSyncPlugin
 from kelpye_core_plugins.filedial import FiledialPlugin
 from kelpye_core_plugins.findandpick import (
     AgentPermissionsPicker,
+    AgentsPicker,
     BuffersPicker,
     CommandsPicker,
     ExportKeys,
@@ -48,6 +49,7 @@ from kelpye_core_plugins.which_key import WhichKeyPlugin
 __all__ = [
     "AgentPermissionsPicker",
     "AgentPlugin",
+    "AgentsPicker",
     "AnnotationsPlugin",
     "AssistantPlugin",
     "BufferlinePlugin",

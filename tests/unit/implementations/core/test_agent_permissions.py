@@ -1,6 +1,5 @@
 """Agent Permissions in the core (agent_permissions.py, agents.py): how a key decides,
-an ask showing a call's arguments so they can't disguise themselves, and
-the indicator listing grants."""
+and an ask showing a call's arguments so they can't disguise themselves."""
 
 from __future__ import annotations
 
@@ -25,7 +24,6 @@ from tests.unit.interfaces.harness import (
     no_installed_plugins,
     prompted,
     screen,
-    session_owner,
     tooled,
 )
 from tests.unit.interfaces.ui.ui_helpers import until
@@ -98,21 +96,6 @@ def test_deciding_key_prefers_exact_then_the_longest_prefix() -> None:
 def test_a_consequence_from_a_doc_is_its_first_line_cut_to_the_limit() -> None:
     assert consequence_line("\n  Delete a file.\n\nMore.") == "Delete a file."
     assert len(consequence_line("x" * 500)) == MAX_CONSEQUENCE
-
-
-@async_test
-async def test_the_indicator_drops_a_revoked_permission() -> None:
-    def init(api: UserApi) -> None:
-        tooled(api)
-
-    async with core(init) as (api, d):
-        assert d is not None
-        channel = await agent(api, d)
-        owner = await session_owner(api, channel)
-        api.grant(owner, "agent-t-echo")
-        await until(lambda: "+agent-t-echo" in screen(d))
-        api.revoke(owner, "agent-t-echo")
-        await until(lambda: "+agent-t-echo" not in screen(d))
 
 
 @pytest.mark.security

@@ -55,6 +55,13 @@ def findandpick_result_goto(action: str = ResultMove.GOTO, count: int = 1) -> No
     shown in this View, else of the newest."""
 
 
+@abstract_command("findandpick-agents", label="find agents")
+def findandpick_agents(query: str = "", cwd: Annotated[str, RootArg()] = "", limit: int = DEFAULT_LIMIT) -> Any:
+    """Attached agents that kelpye didn't launch; picking one shows its Agent Log.
+
+    The agents picker: see ``findandpick``."""
+
+
 @abstract_command("findandpick-agent-permissions", label="find agent-permissions")
 def findandpick_agent_permissions(query: str = "", cwd: Annotated[str, RootArg()] = "",
                                   limit: int = DEFAULT_LIMIT) -> Any:

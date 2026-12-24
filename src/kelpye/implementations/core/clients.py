@@ -375,7 +375,6 @@ class ClientRegistry:
         self._clients.append(client)
         self._attached.append(client)
         self.core.plugins.attached(client)
-        self.core.agents.client_attached(client)
         self.core.publish(ClientAttached(scope=GLOBAL_PATH, client=client.id, name=hello.client_name))
         if initial is not None:
             self.core.publish(CurrentWorkspaceChanged(scope=GLOBAL_PATH, client=client.id, workspace=initial,

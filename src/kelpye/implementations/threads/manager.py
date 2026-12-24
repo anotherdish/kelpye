@@ -584,8 +584,6 @@ class AgentThreadsImpl(AgentThreads):
         if state in _BUSY and conn is not None and conn.idle is not None:
             conn.idle.cancel()
             conn.idle = None
-        if thread.session is not None and not thread.session.closed:
-            self.core.agents.set_state(thread.session, state)
 
     # --- the queue -----------------------------------------------------------------------------
 
@@ -657,7 +655,6 @@ class AgentThreadsImpl(AgentThreads):
                     session = agents.launch_session(model.server, model.id, actor=actor()).session
                     thread.session = session
                     model.set_info(session=session.owner.name, label=session.label)
-                    agents.set_state(session, ThreadState.STARTING)
                 session = thread.session
                 conn = await self._acquire(model.server, host, model.cwd)
                 token = agents.set_process(session, conn.backend.pid if host.id == LOCAL else None)
@@ -827,7 +824,6 @@ class AgentThreadsImpl(AgentThreads):
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         if thread.session is not None:
-            self.core.agents.set_state(thread.session, None)
             thread.session.turn = None
         thread.session = None
         thread.model.set_info(session=None, label=None, state=ThreadState.ENDED)

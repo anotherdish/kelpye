@@ -13,6 +13,8 @@ picker as it was. files, live-grep and grep-word start in the Current
 Workspace (``findandpick.search_start``); ``M-w`` switches to that of the Buffer
 they are opened from and back.
 An agent running it unattended gets the ranked entries.
+``findandpick picker=agents`` lists the attached agents kelpye didn't launch
+and shows the Agent Log of the one picked.
 ``findandpick picker=agent-permissions`` lists every Agent Permission with how
 ``agent.permissions`` decides it and which sessions hold it, and revokes.
 ``workspace-list`` lists Workspaces, known ones first, then those found
@@ -32,6 +34,7 @@ from typing import ClassVar
 
 from kelpye.interfaces.commands import workspace_favorite_list, workspace_list
 from kelpye.interfaces.core_defaults import (
+    AGENTS,
     BUFFER,
     FILE,
     HELP,
@@ -49,6 +52,7 @@ from kelpye_core_plugins.findandpick.implementations.export import ExportKeys
 from kelpye_core_plugins.findandpick.implementations.pickers import (
     PICKERS,
     AgentPermissionsPicker,
+    AgentsPicker,
     BuffersPicker,
     CommandsPicker,
     FavoriteWorkspacesPicker,
@@ -67,6 +71,7 @@ from kelpye_core_plugins.findandpick.interfaces.commands import (
     findandpick,
     findandpick__action,
     findandpick_agent_permissions,
+    findandpick_agents,
     findandpick_buffers,
     findandpick_commands,
     findandpick_files,
@@ -91,6 +96,7 @@ class FindAndPickPlugin(Plugin):
                  KeyBind("*", findandpick_grep_word), KeyBind("'", findandpick_resume)),
         KeyOffer(FILE, KeyBind("f", findandpick_files)),
         KeyOffer(BUFFER, KeyBind("b", findandpick_buffers)),
+        KeyOffer(AGENTS, KeyBind("l", findandpick_agents)),
         KeyOffer(HELP, KeyBind("k", findandpick_keymaps), KeyBind("c", findandpick_commands)),
         KeyOffer(SEARCH, KeyBind("s", findandpick_lines)),
         KeyOffer(PROJECT, KeyBind("l", workspace_list), KeyBind("f", workspace_favorite_list)),
@@ -103,6 +109,7 @@ class FindAndPickPlugin(Plugin):
     agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType(dict.fromkeys((
         findandpick, findandpick__action,
         findandpick_agent_permissions,         # only your typing picks in it
+        findandpick_agents,                      # session-log-show is checked itself
         findandpick_buffers,
         findandpick_commands,                    # the Command picked is checked itself
         findandpick_keymaps,                     # the Command picked is checked itself
@@ -131,6 +138,7 @@ class FindAndPickPlugin(Plugin):
 
 __all__ = [
     "AgentPermissionsPicker",
+    "AgentsPicker",
     "BuffersPicker",
     "CommandsPicker",
     "ExportKeys",
