@@ -18,10 +18,9 @@ from kelpye.interfaces.ui.keymap import (
     Bound,
     Key,
     KeyBind,
+    KeyBindGroup,
     KeyChoice,
     KeyChord,
-    KeyMount,
-    Keyspace,
     Prefix,
     Unbound,
     parse_keys,
@@ -31,7 +30,7 @@ from tests.unit.interfaces.harness import allow_agents, async_test, cmd, core, l
 from tests.unit.interfaces.ui.ui_helpers import agent, at_view, client, recorder
 from kelpye.interfaces.ui.keymap import ANY_STATE, MAX_KEY_STATE, KeyState
 
-FILES = Keyspace("files", "+file")
+FILES = KeyBindGroup("files", "+file")
 INSERT = KeyState("insert")
 NORMAL = KeyState("normal")
 
@@ -426,11 +425,13 @@ async def test_describe_lists_chords_in_the_order_they_were_bound():
 
 @pytest.mark.security
 @async_test
-async def test_an_agent_session_can_not_mount_keys():
+async def test_an_agent_session_can_not_place_a_group():
     async with core() as (api, _):
         session = api.child("s", agent_session=True)
-        with session.acting(), pytest.raises(ConfigurationRefused):
-            session.keymap.bind(KeyMount("C-c", FILES))
+        for place in (lambda: session.keymap.bind(KeyBind("C-c", FILES)), lambda: session.keymap.group("C-c", FILES),
+                      lambda: session.keymap.include(FILES)):
+            with session.acting(), pytest.raises(ConfigurationRefused):
+                place()
 
 
 @async_test
@@ -574,7 +575,7 @@ async def test_labelled_keymap_applies_like_any_other():
 
 
 
-# --- KeyBind, KeyMount and labels from commands -----------------------------
+# --- KeyBind and labels from commands -----------------------------
 
 
 def test_keybind_parses_and_checks_itself():
@@ -586,8 +587,8 @@ def test_keybind_parses_and_checks_itself():
 
     assert KeyBind("C-c a", cmd("cmd")).keys == parse_keys("C-c a")
     assert KeyBind(parse_keys("a")[0], cmd("cmd")).keys == parse_keys("a")
-    assert KeyBind("w", cmd("op", motion="word")).args == (("motion", "word"),)
-    assert KeyBind("C-c t", toggle_thing).command is toggle_thing
+    assert KeyBind("w", cmd("op", motion="word")).target.args == (("motion", "word"),)
+    assert KeyBind("C-c t", toggle_thing).target.command is toggle_thing
     for bad in ("C-g", "a <mouse-1>", " ".join("a" * (MAX_SEQUENCE + 1))):
         with pytest.raises(ValueError):
             KeyBind(bad, cmd("x"))
@@ -595,7 +596,7 @@ def test_keybind_parses_and_checks_itself():
         with pytest.raises(TypeError):
             KeyBind("a", not_a_command)  # type: ignore[arg-type]
     with pytest.raises(ValueError):
-        Keyspace("k", "x" * 40)
+        KeyBindGroup("k", "x" * 40)
 
 
 @async_test
@@ -613,15 +614,15 @@ async def test_bind_is_all_or_nothing():
 
 
 @async_test
-async def test_a_mount_replaces_a_binding_at_its_keys():
+async def test_a_placed_group_replaces_a_binding_at_its_keys():
     async with core() as (api, _):
         api.keymap.bind(KeyBind("C-c f", cmd("cmd")))
         assert command_of(resolve(api, "C-c f")) == "cmd"
-        api.keyspace(FILES).bind(KeyBind("f", cmd("find")))
-        api.keymap.bind(KeyMount("C-c f", FILES))
+        api.group(FILES).bind(KeyBind("f", cmd("find")))
+        api.keymap.bind(KeyBind("C-c f", FILES))
         assert isinstance(resolve(api, "C-c f"), Prefix) and command_of(resolve(api, "C-c f f")) == "find"
         [choice] = api.keys.describe(parse_keys("C-c"), view(api))
-        assert choice.bound is None and choice.label == "+file" and choice.under == 1
+        assert choice.bound is None and choice.group == FILES and choice.under == 1
 
 
 @async_test
@@ -763,7 +764,7 @@ async def test_keymaps_lists_every_state_at_one_scope_stateless_first():
         insert = KeyState("insert")
         api.state_keymap(NORMAL).bind(KeyBind("j", cmd("down")))
         api.state_keymap(insert).set_default(cmd("text-insert"))
-        api.keymap.bind(KeyBind("M-x", cmd("execute")), KeyMount("C-c f", FILES), KeyBind("C-c g", cmd("find")))
+        api.keymap.bind(KeyBind("M-x", cmd("execute")), KeyBind("C-c f", FILES), KeyBind("C-c g", cmd("find")))
         helper = api.child("helper")
         helper.keymap.bind(KeyBind("C-c h", cmd("help")))
         at_view(api, view(api)).keymap.bind(KeyBind("x", cmd("view-x")))
@@ -774,8 +775,8 @@ async def test_keymaps_lists_every_state_at_one_scope_stateless_first():
                                                        ("user", NORMAL)]
         mine = infos[0]
         assert {kb.keys for kb, _ in mine.bindings} == {parse_keys("M-x"), parse_keys("C-c g")}
-        assert [m.keyspace for m in mine.mounts] == [FILES] and infos[2].default == "text-insert"
-        assert not any(kb.command.name == "view-x" for i in infos for kb, _ in i.bindings)
+        assert [kb.target for kb in mine.placed] == [FILES] and infos[2].default == "text-insert"
+        assert not any(kb.target.command.name == "view-x" for i in infos for kb, _ in i.bindings)
 
 
 @async_test
@@ -786,7 +787,7 @@ async def test_keymaps_at_a_type_include_what_waits_for_it():
     async with core() as (api, _):
         api.at(later).keymap.bind(KeyBind("C-c l", cmd("t-later")))
         [info] = api.keys.keymaps(later)
-        assert info.owner == "user" and [kb.command.name for kb, _ in info.bindings] == ["t-later"]
+        assert info.owner == "user" and [kb.target.command.name for kb, _ in info.bindings] == ["t-later"]
         assert not api.keys.keymaps(BufferType("other", "Other", parent=TEXT))
 
 
@@ -797,5 +798,5 @@ async def test_one_bind_refuses_keys_given_twice_differently():
         with pytest.raises(ValueError, match="twice"):
             api.keymap.bind(KeyBind("C-c b", cmd("first")), KeyBind("C-c b", cmd("second")))
         with pytest.raises(ValueError, match="twice"):
-            api.keymap.bind(KeyBind("C-c d", cmd("x")), KeyMount("C-c d", FILES))
+            api.keymap.bind(KeyBind("C-c d", cmd("x")), KeyBind("C-c d", FILES))
         assert resolve(api, "C-c b") == Unbound() and resolve(api, "C-c d") == Unbound()

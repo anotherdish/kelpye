@@ -1,7 +1,7 @@
 """The ``which-key`` Plugin: after a pause in the middle of a
 key sequence, a Floating View lists the keys that can follow and what each
 runs: the command's label, else the first line of its doc, else its name,
-and for a prefix that mounts a Keyspace its label (``KeyChoice.label``).
+and for a prefix that leads to a group its label (``KeyChoice.group``).
 Works for every Plugin's keys.
 """
 
@@ -38,7 +38,7 @@ def render(choices: Any, max_rows: int) -> str:
     for c in sorted(choices, key=lambda c: format_keys((c.chord,))):
         key = format_keys((c.chord,))
         if c.bound is None:
-            what = f"+{c.label}" if c.label else f"+{c.under} keys"
+            what = f"+{c.group.label}" if c.group is not None else f"+{c.under} keys"
         else:
             what = c.bound.label or c.bound.doc or c.bound.command
             if c.bound.args:

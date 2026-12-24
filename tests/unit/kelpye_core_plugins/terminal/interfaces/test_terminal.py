@@ -350,7 +350,7 @@ async def test_every_other_key_in_terminal_state_is_terminal_input() -> None:
 
 
 def test_terminal_offers_root_keys_only_at_terminal_buffers() -> None:
-    assert all(o.at == TERMINAL_TYPE for o in terminal_plugin().keys if o.keyspace is None)
+    assert all(o.at == TERMINAL_TYPE for o in terminal_plugin().keys if o.group is None)
 
 
 # --- terminal-new -------------------------------------------------------------------------------

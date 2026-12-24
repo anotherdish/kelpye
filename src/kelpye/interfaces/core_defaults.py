@@ -1,10 +1,10 @@
-"""The core Keyspaces, and the defaults
+"""The core Key Bind Groups, and the defaults
 the core offers, as a Plugin offers its own (``Plugin.keys``,
 ``agent_permissions``): nothing here is bound or permitted until the user's
 ``init.py`` applies it (``UserApi.bind_keys``), as the starter does.
 
-The Keyspaces are shared vocabulary: Plugins offer keys into them and
-``init.py`` places them with ``KeyMount`` (the starter: ``LEADER`` under
+The groups are shared vocabulary: Plugins offer keys into them and
+``init.py`` places them (the starter: ``LEADER`` under
 ``SPC`` and ``M-SPC``, ``FILE`` under ``f`` in ``LEADER``, ...).
 """
 
@@ -16,7 +16,7 @@ from types import MappingProxyType
 from kelpye.interfaces.commands import command_execute, workspace_favorite_list, workspace_list
 from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, ATTACH, PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer
-from kelpye.interfaces.ui.keymap import KeyBind, Keyspace
+from kelpye.interfaces.ui.keymap import KeyBind, KeyBindGroup
 from kelpye.interfaces.commands import (
     buffer_show,
     buffer_workspace_describe,
@@ -49,29 +49,29 @@ from kelpye.interfaces.commands import (
 )
 
 
-LEADER = Keyspace("leader", "leader", "Everything else, by topic: the keys init.py places under SPC and M-SPC.")
-FILE = Keyspace("file", "file", "Files: find, save, write, revert.")
-BUFFER = Keyspace("buffer", "buffer", "Buffers: pick, kill, arrange.")
-HELP = Keyspace("help", "help", "Describe keys, commands, Settings, faces and Plugins (Emacs's C-h).")
-SEARCH = Keyspace("search", "search", "Search within Buffers.")
-WINDOW = Keyspace("window", "window", "Views: split, focus, move, close (vim's C-w).")
-LANG = Keyspace("lang", "lang", "Language features: rename, actions, format, symbols, servers.")
-EVAL = Keyspace("eval", "eval", "Evaluate code.")
-OPEN = Keyspace("open", "open", "Open a tool: a terminal, the Python Console.")
-NOTIFY = Keyspace("notify", "notifications", "Notifications: open, acknowledge, history.")
-AGENTS = Keyspace("agents", "agents", "Agent Threads and annotations.")
-QUIT = Keyspace("quit", "quit", "Leave kelpye.")
-TOGGLE = Keyspace("toggle", "toggle", "Toggle display options: wrap.")
-LOCAL = Keyspace("local", "local", "Keys for this kind of Buffer, bound at its Buffer Type.")
-CTL_C = Keyspace("ctl-c", "buffer actions", "C-c keys for this kind of Buffer: C-c C-c sends or commits, C-c C-k aborts.")
-NEXT = Keyspace("next", "next", "Go to the next one: buffer, diagnostic, annotation, result.")
-PREVIOUS = Keyspace("previous", "previous", "Go to the previous one: buffer, diagnostic, annotation, result.")
-GOTO = Keyspace("goto", "go to", "vim's g keys: definitions, motions, case operators.")
-VIEW = Keyspace("view", "scroll", "vim's z keys: where the View scrolls to.")
-TYPING = Keyspace("typing", "typing", "Keys while typing text, such as C-n for completion: init.py includes it in "
+LEADER = KeyBindGroup("leader", "leader", "Everything else, by topic: the keys init.py places under SPC and M-SPC.")
+FILE = KeyBindGroup("file", "file", "Files: find, save, write, revert.")
+BUFFER = KeyBindGroup("buffer", "buffer", "Buffers: pick, kill, arrange.")
+HELP = KeyBindGroup("help", "help", "Describe keys, commands, Settings, faces and Plugins (Emacs's C-h).")
+SEARCH = KeyBindGroup("search", "search", "Search within Buffers.")
+WINDOW = KeyBindGroup("window", "window", "Views: split, focus, move, close (vim's C-w).")
+LANG = KeyBindGroup("lang", "lang", "Language features: rename, actions, format, symbols, servers.")
+EVAL = KeyBindGroup("eval", "eval", "Evaluate code.")
+OPEN = KeyBindGroup("open", "open", "Open a tool: a terminal, the Python Console.")
+NOTIFY = KeyBindGroup("notify", "notifications", "Notifications: open, acknowledge, history.")
+AGENTS = KeyBindGroup("agents", "agents", "Agent Threads and annotations.")
+QUIT = KeyBindGroup("quit", "quit", "Leave kelpye.")
+TOGGLE = KeyBindGroup("toggle", "toggle", "Toggle display options: wrap.")
+LOCAL = KeyBindGroup("local", "local", "Keys for this kind of Buffer, bound at its Buffer Type.")
+CTL_C = KeyBindGroup("ctl-c", "buffer actions", "C-c keys for this kind of Buffer: C-c C-c sends or commits, C-c C-k aborts.")
+NEXT = KeyBindGroup("next", "next", "Go to the next one: buffer, diagnostic, annotation, result.")
+PREVIOUS = KeyBindGroup("previous", "previous", "Go to the previous one: buffer, diagnostic, annotation, result.")
+GOTO = KeyBindGroup("goto", "go to", "vim's g keys: definitions, motions, case operators.")
+VIEW = KeyBindGroup("view", "scroll", "vim's z keys: where the View scrolls to.")
+TYPING = KeyBindGroup("typing", "typing", "Keys while typing text, such as C-n for completion: init.py includes it in "
                   "a typing Key State.")
-PROJECT = Keyspace("project", "project", "Workspaces: open, list, select as Current, trust, describe.")
-PLAIN = Keyspace("plain", "plain", "Single keys with no prefix, such as K (hover) and M-1 (first tab).")
+PROJECT = KeyBindGroup("project", "project", "Workspaces: open, list, select as Current, trust, describe.")
+PLAIN = KeyBindGroup("plain", "plain", "Single keys with no prefix, such as K (hover) and M-1 (first tab).")
 
 CORE_KEYS: tuple[KeyOffer, ...] = (
     KeyOffer(None, KeyBind("M-x", command_execute)),

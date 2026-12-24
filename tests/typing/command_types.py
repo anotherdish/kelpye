@@ -10,7 +10,8 @@ from typing import Literal, assert_type
 
 from kelpye.interfaces.runtime.command import CommandContext, Commands, command
 from kelpye.interfaces.runtime.declaration import ASKED, CommandCall, abstract_command, implements
-from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.runtime.plugin import KeyOffer
+from kelpye.interfaces.ui.keymap import KeyBind, KeyBindGroup, Keyboard, Keymap
 
 
 @abstract_command("t-split")
@@ -45,8 +46,21 @@ BINDS = (
     KeyBind("e", goto.with_args(3)),
 )
 
-KeyBind("f", "t-split")  # pyrefly: ignore[bad-argument-type]
-KeyBind("g", goto)  # pyrefly: ignore[bad-argument-type]
+KeyBind("f", "t-split")  # pyrefly: ignore[no-matching-overload]
+KeyBind("g", goto)  # pyrefly: ignore[no-matching-overload]
+GROUP = KeyBindGroup("t-group", "group")
+assert_type(KeyBind("h", GROUP), KeyBind[KeyBindGroup])
+OFFER = KeyOffer(GROUP, *BINDS)
+KeyOffer(None, KeyBind("h", GROUP))  # pyrefly: ignore[bad-argument-type]
+
+
+def places(keymap: Keymap, keyboard: Keyboard) -> None:
+    keymap.bind(KeyBind("h", GROUP), *BINDS)
+    keymap.group("i", GROUP).bind(KeyBind("j", plain))
+    keymap.group(GROUP)  # pyrefly: ignore[missing-argument, bad-argument-type]
+    keyboard.transient(KeyBind("h", GROUP))  # pyrefly: ignore[bad-argument-type]
+
+
 split.with_args(side="up")  # pyrefly: ignore[bad-argument-type]
 split.with_args(sdie="down")  # pyrefly: ignore[unexpected-keyword]
 goto.with_args()  # pyrefly: ignore[missing-argument]

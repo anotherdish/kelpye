@@ -23,7 +23,7 @@ from kelpye.interfaces.ui.keymap import (
     KeySequence,
     Prefix,
     format_keys,
-    mount_trail,
+    group_trail,
     parse_keys,
 )
 from kelpye.interfaces.ui.prompt import Candidate
@@ -78,8 +78,8 @@ def origin(p: Provenance) -> str:
 def binding_origin(b: Bound | Hidden) -> str:
     """Where a binding or tombstone came from: owner and file:line, Scope, Key State, Layer."""
     parts = [who(b.owner or "?", b.file, b.line), scope_name(b.scope) if b.scope is not None else "transient keymap"]
-    if isinstance(b, Bound) and b.keyspace is not None:
-        parts.append(f"{b.keyspace.name} keyspace")
+    if isinstance(b, Bound) and b.group is not None:
+        parts.append(f"{b.group.name} group")
     if isinstance(b, Bound) and b.offered_by is not None:
         parts.append(f"offered by {b.offered_by}")
     if b.state is not None:
@@ -92,8 +92,8 @@ def binding_origin(b: Bound | Hidden) -> str:
 
 
 def bind_site(b: BindSite) -> str:
-    """One line of ``KeyResolver.binds``: ``b in the next keyspace — user (init.py:12), offered by bufferline``."""
-    place = f"the {b.keyspace.name} keyspace" if b.keyspace is not None else (
+    """One line of ``KeyResolver.binds``: ``b in the next group — user (init.py:12), offered by bufferline``."""
+    place = f"the {b.group.name} group" if b.group is not None else (
         f"{b.state.name} state" if b.state is not None else "every state")
     return (f"{format_keys(b.keys)} in {place}, {scope_name(b.scope)} — {who(b.owner, b.file, b.line)}"
             + (f", offered by {b.offered_by}" if b.offered_by is not None else ""))
@@ -238,7 +238,7 @@ def register(api: PluginApi) -> None:
             line = f"{keys} runs {describe_bound(bound)}{activity_clause(api.activities, bound)}"
         ctx.notify(line)
         found = api.keys.bindings(seq, ctx.view, ctx.view.key_state)
-        trail = [f"Reached: {mount_trail(bound, seq)}"] if bound is not None and bound.path else []
+        trail = [f"Reached: {group_trail(bound, seq)}"] if bound is not None and bound.path else []
         if len(found) < 2 and not trail:
             return line
         stack = ["", "Stack (top first):", *key_stack(found, bound)] if len(found) > 1 else []
@@ -343,13 +343,14 @@ def register(api: PluginApi) -> None:
         lines += ["", "Keys:"]
         infos = api.keys.keymaps(scope)
         for info in infos:
-            where = (f"{info.keyspace.name} keyspace" if info.keyspace is not None
+            where = (f"{info.group.name} group" if info.group is not None
                      else f"{info.state.name} state" if info.state is not None else "any state")
             lines.append(f"  {where}, bound by {info.owner}:")
-            lines += [f"    {format_keys(kb.keys)}  {kb.command.name}" + (f" {dict(kb.args)}" if kb.args else "")
+            lines += [f"    {format_keys(kb.keys)}  {kb.target.command.name}"
+                      + (f" {dict(kb.target.args)}" if kb.target.args else "")
                       + (f"  ({file})" if file else "") for kb, file in info.bindings]
-            lines += [f"    {format_keys(m.keys) if m.keys else '(included)'}  +{m.label or m.keyspace.label}"
-                      f" ({m.keyspace.name} keyspace)" for m in info.mounts]
+            lines += [f"    {format_keys(kb.keys)}  +{kb.target.label} ({kb.target.name} group)" for kb in info.placed]
+            lines += [f"    (included)  +{g.label} ({g.name} group)" for g in info.includes]
             if info.default is not None:
                 lines.append(f"    other printable keys  {info.default}")
         if not infos:
@@ -377,9 +378,9 @@ def register(api: PluginApi) -> None:
             lines.append(f"  {activity.name} ({activity.label}), registered by "
                          f"{registered.source if registered else '?'}" + (f": {activity.doc}" if activity.doc else ""))
             for info in api.keys.keymaps(activity.scope):
-                where = (f"{info.keyspace.name} keyspace" if info.keyspace is not None
+                where = (f"{info.group.name} group" if info.group is not None
                          else f"{info.state.name} state" if info.state is not None else "any state")
-                lines += [f"    {format_keys(kb.keys)}  {kb.command.name}  ({where}, {who(info.owner, file, None)})"
+                lines += [f"    {format_keys(kb.keys)}  {kb.target.command.name}  ({where}, {who(info.owner, file, None)})"
                           for kb, file in info.bindings]
         body = "\n".join([*lines, ""])
         show_help(ctx, body)

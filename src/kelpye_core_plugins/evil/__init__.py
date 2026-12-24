@@ -10,7 +10,7 @@ Keys that would reach beyond the prompt (``keymaps.PROMPT_BLOCKED``) run
 stays out of them unless config sets a state at the type.
 
 It offers each state's keys, its ``g`` and ``z`` keys in the core ``GOTO``
-and ``VIEW`` Keyspaces, and emacs state's ``C-x`` keys in its own ``CTL_X``.
+and ``VIEW`` groups, and emacs state's ``C-x`` keys in its own ``CTL_X``.
 """
 
 from __future__ import annotations

@@ -442,7 +442,7 @@ class PythonShellImpl(PythonShell):
         if owner is None:
             raise RuntimeError("api is only usable from an Evaluation or code it started")
         if owner is self.console or owner.is_user:
-            return UserApiImpl(self._core, owner, GLOBAL)
+            return self._core.plugins.user_api  # the Console's writes are the user's, as init.py's are
         return PluginApiImpl(self._core, owner, GLOBAL)
 
     def changed(self, run: _Run) -> None:

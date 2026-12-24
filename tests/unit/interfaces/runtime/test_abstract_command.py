@@ -227,7 +227,7 @@ async def test_command_describe_says_where_it_is_declared_implemented_and_bound(
 
     async with core(setup) as (api, _):
         [site] = api.keys.binds(t_step)
-        assert (site.owner, site.keyspace, site.state) == ("user", None, None)
+        assert (site.owner, site.group, site.state) == ("user", None, None)
         body = await api.commands.run("command-describe", view=view(api), name="t-step")
         spec = api.commands.get("t-step")
         assert spec is not None

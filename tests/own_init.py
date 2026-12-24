@@ -2,7 +2,7 @@
 Permissions, with keys of the tests' own.
 
 Nothing here reads a default key (``Plugin.keys``, ``CORE_KEYS``, the
-starter's mounts, a Setting's default key table), so changing one breaks no
+starter's groups' places, a Setting's default key table), so changing one breaks no
 test. Bind here what a test types; a test about one binding binds it itself.
 """
 
@@ -17,7 +17,7 @@ from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, PREFIX_HELP_KEY, 
 from kelpye.interfaces.runtime.declaration import Runnable
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, UserApi
 from kelpye.interfaces.text.buffer_type import PROMPT, SPECIAL
-from kelpye.interfaces.ui.keymap import ANY_STATE, KeyBind, KeyMount
+from kelpye.interfaces.ui.keymap import ANY_STATE, KeyBind
 from kelpye_core_plugins import (
     BuffersPicker,
     EvilPlugin,
@@ -242,8 +242,8 @@ def bind(api: UserApi, *offers: KeyOffer) -> None:
     """Bind ``offers`` as config code would, without ``bind_keys``, which binds the core's defaults too."""
     for offer in offers:
         at = api.at(offer.at) if offer.at is not None else api
-        if offer.keyspace is not None:
-            keymap = at.keyspace(offer.keyspace)
+        if offer.group is not None:
+            keymap = at.group(offer.group)
         else:
             keymap = at.keymap if offer.state is None else at.state_keymap(offer.state)
         for entry in offer.entries:
@@ -280,20 +280,19 @@ def activate(api: UserApi) -> None:
     api.enable(SyntaxPlugin, install="auto")
     bind(api, *KEYS)
     bind_settings(api)
-    leader = KeyMount("SPC", core.LEADER)
     for key_state in (NORMAL, VISUAL):
         api.state_keymap(key_state).bind(
-            leader, KeyMount("]", core.NEXT), KeyMount("[", core.PREVIOUS), KeyMount("g", core.GOTO),
-            KeyMount((), core.PLAIN))
-    api.state_keymap(INSERT).bind(KeyMount((), core.TYPING))
-    api.keymap.bind(KeyMount("C-h", core.HELP), KeyMount("C-c", core.CTL_C))
+            KeyBind("SPC", core.LEADER), KeyBind("]", core.NEXT), KeyBind("[", core.PREVIOUS), KeyBind("g", core.GOTO))
+        api.state_keymap(key_state).include(core.PLAIN)
+    api.state_keymap(INSERT).include(core.TYPING)
+    api.keymap.bind(KeyBind("C-h", core.HELP), KeyBind("C-c", core.CTL_C))
     api.at(PROMPT).keymap.hide("M--")  # a prompt takes typing
-    api.at(terminal.TERMINAL_TYPE).state_keymap(terminal.TERMINAL).bind(KeyMount("C-\\", terminal.TERMINAL_ESCAPE))
-    api.keyspace(core.LEADER).bind(
-        KeyMount("f", core.FILE), KeyMount("b", core.BUFFER), KeyMount("h", core.HELP), KeyMount("o", core.OPEN),
-        KeyMount("a", core.AGENTS))
-    api.keyspace(core.AGENTS).bind(
-        KeyMount("m", annotations.ANNOTATIONS), KeyMount("w", annotations.WALKTHROUGH_KEYS))
+    api.at(terminal.TERMINAL_TYPE).state_keymap(terminal.TERMINAL).bind(KeyBind("C-\\", terminal.TERMINAL_ESCAPE))
+    api.group(core.LEADER).bind(
+        KeyBind("f", core.FILE), KeyBind("b", core.BUFFER), KeyBind("h", core.HELP), KeyBind("o", core.OPEN),
+        KeyBind("a", core.AGENTS))
+    api.group(core.AGENTS).bind(
+        KeyBind("m", annotations.ANNOTATIONS), KeyBind("w", annotations.WALKTHROUGH_KEYS))
     api.values.update(AGENT_PERMISSIONS, core.CORE_AGENT_PERMISSIONS)
     for plugin in starter.PLUGINS:
         api.values.update(AGENT_PERMISSIONS, plugin.agent_permissions)

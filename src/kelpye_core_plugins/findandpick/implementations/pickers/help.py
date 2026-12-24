@@ -8,7 +8,7 @@ from typing import Any, ClassVar
 
 from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
 from kelpye_core_plugins.findandpick.interfaces import SOURCE, Entry, FindContext, Picker, Preview
-from kelpye.interfaces.ui.keymap import MAX_SEQUENCE, ArgValue, Bound, KeySequence, KeyState, format_keys, mount_trail
+from kelpye.interfaces.ui.keymap import MAX_SEQUENCE, ArgValue, Bound, KeySequence, KeyState, format_keys, group_trail
 from kelpye.interfaces.ui.prompt import Answerer
 from kelpye_core_plugins.findandpick.implementations.search import clean
 from kelpye_core_plugins.editing.interfaces.commands import setting_describe
@@ -54,8 +54,8 @@ def describe_binding(bound: Bound) -> str:
     """Where a binding came from: owner and config file:line, Scope, Key State and Layer."""
     parts = [_who(bound.owner or "?", bound.file, bound.line),
              scope_name(bound.scope) if bound.scope is not None else "transient keymap"]
-    if bound.keyspace is not None:
-        parts.append(f"{bound.keyspace.name} keyspace")
+    if bound.group is not None:
+        parts.append(f"{bound.group.name} group")
     if bound.state is not None:
         parts.append(f"{bound.state.name} state")
     if bound.layer is not None:
@@ -133,7 +133,7 @@ class KeymapsPicker(Picker[Binding]):
         for seq, bound in self._walk(ctx, ()):
             keys = format_keys(seq)
             call = _call(bound.command, bound.args)
-            detail = describe_binding(bound) + (f"; {mount_trail(bound, seq)}" if bound.path else "")
+            detail = describe_binding(bound) + (f"; {group_trail(bound, seq)}" if bound.path else "")
             yield Entry(clean(f"{keys}  {call}"), (keys, bound.command, bound.args), detail=clean(detail))
 
     def preview(self, entry: Entry[Binding], ctx: FindContext) -> Preview | None:

@@ -82,7 +82,7 @@ counts as before the first tab.
 
 Keys. The Plugin offers ``BAR_KEYS`` at ``BUFFERLINE``: every mouse key, so
 nothing else acts on the bar; and keys in the core ``BUFFER``, ``PLAIN``,
-``NEXT`` and ``PREVIOUS`` Keyspaces (``BufferlinePlugin.keys``).
+``NEXT`` and ``PREVIOUS`` groups (``BufferlinePlugin.keys``).
 
 Agent Tool ``agent-bufferline-list`` (read-only, targets a Client): the strip
 as JSON ``{"tabs": [Tab...], "shown": bool}`` (``shown``: the target

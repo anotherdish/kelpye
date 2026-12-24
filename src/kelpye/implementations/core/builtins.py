@@ -73,7 +73,7 @@ from kelpye.interfaces.runtime.command import Ask, CommandContext
 from kelpye.interfaces.runtime.events import CommandInvoked, KeyInput
 from kelpye.interfaces.runtime.plugin import KeyOffer
 from kelpye.interfaces.text.buffer import Buffer
-from kelpye.interfaces.ui.keymap import KeyBind, KeyDescription, format_keys, mount_trail, parse_keys
+from kelpye.interfaces.ui.keymap import KeyBind, KeyDescription, format_keys, group_trail, parse_keys
 from kelpye.interfaces.ui.notification import Ack, Level, Notification, NotificationId
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import PLACEMENTS, Wrap
@@ -206,18 +206,18 @@ def register(core: Core) -> None:
         """``name``'s offered keys and Agent Permission rules, each with what holds now."""
         lines: list[str] = []
         for offer in keys:
-            where = offer.keyspace.name if offer.keyspace is not None else (
+            where = offer.group.name if offer.group is not None else (
                 offer.state.name if offer.state is not None else "every state")
             if offer.at is not None:
                 where += f" at {offer.at.name}"
-            infos = [i for i in core.keys.keymaps(offer.scope) if i.keyspace == offer.keyspace and i.state == offer.state]
+            infos = [i for i in core.keys.keymaps(offer.scope) if i.group == offer.group and i.state == offer.state]
             for e in offer.entries:
                 if not isinstance(e, KeyBind):
                     lines.append(f"  {where:24} {'default':8} {e.command.name}")
                     continue
                 now = [f"{i.owner}{', ' + file if file else ''}" for i in infos
                        for kb, file in i.bindings if kb == e]
-                lines.append(f"  {where:24} {format_keys(e.keys):8} {e.command.name:30} "
+                lines.append(f"  {where:24} {format_keys(e.keys):8} {e.target.command.name:30} "
                              f"{'bound (' + '; '.join(now) + ')' if now else 'not bound'}")
         if permissions:
             resolved = core.settings.resolve(core_settings.AGENT_PERMISSIONS)
@@ -437,13 +437,11 @@ def register(core: Core) -> None:
         for c in sorted(choices, key=lambda c: format_keys((c.chord,))):
             keys = (*seq, c.chord)
             if c.bound is None:
-                what = f"+{c.label}" if c.label else f"+{c.under} keys"
-                if c.keyspace is not None:
-                    what += f" ({c.keyspace.name} Keyspace)"
+                what = f"+{c.group.label} ({c.group.name} group)" if c.group is not None else f"+{c.under} keys"
                 lines.append(f"  {format_keys(keys):12} {what}")
             else:
                 lines.append(f"  {format_keys(keys):12} {c.bound.label or c.bound.command}  "
-                             f"{mount_trail(c.bound, keys)}")
+                             f"{group_trail(c.bound, keys)}")
         if desc is not None and desc.default is not None and not seq:
             lines.append(f"  {'(typing)':12} {desc.default.command}")
         body = "\n".join([*lines, ""])

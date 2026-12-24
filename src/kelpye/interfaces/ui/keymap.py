@@ -45,10 +45,10 @@ import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, IntFlag
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
 from kelpye.interfaces.config.scope import At, Layer, ScopeRef
-from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs, Runnable, as_call
+from kelpye.interfaces.runtime.declaration import CommandCall, CommandRef, NoArgs, Runnable, as_call
 from kelpye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
@@ -78,7 +78,7 @@ MAX_BINDING_ARGS = 8
 MAX_FEED = 1024
 """Keys per ``Keyboard.feed`` call."""
 MAX_LABEL = 32
-"""Characters in any label: a command's, a ``Keyspace``'s, a ``KeyMount``'s or a Transient Keymap's."""
+"""Characters in any label: a command's, a ``KeyBindGroup``'s or a Transient Keymap's."""
 
 type ArgValue = str | int | bool
 """A binding argument or Pending Argument: scalars only."""
@@ -302,51 +302,15 @@ def check_args(args: Mapping[str, ArgValue], limit: int) -> tuple[tuple[str, Arg
     return tuple(out)
 
 
-@dataclass(frozen=True, slots=True, init=False)
-class KeyBind:
-    """One binding: ``keys`` run ``command``.
-
-    ``keys`` is ``parse_keys`` notation, a ``KeyChord`` or a
-    ``KeySequence``, and is stored as a ``KeySequence``. ``command`` is the
-    Command itself, an ``AbstractCommand`` or an ``@command``; which
-    implementation runs is decided when the key is pressed. ``with_args``
-    gives it explicit arguments, so one command can serve a family of keys:
-    ``KeyBind("w", evil_move.with_args(motion="word"))``. What the
-    binding shows in which-key and key-describe comes from the command (its
-    label and docstring), never from the binding.
-
-    Raises ValueError for C-g anywhere in ``keys``, more than
-    ``MAX_SEQUENCE`` chords, a mouse chord inside a longer sequence, or
-    arguments that fail ``check_args`` (at most ``MAX_BINDING_ARGS``);
-    TypeError for a ``command`` that isn't one (a name included).
-    """
-
-    keys: KeySequence
-    command: CommandRef[..., Any]
-    args: tuple[tuple[str, ArgValue], ...] = ()
-
-    def __init__(self, keys: str | KeyChord | KeySequence, command: Runnable[Any]) -> None:
-        seq = key_sequence(keys)
-        if C_G in seq:
-            raise ValueError("C-g can't be bound")
-        if len(seq) > MAX_SEQUENCE:
-            raise ValueError(f"a binding has at most {MAX_SEQUENCE} chords")
-        if len(seq) > 1 and any(c.is_mouse for c in seq):
-            raise ValueError("a mouse key can only be bound on its own")
-        object.__setattr__(self, "keys", seq)
-        call = as_call(command)
-        object.__setattr__(self, "command", call.command)
-        object.__setattr__(self, "args", check_args(dict(call.args), MAX_BINDING_ARGS))
-
-
 @dataclass(frozen=True, slots=True)
-class Keyspace:
-    """A named table of keys with no keys of its own to reach it, such as
-    ``LEADER`` or ``FILE`` (CONTEXT.md). Plugins offer bindings into it
-    (``KeyOffer``) and ``init.py`` places it under keys with a ``KeyMount``,
-    as often as it likes: ``SPC`` and ``M-SPC`` can both reach ``LEADER``.
-    A module-level value, like ``KeyState``: not registered, identified by
-    ``name``. ``label`` is what which-key shows for a mount of it.
+class KeyBindGroup:
+    """A named group of related bindings, such as ``FILE`` (CONTEXT.md).
+    Plugins offer bindings into it (``KeyOffer``) and ``init.py`` places it,
+    as often as it likes: under keys with a ``KeyBind``, so ``SPC`` and
+    ``M-SPC`` can both reach ``LEADER``, or with no keys of its own with
+    ``Keymap.include``. A module-level value, like ``KeyState``: not
+    registered, identified by ``name``. ``label`` is what which-key shows
+    for keys that lead to it.
 
     Raises ValueError for a name that isn't ``[a-z0-9]+(-[a-z0-9]+)*`` or is
     longer than ``MAX_KEY_STATE``, or a label ``check_text`` refuses (at
@@ -359,52 +323,70 @@ class Keyspace:
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or len(self.name) > MAX_KEY_STATE or not _NAMED_KEY.fullmatch(self.name):
-            raise ValueError(f"invalid Keyspace name: {self.name!r:.40}")
+            raise ValueError(f"invalid group name: {self.name!r:.40}")
         check_text(self.label, MAX_LABEL)
 
     def __repr__(self) -> str:
-        return f"Keyspace({self.name!r})"
+        return f"KeyBindGroup({self.name!r})"
 
 
 @dataclass(frozen=True, slots=True, init=False)
-class KeyMount:
-    """Places ``keyspace`` under ``keys`` in a Keymap: typing ``keys`` then
-    a sequence the keyspace binds runs that binding, resolved along the
-    same View's Scope path (``KeyResolver.resolve``). Bound like a
-    ``KeyBind``, so a mount has the Keymap's Scope, Key State and Layer.
+class KeyBind[T: (CommandCall[Any], KeyBindGroup) = CommandCall[Any]]:
+    """One binding: ``keys`` run a Command, or lead to a group.
 
-    ``keys`` ``()`` includes the keyspace's keys as if bound in the Keymap
-    itself, after its own; only a root Keymap (not a keyspace's) takes one,
-    so mounts never form a cycle. ``label`` is shown by which-key in place
-    of ``keyspace.label``.
+    ``keys`` is ``parse_keys`` notation, a ``KeyChord`` or a
+    ``KeySequence``, and is stored as a ``KeySequence``.
 
-    Raises ValueError like ``KeyBind`` for ``keys`` (no mouse chord), for a
-    label ``check_text`` refuses, and TypeError for a ``keyspace`` that
-    isn't a ``Keyspace``.
+    A Command is given itself, an ``AbstractCommand`` or an ``@command``,
+    and stored as a ``CommandCall``; which implementation runs is decided
+    when the key is pressed. ``with_args`` gives it explicit arguments, so
+    one command can serve a family of keys:
+    ``KeyBind("w", evil_move.with_args(motion="word"))``.
+
+    A ``KeyBindGroup`` makes ``keys`` a prefix: ``KeyBind("f", FILE)``, then
+    a sequence ``FILE`` binds, runs that binding, resolved along the same
+    View's Scope path (``KeyResolver.resolve``). Only the user's own
+    Keymaps take one (``Keymap.bind``). ``KeyBind`` alone, as in
+    ``tuple[KeyBind, ...]``, means one that runs a Command.
+
+    What which-key and key-describe show comes from the target, never from
+    the binding.
+
+    Raises ValueError for C-g anywhere in ``keys``, more than
+    ``MAX_SEQUENCE`` chords (one fewer for a group, which needs a key after
+    it), a mouse chord inside a longer sequence or leading to a group, or
+    arguments that fail ``check_args`` (at most ``MAX_BINDING_ARGS``);
+    TypeError for any other ``target`` (a Command's name included).
     """
 
     keys: KeySequence
-    keyspace: Keyspace
-    label: str | None = None
+    target: T
 
-    def __init__(self, keys: str | KeyChord | KeySequence, keyspace: Keyspace, label: str | None = None) -> None:
-        seq: KeySequence = () if keys == () else key_sequence(keys)
+    @overload
+    def __init__(self: KeyBind[CommandCall[Any]], keys: str | KeyChord | KeySequence, target: Runnable[Any]) -> None: ...
+    @overload
+    def __init__(self: KeyBind[KeyBindGroup], keys: str | KeyChord | KeySequence, target: KeyBindGroup) -> None: ...
+    def __init__(self, keys: str | KeyChord | KeySequence, target: Runnable[Any] | KeyBindGroup) -> None:
+        seq = key_sequence(keys)
         if C_G in seq:
             raise ValueError("C-g can't be bound")
-        if len(seq) > MAX_SEQUENCE - 1:
-            raise ValueError(f"a mount leaves room for a key: at most {MAX_SEQUENCE - 1} chords")
-        if any(c.is_mouse for c in seq):
-            raise ValueError("a mouse key can't be a mount")
-        if not isinstance(keyspace, Keyspace):
-            raise TypeError(f"a mount places a Keyspace, not {type(keyspace).__name__}")
-        if label is not None:
-            check_text(label, MAX_LABEL)
+        if isinstance(target, KeyBindGroup):
+            if len(seq) >= MAX_SEQUENCE:
+                raise ValueError(f"keys that lead to a group leave room for another: at most {MAX_SEQUENCE - 1} chords")
+            if any(c.is_mouse for c in seq):
+                raise ValueError("a mouse key can't lead to a group")
+        else:
+            if len(seq) > MAX_SEQUENCE:
+                raise ValueError(f"a binding has at most {MAX_SEQUENCE} chords")
+            if len(seq) > 1 and any(c.is_mouse for c in seq):
+                raise ValueError("a mouse key can only be bound on its own")
+            call = as_call(target)
+            target = CommandCall(call.command, check_args(dict(call.args), MAX_BINDING_ARGS))
         object.__setattr__(self, "keys", seq)
-        object.__setattr__(self, "keyspace", keyspace)
-        object.__setattr__(self, "label", label)
+        object.__setattr__(self, "target", target)
 
 
-type KeyEntry = KeyBind | KeyMount
+type KeyEntry = KeyBind | KeyBind[KeyBindGroup]
 """What ``Keymap.bind`` takes."""
 
 
@@ -425,13 +407,18 @@ def key_sequence(keys: str | KeyChord | KeySequence) -> KeySequence:
 
 class Keymap(Protocol):
     """One owner's bindings at one Scope, either the root Keymap
-    (optionally for one Key State) or a Keyspace's (``Registrar.keyspace``,
-    always stateless: a Key State belongs to the mount), in the owner's
+    (optionally for one Key State) or a group's (``Registrar.group``,
+    always stateless: a Key State limits where a group is placed, not its
+    bindings), in the owner's
     ``Layer``. Removed with its owner.
 
-    Keymaps are Configuration: ``bind``, ``unbind``, ``hide`` and
-    ``set_default`` raise ``ConfigurationRefused`` when the actor is an
-    Agent Session or acts for one.
+    Only the user's own Keymaps (``Layer`` ``"user"``: what ``init.py`` and
+    the Python Console bind, not a ``child``'s) place groups, so the user's
+    config says where every prefix is.
+
+    Keymaps are Configuration: every method that changes one raises
+    ``ConfigurationRefused`` when the actor is an Agent Session or acts for
+    one.
     """
 
     @property
@@ -439,13 +426,8 @@ class Keymap(Protocol):
         """The Key State this Keymap applies in, or None for every state."""
         ...
 
-    @property
-    def keyspace(self) -> Keyspace | None:
-        """The Keyspace this Keymap binds into, None for a root Keymap."""
-        ...
-
     def bind(self, *items: KeyEntry) -> None:
-        """Add bindings and mounts, all or none: every item is checked
+        """Add bindings, all or none: every item is checked
         before any is applied. An item replaces whatever this Keymap had at
         the same keys, so a later call overrides an earlier one. Within one
         call, keys may be given twice only as equal items; else ValueError.
@@ -453,20 +435,40 @@ class Keymap(Protocol):
         name with no command then is reported in the Echo Area and runs
         nothing.
 
-        Every proper prefix of an item's keys becomes a prefix key, and a
-        mount's keys are a prefix too. Raises ValueError if a proper prefix
-        is already bound or mounted, or if the keys are already a prefix of
-        a binding or mount, in this Keymap or among ``items``; and for a
-        ``KeyMount`` with ``()`` keys in a Keyspace's Keymap. A mount
-        shadowing another owner's binding at the same Scope and Key State
-        is reported as a warning, not refused.
+        Every proper prefix of an item's keys becomes a prefix key. Raises
+        ValueError if a proper prefix is already bound, or if the keys are
+        already a prefix of a binding, in this Keymap or among ``items``.
+
+        An item that leads to a group places it. Raises PermissionError
+        unless this Keymap is the user's own, and ValueError if the group
+        would then lead back to itself (counting placements at every Scope).
+        One that shadows another owner's binding at the same Scope and Key
+        State is reported as a warning, not refused.
+        """
+        ...
+
+    def group(self, keys: str | KeyChord | KeySequence, group: KeyBindGroup) -> Keymap:
+        """``bind(KeyBind(keys, group))``, then this owner's Keymap for
+        ``group`` at this Keymap's Scope, so nesting reads as a path:
+        ``api.group(LEADER).group("p", PROJECT).bind(...)``. That Keymap is
+        ``Registrar.group``'s: what it binds belongs to the group, so it
+        works wherever the group is placed and in every Key State.
+        """
+        ...
+
+    def include(self, group: KeyBindGroup) -> None:
+        """Add ``group``'s keys as if bound in this Keymap itself, checked
+        after its own and after groups included before. Including a group
+        again does nothing.
+
+        Raises ValueError on a group's Keymap, and PermissionError unless
+        this Keymap is the user's own.
         """
         ...
 
     def unbind(self, keys: str | KeySequence) -> None:
-        """Remove this Keymap's binding, mount or tombstone at ``keys``, if
-        any. Another owner's binding stays; ``hide`` it. ``()`` removes
-        every include (``KeyMount`` with ``()`` keys).
+        """Remove this Keymap's binding or tombstone at ``keys``, if any.
+        Another owner's binding stays; ``hide`` it.
         """
         ...
 
@@ -499,7 +501,7 @@ class Keymap(Protocol):
           a Key State; raises ValueError on a stateless one, so no Keymap
           can take every key in every state.
 
-        Raises ValueError on a Keyspace's Keymap: a keyspace has no default.
+        Raises ValueError on a group's Keymap: a group has no default.
         """
         ...
 
@@ -513,14 +515,14 @@ binding, or a Keymap's default (``Keymap.set_default``)."""
 
 
 @dataclass(frozen=True, slots=True)
-class MountStep:
-    """One ``KeyMount`` a key sequence crossed on its way to a binding:
-    its keys (relative to the Keymap holding it, ``()`` for an include),
-    the Keyspace it placed, and that Keymap's owner, Scope, Key State,
+class GroupStep:
+    """One group a key sequence crossed on its way to a binding: the keys
+    that led to it (relative to the Keymap placing it, ``()`` for
+    ``Keymap.include``), the group, and that Keymap's owner, Scope, Key State,
     Layer and where the user's config code bound it."""
 
     keys: KeySequence
-    keyspace: Keyspace
+    group: KeyBindGroup
     owner: str
     scope: ScopeRef
     state: KeyState | None
@@ -540,8 +542,8 @@ class Bound:
 
     ``layer`` is the Keymap owner's ``Layer``, None for a Transient Keymap.
     ``file`` and ``line`` say where the user's config code bound it, as
-    ``Provenance`` does. ``path`` holds the mounts crossed to reach it,
-    outermost first; the binding is in ``keyspace`` (the last mount's), or
+    ``Provenance`` does. ``path`` holds the groups crossed to reach it,
+    outermost first; the binding is in ``group`` (the last of them), or
     in a root Keymap when ``path`` is empty. ``offered_by`` names the
     Plugin (or ``"core"``) whose ``KeyOffer`` ``UserApi.bind_keys`` bound.
     """
@@ -557,12 +559,12 @@ class Bound:
     file: str | None = None
     layer: Layer | None = None
     line: int | None = None
-    path: tuple[MountStep, ...] = ()
+    path: tuple[GroupStep, ...] = ()
     offered_by: str | None = None
 
     @property
-    def keyspace(self) -> Keyspace | None:
-        return self.path[-1].keyspace if self.path else None
+    def group(self) -> KeyBindGroup | None:
+        return self.path[-1].group if self.path else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -598,30 +600,28 @@ type KeyResolution = Bound | Prefix | Unbound
 class KeyChoice:
     """One next chord after a prefix, as it would resolve now. ``bound`` is
     None for a prefix of longer bindings, ``under`` then being how many
-    bindings are under it. A prefix that is a ``KeyMount`` names its
-    ``keyspace`` and has its ``label`` (the mount's, else the keyspace's);
-    a plain prefix has neither. A bound chord's label is ``bound.label``,
-    its command's.
+    bindings are under it. ``group`` is the
+    group a prefix leads to, whose ``label`` displays show; None for a plain
+    prefix. A bound chord's label is ``bound.label``, its command's.
     """
 
     chord: KeyChord
     bound: Bound | None
     under: int = 0
-    label: str | None = None
-    keyspace: Keyspace | None = None
+    group: KeyBindGroup | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class BindSite:
     """One place that binds a Command (``KeyResolver.binds``): the binding,
     its Keymap, and where config code bound it, as in ``Bound``. ``keys`` is
-    what that Keymap holds, so in a Keyspace it leaves out the mount's keys."""
+    what that Keymap holds, so in a group it leaves out the keys that lead there."""
 
     keys: KeySequence
     owner: str
     scope: ScopeRef
     state: KeyState | None
-    keyspace: Keyspace | None
+    group: KeyBindGroup | None
     offered_by: str | None = None
     file: str | None = None
     line: int | None = None
@@ -633,16 +633,18 @@ class KeymapInfo:
     commands list. ``file`` names the user config file of each binding,
     as ``Bound.file`` does, and ``offered`` the Plugin whose offer bound
     it (``Bound.offered_by``). ``hidden`` holds its tombstones
-    (``Keymap.hide``)."""
+    (``Keymap.hide``). ``placed`` are its bindings that lead to a group,
+    ``includes`` the groups it includes."""
 
     owner: str
     state: KeyState | None
     bindings: tuple[tuple[KeyBind, str | None], ...]
-    mounts: tuple[KeyMount, ...]
+    placed: tuple[KeyBind[KeyBindGroup], ...]
+    includes: tuple[KeyBindGroup, ...]
     default: str | None
     default_keys: DefaultKeys = "text"
     hidden: tuple[Hidden, ...] = ()
-    keyspace: Keyspace | None = None
+    group: KeyBindGroup | None = None
     offered: tuple[str | None, ...] = ()  # each binding's offering Plugin, in ``bindings`` order
 
 
@@ -677,12 +679,12 @@ class KeyResolver(Protocol):
         At each stack position, the first Keymap in rank that has ``seq`` as an
         exact binding or as a proper prefix of one, or that has a tombstone
         (``Keymap.hide``) at ``seq`` or at a proper prefix of it, decides
-        it (Bound, Prefix or Unbound). A ``KeyMount`` at a proper prefix
-        ``p`` of ``seq`` resolves the rest of ``seq`` in its Keyspace, the
+        it (Bound, Prefix or Unbound). Keys that lead to a group, at a proper prefix
+        ``p`` of ``seq``, resolve the rest of ``seq`` in that group, the
         same way along the same Scope path (a narrower Scope's binding in
-        the Keyspace wins), and decides if that is Bound or Prefix; if the
-        Keyspace leaves it Unbound, the search goes on. A mount exactly at
-        ``seq`` makes it a Prefix. An include (``()`` keys) is checked
+        the group wins), and decide if that is Bound or Prefix; if the
+        group leaves it Unbound, the search goes on. Exactly at ``seq``,
+        they make it a Prefix. An included group is checked
         after its Keymap's own keys. Failing that, for a single chord, the first
         Keymap in rank with a default that takes it (any printable chord,
         or any non-mouse chord for ``keys="all"``) gives
@@ -719,8 +721,9 @@ class KeyResolver(Protocol):
 
     def where_is(self, command: str | CommandRef[..., Any], at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
         """Sequences that resolve to ``command`` here (for command-describe),
-        through mounts too: a binding in ``FILE`` mounted under ``SPC f``
-        and ``M-SPC f`` is found at both."""
+        through groups too: a binding in ``FILE``, placed under ``SPC f``
+        and ``M-SPC f``, is found at both. Leaves out any longer than
+        ``MAX_SEQUENCE``, which can't be typed."""
         ...
 
     def binds(self, command: str | CommandRef[..., Any]) -> Sequence[BindSite]:
@@ -730,9 +733,9 @@ class KeyResolver(Protocol):
         ...
 
     def keymaps(self, scope: ScopeRef | BufferType) -> Sequence[KeymapInfo]:
-        """Every Keymap at the one Scope ``scope`` that binds, mounts,
+        """Every Keymap at the one Scope ``scope`` that binds, includes,
         defaults or hides anything: root ones for every Key State
-        (stateless first, then each state's by name), then each Keyspace's
+        (stateless first, then each state's by name), then each group's
         by name, each group in stack order (Layer, highest first, then
         rank; see the class docstring).
         For a Buffer Type that includes what waits for it to be registered
@@ -742,7 +745,7 @@ class KeyResolver(Protocol):
 
     def bindings(self, seq: KeySequence, at: At, state: KeyState | None = None) -> Sequence[Bound | Hidden]:
         """Every exact binding of ``seq`` and every tombstone at ``seq`` or
-        a proper prefix of it along ``at``'s path, through mounts as
+        a proper prefix of it along ``at``'s path, through groups as
         ``resolve`` crosses them, Transient Keymaps left out, in the order
         ``resolve`` checks them: the stack, top first.
         The first Bound runs unless ``resolve`` decides earlier, as a
@@ -954,23 +957,23 @@ class Keyboard(Protocol):
         ...
 
 
-def mount_trail(bound: Bound, keys: KeySequence) -> str:
+def group_trail(bound: Bound, keys: KeySequence) -> str:
     """How ``keys`` reached ``bound``, innermost first, e.g.
     ``findandpick -> FILE (init.py:12) <- f in LEADER (init.py:20) <- SPC @NORMAL (init.py:15) = SPC f f``:
-    who offered (else bound) the binding and the Keymap holding it, then each mount crossed and where it
-    was bound."""
+    who offered (else bound) the binding and the Keymap holding it, then each group crossed and where it
+    was placed."""
 
     def site(file: str | None, line: int | None) -> str:
         return f" ({file}{'' if line is None else f':{line}'})" if file else ""
 
     path = bound.path
-    home = (bound.keyspace.name.upper() if bound.keyspace is not None
+    home = (bound.group.name.upper() if bound.group is not None
             else f"@{bound.state.name.upper()}" if bound.state is not None else "root")
     parts = [f"{bound.offered_by or bound.owner} -> {home}{site(bound.file, bound.line)}"]
     for i in range(len(path) - 1, -1, -1):
         step = path[i]
-        mounted = format_keys(step.keys) if step.keys else "(included)"
-        held = (f" in {path[i - 1].keyspace.name.upper()}" if i
+        reached = format_keys(step.keys) if step.keys else "(included)"
+        held = (f" in {path[i - 1].group.name.upper()}" if i
                 else f" @{step.state.name.upper()}" if step.state is not None else "")
-        parts.append(f"<- {mounted}{held}{site(step.file, step.line)}")
+        parts.append(f"<- {reached}{held}{site(step.file, step.line)}")
     return " ".join(parts) + f" = {format_keys(keys)}"

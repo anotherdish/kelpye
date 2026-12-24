@@ -41,7 +41,7 @@ ESCAPE_KEYS: tuple[KeyBind, ...] = (
     KeyBind("M-SPC", terminal_keys_send.with_args(keys="M-SPC")),
     KeyBind("C-q", terminal_key_quote),
 )
-"""For ``TERMINAL_ESCAPE``, mounted at ``C-\\``."""
+"""For ``TERMINAL_ESCAPE``, placed at ``C-\\``."""
 
 COPY_MODE_KEYS: tuple[KeyBind, ...] = (
     *(KeyBind(k, terminal_copy_mode_stop) for k in ("i", "a", "I", "A", "o", "O", "q", "<insert>")),

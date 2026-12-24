@@ -1,7 +1,7 @@
 """The ``editing`` Plugin: named, typed editing commands and the
 ``editing`` Service. Keymap Plugins such as ``evil`` and agents share its
 vocabulary. It offers its file, buffer, window and help commands in the core
-Keyspaces, and ``q`` (view-close) in ``SPECIAL`` Buffers. In ``WINDOW``,
+groups, and ``q`` (view-close) in ``SPECIAL`` Buffers. In ``WINDOW``,
 ``d`` leads the dock keys: ``d h``/``d l``/``d j`` toggle the left, right and
 bottom docks, ``d H``/``d L``/``d J`` focus them, ``d m`` moves this View to
 a Region it asks for.

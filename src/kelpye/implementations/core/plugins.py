@@ -54,10 +54,10 @@ from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, ScopeRef
 from kelpye.interfaces.core_defaults import CORE_KEYS
 from kelpye.interfaces.runtime.events import EventId, EventRecord, KeyInput, LoadEnded
 from kelpye.interfaces.runtime.plugin import KeyConflict, KeyDefault, KeyOffer, Patch, Plugin, UserApi
-from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeySequence, Keyspace, KeyState, format_keys
+from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeyBindGroup, KeySequence, KeyState, format_keys
 from kelpye.interfaces.ui.notification import Level
 
-type _Target = tuple[ScopeRef, KeyState | None, Keyspace | None]
+type _Target = tuple[ScopeRef, KeyState | None, KeyBindGroup | None]
 from kelpye.interfaces.commands import init_report_close
 from kelpye.interfaces.ui.view import AtCenter
 
@@ -584,26 +584,30 @@ class PluginManager:
         conflicts: list[KeyConflict] = []
         for source, offers in sources:
             for offer in offers:
-                target = (offer.scope, offer.state, offer.keyspace)
+                target = (offer.scope, offer.state, offer.group)
                 table = binds.setdefault(target, {})
                 for e in offer.entries:
                     if isinstance(e, KeyDefault):
                         old = defaults.get(target)
                         if old is not None and old[0] != e:
-                            conflicts.append(KeyConflict((), offer.keyspace, offer.scope, offer.state, source, old[1]))
+                            conflicts.append(KeyConflict((), offer.group, offer.scope, offer.state, source, old[1]))
                         defaults[target] = (e, source)
                         continue
                     n = len(e.keys)
                     for keys in [k for k in table if k[:n] == e.keys or e.keys[:len(k)] == k]:
                         kb, was = table.pop(keys)
                         if kb != e:
-                            conflicts.append(KeyConflict(keys, offer.keyspace, offer.scope, offer.state, source, was))
+                            conflicts.append(KeyConflict(keys, offer.group, offer.scope, offer.state, source, was))
                     table[e.keys] = (e, source)
         with self.core.tracer.span("key.bind_offers", owner=by.name):
-            for (scope, state, keyspace), table in binds.items():
-                km = self.core.keys.keymap(by, scope, state, keyspace)
+            for (scope, state, group), table in binds.items():
+                km = self.core.keys.keymap(by, scope, state, group)
+                places = {place.keys for place in km.places()}
                 by_source: dict[str, list[KeyBind]] = {}
                 for kb, source in table.values():
+                    if kb.keys in places:  # init.py says these keys lead to a group: keep that
+                        conflicts.append(KeyConflict(kb.keys, group, scope, state, by.name, source))
+                        continue
                     by_source.setdefault(source, []).append(kb)
                 for source, entries in by_source.items():
                     try:
@@ -613,26 +617,26 @@ class PluginManager:
                             try:
                                 km.bind_offered(source, [kb])
                             except ValueError:
-                                conflicts.append(KeyConflict(kb.keys, keyspace, scope, state, by.name, source))
-            for (scope, state, keyspace), (default, source) in defaults.items():
-                self.core.keys.keymap(by, scope, state, keyspace).set_default_offered(source, default.command,
+                                conflicts.append(KeyConflict(kb.keys, group, scope, state, by.name, source))
+            for (scope, state, group), (default, source) in defaults.items():
+                self.core.keys.keymap(by, scope, state, group).set_default_offered(source, default.command,
                                                                                      default.keys)
         for c in conflicts:
-            where = f"{c.keyspace.name} Keyspace" if c.keyspace is not None else (
+            where = f"{c.group.name} group" if c.group is not None else (
                 f"{c.state.name} state" if c.state is not None else "every state")
             what = format_keys(c.keys) if c.keys else "the default"
-            self.core.notifications.notify(by, f"{what} ({where}, {c.at}): {c.kept}'s offer replaces {c.dropped}'s",
+            self.core.notifications.notify(by, f"{what} ({where}, {c.at}): keeping {c.kept}'s, not {c.dropped}'s offer",
                                            Level.WARNING)
         return conflicts
 
     def _check_keys(self) -> None:
         """At a load's end, warn for each binding whose Command nothing
-        provides and each Keyspace with bindings that no mount reaches."""
+        provides and each group with bindings that no key leads to."""
         for line in self.core.keys.unregistered():
             self.core.notifications.notify(self.core.user, line, Level.WARNING)
-        for keyspace in self.core.keys.unplaced():
-            self.core.notifications.notify(self.core.user, f"the {keyspace.name} Keyspace has keys but no KeyMount "
-                                           "reaches it, so they can't be typed", Level.WARNING)
+        for group in self.core.keys.unplaced():
+            self.core.notifications.notify(self.core.user, f"the {group.name} group has keys but init.py places "
+                                           "it nowhere, so they can't be typed", Level.WARNING)
 
     def _check_offers_all(self) -> None:
         """At a load's end, warn for an enabled Plugin's pattern that now

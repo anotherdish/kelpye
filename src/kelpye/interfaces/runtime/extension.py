@@ -57,7 +57,7 @@ from kelpye.interfaces.ui.embed import (
 from kelpye.interfaces.runtime.events import Callback, Event, Subscription
 from kelpye.interfaces.runtime.provider import Asking, Handler, ProviderInfo, ProviderRef, Request
 from kelpye.interfaces.runtime.trace import Span, SpanValue
-from kelpye.interfaces.ui.keymap import Keymap, Keyspace, KeyState
+from kelpye.interfaces.ui.keymap import KeyBindGroup, Keymap, KeyState
 from kelpye.interfaces.ui.notification import Notifications
 from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopeRef
 from kelpye.interfaces.config.settings import ReadAt, Settings, SettingValues
@@ -89,11 +89,12 @@ class Registrar(Protocol):
         """
         ...
 
-    def keyspace(self, keyspace: Keyspace) -> Keymap:
-        """This owner's Keymap for ``keyspace`` at ``scope``: stateless,
-        reached wherever a ``KeyMount`` places the Keyspace, e.g.
-        ``api.at(PYTHON).keyspace(LOCAL)`` for ``SPC m`` in Python Buffers.
-        Raises TypeError unless ``keyspace`` is a ``Keyspace``.
+    def group(self, group: KeyBindGroup) -> Keymap:
+        """This owner's Keymap for ``group`` at ``scope``: stateless,
+        reached wherever the group is placed, e.g.
+        ``api.at(PYTHON).group(LOCAL)`` for ``SPC m`` in Python Buffers.
+        Looks it up and places nothing; ``Keymap.group`` places.
+        Raises TypeError unless ``group`` is a ``KeyBindGroup``.
         """
         ...
 

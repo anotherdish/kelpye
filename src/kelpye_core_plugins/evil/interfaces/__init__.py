@@ -27,14 +27,14 @@ from typing import Literal
 from kelpye.interfaces.runtime.events import Event, ViewEvent
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.text import Position
-from kelpye.interfaces.ui.keymap import Keyspace, KeyState
+from kelpye.interfaces.ui.keymap import KeyBindGroup, KeyState
 
 NORMAL = KeyState("normal")
 INSERT = KeyState("insert")
 VISUAL = KeyState("visual")
 OPERATOR_PENDING = KeyState("operator-pending")
 EMACS = KeyState("emacs")
-CTL_X = Keyspace("ctl-x", "C-x", "Emacs's C-x keys: save, find file, switch buffer, windows.")
+CTL_X = KeyBindGroup("ctl-x", "C-x", "Emacs's C-x keys: save, find file, switch buffer, windows.")
 STATES = (NORMAL, INSERT, VISUAL, OPERATOR_PENDING, EMACS)
 """evil's Key States. evil sets ``keys.initial_state`` to ``NORMAL`` at
 GLOBAL and to ``INSERT`` at ``PROMPT``; the core's None at ``SPECIAL``

@@ -1,6 +1,6 @@
 """evil's default keys, as data: one table per Key State, and its ``g``,
-``z`` and ``C-x`` keys for the ``GOTO``, ``VIEW`` and ``CTL_X`` Keyspaces
-(``init.py`` mounts them; normal and visual state share ``GOTO`` and
+``z`` and ``C-x`` keys for the ``GOTO``, ``VIEW`` and ``CTL_X`` groups
+(``init.py`` places them; normal and visual state share ``GOTO`` and
 ``VIEW``).
 
 Each entry is ``keys: command``. ``count``, ``register``,
@@ -182,12 +182,12 @@ def normal() -> Table:
 
 
 def _without_prefix(t: Table, prefix: str) -> Table:
-    """``t`` without the keys under ``prefix``: they are a Keyspace's."""
+    """``t`` without the keys under ``prefix``: they are a group's."""
     return {k: v for k, v in t.items() if not k.startswith(prefix + " ")}
 
 
 def goto() -> Table:
-    """The ``g`` keys of normal state, for the ``GOTO`` Keyspace that normal
+    """The ``g`` keys of normal state, for the ``GOTO`` group that normal
     and visual state share: motions, case operators (on the selection in
     visual state), inserts, joins, undo travel."""
     t: Table = {}
@@ -207,7 +207,7 @@ def goto() -> Table:
 
 
 def view() -> Table:
-    """The ``z`` keys, for the ``VIEW`` Keyspace: where the View scrolls to."""
+    """The ``z`` keys, for the ``VIEW`` group: where the View scrolls to."""
     return {"z": recenter.with_args(where="center"), "t": recenter.with_args(where="top"),
             "b": recenter.with_args(where="bottom")}
 
@@ -317,7 +317,7 @@ def emacs() -> Table:
 
 
 def ctl_x() -> Table:
-    """Emacs's ``C-x`` keys, for the ``CTL_X`` Keyspace (mounted at ``C-x`` in emacs state)."""
+    """Emacs's ``C-x`` keys, for the ``CTL_X`` group (placed at ``C-x`` in emacs state)."""
     return {
         "C-s": buffer_save, "C-w": buffer_write, "C-f": file_open,
         "b": buffer_switch, "k": buffer_kill,

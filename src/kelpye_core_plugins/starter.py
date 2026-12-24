@@ -2,12 +2,12 @@
 again on M-x config-reload.
 
 It enables the bundled Plugins, binds the keys each one offers, places the
-Keyspaces those keys live in (SPC and M-SPC reach the leader, C-h help, g
+groups those keys are in (SPC and M-SPC reach the leader, C-h help, g
 and z vim's g and z keys ...) and allows agents what each Plugin offers.
 Change a line, or delete one to leave that part out. Each Plugin's Settings
 have their defaults until set here, e.g. api.enable(EvilPlugin,
 escape_keys="jj"). SPC h v describes a Setting, SPC h k a key (with every
-mount it crossed and where each was bound), SPC h b lists the keys here, and
+group it crossed and where each was placed), SPC h b lists the keys here, and
 C-h after any prefix lists the keys under it.
 """
 
@@ -42,7 +42,7 @@ from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, AGENT_SERVERS  # 
 from kelpye.interfaces.runtime.agent_threads import AgentServer  # noqa: F401
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer_type import PROMPT
-from kelpye.interfaces.ui.keymap import KeyMount
+from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins import (
     AgentPlugin,
     AnnotationsPlugin,
@@ -140,48 +140,47 @@ def activate(api: UserApi) -> None:
     # api.values.set(DOCK_RIGHT_SIZE, 100)
 
     # Keys: what the core and each Plugin offer, a later Plugin's winning where two offer the same
-    # keys (the Init Report lists each such conflict). Then where each Keyspace is reached from.
+    # keys (the Init Report lists each such conflict). Then where each group is reached from.
     api.bind_keys(*PLUGINS)
-    leader = KeyMount("SPC", LEADER)
     for state in (NORMAL, VISUAL):
-        api.state_keymap(state).bind(
-            leader,
-            KeyMount("C-w", WINDOW),
-            KeyMount("]", NEXT),
-            KeyMount("[", PREVIOUS),
-            KeyMount("g", GOTO),
-            KeyMount("z", VIEW),
-            KeyMount((), PLAIN),  # K, M-1 ... as they are
+        keymap = api.state_keymap(state)
+        keymap.bind(
+            KeyBind("SPC", LEADER),
+            KeyBind("C-w", WINDOW),
+            KeyBind("]", NEXT),
+            KeyBind("[", PREVIOUS),
+            KeyBind("g", GOTO),
+            KeyBind("z", VIEW),
         )
-    api.state_keymap(INSERT).bind(KeyMount((), TYPING))  # C-n completes
-    api.state_keymap(EMACS).bind(KeyMount("C-x", CTL_X))
-    api.keyspace(CTL_X).bind(KeyMount("p", PROJECT))  # Emacs's C-x p project keys
+        keymap.include(PLAIN)  # K, M-1 ... as they are
+    api.state_keymap(INSERT).include(TYPING)  # C-n completes
+    api.state_keymap(EMACS).group("C-x", CTL_X).bind(KeyBind("p", PROJECT))  # Emacs's C-x p project keys
     # In every state and Buffer, prompts aside: M-SPC is the leader too, C-h help, C-c this Buffer's actions.
-    api.keymap.bind(KeyMount("M-SPC", LEADER), KeyMount("C-h", HELP), KeyMount("C-c", CTL_C))
-    # api.keymap.bind(KeyMount("M-m", LEADER))  # a leader no terminal program wants, instead of M-SPC
+    api.keymap.bind(KeyBind("M-SPC", LEADER), KeyBind("C-h", HELP), KeyBind("C-c", CTL_C))
+    # api.keymap.bind(KeyBind("M-m", LEADER))  # a leader no terminal program wants, instead of M-SPC
     api.at(PROMPT).keymap.hide("M-SPC", "M--")  # a prompt takes typing, not the leader (evil blocks SPC there)
     # A terminal sends every key to its program but M-x, C-v (paste), M-SPC (the leader) and C-\ (its
     # escape: C-\ C-v sends C-v, C-\ C-q any next key, C-\ C-n copy mode). C-h goes to the program, and
     # C-c too, but copies in copy mode (drag to select).
-    api.at(TERMINAL_TYPE).state_keymap(TERMINAL).bind(KeyMount("M-SPC", LEADER),
-                                                      KeyMount("C-\\", TERMINAL_ESCAPE))
-    api.keyspace(LEADER).bind(
-        KeyMount("f", FILE),
-        KeyMount("b", BUFFER),
-        KeyMount("h", HELP),
-        KeyMount("s", SEARCH),
-        KeyMount("v", WINDOW),
-        KeyMount("l", LANG),
-        KeyMount("e", EVAL),
-        KeyMount("n", NOTIFY),
-        KeyMount("a", AGENTS),
-        KeyMount("q", QUIT),
-        KeyMount("o", OPEN),
-        KeyMount("m", LOCAL),
-        KeyMount("t", TOGGLE),
-        KeyMount("p", PROJECT),
+    api.at(TERMINAL_TYPE).state_keymap(TERMINAL).bind(KeyBind("M-SPC", LEADER),
+                                                      KeyBind("C-\\", TERMINAL_ESCAPE))
+    api.group(LEADER).bind(
+        KeyBind("f", FILE),
+        KeyBind("b", BUFFER),
+        KeyBind("h", HELP),
+        KeyBind("s", SEARCH),
+        KeyBind("v", WINDOW),
+        KeyBind("l", LANG),
+        KeyBind("e", EVAL),
+        KeyBind("n", NOTIFY),
+        KeyBind("a", AGENTS),
+        KeyBind("q", QUIT),
+        KeyBind("o", OPEN),
+        KeyBind("m", LOCAL),
+        KeyBind("t", TOGGLE),
+        KeyBind("p", PROJECT),
     )
-    api.keyspace(AGENTS).bind(KeyMount("m", ANNOTATIONS), KeyMount("w", WALKTHROUGH_KEYS))
+    api.group(AGENTS).bind(KeyBind("m", ANNOTATIONS), KeyBind("w", WALKTHROUGH_KEYS))
 
     # What Agent Sessions may do (findandpick picker=agent-permissions lists it). Each Plugin
     # offers rules for its own Commands and Agent Tools; anything no rule names asks you.

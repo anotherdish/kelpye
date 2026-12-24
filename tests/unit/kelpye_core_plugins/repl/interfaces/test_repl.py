@@ -30,7 +30,7 @@ from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import AgentChannel, ImageContent, TextContent, ToolResult
 from kelpye.interfaces.ui.embed import EmbedInstance, EmbedKind
 from kelpye.interfaces.core_defaults import CTL_C
-from kelpye.interfaces.ui.keymap import Bound, Key, KeyMount, parse_keys
+from kelpye.interfaces.ui.keymap import Bound, Key, KeyBind, parse_keys
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.repl.interfaces import commands as repl_commands
 from tests import own_init
@@ -86,7 +86,7 @@ def with_repl(cls: type[Plugin], *, grant: bool = False, **config: Any) -> Calla
         editing(api)
         api.enable(cls, **config)
         own_init.bind(api, *own_init.REPL)
-        api.keymap.bind(KeyMount("C-c", CTL_C))
+        api.keymap.bind(KeyBind("C-c", CTL_C))
         if grant:
             api.values.update(AGENT_PERMISSIONS, {Glob("agent-repl-*"): "allow"})
 
@@ -158,7 +158,7 @@ async def test_the_console_is_a_plain_ipython_repl_with_evil_enabled(repl: type[
 
 
 def test_repl_offers_root_keys_only_at_the_console(repl: type[Plugin]) -> None:
-    assert all(o.at == REPL for o in repl.keys if o.keyspace is None)
+    assert all(o.at == REPL for o in repl.keys if o.group is None)
 
 
 # --- the Console ------------------------------------------------------------------------------

@@ -55,7 +55,7 @@ Agent Tools, each its own Agent Permission (``runtime/agent_permissions.py``):
   ``matches`` as ``[text, kind]`` pairs.
 
 ``repl`` offers no keys outside the Console but those in the core ``EVAL``
-and ``OPEN`` Keyspaces (``ReplPlugin.keys``).
+and ``OPEN`` groups (``ReplPlugin.keys``).
 """
 
 from __future__ import annotations

@@ -9,7 +9,8 @@ Shell:
 - One namespace, shared by everyone allowed to evaluate. It starts with
   ``NAMESPACE``: ``core``; ``api``, which resolves on each use to the
   running Evaluation's actor, so what a cell registers or spawns through it
-  belongs to that actor; and ``view()``, ``buffer()``, ``client()``, which
+  belongs to that actor (in the Console it is ``init.py``'s own ``UserApi``:
+  what it binds or sets replaces ``init.py``'s, until a Reload); and ``view()``, ``buffer()``, ``client()``, which
   give the Evaluation's ``view`` (its Buffer, its Client), else the most
   recently focused one. After each Reload these names are bound again and
   the next Evaluation's outputs start with a ``stderr`` ``Stream`` note
@@ -39,7 +40,9 @@ Evaluations:
 
 Who may evaluate (``evaluate``, ``complete``, ``cancel``, ``history``):
 
-- Any Plugin, and the user through the Console.
+- Any Plugin, and the user through the Console. A Plugin is trusted to pass
+  ``console=True`` only for code the user gave it: that code then writes
+  the user's own configuration.
 - An Agent Session, through whatever its Agent Permissions let it use, e.g.
   the ``agent-repl-eval`` Agent Tool (``runtime/agent_permissions.py``). It
   can't pass ``console=True``: the check is on the actor (a Command run's

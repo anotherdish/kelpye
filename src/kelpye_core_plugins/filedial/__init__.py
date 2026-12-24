@@ -1,5 +1,5 @@
 """The ``filedial`` Plugin: move the current file by editing its path
-(``filedial-file-move``, ``m`` in the ``FILE`` Keyspace), and pick files from
+(``filedial-file-move``, ``m`` in the ``FILE`` group), and pick files from
 a directory that can be walked (``filedial-dir-pick``, ``M--``)."""
 
 from __future__ import annotations

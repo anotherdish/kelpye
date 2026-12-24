@@ -67,9 +67,10 @@ async def test_the_starter_enables_bundled_plugins_and_places_every_offer_withou
 async def test_every_offered_key_names_a_registered_command_and_is_bound() -> None:
     async with core(starter.activate, attach=False) as (api, _):
         for offer in (*CORE_KEYS, *(o for p in starter.PLUGINS for o in p.keys)):
-            infos = [i for i in api.keys.keymaps(offer.scope) if (i.keyspace, i.state) == (offer.keyspace, offer.state)]
+            infos = [i for i in api.keys.keymaps(offer.scope) if (i.group, i.state) == (offer.group, offer.state)]
             for e in offer.entries:
-                assert api.commands.get(e.command.name) is not None, e.command
+                ref = e.target.command if isinstance(e, KeyBind) else e.command
+                assert api.commands.get(ref.name) is not None, ref
                 if isinstance(e, KeyBind):
                     assert any(kb == e for i in infos for kb, _ in i.bindings), e
 
@@ -274,7 +275,7 @@ async def test_describe_plugins_shows_offers_and_what_holds_now() -> None:
         api.enable(EditingPlugin)
         api.enable(plugin)
         api.bind_keys(plugin)
-        api.keyspace(FILE).unbind("<f8>")
+        api.group(FILE).unbind("<f8>")
         api.values.update(AGENT_PERMISSIONS, {undo: "deny"})
 
     async with core(setup) as (api, _):

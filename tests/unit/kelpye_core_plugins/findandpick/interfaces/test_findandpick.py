@@ -131,7 +131,7 @@ async def test_attach_binds_keys_as_findandpick_action() -> None:
             bound = api.keys.resolve(parse_keys("C-o"), v, state)
             assert isinstance(bound, Bound) and bound.args == (("action", "default"),)
         [d] = [c for c in api.keys.describe((), v, NORMAL) if c.chord == parse_keys("d")[0]]
-        assert d.label is None and d.under == 1  # bindings carry no labels of their own
+        assert d.group is None and d.under == 1  # a plain prefix
         attachment.close()
         assert api.keys.resolve(parse_keys("C-o"), v, None) != bound
 

@@ -2,7 +2,7 @@
 step with files changed outside kelpye, asking only when the change overlaps
 unsaved edits (by default). It offers its review keys, ``REVIEW_KEYS``, at
 ``REVIEW_BUFFER``, the review's Buffer Type, and ``d`` (``file-sync-review``)
-in the ``FILE`` Keyspace.
+in the ``FILE`` group.
 """
 
 from __future__ import annotations

@@ -7,7 +7,7 @@ asks it to explain the selection or word at point (the answer is placed as
 an annotation there), ``SPC a o``
 shows its Buffer, ``SPC a s`` picks among Threads (live, kept, and the
 agent's own sessions), ``SPC a k`` cancels the running turn (the starter
-mounts ``AGENTS`` at ``SPC a``). In an assistant Buffer you type as in a
+places ``AGENTS`` at ``SPC a``). In an assistant Buffer you type as in a
 shell (``TYPING_KEYS``): ``RET`` sends, ``S-RET`` or ``C-j`` starts a line,
 ``<up>`` recalls. ``ESC`` browses the transcript with vim's keys
 (``BROWSE_KEYS``): ``RET`` opens an entry, ``TAB`` folds it, ``i`` types

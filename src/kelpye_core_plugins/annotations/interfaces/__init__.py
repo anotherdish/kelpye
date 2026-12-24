@@ -27,7 +27,7 @@ from kelpye.interfaces.core_settings import face
 from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
 from kelpye.interfaces.ui.style import Style, UnderlineStyle
-from kelpye.interfaces.ui.keymap import Keyspace
+from kelpye.interfaces.ui.keymap import KeyBindGroup
 
 PLUGIN = "annotations"
 
@@ -45,8 +45,8 @@ POPUP_BUFFER = "*annotation*.md"
 POPUP = BufferType("annotation", "Annotation", parent=SPECIAL, doc="A Client's popup showing one annotation.")
 """The Buffer Type of an annotation popup."""
 
-ANNOTATIONS = Keyspace("annotations", "annotations", "The annotation at point: show, ask about it, hide, clear.")
-WALKTHROUGH_KEYS = Keyspace("walkthrough", "walkthrough", "The running Walkthrough: outline, go, save, load, stop.")
+ANNOTATIONS = KeyBindGroup("annotations", "annotations", "The annotation at point: show, ask about it, hide, clear.")
+WALKTHROUGH_KEYS = KeyBindGroup("walkthrough", "walkthrough", "The running Walkthrough: outline, go, save, load, stop.")
 
 
 # --- Agent Tools -----------------------------------------------------------------------

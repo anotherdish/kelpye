@@ -53,7 +53,7 @@ Key States (``keys.initial_state`` at ``TERMINAL_TYPE`` is ``TERMINAL``):
 
 - ``TERMINAL``: every key goes to the program (``terminal--input``, the
   Keymap's default taking every key) except C-g, which stays kelpye's quit,
-  ``TERMINAL_KEYS``, and what ``init.py`` mounts there (the starter:
+  ``TERMINAL_KEYS``, and what ``init.py`` places there (the starter:
   ``M-SPC`` for the leader, ``C-\\`` for ``TERMINAL_ESCAPE``). ``M-x`` stays
   kelpye's command picker, as in every other Buffer; ``ESCAPE_KEYS``, after
   ``C-\\``, send such keys to the program (``C-\\ M-x``, ``C-\\ C-v``) or the next key
@@ -168,7 +168,7 @@ from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.provider import BufferRequest
 from kelpye.interfaces.text.text import Range
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
-from kelpye.interfaces.ui.keymap import Keyspace, KeyState
+from kelpye.interfaces.ui.keymap import KeyBindGroup, KeyState
 from kelpye.interfaces.ui.view import PLACEMENTS, Placement
 
 PLUGIN = "terminal"
@@ -177,7 +177,7 @@ TERMINAL_TYPE = BufferType(
     doc="A terminal emulator; its text is the screen and scrollback as of the last copy mode.",
 )
 TERMINAL = KeyState("terminal")
-TERMINAL_ESCAPE = Keyspace("terminal-escape", "terminal escape",
+TERMINAL_ESCAPE = KeyBindGroup("terminal-escape", "terminal escape",
                            "Keys after C-\\ in a terminal: copy mode, and keys kelpye would take sent to the program.")
 
 

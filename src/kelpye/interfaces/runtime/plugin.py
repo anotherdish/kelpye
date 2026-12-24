@@ -30,10 +30,9 @@ from kelpye.interfaces.hosts.host import Host, HostFactory
 from kelpye.interfaces.ui.keymap import (
     DefaultKeys,
     KeyBind,
-    KeyMount,
+    KeyBindGroup,
     KeyResolver,
     KeySequence,
-    Keyspace,
     KeyState,
 )
 from kelpye.interfaces.hosts.location import HostId
@@ -69,44 +68,44 @@ class KeyDefault:
 @dataclass(frozen=True, slots=True, init=False)
 class KeyOffer:
     """Keys a Plugin offers (``Plugin.keys``) for ``UserApi.bind_keys``:
-    ``entries`` bound into ``keyspace``, or with ``keyspace`` None into the
+    ``entries`` bound into ``group``, or with ``group`` None into the
     root Keymap for ``state`` (None: stateless), at ``at``'s Scope (None:
     GLOBAL). E.g. ``KeyOffer(FILE, KeyBind("s", buffer_save))``,
     ``KeyOffer(NEXT, KeyBind("q", ...), at=RESULTS)``,
     ``KeyOffer(None, KeyBind("RET", ...), at=REVIEW, state=NORMAL)``.
     Root offers are for the Plugin's own Buffer Types, Key States and
-    Activities; mounts are ``init.py``'s to place.
+    Activities; groups are ``init.py``'s to place.
 
     Raises TypeError for an entry that isn't a ``KeyBind`` or
-    ``KeyDefault`` (a ``KeyMount`` included) or a wrong ``at``; ValueError
-    for a ``state`` or ``KeyDefault`` with a Keyspace, a ``KeyDefault``
+    ``KeyDefault`` (or that leads to a group) or a wrong ``at``; ValueError
+    for a ``state`` or ``KeyDefault`` with a group, a ``KeyDefault``
     taking ``"all"`` keys with no ``state``, more than one ``KeyDefault``, or
     the same keys twice.
     """
 
-    keyspace: Keyspace | None
+    group: KeyBindGroup | None
     entries: tuple[KeyBind | KeyDefault, ...]
     at: BufferType | Activity | None = None
     state: KeyState | None = None
 
-    def __init__(self, keyspace: Keyspace | None, *entries: KeyBind | KeyDefault,
+    def __init__(self, group: KeyBindGroup | None, *entries: KeyBind | KeyDefault,
                  at: BufferType | Activity | None = None, state: KeyState | None = None) -> None:
-        if keyspace is not None and not isinstance(keyspace, Keyspace):
-            raise TypeError(f"an offer's keyspace is a Keyspace or None, not {type(keyspace).__name__}")
+        if group is not None and not isinstance(group, KeyBindGroup):
+            raise TypeError(f"an offer's group is a KeyBindGroup or None, not {type(group).__name__}")
         if at is not None and not isinstance(at, (BufferType, Activity)):
             raise TypeError(f"an offer is at a BufferType or Activity, not {type(at).__name__}")
         if state is not None and not isinstance(state, KeyState):
             raise TypeError(f"an offer's state is a KeyState, not {type(state).__name__}")
-        if keyspace is not None and state is not None:
-            raise ValueError("a Keyspace is stateless: the Key State belongs to its mount")
+        if group is not None and state is not None:
+            raise ValueError("a group is stateless: a Key State limits where it is placed")
         seen: set[KeySequence] = set()
         defaults = 0
         for e in entries:
-            if isinstance(e, KeyMount):
-                raise TypeError("an offer can't place a Keyspace: KeyMounts are init.py's")
+            if isinstance(e, KeyBind) and isinstance(e.target, KeyBindGroup):
+                raise TypeError("an offer can't place a group: where groups go is init.py's")
             if isinstance(e, KeyDefault):
-                if keyspace is not None:
-                    raise ValueError("a Keyspace has no default")
+                if group is not None:
+                    raise ValueError("a group has no default")
                 if e.keys == "all" and state is None:
                     raise ValueError("a default taking every key needs a Key State")
                 defaults += 1
@@ -118,7 +117,7 @@ class KeyOffer:
                 raise TypeError(f"an offer holds KeyBind and KeyDefault, not {type(e).__name__}")
         if defaults > 1:
             raise ValueError("an offer has at most one KeyDefault")
-        object.__setattr__(self, "keyspace", keyspace)
+        object.__setattr__(self, "group", group)
         object.__setattr__(self, "entries", tuple(entries))
         object.__setattr__(self, "at", at)
         object.__setattr__(self, "state", state)
@@ -134,10 +133,11 @@ class KeyConflict:
     """Two offers of the same ``keys`` (``()`` for a default), or of keys
     one under the other, in one Keymap (``UserApi.bind_keys``): ``kept``
     names who offered what is bound, ``dropped`` who offered what isn't
-    (Plugin names, or ``"core"``)."""
+    (Plugin names, or ``"core"``). ``kept`` is the api's own owner where it
+    had bound the keys in a way the offer can't replace."""
 
     keys: KeySequence
-    keyspace: Keyspace | None
+    group: KeyBindGroup | None
     at: ScopeRef
     state: KeyState | None
     kept: str
@@ -432,14 +432,15 @@ class UserApi(PluginApi, Protocol):
     def bind_keys(self, *plugins: type[Plugin]) -> Sequence[KeyConflict]:
         """Bind what the core (``core_defaults.CORE_KEYS``) and each of
         ``plugins`` offer (``Plugin.keys``) in this api's own Keymaps: each
-        offer into its Keyspace's Keymap, or its root Keymap for its
+        offer into its group's Keymap, or its root Keymap for its
         ``state``, at its ``at`` Scope. ``Bound.offered_by`` names who
         offered each binding, and its file and line are this call's.
 
         Two offers of the same keys in the same Keymap, or of keys one
         under the other, conflict: the Plugin enabled later wins, and each
         conflict is returned and reported in the Init Report as a warning,
-        never raised. What ``init.py`` binds after this call replaces an
+        never raised. An offer never replaces keys this api already bound to
+        lead to a group: that is a conflict it loses. What ``init.py`` binds after this call replaces an
         offer at the same keys, as any later ``bind`` does.
 
         Raises ValueError for a Plugin that isn't enabled.
@@ -538,10 +539,10 @@ class Plugin(ABC):
     A Plugin offers defaults that ``init.py`` applies, never the Plugin
     itself, so the user's file says what is bound and allowed:
 
-    - ``keys``: ``KeyOffer`` values: bindings into Keyspaces (``FILE``,
+    - ``keys``: ``KeyOffer`` values: bindings into Key Bind Groups (``FILE``,
       ``NEXT``, its own), and root bindings for its own Buffer Types, Key
       States and Activities. ``UserApi.bind_keys`` binds them; where a
-      Keyspace is reached from (``SPC f``) is ``init.py``'s ``KeyMount``.
+      group is reached from (``SPC f``) is ``init.py``'s to say.
     - ``agent_permissions``: Agent Permission rules for its own commands and
       Agent Tools, merged with ``api.values.update(AGENT_PERMISSIONS, ...)``.
       Every key must be a Permission of its own (a Command it only

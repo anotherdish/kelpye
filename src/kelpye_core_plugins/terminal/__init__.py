@@ -6,7 +6,7 @@ A terminal is a ``TERMINAL_TYPE`` Buffer whose Views start in the
 ``TERMINAL`` Key State, where the Keymap's default sends every key to the
 program; it offers ``TERMINAL_KEYS`` there and ``COPY_MODE_KEYS`` in evil's
 normal state, both at ``TERMINAL_TYPE`` only, and ``ESCAPE_KEYS`` in its
-``TERMINAL_ESCAPE`` Keyspace.
+``TERMINAL_ESCAPE`` group.
 """
 
 from __future__ import annotations

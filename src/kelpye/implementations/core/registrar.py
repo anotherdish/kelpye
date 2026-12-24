@@ -39,7 +39,7 @@ from kelpye.interfaces.text.buffer_type import BufferTypes
 from kelpye.interfaces.ui.decoration import DecorationLayer, ViewDecorator
 from kelpye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
 from kelpye.interfaces.text.buffer_type import BufferType
-from kelpye.interfaces.ui.keymap import Keymap, KeyResolver, Keyspace, KeyState
+from kelpye.interfaces.ui.keymap import KeyBindGroup, Keymap, KeyResolver, KeyState
 from kelpye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
@@ -104,10 +104,10 @@ class RegistrarImpl:
             raise TypeError(f"state_keymap takes a KeyState, not {type(state).__name__}")
         return self._core.keys.keymap(self._owner, self._scope, state)
 
-    def keyspace(self, keyspace: Keyspace) -> Keymap:
-        if not isinstance(keyspace, Keyspace):
-            raise TypeError(f"keyspace takes a Keyspace, not {type(keyspace).__name__}")
-        return self._core.keys.keymap(self._owner, self._scope, None, keyspace)
+    def group(self, group: KeyBindGroup) -> Keymap:
+        if not isinstance(group, KeyBindGroup):
+            raise TypeError(f"group takes a KeyBindGroup, not {type(group).__name__}")
+        return self._core.keys.keymap(self._owner, self._scope, None, group)
 
     @property
     def settings(self) -> Settings:

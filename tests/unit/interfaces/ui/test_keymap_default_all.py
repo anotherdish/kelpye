@@ -9,12 +9,12 @@ import pytest
 
 from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.ui.client import Mouse, MouseKind, TextInput
-from kelpye.interfaces.ui.keymap import KeyBind, KeyMount, Keyspace, KeyState, parse_keys
+from kelpye.interfaces.ui.keymap import KeyBind, KeyBindGroup, KeyState, parse_keys
 from tests.unit.interfaces.harness import async_test, cmd, core, view
 from tests.unit.interfaces.ui.ui_helpers import at_view, client, recorder
 
 TERM = KeyState("t-terminal")
-ESCAPE = Keyspace("escape", "terminal")
+ESCAPE = KeyBindGroup("escape", "terminal")
 
 
 @async_test
@@ -57,8 +57,8 @@ async def test_explicit_bindings_and_mounts_win_over_an_all_default():
         normal = recorder(api, "t-normal")
         km = api.state_keymap(TERM)
         km.set_default(cmd("t-input"), keys="all")
-        api.keyspace(ESCAPE).bind(KeyBind("C-n", cmd("t-normal")))
-        km.bind(KeyMount("C-\\", ESCAPE))
+        api.group(ESCAPE).bind(KeyBind("C-n", cmd("t-normal")))
+        km.bind(KeyBind("C-\\", ESCAPE))
         view(api).set_key_state(TERM)
         await d.press("C-\\ C-n")
         assert (len(normal), runs) == (1, [])
@@ -129,8 +129,8 @@ async def test_describe_hides_what_an_all_default_shadows():
         api.keymap.bind(KeyBind("M-x", cmd("t-execute")), KeyBind("C-c a", cmd("t-execute")))
         vk = at_view(api, v).state_keymap(TERM)
         vk.set_default(cmd("t-input"), keys="all")
-        vk.bind(KeyMount("C-\\", ESCAPE))
-        api.keyspace(ESCAPE).bind(KeyBind("C-n", cmd("t-normal")))
+        vk.bind(KeyBind("C-\\", ESCAPE))
+        api.group(ESCAPE).bind(KeyBind("C-n", cmd("t-normal")))
         v.set_key_state(TERM)
         desc = client(api).keyboard.describe()
         assert desc.default is not None and desc.default.command == "t-input"

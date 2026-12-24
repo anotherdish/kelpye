@@ -335,7 +335,7 @@ class DescribeCommand(AgentTool):
         "of the args agent-command-run accepts for it), keys (on the active View), provenance (source: the Plugin "
         "that registered it; shadows: sources of the implementations it overrides; "
         "declared_at: file:line of an abstract Command's declaration, else null; defined_at: of the function that "
-        "runs), bound_at (each binding anywhere: keys as its Keymap holds them, keyspace, state, scope, offered_by, "
+        "runs), bound_at (each binding anywhere: keys as its Keymap holds them, group, state, scope, offered_by, "
         "file and line), permission (its Agent "
         "Permission for you: policy, the agent.permissions key that decided it and the file that set that key) and "
         "unavailable (null, or why it can't run at the target View: rule applies-to or disabled, and provenance).")
@@ -355,7 +355,7 @@ class DescribeCommand(AgentTool):
             "keys": keys_for(ctx.api, spec.name),
             "provenance": {"source": p.source, "rule": p.rule, "file": p.file, "shadows": shadows,
                            "declared_at": spec.declared_at, "defined_at": spec.defined_at},
-            "bound_at": [{"keys": format_keys(b.keys), "keyspace": b.keyspace.name if b.keyspace else None,
+            "bound_at": [{"keys": format_keys(b.keys), "group": b.group.name if b.group else None,
                           "state": b.state.name if b.state else None, "scope": str(b.scope),
                           "offered_by": b.offered_by, "file": b.file, "line": b.line}
                          for b in ctx.api.keys.binds(spec.name)],

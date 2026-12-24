@@ -176,7 +176,7 @@ def notifications_show() -> None:
 @abstract_command("keys-show", label="keys here")
 def keys_show(prefix: str = "") -> str:
     """List the keys that can follow ``prefix`` (all keys when empty) in this View and its Key State,
-    and how each reached its binding: the Keyspaces and mounts it crossed, and where each was bound."""
+    and how each reached its binding: the groups it crossed, and where each was placed."""
     ...
 
 

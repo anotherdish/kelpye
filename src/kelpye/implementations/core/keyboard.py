@@ -34,6 +34,7 @@ from kelpye.interfaces.ui.keymap import (
     EndReason,
     Key,
     KeyBind,
+    KeyBindGroup,
     KeyChoice,
     KeyChord,
     KeyDescription,
@@ -141,7 +142,7 @@ class TransientImpl:
     def bound_at(self, chord: KeyChord | None) -> Bound | None:
         """What this Transient Keymap's explicit binding for ``chord`` runs."""
         kb = self.bindings.get(chord) if chord is not None else None
-        return None if kb is None else self.bound(kb.command.name, kb.args)
+        return None if kb is None else self.bound(kb.target.command.name, kb.target.args)
 
     def info(self) -> TransientInfo:
         return TransientInfo(self._label, self._owner.name, self.once, self.default, tuple(self.bindings.values()))
@@ -175,6 +176,8 @@ class KeyboardImpl:
         for kb in binds:
             if not isinstance(kb, KeyBind):
                 raise TypeError(f"transient takes KeyBinds, not {type(kb).__name__}")
+            if isinstance(kb.target, KeyBindGroup):
+                raise TypeError(f"a Transient Keymap can't place a group ({kb.target.name})")
             if len(kb.keys) != 1:
                 raise ValueError(f"a Transient Keymap binds single chords, not {format_keys(kb.keys)!r}")
             chords[kb.keys[0]] = kb
@@ -312,8 +315,8 @@ class KeyboardImpl:
             merged: dict[KeyChord, KeyChoice | None] = {}  # None: an unavailable Command's chord
             for t in reversed(self.transients):
                 for chord, kb in t.bindings.items():
-                    available = self.core.commands.available(kb.command.name, view)
-                    merged.setdefault(chord, KeyChoice(chord, t.bound(kb.command.name, kb.args)) if available else None)
+                    available = self.core.commands.available(kb.target.command.name, view)
+                    merged.setdefault(chord, KeyChoice(chord, t.bound_at(chord)) if available else None)
                 if default is None and t.default is not None:
                     default = t.bound(t.default)
             for choice in found:
@@ -335,7 +338,7 @@ class KeyboardImpl:
         name = command if isinstance(command, str) else command.name
         view = self.client.layout.active
         out = [(chord,) for t in reversed(self.transients) for chord, kb in t.bindings.items()
-               if kb.command.name == name]
+               if kb.target.command.name == name]
         out += [s for s in self.core.keys.where_is(command, view, view.key_state) if s not in out]
         return out
 
