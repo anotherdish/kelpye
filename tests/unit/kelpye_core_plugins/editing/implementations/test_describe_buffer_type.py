@@ -22,9 +22,9 @@ class NotesPlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         api.register_buffer_type(NOTES)
-        at = api.at(NOTES)
-        at.keymap.bind(KeyBind("C-c n", buffer_save))
-        at.values.set(TAB_WIDTH, 2)
+        scoped = api.in_scope(NOTES)
+        scoped.keymap.bind(KeyBind("C-c n", buffer_save))
+        scoped.values.set(TAB_WIDTH, 2)
 
 
 def setup(api: UserApi) -> None:
@@ -54,7 +54,7 @@ async def test_describe_buffer_type_lists_what_waits_for_an_unregistered_type() 
 
     def waiting(api: UserApi) -> None:
         setup(api)
-        api.at(later).keymap.bind(KeyBind("C-c l", buffer_save))
+        api.in_scope(later).keymap.bind(KeyBind("C-c l", buffer_save))
 
     async with core(waiting) as (api, _):
         body = await api.commands.run("buffer-type-describe", view=view(api), name="later")

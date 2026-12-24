@@ -122,7 +122,7 @@ async def test_a_narrower_scope_beats_a_higher_layer() -> None:
 
     async with core(init(lambda api: api.values.set(SIZE, 2), lambda api: api.enable(p))) as (api, _):
         v = view(api)
-        p.apis[0].at(v.buffer).values.set(SIZE, 3)
+        p.apis[0].in_scope(v.buffer).values.set(SIZE, 3)
         assert api.settings.get(SIZE) == 2
         assert api.settings.get(SIZE, v) == 3
 
@@ -192,7 +192,7 @@ async def test_a_merged_frozenset_folds_every_layer_and_scope() -> None:
 
     async with core(init(lambda api: api.enable(p), lambda api: api.values.set(TAGS, frozenset({"user"})))) as (api, _):
         v = view(api)
-        api.at(v).values.set(TAGS, frozenset({"view"}))
+        api.in_scope(v).values.set(TAGS, frozenset({"view"}))
         r = api.settings.resolve(TAGS, v)
         assert r.value == frozenset({"view", "user", "plugin", "base"})
         assert r.keys is not None and r.keys["plugin"].source == "p" and r.keys["view"].scope == v.scope[0]
@@ -240,7 +240,7 @@ async def test_a_tombstone_hides_only_what_is_below_it() -> None:
 
     async with core(init(lambda api: api.values.remove(TABLE, "d"), lambda api: api.enable(p))) as (api, _):
         v = view(api)
-        p.apis[0].at(v.buffer).values.set(TABLE, {"d": 5})
+        p.apis[0].in_scope(v.buffer).values.set(TABLE, {"d": 5})
         assert "d" not in api.settings.get(TABLE)
         assert api.settings.get(TABLE, v)["d"] == 5  # a narrower Scope is above the tombstone
 
@@ -316,7 +316,7 @@ async def test_clear_hides_frozenset_elements_and_leaves_entries_above_it() -> N
 
     async with core(init(lambda api: api.enable(p), lambda api: api.values.clear(TAGS))) as (api, _):
         v = view(api)
-        p.apis[0].at(v.buffer).values.set(TAGS, frozenset({"buffer"}))
+        p.apis[0].in_scope(v.buffer).values.set(TAGS, frozenset({"buffer"}))
         assert api.settings.get(TAGS) == frozenset()
         assert api.settings.get(TAGS, v) == frozenset({"buffer"})  # a narrower Scope is above the clear
 
@@ -418,7 +418,7 @@ async def test_a_narrower_scope_beats_a_higher_layer_for_keys() -> None:
 
     async with core(lambda api: (api.keymap.bind(KeyBind("C-c o", cmd("t-user"))), api.enable(p))) as (api, _):
         v = view(api)
-        p.apis[0].at(v.buffer).keymap.bind(KeyBind("C-c o", cmd("t-plug")))
+        p.apis[0].in_scope(v.buffer).keymap.bind(KeyBind("C-c o", cmd("t-plug")))
         bound = resolve_keys(api, "C-c o", v)
         assert isinstance(bound, Bound) and bound.command == "t-plug"
 
@@ -482,7 +482,7 @@ async def test_hide_hides_only_what_is_below_it() -> None:
 
     async with core(lambda api: (api.enable(p), api.keymap.hide("C-c o"))) as (api, _):
         v = view(api)
-        p.apis[0].at(v.buffer).keymap.bind(KeyBind("C-c o", cmd("t-plug")))
+        p.apis[0].in_scope(v.buffer).keymap.bind(KeyBind("C-c o", cmd("t-plug")))
         bound = resolve_keys(api, "C-c o", v)
         assert isinstance(bound, Bound) and bound.command == "t-plug"  # a narrower Scope is above the tombstone
         assert resolve_keys(api, "C-c o") == Unbound()

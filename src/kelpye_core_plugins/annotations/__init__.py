@@ -56,12 +56,12 @@ class AnnotationsPlugin(Plugin):
                  KeyBind("s", annotations_walkthrough_save), KeyBind("l", annotations_walkthrough_load), KeyBind("q", annotations_walkthrough_stop)),
         KeyOffer(NEXT_KEYS, KeyBind("a", annotations_next)),
         KeyOffer(PREVIOUS_KEYS, KeyBind("a", annotations_previous)),
-        KeyOffer(NEXT_KEYS, KeyBind("w", annotations_walkthrough_next), at=WALKTHROUGH),
-        KeyOffer(PREVIOUS_KEYS, KeyBind("w", annotations_walkthrough_previous), at=WALKTHROUGH),
+        KeyOffer(NEXT_KEYS, KeyBind("w", annotations_walkthrough_next), scope=WALKTHROUGH),
+        KeyOffer(PREVIOUS_KEYS, KeyBind("w", annotations_walkthrough_previous), scope=WALKTHROUGH),
         KeyOffer(None, KeyBind("RET", annotations_walkthrough_goto), KeyBind("<mouse-1>", annotations_walkthrough_goto),
                  KeyBind("n", annotations_walkthrough_next), KeyBind("p", annotations_walkthrough_previous), KeyBind("a", annotations_walkthrough_ask),
-                 KeyBind("q", annotations_walkthrough_stop), at=OUTLINE),
-        KeyOffer(None, KeyBind("q", annotations_popup_close), KeyBind("RET", annotations_ask), at=POPUP),
+                 KeyBind("q", annotations_walkthrough_stop), scope=OUTLINE),
+        KeyOffer(None, KeyBind("q", annotations_popup_close), KeyBind("RET", annotations_ask), scope=POPUP),
     )
     # Placing and stepping through notes changes no file; saving writes into the Workspace and loading
     # replays a file's notes, so those ask.
@@ -89,7 +89,7 @@ class AnnotationsPlugin(Plugin):
         api.register_buffer_type(OUTLINE)
         api.register_buffer_type(POPUP)
         api.register_activity(WALKTHROUGH)
-        outline = api.at(OUTLINE)
+        outline = api.in_scope(OUTLINE)
         outline.values.set(INITIAL_KEY_STATE, NORMAL)  # j / k move as in any read-only Buffer
         outline.values.set(REGION, Region.RIGHT)
         store = AnnotationsStore(api, Resolver(api))

@@ -785,7 +785,7 @@ def test_ex_quits_finish_or_abort_a_waiting_visit(tmp_path: Path, line: str, ok:
 async def wrapped(lines: list[str] | None = None) -> AsyncIterator[tuple[UserApi, Driver, View, int]]:
     """evil in a View wrapping by char; ``lines`` default to 50 lines of three rows each. Yields the text width too."""
     async with evil() as (api, d, v):
-        api.at(v).values.set(WRAP, Wrap.CHAR)
+        api.in_scope(v).values.set(WRAP, Wrap.CHAR)
         await idle(d)
         w = v.width  # beside the wrap column
         body = "\n".join(lines) if lines is not None else "\n".join("x" * (w * 3) for _ in range(50))

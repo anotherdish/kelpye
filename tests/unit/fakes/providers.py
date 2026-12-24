@@ -97,7 +97,7 @@ class FakeProvider:
         self.asked: list[Request[Any]] = []
         self.cancelled: list[Request[Any]] = []
         self.owner: ChildRegistrar = api.child(f"fake-provider-{next(_seq)}", label=label)
-        registrar = self.owner.at(at) if at is not None else self.owner
+        registrar = self.owner.in_scope(at) if at is not None else self.owner
         self.ref: ProviderRef = registrar.add_provider(name, *(self._handler(t) for t in self._replies))
 
     def _handler(self, request: type[Request[Any]]) -> Handler[Any]:

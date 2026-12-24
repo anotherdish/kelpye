@@ -65,7 +65,7 @@ async def test_real_server_smoke(tmp_path: Path, case: Case) -> None:
     async def setup(api: UserApi) -> None:
         api.enable(LspPlugin)
         api.values.set(SERVERS, {case.server: spec})
-        api.at(case.type).values.set(LANGUAGE_SERVERS, (case.server,))
+        api.in_scope(case.type).values.set(LANGUAGE_SERVERS, (case.server,))
         await api.workspaces.trust(Location.parse(root.as_uri()), TrustSource.COMMAND)
 
     async with core(setup, attach=False) as (api, _):
@@ -139,7 +139,7 @@ async def test_definition_into_a_library_is_served_by_the_same_server(tmp_path: 
     async def setup(api: UserApi) -> None:
         api.enable(LspPlugin)
         api.values.set(SERVERS, {case.server: spec})
-        api.at(case.type).values.set(LANGUAGE_SERVERS, (case.server,))
+        api.in_scope(case.type).values.set(LANGUAGE_SERVERS, (case.server,))
         await api.workspaces.trust(Location.parse(root.as_uri()), TrustSource.COMMAND)
 
     async def definition(b: Buffer, line: int, word: str) -> Location:

@@ -46,11 +46,11 @@ class TerminalPlugin(Plugin):
     requires: ClassVar[tuple[type[Plugin], ...]] = (EvilPlugin,)  # copy mode is evil's normal state
     keys: ClassVar[tuple[KeyOffer, ...]] = (
         KeyOffer(OPEN, KeyBind("t", terminal_new), KeyBind("T", terminal_default)),
-        KeyOffer(None, *TERMINAL_KEYS, KeyDefault(terminal__input, keys="all"), at=TERMINAL_TYPE,
+        KeyOffer(None, *TERMINAL_KEYS, KeyDefault(terminal__input, keys="all"), scope=TERMINAL_TYPE,
                  state=TERMINAL),
-        KeyOffer(None, *COPY_MODE_KEYS, at=TERMINAL_TYPE, state=NORMAL),
+        KeyOffer(None, *COPY_MODE_KEYS, scope=TERMINAL_TYPE, state=NORMAL),
         KeyOffer(TERMINAL_ESCAPE, *ESCAPE_KEYS),
-        KeyOffer(LOCAL, KeyBind("r", terminal_restart), at=TERMINAL_TYPE),
+        KeyOffer(LOCAL, KeyBind("r", terminal_restart), scope=TERMINAL_TYPE),
     )
     # Copy mode and back only change a View; reading a terminal's screen and command history is
     # like reading any Buffer. Left to prompt: starting terminals, keys and pastes into them
@@ -82,17 +82,17 @@ class TerminalPlugin(Plugin):
         terms = Terminals(api, FACTORY)
         default = DefaultTerminal(api, terms)
 
-        at = api.at(TERMINAL_TYPE)
-        at.values.set(core_settings.INITIAL_KEY_STATE, TERMINAL)
+        scoped = api.in_scope(TERMINAL_TYPE)
+        scoped.values.set(core_settings.INITIAL_KEY_STATE, TERMINAL)
 
         def title(view: View) -> tuple[StyledRun, ...]:
             s = terms.of(view.buffer)
             return (StyledRun(s.view_title() if s is not None else view.buffer.name),)
 
-        at.values.set(core_settings.VIEW_TITLE, title)
-        at.view_decorator(terms.decorate)
-        at.add_provider(PLUGIN, CommandOutput.answered_by(terms.command_output))
-        at.add_provider("view", llm_context.source(terms))  # shadows the generic LLM Context view source
+        scoped.values.set(core_settings.VIEW_TITLE, title)
+        scoped.view_decorator(terms.decorate)
+        scoped.add_provider(PLUGIN, CommandOutput.answered_by(terms.command_output))
+        scoped.add_provider("view", llm_context.source(terms))  # shadows the generic LLM Context view source
 
         commands.register(api, terms, default)
         for tool in make_tools(terms):

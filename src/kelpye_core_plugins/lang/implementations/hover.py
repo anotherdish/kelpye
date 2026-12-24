@@ -112,7 +112,7 @@ class HoverUI:
         binds = [KeyBind(seq, lang_hover_show) for seq in ctx.keyboard.where_is(lang_hover_show) if len(seq) == 1]
         s.transient = ctx.keyboard.transient(*binds, once=True, label="hover",
                                              on_end=lambda reason: self._ended(s, reason))
-        s.subscriptions.append(self._api.at(view).subscribe(SelectionChanged, lambda r: self._moved(s, r)))
+        s.subscriptions.append(self._api.in_scope(view).subscribe(SelectionChanged, lambda r: self._moved(s, r)))
         s.subscriptions.append(self._api.subscribe(ViewFocused, lambda r: self._focused(s, r)))
         if s.diagnostics:
             self._render(s)

@@ -104,7 +104,7 @@ class EditingPlugin(Plugin):
                  KeyBind("d m", view_region_move)),
         KeyOffer(HELP, KeyBind("f", command_describe),
                  KeyBind("v", setting_describe), KeyBind("F", face_describe), KeyBind("A", activities_show)),
-        KeyOffer(None, KeyBind("q", view_close), at=SPECIAL),  # Buffers a Plugin owns: image, review, Console
+        KeyOffer(None, KeyBind("q", view_close), scope=SPECIAL),  # Buffers a Plugin owns: image, review, Console
     )
     # Text, Selections, Views, Buffers by name, prompts and help. Left to prompt: file-open,
     # buffer-revert (read files), buffer-save, buffers-save, buffer-write (write them), buffer-kill

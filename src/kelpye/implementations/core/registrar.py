@@ -104,9 +104,9 @@ class RegistrarImpl:
             raise TypeError(f"in_keystate takes a KeyState, not {type(state).__name__}")
         return self._core.keys.keymap(self._owner, self._scope, state)
 
-    def group(self, group: KeyBindGroup) -> Keymap:
+    def in_group(self, group: KeyBindGroup) -> Keymap:
         if not isinstance(group, KeyBindGroup):
-            raise TypeError(f"group takes a KeyBindGroup, not {type(group).__name__}")
+            raise TypeError(f"in_group takes a KeyBindGroup, not {type(group).__name__}")
         return self._core.keys.keymap(self._owner, self._scope, None, group)
 
     @property
@@ -177,7 +177,7 @@ class RegistrarImpl:
     def request_types(self, name: str | None = None) -> Sequence[type[Request[Any]]]:
         return self._core.providers.request_types(name)
 
-    def at(self, target: View | Buffer | Location | BufferType | Activity | ScopeRef) -> RegistrarImpl:
+    def in_scope(self, target: View | Buffer | Location | BufferType | Activity | ScopeRef) -> RegistrarImpl:
         if isinstance(target, (BufferType, Activity)):
             return RegistrarImpl(self._core, self._owner, target.scope)  # registered or running or not: it waits
         if isinstance(target, Location):
@@ -185,11 +185,12 @@ class RegistrarImpl:
         if isinstance(target, ScopeRef):
             scope = target
             if scope.kind in (ScopeKind.BUFFER_TYPE, ScopeKind.ACTIVITY):
-                raise ValueError(f"name a {scope.kind.name} by its value: at(T), not at(ScopeRef({scope.kind.name}, ...))")
+                raise ValueError(f"name a {scope.kind.name} by its value: "
+                                 f"in_scope(T), not in_scope(ScopeRef({scope.kind.name}, ...))")
         else:
             path = getattr(target, "scope", None)
             if not isinstance(path, tuple) or not path or path[0].kind not in (ScopeKind.VIEW, ScopeKind.BUFFER):
-                raise TypeError(f"at takes a View, Buffer, Location, BufferType, Activity or ScopeRef, not "
+                raise TypeError(f"in_scope takes a View, Buffer, Location, BufferType, Activity or ScopeRef, not "
                                 f"{type(target).__name__}")
             scope = path[0]
         if not self._core.scopes.is_open(scope):

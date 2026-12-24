@@ -301,7 +301,7 @@ class Menus:
         body, row, top = render(labels, details, menu.selected, MAX_ROWS)
         if menu.popup is None or self.api.buffers.get(menu.popup.id) is not menu.popup:
             menu.popup = self.api.buffers.create(POPUP, text="", listed=False, read_only=True)
-            self.api.at(menu.popup).values.set(FOCUSABLE, False)
+            self.api.in_scope(menu.popup).values.set(FOCUSABLE, False)
         matches = []
         mapped = Mapper(buffer)
         head = head or view.selections.main.head
@@ -355,7 +355,7 @@ class Menus:
             return
         if menu.docs is None or self.api.buffers.get(menu.docs.id) is not menu.docs:
             menu.docs = self.api.buffers.create(DOCS, text="", listed=False, read_only=True)
-            self.api.at(menu.docs).values.set(FOCUSABLE, False)
+            self.api.in_scope(menu.docs).values.set(FOCUSABLE, False)
         paint(self.api, menu.docs, text, None, ())
         client.layout.float(menu.docs, Beside(menu.popup_view.id, row), max_width=60, max_height=20,
                             face="completion")
@@ -472,16 +472,16 @@ def register(api: PluginApi) -> Menus:
         name: ClassVar[str] = MENU
         Config: ClassVar[type] = MenuConfig
 
-        def attach(self, at: Registrar, target: ScopeTarget) -> None:
-            at.keymap.bind(*(KeyBind(key, _ACTIONS[action]) for key, action in self.config.keys.items()))
+        def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
+            registrar.keymap.bind(*(KeyBind(key, _ACTIONS[action]) for key, action in self.config.keys.items()))
 
-            view = ViewId(at.scope.key)
+            view = ViewId(registrar.scope.key)
 
             def on_key(r: EventRecord[KeyInput]) -> None:
                 if r.event.chord == C_G:
                     menus.close_view(view)
 
-            at.subscribe(KeyInput, on_key)
+            registrar.subscribe(KeyInput, on_key)
 
     menus = Menus(api, CompletionMenu)
     api.register_extension(CompletionMenu)

@@ -33,7 +33,7 @@ class TourPlugin(Plugin):
 def setup(api: UserApi) -> None:
     api.enable(EditingPlugin)
     api.enable(TourPlugin)
-    api.at(TOUR).keymap.bind(KeyBind("C-c n", buffer_save))
+    api.in_scope(TOUR).keymap.bind(KeyBind("C-c n", buffer_save))
 
 
 @async_test

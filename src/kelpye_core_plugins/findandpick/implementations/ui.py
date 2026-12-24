@@ -129,7 +129,7 @@ class PickerUI:
             anchor, w, h = self._preview_place(mode)
             self.preview = layout.float(self.preview_buffer, anchor, width=w, height=h, face="findandpick")
             for view in (self.results, self.preview):  # the View's Scope: the preview shows other Buffers too
-                owner.at(view).values.set(FOCUSABLE, False)
+                owner.in_scope(view).values.set(FOCUSABLE, False)
 
     def _preview_place(self, mode: str) -> tuple[AtCorner, float, float]:
         if mode == "vertical":

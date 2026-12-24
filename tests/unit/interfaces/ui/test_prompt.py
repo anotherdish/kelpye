@@ -783,7 +783,7 @@ async def test_a_mark_carries_over_to_an_equal_candidate_from_a_rerun():
 async def test_prompt_view_takes_the_initial_state_at_prompt_while_active():
     async with core(editing) as (api, _):
         api.values.set(core_settings.INITIAL_KEY_STATE, KeyState("normal"))
-        api.at(PROMPT).values.set(core_settings.INITIAL_KEY_STATE, KeyState("insert"))
+        api.in_scope(PROMPT).values.set(core_settings.INITIAL_KEY_STATE, KeyState("insert"))
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Q: "))
         view = active(api).view
         assert view.key_state == KeyState("insert") and view.buffer.type == PROMPT

@@ -351,7 +351,7 @@ class Bound(Extension):
 
     seen: ClassVar[list[WorkspaceBinding | None]] = []
 
-    def attach(self, at: Registrar, target: ScopeTarget) -> None:
+    def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
         Bound.seen.append(cast(Buffer, target).workspace_binding)
 
 

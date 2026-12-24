@@ -58,9 +58,9 @@ async def test_a_session_sets_agent_settings_at_its_own_views_scope_named_in_pro
         s = session(api)
         opened = opened_by(api, s)
         with s.acting():
-            s.at(opened).values.set(cs.VIEW_BORDER, 2)
-            s.at(opened).values.set(cs.VIEW_PADDING, (1, 1))
-            s.at(opened).values.set(cs.VIEW_RADIUS, 6)
+            s.in_scope(opened).values.set(cs.VIEW_BORDER, 2)
+            s.in_scope(opened).values.set(cs.VIEW_PADDING, (1, 1))
+            s.in_scope(opened).values.set(cs.VIEW_RADIUS, 6)
         for setting, value in ((cs.VIEW_BORDER, 2), (cs.VIEW_PADDING, (1, 1)), (cs.VIEW_RADIUS, 6)):
             r = api.settings.resolve(setting, opened)
             assert r.value == value
@@ -74,7 +74,7 @@ async def test_a_view_opened_by_a_sessions_descendant_is_its_own() -> None:
         s = session(api)
         opened = opened_by(api, s.child("helper"))
         with s.acting():
-            s.at(opened).values.set(cs.VIEW_BORDER, 2)
+            s.in_scope(opened).values.set(cs.VIEW_BORDER, 2)
         assert api.settings.get(cs.VIEW_BORDER, opened) == 2
 
 
@@ -88,7 +88,7 @@ async def test_a_view_showing_a_sessions_buffer_is_its_own() -> None:
         v = view(api)
         v.show(b)
         with s.acting():
-            s.at(v).values.set(cs.VIEW_RADIUS, 4)
+            s.in_scope(v).values.set(cs.VIEW_RADIUS, 4)
         assert api.settings.get(cs.VIEW_RADIUS, v) == 4
 
 
@@ -99,7 +99,7 @@ async def test_a_session_cant_set_agent_settings_at_a_view_it_doesnt_own() -> No
         s = session(api)
         v = view(api)
         with s.acting(), pytest.raises(ConfigurationRefused):
-            s.at(v).values.set(cs.VIEW_BORDER, 2)
+            s.in_scope(v).values.set(cs.VIEW_BORDER, 2)
         assert api.settings.get(cs.VIEW_BORDER, v) == 0
 
 
@@ -110,7 +110,7 @@ async def test_a_session_cant_set_another_sessions_view() -> None:
         mine, theirs = session(api, "t-mine"), session(api, "t-theirs")
         opened = opened_by(api, theirs)
         with mine.acting(), pytest.raises(ConfigurationRefused):
-            mine.at(opened).values.set(cs.VIEW_BORDER, 2)
+            mine.in_scope(opened).values.set(cs.VIEW_BORDER, 2)
 
 
 @pytest.mark.security
@@ -126,7 +126,7 @@ async def test_a_session_cant_set_other_settings_at_its_own_view(setting, value)
         s = session(api)
         opened = opened_by(api, s)
         with s.acting(), pytest.raises(ConfigurationRefused):
-            s.at(opened).values.set(setting, value)
+            s.in_scope(opened).values.set(setting, value)
 
 
 @pytest.mark.security
@@ -141,7 +141,7 @@ async def test_a_session_cant_set_agent_settings_at_global_or_its_buffers_scope(
             with pytest.raises(ConfigurationRefused):
                 s.values.set(setting, value)
             with pytest.raises(ConfigurationRefused):
-                s.at(opened.buffer).values.set(setting, value)
+                s.in_scope(opened.buffer).values.set(setting, value)
 
 
 @pytest.mark.security
@@ -154,7 +154,7 @@ async def test_a_sessions_values_go_when_it_ends() -> None:
         v = view(api)
         v.show(b)
         with s.acting():
-            s.at(v).values.set(cs.VIEW_BORDER, 3)
+            s.in_scope(v).values.set(cs.VIEW_BORDER, 3)
         s.close()
         await until(lambda: v.buffer.id != b.id)
         r = api.settings.resolve(cs.VIEW_BORDER, v)

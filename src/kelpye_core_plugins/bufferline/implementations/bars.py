@@ -133,9 +133,9 @@ class Bars:
         if want and not keep:
             view = client.layout.open(self._bar_buffer(), beside=None, side=Direction.UP, size=Flex.fixed(1),
                                       focus=False)
-            at = self._owner.at(view)
-            at.values.set(FOCUSABLE, False)
-            at.values.set(DEDICATED, True)
+            scoped = self._owner.in_scope(view)
+            scoped.values.set(FOCUSABLE, False)
+            scoped.values.set(DEDICATED, True)
 
     def _bar_buffer(self) -> Buffer:
         b = self._buffer

@@ -51,7 +51,7 @@ def setup(root: Path, *, stubborn: bool, child_pid: Path) -> Callable[[UserApi],
         api.register_buffer_type(LANG)
         api.buffer_type_files(LANG, "*.tl")
         api.values.set(SERVERS, {"real": ServerSpec((sys.executable, str(FAKE_SERVER)), (".git",), env=env)})
-        api.at(LANG).values.set(LANGUAGE_SERVERS, ("real",))
+        api.in_scope(LANG).values.set(LANGUAGE_SERVERS, ("real",))
         await api.workspaces.trust(Location.parse(root.as_uri()), TrustSource.COMMAND)
 
     return init

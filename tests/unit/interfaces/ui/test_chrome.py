@@ -175,7 +175,7 @@ async def test_gap_and_margin_at_a_view_scope_are_refused():
         v = view(api)
         for setting in (cs.VIEW_GAP, cs.VIEW_MARGIN):
             with pytest.raises(ValueError):
-                api.at(v).values.set(setting, (2, 2))
+                api.in_scope(v).values.set(setting, (2, 2))
 
 
 # --- padding ----------------------------------------------------------------------------------------
@@ -188,7 +188,7 @@ async def test_padding_insets_the_text_but_not_the_area_or_the_mode_line():
         v = view(api)
         v.show(api.buffers.create("b", text=TEXT))
         before = await shown(d, v, lambda vf: vf.mode_line is not None)
-        api.at(v).values.set(cs.VIEW_PADDING, (2, 1))
+        api.in_scope(v).values.set(cs.VIEW_PADDING, (2, 1))
         vf = await shown(d, v, lambda vf: vf.text != before.text)
         a = vf.area
         assert a == before.area and vf.mode_line is not None
@@ -204,8 +204,8 @@ async def test_padding_leaves_a_labelled_views_label_row_at_the_full_width():
         assert d is not None
         with agent(api, label="Agent-T").acting():
             opened = client(api).layout.open(api.buffers.create("b", text=TEXT), focus=False)
-        api.at(opened).values.set(cs.SHOW_MODE_LINE, False)
-        api.at(opened).values.set(cs.VIEW_PADDING, (2, 1))
+        api.in_scope(opened).values.set(cs.SHOW_MODE_LINE, False)
+        api.in_scope(opened).values.set(cs.VIEW_PADDING, (2, 1))
         vf = await shown(d, opened, lambda vf: vf.mode_line is None and vf.text.left > vf.area.left)
         drv = d
 
@@ -227,7 +227,7 @@ async def test_padding_shrinks_so_the_text_keeps_one_column_and_one_row():
         v = view(api)
         narrow = client(api).layout.open(api.buffers.create("n", text="x"), side=Direction.LEFT,
                                          size=Flex.fixed(3), focus=False)
-        api.at(narrow).values.set(cs.VIEW_PADDING, (4, 4))
+        api.in_scope(narrow).values.set(cs.VIEW_PADDING, (4, 4))
         vf = await shown(d, narrow, lambda vf: vf.area.width == 3)
         assert vf.text.width >= 1 and vf.text.height >= 1 and inside(vf.text, vf.area)
         assert drawn(d, v) is not None
@@ -240,7 +240,7 @@ async def test_a_floating_views_content_sized_area_grows_by_twice_its_padding():
         f = client(api).layout.float(api.buffers.create("f", text="hello"), AtCorner(Corner.BOTTOM_RIGHT))
         before = await shown(d, f)
         assert (before.area.width, before.area.height) == (5, 1)
-        api.at(f).values.set(cs.VIEW_PADDING, (1, 1))
+        api.in_scope(f).values.set(cs.VIEW_PADDING, (1, 1))
         vf = await shown(d, f, lambda vf: vf.area.width != 5)
         assert (vf.area.width, vf.area.height) == (7, 3)
         assert (right(vf.area), bottom(vf.area)) == (80, 23)
@@ -253,7 +253,7 @@ async def test_a_floats_padded_area_is_clamped_to_the_window():
         assert d is not None
         f = client(api).layout.float(api.buffers.create("f", text="x"), AtCorner(Corner.TOP_LEFT),
                                      width=80, height=23)
-        api.at(f).values.set(cs.VIEW_PADDING, (4, 4))
+        api.in_scope(f).values.set(cs.VIEW_PADDING, (4, 4))
         vf = await shown(d, f, lambda vf: vf.text != vf.area)
         assert inside(vf.area, TREE)
 
@@ -272,7 +272,7 @@ async def test_a_view_with_chrome_off_is_a_plain_rectangle():
         assert d is not None
         v = view(api)
         w = beside(api, v)
-        api.at(w).values.set(cs.VIEW_CHROME, False)
+        api.in_scope(w).values.set(cs.VIEW_CHROME, False)
         plain = await shown(d, w, lambda vf: vf.outline is None)
         assert plain.text == without_mode_line(plain.area)
         styled = await shown(d, v)
@@ -315,9 +315,9 @@ async def test_border_radius_and_faces_resolve_at_the_view():
         assert d is not None
         v = view(api)
         w = beside(api, v)
-        api.at(w).values.set(cs.VIEW_BORDER, 3)
-        api.at(w).values.set(cs.VIEW_RADIUS, 12)
-        api.at(w).values.set(cs.FACE_VIEW_BORDER, Style(fg="#123456"))
+        api.in_scope(w).values.set(cs.VIEW_BORDER, 3)
+        api.in_scope(w).values.set(cs.VIEW_RADIUS, 12)
+        api.in_scope(w).values.set(cs.FACE_VIEW_BORDER, Style(fg="#123456"))
         vf = await shown(d, w, lambda vf: vf.outline is not None)
         assert vf.outline is not None and (vf.outline.width, vf.outline.radius) == (3, 12)
         assert fg(d, vf.outline) == "#123456"
@@ -344,7 +344,7 @@ async def test_one_views_own_border_never_removes_the_separator():
         assert d is not None
         v = view(api)
         w = beside(api, v)
-        api.at(w).values.set(cs.VIEW_BORDER, 2)
+        api.in_scope(w).values.set(cs.VIEW_BORDER, 2)
         await shown(d, w, lambda vf: vf.outline is not None)
         assert separators(d)
 
@@ -400,7 +400,7 @@ async def test_a_click_in_a_views_padding_belongs_to_that_view_clamped_into_its_
         assert d is not None
         v = view(api)
         w = beside(api, v)
-        api.at(w).values.set(cs.VIEW_PADDING, (2, 1))
+        api.in_scope(w).values.set(cs.VIEW_PADDING, (2, 1))
         vf = await shown(d, w, lambda vf: vf.text.left > vf.area.left)
         await d.send(Mouse(MouseKind.PRESS, vf.area.top, vf.area.left, button=1))
         assert clicked == [(w.id, 0, 0)]
@@ -459,8 +459,8 @@ async def test_the_agent_floor_holds_with_chrome_off():
     async with core() as (api, d):
         assert d is not None
         opened = opened_by_agent(api)
-        api.at(opened).values.set(cs.VIEW_CHROME, False)
-        api.at(opened).values.set(cs.VIEW_PADDING, (2, 2))
+        api.in_scope(opened).values.set(cs.VIEW_CHROME, False)
+        api.in_scope(opened).values.set(cs.VIEW_PADDING, (2, 2))
         vf = await shown(d, opened, lambda vf: vf.outline is not None)
         assert vf.outline is not None and vf.outline.width >= 1 and fg(d, vf.outline) == AGENT_FG
         assert vf.text == without_mode_line(vf.area)  # chrome off: no padding
@@ -508,7 +508,7 @@ async def test_only_the_global_view_border_agent_counts():
         opened = opened_by_agent(api)
         await shown(d, opened, lambda vf: vf.outline is not None)
         with pytest.raises(ValueError):
-            api.at(opened).values.set(cs.FACE_VIEW_BORDER_AGENT, Style(fg="#ff0000"))
+            api.in_scope(opened).values.set(cs.FACE_VIEW_BORDER_AGENT, Style(fg="#ff0000"))
         api.values.set(cs.FACE_VIEW_BORDER_AGENT, Style(fg="#00ff00"))
         await until(lambda: outline_fg(d, opened) == "#00ff00")
 
@@ -522,7 +522,7 @@ async def test_a_view_border_agent_fg_equal_to_the_views_bg_falls_back_to_the_de
         vf = await shown(d, opened, lambda vf: vf.outline is not None)
         bg = frame(d).styles[vf.base].bg
         api.values.set(cs.FACE_VIEW_BORDER_AGENT, Style(fg=bg))
-        api.at(opened).values.set(cs.VIEW_RADIUS, 4)  # a visible change, so a new Frame shows it
+        api.in_scope(opened).values.set(cs.VIEW_RADIUS, 4)  # a visible change, so a new Frame shows it
         vf = await shown(d, opened, lambda vf: vf.outline is not None and vf.outline.radius == 4)
         assert fg(d, vf.outline) == AGENT_FG
 
@@ -562,7 +562,7 @@ async def test_the_agent_outline_keeps_a_minimum_contrast_with_a_near_equal_bg(w
     async with core() as (api, d):
         assert d is not None
         opened = opened_by_agent(api)
-        target = api if where == "global" else api.at(opened.buffer)
+        target = api if where == "global" else api.in_scope(opened.buffer)
         target.values.set(cs.FACE_DEFAULT, Style(fg="#000000", bg=NEAR))
         vf = await shown(d, opened, lambda vf: vf.outline is not None and frame(d).styles[vf.base].bg == NEAR)
         assert contrast(fg(d, vf.outline), NEAR) >= MIN_CONTRAST

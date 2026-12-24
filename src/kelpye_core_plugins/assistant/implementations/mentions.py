@@ -153,7 +153,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
                            kind=ItemKind.FOLDER if p.endswith("/") else ItemKind.FILE)
             for n, p in enumerate(p for p in found if p != typed.path)), incomplete=True)
 
-    api.at(ASSISTANT).add_provider("mentions", Completions.answered_by(files))
+    api.in_scope(ASSISTANT).add_provider("mentions", Completions.answered_by(files))
 
 
 def _written(path: str, *, quoted: bool) -> str:

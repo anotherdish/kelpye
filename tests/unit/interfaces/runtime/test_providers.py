@@ -188,8 +188,8 @@ async def test_ask_yields_answers_along_scope_path() -> None:
     async with core(attach=False) as (api, _):
         b, other = api.buffers.create("b"), api.buffers.create("other")
         g = api.add_provider("global", ping(says("g")), Hover.answered_by(says("hg")))
-        api.at(b).add_provider("local", ping(says("b")), Hover.answered_by(says("hb")))
-        api.at(other).add_provider("elsewhere", ping(says("o")))
+        api.in_scope(b).add_provider("local", ping(says("b")), Hover.answered_by(says("hb")))
+        api.in_scope(other).add_provider("elsewhere", ping(says("o")))
         api.add_provider("loud", LoudPing.answered_by(says("loud")))
 
         assert (g.name, g.provenance, g.label, g.requests) == ("global", Provenance("user", GLOBAL), None,
@@ -221,7 +221,7 @@ async def test_order_is_scope_layer_plugin_rank_not_registration_time() -> None:
 
     async with core(setup, attach=False) as (api, _):
         b = api.buffers.create("b")
-        apis["p1"].at(b).add_provider("p1-buffer", ping(says("p1-buffer")))
+        apis["p1"].in_scope(b).add_provider("p1-buffer", ping(says("p1-buffer")))
         api.add_provider("user", ping(says("user")))
         apis["p1"].add_provider("p1", ping(says("p1")))
         # Registered p2, p2-preset, p1-buffer, user, p1: neither oldest nor newest first.
@@ -232,7 +232,7 @@ async def test_order_is_scope_layer_plugin_rank_not_registration_time() -> None:
 async def test_providers_order_moves_named_first() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
-        api.at(b).add_provider("near", ping(says("near")))
+        api.in_scope(b).add_provider("near", ping(says("near")))
         api.add_provider("user", ping(says("user")))
         api.child("c").add_provider("far", ping(says("far")))
         assert await asked(api, Ping(), b) == ["near", "user", "far"]
@@ -248,7 +248,7 @@ async def test_closer_same_name_shadows_farther() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
         api.add_provider("lsp", ping(says("global")))
-        api.child("c").at(b).add_provider("lsp", ping(says("buffer")))
+        api.child("c").in_scope(b).add_provider("lsp", ping(says("buffer")))
         async with api.ask(Ping(), at=b) as asking:
             assert await values(asking) == ["buffer"]
         async with api.ask(Ping()) as asking:
@@ -287,7 +287,7 @@ async def test_disabled_by_name_by_request_and_both() -> None:
             api.values.set(PROVIDERS_DISABLED, frozenset({entry}))
             assert await both() == expected, entry
         api.values.set(PROVIDERS_DISABLED, frozenset())
-        api.at(b).values.set(PROVIDERS_DISABLED, frozenset({DisabledProvider(name="a")}))
+        api.in_scope(b).values.set(PROVIDERS_DISABLED, frozenset({DisabledProvider(name="a")}))
         assert sorted(await asked(api, Ping())) == ["a", "b"]
         assert await asked(api, Ping(), b) == ["b"]
 
@@ -358,7 +358,7 @@ async def test_labelled_providers_never_asked_when_the_request_says_so() -> None
 
 async def three(api: Registrar, b: Buffer, f0: Fn, f1: Fn, f2: Fn) -> None:
     """Providers r0, r1, r2 ranked in that order at ``b``."""
-    api.at(b).add_provider("r0", ping(f0))
+    api.in_scope(b).add_provider("r0", ping(f0))
     api.add_provider("r1", ping(f1))
     api.child("c").add_provider("r2", ping(f2))
 
@@ -487,7 +487,7 @@ async def test_request_types_public() -> None:
         assert Ping not in api.request_types()
         c = api.child("c")
         c.add_provider("p", ping(says("x")), Hover.answered_by(says("h")))
-        c.at(b).add_provider("q", Fix.answered_by(says("f")))
+        c.in_scope(b).add_provider("q", Fix.answered_by(says("f")))
         assert {Ping, Hover, Fix} <= set(api.request_types())
         assert list(api.request_types("t-ping")) == [Ping]
         assert list(api.request_types("t-nobody")) == []
@@ -622,7 +622,7 @@ async def test_providers_changed_on_add_and_withdraw() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
         c = api.child("c")
-        ref = c.at(b).add_provider("p", ping(says("x")))
+        ref = c.in_scope(b).add_provider("p", ping(says("x")))
         c.close()
         events = [r.event for r in logged(api, ProvidersChanged)]
         assert [(e.provider, e.added, e.scope) for e in events] == [(ref, True, b.scope), (ref, False, b.scope)]
@@ -632,8 +632,8 @@ async def test_providers_changed_on_add_and_withdraw() -> None:
 async def test_describe_providers_reports_exclusions() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
-        near = api.at(b).add_provider("near", Fix.answered_by(says("near")))
-        closer = api.child("c").at(b).add_provider("lsp", Fix.answered_by(says("lsp-b")))
+        near = api.in_scope(b).add_provider("near", Fix.answered_by(says("near")))
+        closer = api.child("c").in_scope(b).add_provider("lsp", Fix.answered_by(says("lsp-b")))
         farther = api.add_provider("lsp", Fix.answered_by(says("lsp-g")))
         off = api.add_provider("off", Fix.answered_by(says("off")))
         agent = api.child("agent", label="Agent").add_provider("agent", Fix.answered_by(says("agent")))
@@ -716,8 +716,8 @@ def everywhere(api: PluginApi, tmp_path: Path, b: Buffer) -> None:
     """A Provider of Ping and Hover at each kind of place on ``b``'s path."""
     for name, where in (("own", local(tmp_path / "lib")), ("shared", local(tmp_path)),
                         ("via", local(tmp_path / "ws" / "src")), ("root", local(tmp_path / "ws"))):
-        api.at(where).add_provider(name, ping(says(name)), Hover.answered_by(says(name)))
-    api.at(b.type).add_provider("typed", ping(says("typed")))
+        api.in_scope(where).add_provider(name, ping(says(name)), Hover.answered_by(says(name)))
+    api.in_scope(b.type).add_provider("typed", ping(says("typed")))
     api.add_provider("global", ping(says("global")))
 
 
@@ -735,7 +735,7 @@ async def test_an_adopted_buffer_asks_its_via_directories_after_its_own(tmp_path
 async def test_a_provider_at_the_via_root_answers_an_adopted_buffers_request(tmp_path: Path) -> None:
     async with core(attach=False) as (api, _):
         _, b = await adopted(api, tmp_path)
-        api.at(local(tmp_path / "ws")).add_provider("root", Hover.answered_by(says("from the root")))
+        api.in_scope(local(tmp_path / "ws")).add_provider("root", Hover.answered_by(says("from the root")))
         async with api.ask(Hover(buffer=b)) as asking:  # at None: the request's Buffer
             assert await values(asking) == ["from the root"]
         [ref] = [i.provider for i in api.describe_providers(Hover, b)]
@@ -773,5 +773,5 @@ async def test_a_chosen_workspace_adds_its_root(tmp_path: Path) -> None:
         other = tmp_path / "other"
         (other / ".git").mkdir(parents=True)
         api.buffers.set_workspace(loose, Workspace(local(other)))
-        api.at(local(other)).add_provider("chosen", ping(says("chosen")))
+        api.in_scope(local(other)).add_provider("chosen", ping(says("chosen")))
         assert await asked(api, Ping(), at=loose) == ["chosen"]

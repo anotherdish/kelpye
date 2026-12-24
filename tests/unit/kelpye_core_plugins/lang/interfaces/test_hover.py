@@ -43,7 +43,7 @@ def keyed(api: UserApi) -> None:
 
     api.register_command(right)
     api.keymap.bind(KeyBind("K", lang_hover_show), KeyBind("C-f", right))
-    api.at(HOVER_TYPE).keymap.bind(KeyBind("q", lang_hover_close))  # what LangPlugin offers there
+    api.in_scope(HOVER_TYPE).keymap.bind(KeyBind("q", lang_hover_close))  # what LangPlugin offers there
 
 
 def says(text: str, markup: Markup = Markup.MARKDOWN) -> HoverDoc:

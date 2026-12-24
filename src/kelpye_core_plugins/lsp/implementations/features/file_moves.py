@@ -121,6 +121,6 @@ def feature(api: PluginApi) -> Feature:
             if kind is not None and covers(options, str(source.path), kind):
                 client.notify(lsp.WORKSPACE_DID_RENAME_FILES, _params(source, target))
 
-        registrar.at(GLOBAL).subscribe(FileMoved, moved)
+        registrar.in_scope(GLOBAL).subscribe(FileMoved, moved)
 
     return start

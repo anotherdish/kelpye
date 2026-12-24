@@ -31,7 +31,7 @@ async def hover(client: LanguageClient, params: HoverParams) -> None:
     assert_type(client.encoding, PositionEncoding)
 
 
-def diagnostics(client: LanguageClient, at: Registrar) -> None:
+def diagnostics(client: LanguageClient, registrar: Registrar) -> None:
     def on(params: PublishDiagnosticsParams) -> None:
         assert_type(params.uri, str)
 

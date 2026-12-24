@@ -61,9 +61,9 @@ class Wait:
             keymap = RegistrarImpl(core, self._owner, b.ref).keymap
             for chord, command in keys.items():
                 keymap.bind(KeyBind(chord, command))
-        at = RegistrarImpl(core, self._owner, GLOBAL)
-        at.subscribe(BufferClosed, self._buffer_closed)
-        at.subscribe(ViewClosed, self._view_closed)
+        registrar = RegistrarImpl(core, self._owner, GLOBAL)
+        registrar.subscribe(BufferClosed, self._buffer_closed)
+        registrar.subscribe(ViewClosed, self._view_closed)
         if not self.pending:
             self._end(False)
             return

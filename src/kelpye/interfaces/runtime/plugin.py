@@ -69,15 +69,15 @@ class KeyDefault:
 class KeyOffer:
     """Keys a Plugin offers (``Plugin.keys``) for ``UserApi.bind_keys``:
     ``entries`` bound into ``group``, or with ``group`` None into the
-    root Keymap for ``state`` (None: stateless), at ``at``'s Scope (None:
+    root Keymap for ``state`` (None: stateless), at ``scope`` (None:
     GLOBAL). E.g. ``KeyOffer(FILE, KeyBind("s", buffer_save))``,
-    ``KeyOffer(NEXT, KeyBind("q", ...), at=RESULTS)``,
-    ``KeyOffer(None, KeyBind("RET", ...), at=REVIEW, state=NORMAL)``.
+    ``KeyOffer(NEXT, KeyBind("q", ...), scope=RESULTS)``,
+    ``KeyOffer(None, KeyBind("RET", ...), scope=REVIEW, state=NORMAL)``.
     Root offers are for the Plugin's own Buffer Types, Key States and
     Activities; groups are ``init.py``'s to place.
 
     Raises TypeError for an entry that isn't a ``KeyBind`` or
-    ``KeyDefault`` (or that leads to a group) or a wrong ``at``; ValueError
+    ``KeyDefault`` (or that leads to a group) or a wrong ``scope``; ValueError
     for a ``state`` or ``KeyDefault`` with a group, a ``KeyDefault``
     taking ``"all"`` keys with no ``state``, more than one ``KeyDefault``, or
     the same keys twice.
@@ -85,15 +85,15 @@ class KeyOffer:
 
     group: KeyBindGroup | None
     entries: tuple[KeyBind | KeyDefault, ...]
-    at: BufferType | Activity | None = None
+    scope: BufferType | Activity | None = None
     state: KeyState | None = None
 
     def __init__(self, group: KeyBindGroup | None, *entries: KeyBind | KeyDefault,
-                 at: BufferType | Activity | None = None, state: KeyState | None = None) -> None:
+                 scope: BufferType | Activity | None = None, state: KeyState | None = None) -> None:
         if group is not None and not isinstance(group, KeyBindGroup):
             raise TypeError(f"an offer's group is a KeyBindGroup or None, not {type(group).__name__}")
-        if at is not None and not isinstance(at, (BufferType, Activity)):
-            raise TypeError(f"an offer is at a BufferType or Activity, not {type(at).__name__}")
+        if scope is not None and not isinstance(scope, (BufferType, Activity)):
+            raise TypeError(f"an offer's scope is a BufferType or Activity, not {type(scope).__name__}")
         if state is not None and not isinstance(state, KeyState):
             raise TypeError(f"an offer's state is a KeyState, not {type(state).__name__}")
         if group is not None and state is not None:
@@ -119,13 +119,13 @@ class KeyOffer:
             raise ValueError("an offer has at most one KeyDefault")
         object.__setattr__(self, "group", group)
         object.__setattr__(self, "entries", tuple(entries))
-        object.__setattr__(self, "at", at)
+        object.__setattr__(self, "scope", scope)
         object.__setattr__(self, "state", state)
 
     @property
-    def scope(self) -> ScopeRef:
-        """The Scope its Keymap is at."""
-        return self.at.scope if self.at is not None else GLOBAL
+    def scope_ref(self) -> ScopeRef:
+        """``scope``'s ``ScopeRef``, where its Keymap is: GLOBAL for None."""
+        return self.scope.scope if self.scope is not None else GLOBAL
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,7 +138,7 @@ class KeyConflict:
 
     keys: KeySequence
     group: KeyBindGroup | None
-    at: ScopeRef
+    scope: ScopeRef
     state: KeyState | None
     kept: str
     dropped: str
@@ -433,7 +433,7 @@ class UserApi(PluginApi, Protocol):
         """Bind what the core (``core_defaults.CORE_KEYS``) and each of
         ``plugins`` offer (``Plugin.keys``) in this api's own Keymaps: each
         offer into its group's Keymap, or its root Keymap for its
-        ``state``, at its ``at`` Scope. ``Bound.offered_by`` names who
+        ``state``, at its ``scope``. ``Bound.offered_by`` names who
         offered each binding, and its file and line are this call's.
 
         Two offers of the same keys in the same Keymap, or of keys one

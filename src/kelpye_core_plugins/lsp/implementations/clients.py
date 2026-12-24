@@ -423,7 +423,7 @@ class LspClients(Clients):
         assert run is not None
         try:
             with run.acting():
-                feature(m.client, run.at(m.client.key.root))
+                feature(m.client, run.in_scope(m.client.key.root))
         except Exception:
             log.exception("lsp feature %r failed for %s", feature, m.client.key.server)
 

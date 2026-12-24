@@ -136,7 +136,7 @@ async def test_resolving_at_none_sees_global_keymaps_only():
         v = view(api)
         api.in_keystate(NORMAL).bind(KeyBind("C-c a", cmd("global-cmd")))
         at_view(api, v).in_keystate(NORMAL).bind(KeyBind("C-c a", cmd("view-cmd")))
-        api.at(v.buffer).in_keystate(NORMAL).bind(KeyBind("C-c b", cmd("buffer-cmd")))
+        api.in_scope(v.buffer).in_keystate(NORMAL).bind(KeyBind("C-c b", cmd("buffer-cmd")))
         assert command_of(api.keys.resolve(parse_keys("C-c a"), None, NORMAL)) == "global-cmd"
         assert isinstance(api.keys.resolve(parse_keys("C-c b"), None, NORMAL), Unbound)
 
@@ -618,7 +618,7 @@ async def test_a_placed_group_replaces_a_binding_at_its_keys():
     async with core() as (api, _):
         api.keymap.bind(KeyBind("C-c f", cmd("cmd")))
         assert command_of(resolve(api, "C-c f")) == "cmd"
-        api.group(FILES).bind(KeyBind("f", cmd("find")))
+        api.in_group(FILES).bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyBind("C-c f", FILES))
         assert isinstance(resolve(api, "C-c f"), Prefix) and command_of(resolve(api, "C-c f f")) == "find"
         [choice] = api.keys.describe(parse_keys("C-c"), view(api))
@@ -785,7 +785,7 @@ async def test_keymaps_at_a_type_include_what_waits_for_it():
 
     later = BufferType("later", "Later", parent=TEXT)
     async with core() as (api, _):
-        api.at(later).keymap.bind(KeyBind("C-c l", cmd("t-later")))
+        api.in_scope(later).keymap.bind(KeyBind("C-c l", cmd("t-later")))
         [info] = api.keys.keymaps(later)
         assert info.owner == "user" and [kb.target.command.name for kb, _ in info.bindings] == ["t-later"]
         assert not api.keys.keymaps(BufferType("other", "Other", parent=TEXT))

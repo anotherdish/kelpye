@@ -177,7 +177,7 @@ async def test_reveal_of_a_visible_position_does_not_scroll():
 def wrapped(api):  # type: ignore[no-untyped-def]
     """A View with ``ui.wrap`` word showing "top", a line of three rows, and "a", "b", "c"."""
     v = view(api)
-    api.at(v).values.set(WRAP, Wrap.WORD)
+    api.in_scope(v).values.set(WRAP, Wrap.WORD)
     long = " ".join(["word"] * (v.width // 5 * 2 + 1))
     edit(v.buffer, P(0, 0), "\n".join(["top", long, "a", "b", "c"]))
     assert v.line_layout(1).rows == 3
@@ -190,7 +190,7 @@ async def test_line_layout_follows_ui_wrap():
         v = view(api)
         edit(v.buffer, P(0, 0), "x " * v.width * 2)
         assert v.line_layout(0).rows == 1
-        api.at(v).values.set(WRAP, Wrap.CHAR)
+        api.in_scope(v).values.set(WRAP, Wrap.CHAR)
         assert v.line_layout(0).rows == 4
         assert v.line_layout(0).span(1) == (v.width, 2 * v.width)
 
@@ -238,7 +238,7 @@ async def test_reveal_shows_a_continuation_row_without_scrolling_horizontally():
 async def test_reveal_walks_back_so_the_row_is_the_last_shown():
     async with core() as (api, _):
         v = view(api)
-        api.at(v).values.set(WRAP, Wrap.CHAR)
+        api.in_scope(v).values.set(WRAP, Wrap.CHAR)
         edit(v.buffer, P(0, 0), "\n".join("x" * (v.width * 3) for _ in range(v.height)))
         v.reveal(P(10, v.width + 1))  # line 10's second row, row 31 from the start
         assert (v.top_line, v.top_row) == divmod(31 - (v.height - 1), 3)
@@ -251,11 +251,11 @@ async def test_left_col_is_pinned_to_zero_while_wrapping():
         v = view(api)
         edit(v.buffer, P(0, 0), "x" * 300)
         v.scroll_to(0, 50)
-        api.at(v).values.set(WRAP, Wrap.WORD)
+        api.in_scope(v).values.set(WRAP, Wrap.WORD)
         assert v.left_col == 0
         v.scroll_to(0, 99)
         v.reveal(P(0, 299))
-        api.at(v).values.set(WRAP, Wrap.OFF)
+        api.in_scope(v).values.set(WRAP, Wrap.OFF)
         assert v.left_col == 50
 
 

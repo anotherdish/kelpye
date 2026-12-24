@@ -12,8 +12,8 @@ wherever focus is, and a Buffer Type's keys (a prompt's, a terminal's)
 still beat them. ``Buffer.scope`` never holds it.
 
 Anything may be contributed at an Activity's Scope before it is registered
-or running (``Registrar.at(activity)``): it waits until a run is live, so
-a Plugin's keys offered at an Activity (``KeyOffer(at=activity)``) are bound ahead of time.
+or running (``Registrar.in_scope(activity)``): it waits until a run is live, so
+a Plugin's keys offered at an Activity (``KeyOffer(scope=activity)``) are bound ahead of time.
 Settings aren't set at an Activity's Scope.
 
 A run is a sub-owner (``ChildRegistrar``) at the Activity's Scope: what it

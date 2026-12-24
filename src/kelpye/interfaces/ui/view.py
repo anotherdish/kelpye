@@ -21,7 +21,7 @@ Four Settings, read at each View's Scope path, shape how a View behaves
 ``ui.region``, read at a Buffer, is the Region a new View of it opens in
 (``Layout.open``).
 
-Prefer a View's own Scope (``api.at(view)``) for ``ui.focusable`` and
+Prefer a View's own Scope (``api.in_scope(view)``) for ``ui.focusable`` and
 ``ui.dedicated``, e.g. for a tab bar: set at a Buffer Type, they lock every
 View that comes to show a Buffer of that type.
 """

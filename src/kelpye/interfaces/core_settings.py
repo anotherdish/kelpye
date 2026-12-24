@@ -371,7 +371,7 @@ DEDICATED: Setting[bool] = Setting(
 REGION: Setting[Region] = Setting(
     "ui.region", Region, Region.MAIN,
     "The Region a new View of a Buffer opens in: main, or the left, right or bottom dock (ui/view.py Layout). "
-    "Set it at a Buffer Type, e.g. api.at(ASSISTANT).values.set(REGION, Region.LEFT).",
+    "Set it at a Buffer Type, e.g. api.in_scope(ASSISTANT).values.set(REGION, Region.LEFT).",
     read_at="buffer", validate=Region,
 )
 

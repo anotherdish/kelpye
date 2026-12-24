@@ -57,11 +57,11 @@ def extension(
             level: int = 0
             style: str = field(default="plain", metadata={"workspace": "always"})
 
-        def attach(self, at: Registrar, target: ScopeTarget) -> None:
-            calls.append(Attach(at.owner, at.scope, target, self.config))
-            at.keymap.bind(KeyBind("C-c e", cmd("t-ext")))
+        def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
+            calls.append(Attach(registrar.owner, registrar.scope, target, self.config))
+            registrar.keymap.bind(KeyBind("C-c e", cmd("t-ext")))
             if on_attach is not None:
-                on_attach(self, at, target)
+                on_attach(self, registrar, target)
 
     return Ext, calls
 
@@ -220,7 +220,7 @@ async def test_enabled_false_detaches_and_removes_contributions() -> None:
     ext, _ = extension()
     async with core(setup_with(ext, buffer_rule(ext)), attach=False) as (api, _):
         x = api.buffers.create("x1")
-        await drained(api, lambda: api.at(x).values.set(setting(api, "ext.enabled"), False))
+        await drained(api, lambda: api.in_scope(x).values.set(setting(api, "ext.enabled"), False))
         assert api.extensions(x) == []
         assert isinstance(api.keys.resolve(parse_keys(KEYS), x), Unbound)
         assert len(logged(api, ExtensionDetached)) == 1
@@ -236,7 +236,7 @@ async def test_detached_when_target_closes() -> None:
 
 @async_test
 async def test_attach_failure_rolls_back() -> None:
-    def fail(ext: Extension, at: Registrar, target: ScopeTarget) -> None:
+    def fail(ext: Extension, registrar: Registrar, target: ScopeTarget) -> None:
         raise RuntimeError("boom")
 
     ext, calls = extension(fail)
@@ -252,11 +252,11 @@ async def test_attach_failure_rolls_back() -> None:
 async def test_extension_cannot_set_its_own_config() -> None:
     errors: list[BaseException] = []
 
-    def set_own(ext: Extension, at: Registrar, target: ScopeTarget) -> None:
-        own = at.settings.find("ext.level")
+    def set_own(ext: Extension, registrar: Registrar, target: ScopeTarget) -> None:
+        own = registrar.settings.find("ext.level")
         assert own is not None
         try:
-            at.values.set(own, 9)
+            registrar.values.set(own, 9)
         except ValueError as e:
             errors.append(e)
 
@@ -400,7 +400,7 @@ async def test_attachment_goes_away_when_disabled_at_the_target() -> None:
     async with core(setup_with(ext), attach=False) as (api, _):
         x = api.buffers.create("x1")
         a = api.attach(ext, x)
-        await drained(api, lambda: api.at(x).values.set(setting(api, "ext.enabled"), False))
+        await drained(api, lambda: api.in_scope(x).values.set(setting(api, "ext.enabled"), False))
         assert a.extension is None and not bound(api, x)
 
 
@@ -440,7 +440,7 @@ async def test_attachment_goes_away_when_the_registering_plugin_unloads() -> Non
 
 @async_test
 async def test_attach_failure_returns_a_closed_attachment() -> None:
-    def fail(ext: Extension, at: Registrar, target: ScopeTarget) -> None:
+    def fail(ext: Extension, registrar: Registrar, target: ScopeTarget) -> None:
         raise RuntimeError("boom")
 
     ext, _ = extension(fail)
@@ -463,7 +463,7 @@ async def test_attach_refuses_unregistered_twice_and_disabled() -> None:
         with pytest.raises(ValueError):
             api.attach(ext, x)
         y = api.buffers.create("y1")
-        api.at(y).values.set(setting(api, "ext.enabled"), False)
+        api.in_scope(y).values.set(setting(api, "ext.enabled"), False)
         with pytest.raises(ValueError):
             api.attach(ext, y)
 
@@ -549,7 +549,7 @@ def keys_extension(read_at: ReadAt = "view", **metadata: Any) -> type[Extension]
             args: tuple[str, ...] = ()
             ratio: float = 0.5
 
-        def attach(self, at: Registrar, target: ScopeTarget) -> None:
+        def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
             pass
 
     return Keys
@@ -636,7 +636,7 @@ async def test_an_invalid_default_is_refused_at_registration() -> None:
         class Config:
             args: tuple[str, ...] = (1,)  # type: ignore[assignment]
 
-        def attach(self, at: Registrar, target: ScopeTarget) -> None:
+        def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
             pass
 
     async with core(attach=False) as (api, _):

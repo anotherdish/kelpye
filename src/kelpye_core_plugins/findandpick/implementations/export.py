@@ -62,8 +62,8 @@ class ExportKeys(Extension):
     name: ClassVar[str] = "findandpick-export"
     Config: ClassVar[type] = ExportConfig
 
-    def attach(self, at: Registrar, target: ScopeTarget) -> None:
-        bind_keys(at, self.config.keys, command=findandpick_result_goto)
+    def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
+        bind_keys(registrar, self.config.keys, command=findandpick_result_goto)
 
 
 class ExportedResults(Results):
@@ -123,7 +123,7 @@ class Exports:
             buffer = self.api.buffers.create(name, text=body, read_only=True)
         results = ExportedResults(buffer, entries)
         run.provide(Results, results)
-        run.at(buffer).provide(Results, results)
+        run.in_scope(buffer).provide(Results, results)
         self._runs[buffer.id] = run
         self.api.attach(ExportKeys, buffer)
         target = ctx.view if not ctx.view.prompt else ctx.layout.recent_view()

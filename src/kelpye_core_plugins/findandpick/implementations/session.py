@@ -186,12 +186,12 @@ class Session:
         self.attached_for = ask
         view = self.prompt_view = active.view
         with ask.acting():
-            at = ask.at(view)
+            scoped = ask.in_scope(view)
             show = self.api.settings.find("completion.show")
             if show is not None:
-                at.values.set(show, False)
-            at.values.set(core_settings.PROMPT_RANK, self.rank)
-            bind_keys(at, self.api.settings.get(S.KEYS))
+                scoped.values.set(show, False)
+            scoped.values.set(core_settings.PROMPT_RANK, self.rank)
+            bind_keys(scoped, self.api.settings.get(S.KEYS))
             try:
                 self.attachment = ask.attach(self.cls, view)
             except (KeyError, ValueError):

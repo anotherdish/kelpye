@@ -30,7 +30,7 @@ async def test_directory_scope_root(tmp_path: Path) -> None:
     ws = workspace(tmp_path)
     async with core(attach=False) as (api, _):
         b = await api.buffers.open(file(tmp_path, "ws/pkg/sub/x.py"))
-        ref = api.at(at(ws / "pkg")).add_provider("lsp", Symbols.answered_by(nothing))
+        ref = api.in_scope(at(ws / "pkg")).add_provider("lsp", Symbols.answered_by(nothing))
         assert provider_root(ref, b) == at(ws / "pkg")  # not the Workspace's root, nor the Buffer's directory
 
 
@@ -42,7 +42,7 @@ async def test_falls_back_to_workspace_then_directory(tmp_path: Path) -> None:
         outside = await api.buffers.open(file(tmp_path, "loose/y.py"))
         scratch = api.buffers.create("scratch")
         ref = api.add_provider("lsp", Symbols.answered_by(nothing))
-        per_buffer = api.at(inside).add_provider("near", Symbols.answered_by(nothing))
+        per_buffer = api.in_scope(inside).add_provider("near", Symbols.answered_by(nothing))
         assert inside.containing_workspace is not None and outside.containing_workspace is None
         assert provider_root(ref, inside) == at(ws)
         assert provider_root(per_buffer, inside) == at(ws)

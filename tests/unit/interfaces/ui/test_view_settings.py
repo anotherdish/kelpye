@@ -42,7 +42,7 @@ async def test_show_mode_line_false_gives_the_mode_line_row_to_text():
         await until(lambda: (vf := drawn(d, v.id)) is not None and vf.mode_line is not None
                     and d.lines(v.id)[:1] == ["line 0"])
         rows = len(d.lines(v.id))
-        api.at(v).values.set(SHOW_MODE_LINE, False)
+        api.in_scope(v).values.set(SHOW_MODE_LINE, False)
         await until(lambda: (vf := drawn(d, v.id)) is not None and vf.mode_line is None)
         assert len(d.lines(v.id)) == rows + 1
 
@@ -55,7 +55,7 @@ async def test_a_labelled_view_without_a_mode_line_keeps_a_label_row():
         layout = client(api).layout
         with agent(api, label="Agent-T").acting():
             opened = layout.open(api.buffers.create("b", text=TEXT), focus=False)
-        api.at(opened).values.set(SHOW_MODE_LINE, False)
+        api.in_scope(opened).values.set(SHOW_MODE_LINE, False)
         await until(lambda: (vf := drawn(d, opened.id)) is not None and vf.mode_line is None)
         await until(lambda: "Agent-T" in bar_text(d))
 
@@ -68,7 +68,7 @@ async def test_focus_of_an_unfocusable_view_raises():
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
         u = layout.split(v, focus=False)
-        api.at(u).values.set(FOCUSABLE, False)
+        api.in_scope(u).values.set(FOCUSABLE, False)
         with pytest.raises(ValueError):
             layout.focus(u)
         assert layout.active.id == v.id
@@ -79,7 +79,7 @@ async def test_open_split_and_float_with_focus_leave_focus_for_an_unfocusable_vi
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
         b = api.buffers.create("b")
-        api.at(b).values.set(FOCUSABLE, False)
+        api.in_scope(b).values.set(FOCUSABLE, False)
         opened = layout.open(b, beside=v, focus=True)
         assert layout.active.id == v.id
         layout.split(opened, focus=True)
@@ -93,7 +93,7 @@ async def test_neighbor_skips_unfocusable_views():
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
         u = layout.open(api.buffers.create("u"), beside=v, side=Direction.RIGHT, focus=False)
-        api.at(u).values.set(FOCUSABLE, False)
+        api.in_scope(u).values.set(FOCUSABLE, False)
         assert layout.neighbor(v, Direction.RIGHT) is None
         w = layout.open(api.buffers.create("w"), beside=u, side=Direction.RIGHT, focus=False)
         n = layout.neighbor(v, Direction.RIGHT)
@@ -108,7 +108,7 @@ async def test_the_active_view_becoming_unfocusable_moves_focus_to_the_last_acti
         layout, v = client(api).layout, view(api)
         w = layout.split(v, focus=True)
         assert layout.active.id == w.id
-        api.at(w).values.set(FOCUSABLE, False)
+        api.in_scope(w).values.set(FOCUSABLE, False)
         await until(lambda: layout.active.id == v.id)
         assert logged(api, ViewFocused)[-1].event.view == v.id
 
@@ -119,7 +119,7 @@ async def test_showing_an_unfocusable_buffer_in_the_active_view_moves_focus():
         layout, v = client(api).layout, view(api)
         w = layout.split(v, focus=True)
         b = api.buffers.create("b")
-        api.at(b).values.set(FOCUSABLE, False)
+        api.in_scope(b).values.set(FOCUSABLE, False)
         w.show(b)
         await until(lambda: layout.active.id == v.id)
 
@@ -132,7 +132,7 @@ async def test_an_unfocusable_view_draws_no_cursor():
         assert d is not None
         v = view(api)
         await until(lambda: d.frame is not None and d.frame.cursor is not None)
-        api.at(v).values.set(FOCUSABLE, False)
+        api.in_scope(v).values.set(FOCUSABLE, False)
         await until(lambda: d.frame is not None and d.frame.cursor is None)
         assert client(api).layout.active.id == v.id
 
@@ -142,7 +142,7 @@ async def test_close_refuses_to_leave_the_tree_without_a_focusable_view():
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
         bar = api.buffers.create("bar", listed=False)
-        api.at(bar).values.set(FOCUSABLE, False)
+        api.in_scope(bar).values.set(FOCUSABLE, False)
         layout.open(bar, beside=None, side=Direction.UP, focus=False)
         with pytest.raises(ValueError):
             layout.close(v)
@@ -164,8 +164,8 @@ async def test_mouse_keys_on_an_unfocusable_view_resolve_at_it():
         assert d is not None
         layout, v = client(api).layout, view(api)
         u = layout.open(api.buffers.create("u", text="x"), beside=v, side=Direction.RIGHT, focus=False)
-        api.at(u).values.set(FOCUSABLE, False)
-        api.at(u).keymap.bind(KeyBind("<mouse-1>", cmd("t-click")))
+        api.in_scope(u).values.set(FOCUSABLE, False)
+        api.in_scope(u).keymap.bind(KeyBind("<mouse-1>", cmd("t-click")))
         await until(lambda: drawn(d, u.id) is not None)
         vf = d.view_frame(u.id)
         assert vf is not None
@@ -177,8 +177,8 @@ async def test_mouse_keys_on_an_unfocusable_view_resolve_at_it():
 @async_test
 async def test_the_prompt_view_ignores_focusable_and_dedicated():
     async with core() as (api, _):
-        api.at(PROMPT).values.set(FOCUSABLE, False)
-        api.at(PROMPT).values.set(DEDICATED, True)
+        api.in_scope(PROMPT).values.set(FOCUSABLE, False)
+        api.in_scope(PROMPT).values.set(DEDICATED, True)
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Name: "))
         assert client(api).layout.active.prompt
         client(api).prompt.cancel()
@@ -197,7 +197,7 @@ async def test_show_of_another_buffer_in_a_dedicated_view_raises_naming_who_dedi
     async with core() as (api, _):
         v = view(api)
         shown = v.buffer
-        api.at(v).values.set(DEDICATED, True)
+        api.in_scope(v).values.set(DEDICATED, True)
         with pytest.raises(ViewDedicated) as raised:
             v.show(api.buffers.create("other"))
         assert isinstance(raised.value, ValueError)
@@ -209,7 +209,7 @@ async def test_show_of_another_buffer_in_a_dedicated_view_raises_naming_who_dedi
 async def test_show_of_its_own_buffer_in_a_dedicated_view_does_nothing():
     async with core() as (api, _):
         v = view(api)
-        api.at(v).values.set(DEDICATED, True)
+        api.in_scope(v).values.set(DEDICATED, True)
         v.show(v.buffer)
         assert not [r for r in logged(api, ViewSwitched) if r.event.view == v.id]
 
@@ -220,7 +220,7 @@ async def test_a_dedicated_view_closes_with_its_buffer():
         layout, v = client(api).layout, view(api)
         b = api.buffers.create("b")
         dedicated = layout.open(b, beside=v, focus=False)
-        api.at(dedicated).values.set(DEDICATED, True)
+        api.in_scope(dedicated).values.set(DEDICATED, True)
         api.buffers.close(b)
         assert [x.id for x in layout.views()] == [v.id]
         assert any(r.event.view == dedicated.id for r in logged(api, ViewClosed))
@@ -232,7 +232,7 @@ async def test_the_last_tree_view_switches_when_its_buffer_closes_even_if_dedica
         v = view(api)
         b = api.buffers.create("b")
         v.show(b)
-        api.at(v).values.set(DEDICATED, True)
+        api.in_scope(v).values.set(DEDICATED, True)
         api.buffers.close(b)
         assert [x.id for x in client(api).layout.views()] == [v.id]
         assert v.buffer.id != b.id
@@ -243,11 +243,11 @@ async def test_the_last_focusable_tree_view_switches_when_its_buffer_closes_even
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
         bar = api.buffers.create("bar", listed=False)
-        api.at(bar).values.set(FOCUSABLE, False)
+        api.in_scope(bar).values.set(FOCUSABLE, False)
         layout.open(bar, beside=None, side=Direction.UP, focus=False)
         b = api.buffers.create("b")
         v.show(b)
-        api.at(v).values.set(DEDICATED, True)
+        api.in_scope(v).values.set(DEDICATED, True)
         api.buffers.close(b)
         assert v.id in [x.id for x in layout.views()] and v.buffer.id != b.id
 

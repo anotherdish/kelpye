@@ -93,8 +93,8 @@ class FindAndPickPlugin(Plugin):
         KeyOffer(HELP, KeyBind("k", findandpick_keymaps), KeyBind("c", findandpick_commands)),
         KeyOffer(SEARCH, KeyBind("s", findandpick_lines)),
         KeyOffer(PROJECT, KeyBind("l", workspace_list), KeyBind("f", workspace_favorite_list)),
-        KeyOffer(NEXT_KEYS, KeyBind("q", findandpick_result_next), at=RESULTS),
-        KeyOffer(PREVIOUS_KEYS, KeyBind("q", findandpick_result_previous), at=RESULTS),
+        KeyOffer(NEXT_KEYS, KeyBind("q", findandpick_result_next), scope=RESULTS),
+        KeyOffer(PREVIOUS_KEYS, KeyBind("q", findandpick_result_previous), scope=RESULTS),
     )
     # files, live-grep and grep-word read files under the search root, and registers can show
     # your clipboard, so they are left to prompt; findandpick picker=<name> runs the picker's own

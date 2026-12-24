@@ -1,7 +1,7 @@
 """Language Buffer Types: the file types the ``lang`` Plugin registers, each a
 child of ``TEXT`` chosen by its file globs (``FILES``).
 
-Config binds keys and sets values at one with ``api.at(PYTHON)``, such as
+Config binds keys and sets values at one with ``api.in_scope(PYTHON)``, such as
 ``lsp.language_servers``. A type's name is the LSP ``languageId`` its
 Buffers are sent with unless the server's spec maps it
 (``ServerSpec.language_ids``); ``jsx`` and ``tsx`` are children of

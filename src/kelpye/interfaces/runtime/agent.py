@@ -322,7 +322,7 @@ class AgentTool(Extension):
         """
         ...
 
-    def attach(self, at: Registrar, target: ScopeTarget) -> None:
+    def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
         """Never called: Agent Tools aren't attached to Scopes."""
 
 

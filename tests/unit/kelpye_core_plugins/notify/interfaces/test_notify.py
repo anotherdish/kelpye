@@ -22,7 +22,7 @@ from tests.unit.interfaces.ui.ui_helpers import client, until
 def setup(api: UserApi) -> None:
     editing(api)
     api.enable(NotifyPlugin)
-    api.at(TOASTS).keymap.bind(KeyBind("<mouse-1>", notify__click))
+    api.in_scope(TOASTS).keymap.bind(KeyBind("<mouse-1>", notify__click))
 
 
 def toasts(api: PluginApi, d: Driver) -> ViewFrame | None:

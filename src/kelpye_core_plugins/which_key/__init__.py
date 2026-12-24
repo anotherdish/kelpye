@@ -100,7 +100,7 @@ class WhichKeyPlugin(Plugin):
             b = state["buffer"]
             if b is None or api.buffers.get(b.id) is not b:
                 b = api.buffers.create("*which-key*", text=body, listed=False, read_only=True)
-                api.at(b).values.set(FOCUSABLE, False)
+                api.in_scope(b).values.set(FOCUSABLE, False)
                 state["buffer"] = b
             else:
                 t = b.text

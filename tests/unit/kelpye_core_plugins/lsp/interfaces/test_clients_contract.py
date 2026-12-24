@@ -169,7 +169,7 @@ async def test_language_ids_per_buffer_type() -> None:
     def both_types(api: UserApi) -> None:
         api.register_buffer_type(other)
         api.buffer_type_files(other, "*.to")
-        api.at(other).values.set(LANGUAGE_SERVERS, (SERVER,))
+        api.in_scope(other).values.set(LANGUAGE_SERVERS, (SERVER,))
 
     async with core(lsp_setup(host, spec, extra=both_types), attach=False) as (api, _):
         _, server = await opened(api, host, "/ws/a.tl")
@@ -538,9 +538,9 @@ async def test_feature_hook_registrar_closed_on_stop() -> None:
     async def formatted(req: Format) -> None:
         return None
 
-    def feature(c: LanguageClient, at: Registrar) -> None:
-        calls.append((c.key, at))
-        at.add_provider("fake-format", Format.answered_by(formatted))
+    def feature(c: LanguageClient, registrar: Registrar) -> None:
+        calls.append((c.key, registrar))
+        registrar.add_provider("fake-format", Format.answered_by(formatted))
 
     async with core(lsp_setup(host), attach=False) as (api, _):
         a, _ = await opened(api, host)
@@ -569,8 +569,8 @@ async def test_client_owner_unlabelled_ui_labelled() -> None:
     async def formatted(req: Format) -> None:
         return None
 
-    def feature(c: LanguageClient, at: Registrar) -> None:
-        at.add_provider("fake-format", Format.answered_by(formatted))
+    def feature(c: LanguageClient, registrar: Registrar) -> None:
+        registrar.add_provider("fake-format", Format.answered_by(formatted))
 
     async with core(lsp_setup(host), attach=False) as (api, _):
         a, server = await opened(api, host)

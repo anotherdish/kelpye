@@ -491,14 +491,14 @@ class PluginManager:
         core = self.core
         with run_as(core.owner):
             view = layout.float(buffer, AtCenter(), width=0.8, focus=True)
-            at = RegistrarImpl(core, core.owner, view.ref)
-            at.keymap.bind(KeyBind("q", init_report_close))
+            scoped = RegistrarImpl(core, core.owner, view.ref)
+            scoped.keymap.bind(KeyBind("q", init_report_close))
 
             def on_key(r: EventRecord[KeyInput]) -> None:
                 if r.event.chord == C_G and layout.contains(view):
                     layout.close(view)
 
-            at.subscribe(KeyInput, on_key)
+            scoped.subscribe(KeyInput, on_key)
 
     def close_report(self, client: ClientState) -> None:
         """Close ``client``'s Floating Views of ``*init*``."""
@@ -584,20 +584,20 @@ class PluginManager:
         conflicts: list[KeyConflict] = []
         for source, offers in sources:
             for offer in offers:
-                target = (offer.scope, offer.state, offer.group)
+                target = (offer.scope_ref, offer.state, offer.group)
                 table = binds.setdefault(target, {})
                 for e in offer.entries:
                     if isinstance(e, KeyDefault):
                         old = defaults.get(target)
                         if old is not None and old[0] != e:
-                            conflicts.append(KeyConflict((), offer.group, offer.scope, offer.state, source, old[1]))
+                            conflicts.append(KeyConflict((), offer.group, offer.scope_ref, offer.state, source, old[1]))
                         defaults[target] = (e, source)
                         continue
                     n = len(e.keys)
                     for keys in [k for k in table if k[:n] == e.keys or e.keys[:len(k)] == k]:
                         kb, was = table.pop(keys)
                         if kb != e:
-                            conflicts.append(KeyConflict(keys, offer.group, offer.scope, offer.state, source, was))
+                            conflicts.append(KeyConflict(keys, offer.group, offer.scope_ref, offer.state, source, was))
                     table[e.keys] = (e, source)
         with self.core.tracer.span("key.bind_offers", owner=by.name):
             for (scope, state, group), table in binds.items():
@@ -625,8 +625,8 @@ class PluginManager:
             where = f"{c.group.name} group" if c.group is not None else (
                 f"{c.state.name} state" if c.state is not None else "every state")
             what = format_keys(c.keys) if c.keys else "the default"
-            self.core.notifications.notify(by, f"{what} ({where}, {c.at}): keeping {c.kept}'s, not {c.dropped}'s offer",
-                                           Level.WARNING)
+            self.core.notifications.notify(
+                by, f"{what} ({where}, {c.scope}): keeping {c.kept}'s, not {c.dropped}'s offer", Level.WARNING)
         return conflicts
 
     def _check_keys(self) -> None:

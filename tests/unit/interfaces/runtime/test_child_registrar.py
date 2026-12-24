@@ -252,7 +252,7 @@ async def test_at_keeps_label() -> None:
         assert driver is not None
         b = api.buffers.create("b")
         agent = api.child("agent", label=LABEL)
-        await _says(api, driver, agent.at(b).child("tool"), "at a Buffer")
+        await _says(api, driver, agent.in_scope(b).child("tool"), "at a Buffer")
 
 
 @async_test

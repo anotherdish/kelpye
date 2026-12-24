@@ -104,7 +104,7 @@ async def test_auto_after_min_prefix_and_delay() -> None:
         p = provider(api, words("foo", "foobar"))
         await d.type("f")
         assert p.asked == []
-        api.at(b).values.set(DELAY, 0.3)
+        api.in_scope(b).values.set(DELAY, 0.3)
         await d.type("o")
         assert p.asked == []  # waiting for the delay
         await until(lambda: len(p.asked) == 1)
@@ -152,13 +152,13 @@ async def test_nonword_char_asks_typed() -> None:
 async def test_burst_one_ask_prior_cancelled() -> None:
     async with editing() as (api, d, _v, b):
         p = provider(api, words("foo"))
-        api.at(b).values.set(DELAY, 0.2)
+        api.in_scope(b).values.set(DELAY, 0.2)
         await d.type("foo")
         await until(lambda: len(p.asked) == 1)
         assert p.asked_of(Completions)[0].position == Position(0, 3)
         await d.press("ESC")
         await closed(api)
-        api.at(b).values.set(DELAY, 0.0)
+        api.in_scope(b).values.set(DELAY, 0.0)
         gate = Gated(words("foobar"))
         p.set(Completions, gate)
         await d.press("a")
@@ -244,7 +244,7 @@ async def test_enter_accepts_and_once_typed_in_full_does_what_the_key_does() -> 
 @async_test
 async def test_at_point_invoked() -> None:
     async with editing() as (api, d, _v, b):
-        api.at(b).values.set(AUTO, False)
+        api.in_scope(b).values.set(AUTO, False)
         p = provider(api, words("foo"))
         await d.type("f")
         assert p.asked == []
@@ -469,7 +469,7 @@ async def test_docs_beside_toggle() -> None:
         assert df.area.left >= pf.area.left + pf.area.width or df.area.left + df.area.width <= pf.area.left
         await d.press("C-e")
         await until(lambda: docs(api) is None)
-        api.at(v).values.set(DOCUMENTATION, False)
+        api.in_scope(v).values.set(DOCUMENTATION, False)
         await d.type("o")
         await opened(api)
         assert docs(api) is None

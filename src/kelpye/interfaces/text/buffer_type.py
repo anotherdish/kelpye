@@ -4,7 +4,7 @@ A Buffer Type is a named Scope (``ScopeKind.BUFFER_TYPE``) in every path
 of a Buffer of that type, and of every View showing it, between DIRECTORY
 and GLOBAL.
 Whatever a Registrar contributes at a Scope it can contribute at a type
-(``Registrar.at(T)``): Keymaps and state Keymaps, Setting values,
+(``Registrar.in_scope(T)``): Keymaps and state Keymaps, Setting values,
 Subscriptions and View decorators. Behaviour that needs an instance per
 Buffer is an Extension attached with ``ActivationRule.types``.
 

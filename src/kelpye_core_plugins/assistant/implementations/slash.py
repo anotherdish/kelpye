@@ -55,7 +55,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
                            detail=" — ".join(x for x in (c.hint, c.description) if x) or None)
             for n, c in enumerate(commands)), incomplete=True)
 
-    api.at(ASSISTANT).add_provider("commands", Completions.answered_by(complete))
+    api.in_scope(ASSISTANT).add_provider("commands", Completions.answered_by(complete))
 
 
 __all__ = ["CLEAR", "clears", "is_command", "offered", "register"]

@@ -78,8 +78,8 @@ class EvilPlugin(Plugin):
         KeyOffer(None, *keymaps.binds(keymaps.operator_pending()), state=OPERATOR_PENDING),
         KeyOffer(None, *keymaps.binds(keymaps.insert()), _TYPING, state=INSERT),
         KeyOffer(None, *keymaps.binds(keymaps.emacs()), _TYPING, state=EMACS),
-        KeyOffer(None, *keymaps.binds(keymaps.prompt()), _TYPING, at=PROMPT, state=INSERT),
-        KeyOffer(None, *keymaps.binds(keymaps.prompt_normal()), at=PROMPT, state=NORMAL),
+        KeyOffer(None, *keymaps.binds(keymaps.prompt()), _TYPING, scope=PROMPT, state=INSERT),
+        KeyOffer(None, *keymaps.binds(keymaps.prompt_normal()), scope=PROMPT, state=NORMAL),
         KeyOffer(GOTO, *keymaps.binds(keymaps.goto())),
         KeyOffer(VIEW, *keymaps.binds(keymaps.view())),
         KeyOffer(CTL_X, *keymaps.binds(keymaps.ctl_x())),
@@ -127,7 +127,7 @@ class EvilPlugin(Plugin):
         search.register(api, ev)
         excmd.register(api, ev)
         api.values.set(core_settings.INITIAL_KEY_STATE, NORMAL)
-        api.at(PROMPT).values.set(core_settings.INITIAL_KEY_STATE, INSERT)
+        api.in_scope(PROMPT).values.set(core_settings.INITIAL_KEY_STATE, INSERT)
         api.values.update(core_settings.CURSOR_SHAPE_BY_STATE, CURSOR_SHAPES)
 
         def on_pending(r: Any) -> None:

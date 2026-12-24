@@ -34,7 +34,7 @@ def register(api: PluginApi) -> None:
         if b is None:
             close()
             b = api.buffers.create(PROMPT_LIST, text="", listed=False, read_only=True)
-            api.at(b).values.set(FOCUSABLE, False)
+            api.in_scope(b).values.set(FOCUSABLE, False)
             shown.append(b)
         window: list[Any] = list(active.candidates[start:start + MAX_ROWS])
         paint(api, b, body, row, [(i, c.positions) for i, c in enumerate(window)])

@@ -176,7 +176,7 @@ class Settings(Protocol):
 class SettingValues(Protocol):
     """The writing side of a Registrar (``Registrar.values``). Values are
     written at the Registrar's own Scope; to write elsewhere, use
-    ``Registrar.at(target).values``.
+    ``Registrar.in_scope(target).values``.
 
     Each owner holds at most one value per Setting and Scope, in its
     owner's ``Layer``. Values are tracked by owner and removed when the

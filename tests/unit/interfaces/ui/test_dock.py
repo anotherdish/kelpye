@@ -97,11 +97,11 @@ async def test_a_buffer_opens_in_its_ui_region():
         layout = client(api).layout
         panel_type = BufferType("t-panel", "Panel", parent=TEXT)
         api.register_buffer_type(panel_type)
-        api.at(panel_type).values.set(cs.REGION, Region.BOTTOM)
+        api.in_scope(panel_type).values.set(cs.REGION, Region.BOTTOM)
         v = layout.open(api.buffers.create("p", type=panel_type))
         assert layout.region_of(v) is Region.BOTTOM
         own = api.buffers.create("own")
-        api.at(own).values.set(cs.REGION, Region.RIGHT)
+        api.in_scope(own).values.set(cs.REGION, Region.RIGHT)
         assert layout.region_of(layout.open(own)) is Region.RIGHT
         assert layout.region_of(layout.open(own, region=Region.MAIN)) is Region.MAIN  # the argument wins
 
@@ -195,7 +195,7 @@ async def test_main_keeps_a_focusable_view_whatever_the_docks_hold():
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
         bar = layout.open(api.buffers.create("bar"), side=Direction.UP, size=Flex.fixed(1), focus=False)
-        api.at(bar).values.set(cs.FOCUSABLE, False)
+        api.in_scope(bar).values.set(cs.FOCUSABLE, False)
         layout.open(api.buffers.create("a"), region=Region.RIGHT)
         with pytest.raises(ValueError):
             layout.close(v)
@@ -443,7 +443,7 @@ async def test_show_buffer_routes_by_region_and_focuses_where_it_is_shown():
         assert layout.show_buffer(doc, view=panel) is v and v.buffer is doc  # from a dock: MAIN's recent View
         assert panel.buffer.name == "p"
         tool = api.buffers.create("tool")
-        api.at(tool).values.set(cs.REGION, Region.BOTTOM)
+        api.in_scope(tool).values.set(cs.REGION, Region.BOTTOM)
         shown = layout.show_buffer(tool, view=v)
         assert layout.region_of(shown) is Region.BOTTOM and v.buffer is doc
         layout.set_dock_shown(Region.BOTTOM, False)
@@ -460,7 +460,7 @@ async def test_place_from_a_dock_places_a_main_buffer_beside_mains_recent_view()
         other = layout.place(api.buffers.create("o"), "replace", beside=panel)
         assert other is new and panel.buffer.name == "p"
         tool = api.buffers.create("tool")
-        api.at(tool).values.set(cs.REGION, Region.LEFT)
+        api.in_scope(tool).values.set(cs.REGION, Region.LEFT)
         docked = layout.place(tool, "right", beside=v)
         assert layout.region_of(docked) is Region.LEFT and layout.active is docked
 

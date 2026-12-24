@@ -330,7 +330,7 @@ async def test_shutdown_then_exit_then_kill_after_grace(cooperative: bool) -> No
 
 
 def with_settings(api: UserApi) -> None:
-    api.at(ROOT).values.set(SETTINGS, {SERVER: {"fake": {"a": 9, "sub": {"c": 3}}}})
+    api.in_scope(ROOT).values.set(SETTINGS, {SERVER: {"fake": {"a": 9, "sub": {"c": 3}}}})
 
 
 MERGED = {"fake": {"a": 9, "sub": {"b": 2, "c": 3}}}

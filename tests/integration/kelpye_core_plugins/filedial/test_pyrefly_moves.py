@@ -41,7 +41,7 @@ async def test_a_moved_modules_importers_are_updated(tmp_path: Path) -> None:
     async def setup(api: UserApi) -> None:
         starter.activate(api)
         api.values.set(SERVERS, {"pyrefly": spec})
-        api.at(PYTHON).values.set(LANGUAGE_SERVERS, ("pyrefly",))
+        api.in_scope(PYTHON).values.set(LANGUAGE_SERVERS, ("pyrefly",))
         await api.workspaces.trust(root, TrustSource.COMMAND)
 
     async with core(setup) as (api, _):

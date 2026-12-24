@@ -135,7 +135,7 @@ async def test_the_explained_style_is_what_a_frame_draws_at_that_view() -> None:
         v = view(api)
         b = api.buffers.create("t", text="kw")
         v.show(b)
-        api.at(b).values.update(cs.PALETTE, {"t-ink": "#abcdef"})  # this Buffer's palette
+        api.in_scope(b).values.update(cs.PALETTE, {"t-ink": "#abcdef"})  # this Buffer's palette
         api.decoration_layer(b, "t").replace([Span(Range(P(0, 0), P(0, 2)), "t-kw")], version=b.version)
         await until(lambda: d.frame is not None and d.view_frame(v.id) is not None and d.lines(v.id)[0].startswith("kw"))
         vf = d.view_frame(v.id)

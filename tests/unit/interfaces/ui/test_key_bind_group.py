@@ -84,8 +84,8 @@ def test_an_offer_checks_its_entries() -> None:
 @async_test
 async def test_a_group_is_typed_wherever_it_is_placed() -> None:
     async with core() as (api, _):
-        api.group(FILES).bind(KeyBind("f", cmd("find")))
-        api.group(LEADER).bind(KeyBind("f", FILES))
+        api.in_group(FILES).bind(KeyBind("f", cmd("find")))
+        api.in_group(LEADER).bind(KeyBind("f", FILES))
         api.keymap.bind(KeyBind("M-SPC", LEADER), KeyBind("C-c f", FILES))
         api.in_keystate(NORMAL).bind(KeyBind("SPC", LEADER))
         assert isinstance(resolve(api, "SPC f", state=NORMAL), Prefix)
@@ -100,8 +100,8 @@ async def test_a_group_is_typed_wherever_it_is_placed() -> None:
 async def test_a_group_resolves_along_the_scope_it_is_reached_from() -> None:
     async with core() as (api, _):
         api.keymap.bind(KeyBind("C-c", FILES))
-        api.group(FILES).bind(KeyBind("a", cmd("global-a")))
-        api.at(CODE).group(FILES).bind(KeyBind("a", cmd("code-a")))
+        api.in_group(FILES).bind(KeyBind("a", cmd("global-a")))
+        api.in_scope(CODE).in_group(FILES).bind(KeyBind("a", cmd("code-a")))
         assert command(api, "C-c a", CODE) == "code-a"
         assert command(api, "C-c a", TEXT) == "global-a"
 
@@ -109,7 +109,7 @@ async def test_a_group_resolves_along_the_scope_it_is_reached_from() -> None:
 @async_test
 async def test_an_include_adds_a_group_at_the_root() -> None:
     async with core() as (api, _):
-        api.group(FILES).bind(KeyBind("K", cmd("hover")))
+        api.in_group(FILES).bind(KeyBind("K", cmd("hover")))
         api.in_keystate(NORMAL).include(FILES)
         assert command(api, "K", state=NORMAL) == "hover"
         assert command(api, "K") is None
@@ -118,7 +118,7 @@ async def test_an_include_adds_a_group_at_the_root() -> None:
 @async_test
 async def test_a_hide_masks_a_group_placed_below_it() -> None:
     async with core() as (api, _):
-        api.group(FILES).bind(KeyBind("f", cmd("find")))
+        api.in_group(FILES).bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyBind("M-SPC", FILES))
         at_view(api, view(api)).keymap.hide("M-SPC")
         assert resolve(api, "M-SPC f") == Unbound()
@@ -127,7 +127,7 @@ async def test_a_hide_masks_a_group_placed_below_it() -> None:
 @async_test
 async def test_an_unbound_key_in_a_group_falls_through() -> None:
     async with core() as (api, _):
-        api.group(FILES).bind(KeyBind("f", cmd("find")))
+        api.in_group(FILES).bind(KeyBind("f", cmd("find")))
         api.keymap.include(FILES)
         api.keymap.bind(KeyBind("C-c", FILES))
         api.child("later").keymap.bind(KeyBind("x", cmd("later-x")), KeyBind("C-c x", cmd("later-c-x")))
@@ -138,13 +138,13 @@ async def test_an_unbound_key_in_a_group_falls_through() -> None:
 async def test_group_keymaps_have_no_default() -> None:
     async with core() as (api, _):
         with pytest.raises(ValueError):
-            api.group(FILES).set_default(cmd("text-insert"))
+            api.in_group(FILES).set_default(cmd("text-insert"))
 
 
 @async_test
 async def test_describe_and_where_is_cross_groups() -> None:
     async with core() as (api, _):
-        api.group(FILES).bind(KeyBind("f", cmd("find")))
+        api.in_group(FILES).bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyBind("C-c f", FILES), KeyBind("M-f", FILES))
         [choice] = api.keys.describe(parse_keys("C-c"), view(api))
         assert choice.group == FILES and choice.under == 1
@@ -157,7 +157,7 @@ async def test_describe_and_where_is_cross_groups() -> None:
 @async_test
 async def test_nesting_binds_into_the_group_not_the_path() -> None:
     async with core() as (api, _):
-        api.group(LEADER).group("p", FILES).bind(KeyBind("f", cmd("find")))
+        api.in_group(LEADER).group("p", FILES).bind(KeyBind("f", cmd("find")))
         api.in_keystate(NORMAL).group("SPC", LEADER)
         api.keymap.bind(KeyBind("C-c", FILES))
         assert command(api, "SPC p f", state=NORMAL) == command(api, "C-c f") == "find"
@@ -166,9 +166,9 @@ async def test_nesting_binds_into_the_group_not_the_path() -> None:
 @async_test
 async def test_nesting_keeps_the_scope_but_not_the_key_state() -> None:
     async with core() as (api, _):
-        at = api.at(CODE)
-        nested = at.in_keystate(NORMAL).group("x", FILES)
-        assert nested is at.group(FILES)
+        scoped = api.in_scope(CODE)
+        nested = scoped.in_keystate(NORMAL).group("x", FILES)
+        assert nested is scoped.in_group(FILES)
         nested.bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyBind("C-c", FILES))
         assert command(api, "x f", CODE, NORMAL) == command(api, "C-c f", CODE) == "find"
@@ -179,8 +179,8 @@ async def test_nesting_keeps_the_scope_but_not_the_key_state() -> None:
 @async_test
 async def test_an_included_groups_keys_come_after_the_keymaps_own_and_earlier_includes() -> None:
     async with core() as (api, _):
-        api.group(FILES).bind(*(KeyBind(k, cmd(f"files-{k}")) for k in "abc"))
-        api.group(LEADER).bind(*(KeyBind(k, cmd(f"lead-{k}")) for k in "ab"))
+        api.in_group(FILES).bind(*(KeyBind(k, cmd(f"files-{k}")) for k in "abc"))
+        api.in_group(LEADER).bind(*(KeyBind(k, cmd(f"lead-{k}")) for k in "ab"))
         for group in (LEADER, FILES, LEADER):  # again: nothing changes
             api.keymap.include(group)
         api.keymap.bind(KeyBind("a", cmd("own-a")))
@@ -193,7 +193,7 @@ async def test_an_included_groups_keys_come_after_the_keymaps_own_and_earlier_in
 async def test_a_group_can_not_include_another() -> None:
     async with core() as (api, _):
         with pytest.raises(ValueError):
-            api.group(LEADER).include(FILES)
+            api.in_group(LEADER).include(FILES)
 
 
 @async_test
@@ -201,15 +201,15 @@ async def test_a_group_can_not_lead_back_to_itself() -> None:
     third = KeyBindGroup("third", "third")
     async with core() as (api, _):
         with pytest.raises(ValueError, match="lead → lead"):
-            api.group(LEADER).bind(KeyBind("x", LEADER))
-        api.group(LEADER).bind(KeyBind("f", FILES))
-        api.group(FILES).bind(KeyBind("t", third))
+            api.in_group(LEADER).bind(KeyBind("x", LEADER))
+        api.in_group(LEADER).bind(KeyBind("f", FILES))
+        api.in_group(FILES).bind(KeyBind("t", third))
         with pytest.raises(ValueError, match="third → lead → files → third"):  # at another Scope too
-            api.at(CODE).group(third).bind(KeyBind("k", cmd("k")), KeyBind("l", LEADER))
+            api.in_scope(CODE).in_group(third).bind(KeyBind("k", cmd("k")), KeyBind("l", LEADER))
         api.keymap.bind(KeyBind("C-c", third))
         assert resolve(api, "C-c k", CODE) == Unbound()  # all or none
-        api.group(LEADER).unbind("f")
-        api.group(third).bind(KeyBind("l", LEADER))  # no longer a loop
+        api.in_group(LEADER).unbind("f")
+        api.in_group(third).bind(KeyBind("l", LEADER))  # no longer a loop
 
 
 @async_test
@@ -227,7 +227,7 @@ async def test_keys_too_long_to_type_are_not_listed() -> None:
         recorder(api, "fits")
         recorder(api, "too-long")
         api.keymap.bind(KeyBind(long, FILES))
-        api.group(FILES).bind(KeyBind("x y", cmd("fits")), KeyBind("x z z", cmd("too-long")))
+        api.in_group(FILES).bind(KeyBind("x y", cmd("fits")), KeyBind("x z z", cmd("too-long")))
         at = view(api)
         assert api.keys.where_is("fits", at) == [parse_keys(f"{long} x y")]
         assert not api.keys.where_is("too-long", at)
@@ -245,10 +245,10 @@ def refuses_to_place(registrar: Registrar) -> None:
     for place in (lambda: registrar.keymap.bind(KeyBind("C-c a", cmd("ok")), KeyBind("C-c f", FILES)),
                   lambda: registrar.keymap.group("C-c f", FILES),
                   lambda: registrar.keymap.include(FILES),
-                  lambda: registrar.group(LEADER).bind(KeyBind("f", FILES))):
+                  lambda: registrar.in_group(LEADER).bind(KeyBind("f", FILES))):
         with pytest.raises(PermissionError):
             place()
-    registrar.group(FILES).bind(KeyBind("f", cmd("find")))
+    registrar.in_group(FILES).bind(KeyBind("f", cmd("find")))
 
 
 @pytest.mark.security
@@ -263,8 +263,8 @@ async def test_only_the_users_own_keymaps_place_groups() -> None:
         class Config:
             pass
 
-        def attach(self, at: Registrar, target: Any) -> None:
-            refuses_to_place(at)
+        def attach(self, registrar: Registrar, target: Any) -> None:
+            refuses_to_place(registrar)
             tried.append("extension")
 
     class PlacingPlugin(Plugin):
@@ -294,7 +294,7 @@ async def test_the_console_binds_as_the_users_config_until_a_reload(monkeypatch:
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_: importlib.metadata.EntryPoints([]))
 
     def setup(api: UserApi) -> None:
-        api.group(FILES).bind(KeyBind("f", cmd("find")))
+        api.in_group(FILES).bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyBind("M-f", cmd("mine")))
 
     async with core(setup) as (api, _):
@@ -333,7 +333,7 @@ async def test_the_prefix_help_key_after_a_prefix_runs_keys_show_for_it() -> Non
         assert d is not None
         api.values.set(PREFIX_HELP_KEY, "<f1>")
         recorder(api, "find")
-        api.group(FILES).bind(KeyBind("f", cmd("find")))
+        api.in_group(FILES).bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyBind("C-c", FILES))
         await d.press("C-c <f1>")
         keys = api.buffers.named("*keys*")
@@ -346,7 +346,7 @@ async def test_a_binding_of_the_prefix_help_key_after_a_prefix_wins() -> None:
         assert d is not None
         api.values.set(PREFIX_HELP_KEY, "<f1>")
         runs = recorder(api, "t-help")
-        api.group(FILES).bind(KeyBind("<f1>", cmd("t-help")))
+        api.in_group(FILES).bind(KeyBind("<f1>", cmd("t-help")))
         api.keymap.bind(KeyBind("C-c", FILES))
         await d.press("C-c <f1>")
         assert len(runs) == 1
@@ -356,8 +356,8 @@ async def test_a_binding_of_the_prefix_help_key_after_a_prefix_wins() -> None:
 async def test_keys_show_lists_the_keys_under_a_prefix_and_how_each_is_reached() -> None:
     async with core() as (api, _):
         recorder(api, "find")
-        api.group(FILES).bind(KeyBind("f", cmd("find")))
-        api.group(LEADER).bind(KeyBind("x", FILES))
+        api.in_group(FILES).bind(KeyBind("f", cmd("find")))
+        api.in_group(LEADER).bind(KeyBind("x", FILES))
         api.keymap.bind(KeyBind("C-c", LEADER))
         assert "+file (files group)" in await api.commands.run(keys_show.with_args(prefix="C-c"), view=view(api))
         listing = await api.commands.run(keys_show.with_args(prefix="C-c x"), view=view(api))
@@ -410,7 +410,7 @@ async def test_a_key_bound_after_bind_keys_replaces_the_offer_everywhere() -> No
         api.enable(plugin)
         api.bind_keys(plugin)
         api.keymap.bind(KeyBind("C-c", FILES), KeyBind("M-f", FILES))
-        api.group(FILES).bind(KeyBind("f", cmd("mine")))
+        api.in_group(FILES).bind(KeyBind("f", cmd("mine")))
 
     async with core(setup) as (api, _):
         assert command(api, "C-c f") == command(api, "M-f f") == "mine"
@@ -449,9 +449,9 @@ async def test_an_offer_does_not_replace_a_group_placed_before_it() -> None:
 
     def setup(api: UserApi) -> None:
         api.enable(plugin)
-        api.group(LEADER).bind(KeyBind("f", FILES))
+        api.in_group(LEADER).bind(KeyBind("f", FILES))
         conflicts.extend(api.bind_keys(plugin))
-        api.group(FILES).bind(KeyBind("f", cmd("find")))
+        api.in_group(FILES).bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyBind("C-c", LEADER))
 
     async with core(setup) as (api, _):

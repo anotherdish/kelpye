@@ -50,7 +50,7 @@ async def opened(root: Path, *providers: Handler[Any], name: str = "old.txt") ->
     (root / name).write_text("text\n")
     async with core(own_init.activate) as (api, d):
         if providers:
-            api.at(local(root)).add_provider("t-server", *providers)
+            api.in_scope(local(root)).add_provider("t-server", *providers)
         b = await api.buffers.open(local(root / name))
         client(api).view.show(b)
         yield api, d, b

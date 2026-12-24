@@ -350,7 +350,7 @@ async def test_every_other_key_in_terminal_state_is_terminal_input() -> None:
 
 
 def test_terminal_offers_root_keys_only_at_terminal_buffers() -> None:
-    assert all(o.at == TERMINAL_TYPE for o in terminal_plugin().keys if o.group is None)
+    assert all(o.scope == TERMINAL_TYPE for o in terminal_plugin().keys if o.group is None)
 
 
 # --- terminal-new -------------------------------------------------------------------------------
@@ -386,7 +386,7 @@ async def test_terminal_new_opens_in_the_current_main_view() -> None:
 
 @async_test
 async def test_init_py_can_open_terminals_in_a_dock_instead() -> None:
-    async with core(sh(then=lambda api: api.at(TERMINAL_TYPE).values.set(REGION, Region.BOTTOM))) as (api, _):
+    async with core(sh(then=lambda api: api.in_scope(TERMINAL_TYPE).values.set(REGION, Region.BOTTOM))) as (api, _):
         _, v = await new_terminal(api)
         assert client(api).layout.region_of(v) is Region.BOTTOM
 
@@ -1052,7 +1052,7 @@ async def test_a_reported_directory_doesnt_change_clipboard_policy(tmp_path: Pat
     reported.mkdir()
 
     def then(api: UserApi) -> None:
-        api.at(directory(LOCAL, str(reported))).values.set(CLIPBOARD_WRITE, "allow")
+        api.in_scope(directory(LOCAL, str(reported))).values.set(CLIPBOARD_WRITE, "allow")
 
     setup, _ = probe(tmp_path, osc7(reported) + osc52("t-clip"), clipboard_write="deny", then=then)
     async with core(setup) as (api, d):
@@ -1433,7 +1433,7 @@ async def test_settings_are_refused_to_anyone_but_the_users_config() -> None:
 @async_test
 async def test_a_hosts_terminal_env_replaces_the_user_wide_one() -> None:
     def then(api: UserApi) -> None:
-        api.at(directory(LOCAL)).values.set(ENV, {"T_VAR": "t-host"})
+        api.in_scope(directory(LOCAL)).values.set(ENV, {"T_VAR": "t-host"})
 
     async with core(sh(env={"T_VAR": "t-user", "T_ONLY": "t-user-only"}, then=then)) as (api, d):
         assert d is not None

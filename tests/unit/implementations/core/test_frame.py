@@ -75,7 +75,7 @@ async def test_faces_resolve_through_scopes_with_inherit_and_reverse() -> None:
 
     async with client(setup) as (api, d):
         v, b = await showing(api, d, "keyword rev label")
-        api.at(b).values.set(kw, Style(fg="#0000ff", inherit=("t-base",)))
+        api.in_scope(b).values.set(kw, Style(fg="#0000ff", inherit=("t-base",)))
         layer = api.decoration_layer(b, "hl")
         layer.replace(
             [Span(R(0, 0, 0, 7), "t-kw"), Span(R(0, 8, 0, 11), "t-rev"), Span(R(0, 12, 0, 17), "owner-label")],
@@ -212,7 +212,7 @@ async def test_tabs_expand_to_the_tab_width() -> None:
         v, b = await showing(api, d, "a\tb")
         frame = await d.refresh()
         assert text(line_at(view_frame(frame, v.id), 0)) == "a       b"
-        api.at(b).values.set(cs.TAB_WIDTH, 4)
+        api.in_scope(b).values.set(cs.TAB_WIDTH, 4)
         v.select(SelectionSet.cursor(P(0, 2)))
         frame = await d.refresh()
         assert text(line_at(view_frame(frame, v.id), 0)) == "a   b"
@@ -631,7 +631,7 @@ async def test_emoji_join_in_buffer_text_but_not_in_names() -> None:
 async def wrapping(api, d, body: str, wrap: Wrap = Wrap.WORD):  # type: ignore[no-untyped-def]
     """``body`` shown in the active View with ``ui.wrap`` on: its text is 79 cells wide beside the wrap column."""
     v, b = await showing(api, d, body)
-    api.at(v).values.set(cs.WRAP, wrap)
+    api.in_scope(v).values.set(cs.WRAP, wrap)
     return v, b
 
 
@@ -724,7 +724,7 @@ async def test_a_floats_height_counts_its_wrapped_rows() -> None:
         await showing(api, d, "x")
         pop = api.buffers.create("pop", text="x" * 40, listed=False)
         f = d_layout(api).float(pop, AtCorner(Corner.TOP_LEFT), max_width=20, max_height=10)
-        api.at(f).values.set(cs.WRAP, Wrap.CHAR)
+        api.in_scope(f).values.set(cs.WRAP, Wrap.CHAR)
         vf = view_frame(await d.refresh(), f.id)
         assert (vf.area.width, vf.area.height, vf.gutter_width) == (20, 3, 1)
         assert rows_of(vf, 0) == ["x" * 19, "x" * 19, "x" * 2]

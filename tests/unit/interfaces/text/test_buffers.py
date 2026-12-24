@@ -292,7 +292,7 @@ async def test_scope_has_every_ancestor_directory_to_the_host_root() -> None:
 async def test_set_directory_moves_scope_and_settings(tmp_path: Path) -> None:
     size = Setting("t.size", int, 1, "A test Setting.", read_at="buffer")
     async with core(lambda api: api.declare_setting(size)) as (api, _):
-        api.at(directory(LOCAL, str(tmp_path))).values.set(size, 2)
+        api.in_scope(directory(LOCAL, str(tmp_path))).values.set(size, 2)
         owner = api.child("t-owner")
         with owner.acting():
             b = api.buffers.create("b")
@@ -356,7 +356,7 @@ class DirExt(Extension):
 
     built: ClassVar[list[int]] = []
 
-    def attach(self, at: Registrar, target: ScopeTarget) -> None:
+    def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
         DirExt.built.append(self.config.size)
 
 
@@ -375,7 +375,7 @@ async def test_set_directory_reruns_rules_and_rebuilds_extensions_whose_config_c
     async with core(with_dir_ext) as (api, _):
         size = api.settings.find("t-dir.size")
         assert size is not None
-        api.at(directory(LOCAL, str(deeper))).values.set(size, 5)
+        api.in_scope(directory(LOCAL, str(deeper))).values.set(size, 5)
         owner, b = owned(api)
         with owner.acting():
             api.buffers.set_directory(b, Location(LOCAL, PurePosixPath(str(sub))))
@@ -434,7 +434,7 @@ class Marker(Extension):
 
     attached: ClassVar[list[str]] = []
 
-    def attach(self, at: Registrar, target: ScopeTarget) -> None:
+    def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
         Marker.attached.append(target.name)  # type: ignore[union-attr]
 
 

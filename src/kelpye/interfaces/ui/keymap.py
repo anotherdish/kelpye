@@ -407,7 +407,7 @@ def key_sequence(keys: str | KeyChord | KeySequence) -> KeySequence:
 
 class Keymap(Protocol):
     """One owner's bindings at one Scope, either the root Keymap
-    (optionally for one Key State) or a group's (``Registrar.group``,
+    (optionally for one Key State) or a group's (``Registrar.in_group``,
     always stateless: a Key State limits where a group is placed, not its
     bindings), in the owner's
     ``Layer``. Removed with its owner.
@@ -450,8 +450,8 @@ class Keymap(Protocol):
     def group(self, keys: str | KeyChord | KeySequence, group: KeyBindGroup) -> Keymap:
         """``bind(KeyBind(keys, group))``, then this owner's Keymap for
         ``group`` at this Keymap's Scope, so nesting reads as a path:
-        ``api.group(LEADER).group("p", PROJECT).bind(...)``. That Keymap is
-        ``Registrar.group``'s: what it binds belongs to the group, so it
+        ``api.in_group(LEADER).group("p", PROJECT).bind(...)``. That Keymap is
+        ``Registrar.in_group``'s: what it binds belongs to the group, so it
         works wherever the group is placed and in every Key State.
         """
         ...
@@ -739,7 +739,7 @@ class KeyResolver(Protocol):
         by name, each group in stack order (Layer, highest first, then
         rank; see the class docstring).
         For a Buffer Type that includes what waits for it to be registered
-        (``Registrar.at``). Takes time in proportion to what it lists.
+        (``Registrar.in_scope``). Takes time in proportion to what it lists.
         """
         ...
 

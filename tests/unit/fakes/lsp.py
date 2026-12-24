@@ -472,7 +472,7 @@ def lsp_setup(host: Host, spec: ServerSpec | None = None, *, trusted: bool = Tru
         api.provide_hosts("t-lsp", Factory())
         api.values.set(HOSTS, {HOST: {"type": "t-lsp"}})
         api.values.set(SERVERS, {SERVER: spec or ServerSpec(("fake-ls",), (".git",), env={"PATH": "/usr/bin"})})
-        api.at(LANG).values.set(LANGUAGE_SERVERS, (SERVER,))
+        api.in_scope(LANG).values.set(LANGUAGE_SERVERS, (SERVER,))
         if trusted:
             await api.workspaces.trust(ROOT, TrustSource.COMMAND)
         if extra is not None and inspect.isawaitable(result := extra(api)):

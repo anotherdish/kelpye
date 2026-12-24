@@ -67,7 +67,7 @@ async def test_the_starter_enables_bundled_plugins_and_places_every_offer_withou
 async def test_every_offered_key_names_a_registered_command_and_is_bound() -> None:
     async with core(starter.activate, attach=False) as (api, _):
         for offer in (*CORE_KEYS, *(o for p in starter.PLUGINS for o in p.keys)):
-            infos = [i for i in api.keys.keymaps(offer.scope) if (i.group, i.state) == (offer.group, offer.state)]
+            infos = [i for i in api.keys.keymaps(offer.scope_ref) if (i.group, i.state) == (offer.group, offer.state)]
             for e in offer.entries:
                 ref = e.target.command if isinstance(e, KeyBind) else e.command
                 assert api.commands.get(ref.name) is not None, ref
@@ -275,7 +275,7 @@ async def test_describe_plugins_shows_offers_and_what_holds_now() -> None:
         api.enable(EditingPlugin)
         api.enable(plugin)
         api.bind_keys(plugin)
-        api.group(FILE).unbind("<f8>")
+        api.in_group(FILE).unbind("<f8>")
         api.values.update(AGENT_PERMISSIONS, {undo: "deny"})
 
     async with core(setup) as (api, _):
@@ -329,7 +329,7 @@ async def test_the_starter_is_the_only_place_grammars_install_without_asking() -
 
 # --- language servers ----------------------------------------------------------------------------
 
-SERVER_LINE = re.compile(r"^(\s+)# (api\.at\((\w+)\)\.values\.set\(LANGUAGE_SERVERS, .*\))$", re.MULTILINE)
+SERVER_LINE = re.compile(r"^(\s+)# (api\.in_scope\((\w+)\)\.values\.set\(LANGUAGE_SERVERS, .*\))$", re.MULTILINE)
 
 
 def uncommented_starter() -> ModuleType:

@@ -106,8 +106,8 @@ async def test_gopls_features(tmp_path: Path) -> None:
     async def setup(api: UserApi) -> None:
         api.enable(LspPlugin)
         api.values.set(SERVERS, {"gopls": spec})
-        api.at(GO).values.set(LANGUAGE_SERVERS, ("gopls",))
-        api.at(GO).values.set(FORMAT_ON_SAVE, True)
+        api.in_scope(GO).values.set(LANGUAGE_SERVERS, ("gopls",))
+        api.in_scope(GO).values.set(FORMAT_ON_SAVE, True)
         await api.workspaces.trust(Location.parse(root.as_uri()), TrustSource.COMMAND)
 
     async with core(setup, attach=False) as (api, _):

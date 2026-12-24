@@ -41,7 +41,7 @@ def png(tmp_path: Path, name: str = "plot.png", data: bytes = PNG) -> str:
 def enable(**config: str) -> Callable[[UserApi], None]:
     def init(api: UserApi) -> None:
         api.enable(ImagePlugin, **config)
-        api.at(SPECIAL).keymap.bind(KeyBind("q", view_close))  # the Plugin binds no keys; config does
+        api.in_scope(SPECIAL).keymap.bind(KeyBind("q", view_close))  # the Plugin binds no keys; config does
 
     return init
 

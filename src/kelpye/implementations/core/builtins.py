@@ -208,9 +208,9 @@ def register(core: Core) -> None:
         for offer in keys:
             where = offer.group.name if offer.group is not None else (
                 offer.state.name if offer.state is not None else "every state")
-            if offer.at is not None:
-                where += f" at {offer.at.name}"
-            infos = [i for i in core.keys.keymaps(offer.scope) if i.group == offer.group and i.state == offer.state]
+            if offer.scope is not None:
+                where += f" at {offer.scope.name}"
+            infos = [i for i in core.keys.keymaps(offer.scope_ref) if i.group == offer.group and i.state == offer.state]
             for e in offer.entries:
                 if not isinstance(e, KeyBind):
                     lines.append(f"  {where:24} {'default':8} {e.command.name}")

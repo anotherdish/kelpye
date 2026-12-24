@@ -41,7 +41,7 @@ class BufferlinePlugin(Plugin):
         KeyOffer(PLAIN, *(KeyBind(f"M-{n}", bufferline_goto.with_args(n=n)) for n in range(1, 10))),
         KeyOffer(NEXT_KEYS, KeyBind("b", buffer_next)),
         KeyOffer(PREVIOUS_KEYS, KeyBind("b", buffer_previous)),
-        KeyOffer(None, *BAR_KEYS, at=BUFFERLINE),
+        KeyOffer(None, *BAR_KEYS, scope=BUFFERLINE),
     )
     # Reading and moving between tabs and hiding the bar only change Views and the Plugin's
     # order. Left to prompt: the close commands (they can drop unsaved changes).
@@ -71,14 +71,14 @@ class BufferlinePlugin(Plugin):
         for setting in (*SETTINGS, *FACES):
             api.declare_setting(setting)
         api.register_buffer_type(BUFFERLINE)
-        at = api.at(BUFFERLINE)
-        at.values.set(SHOW_MODE_LINE, False)
+        scoped = api.in_scope(BUFFERLINE)
+        scoped.values.set(SHOW_MODE_LINE, False)
 
         def report(text: str) -> None:
             api.notifications.notify(text, Level.WARNING)
 
         bars = Bars(api, Strip(api, report))
-        at.view_decorator(bars.decorate)
+        scoped.view_decorator(bars.decorate)
         commands.register(api, bars)
 
         def created(r: EventRecord[BufferCreated]) -> None:

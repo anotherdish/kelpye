@@ -158,7 +158,7 @@ async def test_the_console_is_a_plain_ipython_repl_with_evil_enabled(repl: type[
 
 
 def test_repl_offers_root_keys_only_at_the_console(repl: type[Plugin]) -> None:
-    assert all(o.at == REPL for o in repl.keys if o.group is None)
+    assert all(o.scope == REPL for o in repl.keys if o.group is None)
 
 
 # --- the Console ------------------------------------------------------------------------------

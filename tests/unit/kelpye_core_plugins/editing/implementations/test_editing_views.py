@@ -35,7 +35,7 @@ async def test_close_other_views_leaves_dedicated_views() -> None:
         layout, v = client(api).layout, view(api)
         bar = layout.open(api.buffers.create("bar", listed=False), beside=None, side=Direction.UP, size=Flex.fixed(1),
                           focus=False)
-        api.at(bar).values.set(DEDICATED, True)
+        api.in_scope(bar).values.set(DEDICATED, True)
         other = layout.split(v, focus=False)
         await api.commands.run("view-others-close", view=v)
         ids = {x.id for x in layout.views()}
@@ -46,7 +46,7 @@ async def test_close_other_views_leaves_dedicated_views() -> None:
 async def test_describe_command_shows_why_it_is_unavailable_and_where_that_came_from() -> None:
     async with core(setup) as (api, _):
         v = view(api)
-        api.at(v.buffer).values.set(COMMANDS_DISABLED, frozenset({"view-close"}))
+        api.in_scope(v.buffer).values.set(COMMANDS_DISABLED, frozenset({"view-close"}))
         body = await api.commands.run("command-describe", view=v, name="view-close")
         assert isinstance(body, str) and "Unavailable here: disabled, from user at buffer scope" in body
         body = await api.commands.run("command-describe", view=v, name="view-split")
@@ -82,7 +82,7 @@ async def test_toggle_zoom_view_count_zooms_that_many_levels() -> None:
 def wrapping(api: UserApi):  # type: ignore[no-untyped-def]
     """The active View, ``ui.wrap`` char, showing 100 lines of three rows each."""
     v = view(api)
-    api.at(v).values.set(WRAP, Wrap.CHAR)
+    api.in_scope(v).values.set(WRAP, Wrap.CHAR)
     v.show(api.buffers.create("rows", text="\n".join("x" * (v.width * 3) for _ in range(100))))
     return v
 
@@ -243,7 +243,7 @@ async def test_buffer_switch_and_next_from_a_dock_show_a_main_buffer_in_main() -
         await api.commands.run("buffer-switch", view=panel, name="doc")
         assert v.buffer is doc and panel.buffer.name == "p" and layout.active is v
         docked = api.buffers.create("q")
-        api.at(docked).values.set(REGION, Region.LEFT)
+        api.in_scope(docked).values.set(REGION, Region.LEFT)
         await api.commands.run("buffer-switch", view=panel, name="q")
         assert panel.buffer is docked  # a Buffer of the same dock: shown in place
         layout.focus(panel)

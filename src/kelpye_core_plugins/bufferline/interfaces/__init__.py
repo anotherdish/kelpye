@@ -25,7 +25,7 @@ The bar. Each Client gets one View at the top edge of its tree
 the unlisted ``BUFFERLINE`` Buffer ``*bufferline*``. Its row is drawn by a
 View decorator each Frame; the Buffer's text stays empty. The Plugin sets
 ``ui.focusable = False`` and ``ui.dedicated = True`` at that View's own
-Scope (``api.at(view)``), and ``ui.show_mode_line = False`` at
+Scope (``api.in_scope(view)``), and ``ui.show_mode_line = False`` at
 ``BUFFERLINE``, where the user may restyle or rebind it. So focus never
 moves to it, ``view-others-close`` leaves it, and the bar has no gutter
 and no mode line. It is opened for each attached Client on enable and on

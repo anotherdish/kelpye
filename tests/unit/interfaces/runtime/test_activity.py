@@ -188,8 +188,8 @@ async def test_activity_keys_beat_global_keys_lose_to_buffer_type_keys_and_wait_
         t_global = register(api, lambda: None, "t-global")
         t_walk = register(api, lambda: None, "t-walk")
         api.in_keystate(NORMAL).bind(KeyBind("x", t_global))
-        api.at(WALK).keymap.bind(KeyBind("x", t_walk))  # before WALK is registered: it waits
-        api.at(PROMPT).keymap.set_default(cmd("t-insert"))
+        api.in_scope(WALK).keymap.bind(KeyBind("x", t_walk))  # before WALK is registered: it waits
+        api.in_scope(PROMPT).keymap.set_default(cmd("t-insert"))
 
     async with core(w.setup(bind)) as (api, driver):
         assert driver is not None
@@ -238,7 +238,7 @@ async def test_settings_are_not_set_at_an_activity() -> None:
     w = Walker()
     async with core(w.setup(lambda api: api.declare_setting(SIZE)), attach=False) as (api, _):
         with pytest.raises(ValueError, match="Activity"):
-            api.at(WALK).values.set(SIZE, 2)
+            api.in_scope(WALK).values.set(SIZE, 2)
 
 
 @async_test
@@ -247,7 +247,7 @@ async def test_an_agent_session_cannot_bind_keys_at_an_activity() -> None:
     async with core(w.setup(), attach=False) as (api, _):
         session = api.child("session", label="Agent", agent_session=True)
         with session.acting(), pytest.raises(ConfigurationRefused):
-            session.at(WALK).keymap.bind(KeyBind("x", cmd("t-insert")))
+            session.in_scope(WALK).keymap.bind(KeyBind("x", cmd("t-insert")))
 
 
 # --- commands for an Activity ------------------------------------------------------------

@@ -159,7 +159,7 @@ async def test_lsp_servers_lists_resolved_command_and_reasons() -> None:
         assert SERVER in text and PROGRAM in text and "/ws" in text and ClientState.RUNNING.value in text
 
         scratch = api.buffers.create("scratch", text="x")
-        api.at(scratch).values.set(LANGUAGE_SERVERS, (SERVER,))
+        api.in_scope(scratch).values.set(LANGUAGE_SERVERS, (SERVER,))
         view(api).show(scratch)
         assert f"{SERVER} isn't running: the Buffer isn't a file's" in await listing(api)
 

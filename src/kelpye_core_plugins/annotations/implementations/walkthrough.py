@@ -225,7 +225,7 @@ class WalkthroughsService(Walkthroughs):
                                tuple(p.id for p in placed), file, workspace.root.path if workspace else None)
             self.runs[w.id] = w
             run.provide(WalkthroughControl, w)
-            run.at(w.outline).provide(WalkthroughControl, w)
+            run.in_scope(w.outline).provide(WalkthroughControl, w)
 
             async def step(_: LLMContextRequest) -> Items:
                 return walkthrough_step(self.api, w.state)

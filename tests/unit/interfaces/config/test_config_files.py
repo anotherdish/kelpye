@@ -106,7 +106,7 @@ async def test_nearest_keeps_every_ancestor_in_the_scope_path(tmp_path: Path) ->
         dirs = [ref for ref in b.scope if ref.kind is ScopeKind.DIRECTORY]
         for d in (tmp_path / "ws" / "sub", tmp_path / "ws", tmp_path):
             assert directory(LOCAL, str(d)) in dirs
-        api.at(local(tmp_path / "ws")).values.set(OTHER, 5)
+        api.in_scope(local(tmp_path / "ws")).values.set(OTHER, 5)
         assert api.settings.get(OTHER, b) == 5
 
 

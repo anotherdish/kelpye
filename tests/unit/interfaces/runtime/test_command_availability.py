@@ -70,7 +70,7 @@ def disabler(scope: BufferType | None, names: frozenset[str]) -> type[Plugin]:
         name: ClassVar[str] = "t-disabler"
 
         def activate(self, api: PluginApi) -> None:
-            (api.at(scope) if scope is not None else api).values.set(COMMANDS_DISABLED, names)
+            (api.in_scope(scope) if scope is not None else api).values.set(COMMANDS_DISABLED, names)
 
     return Disabler
 
@@ -140,7 +140,7 @@ async def test_disabled_names_a_command_at_the_views_path() -> None:
     async with core(setup) as (api, _):
         layout, v = client(api).layout, view(api)
         other = layout.open(api.buffers.create("other"), beside=v, focus=False)
-        api.at(v.buffer).values.set(COMMANDS_DISABLED, frozenset({"t-any"}))
+        api.in_scope(v.buffer).values.set(COMMANDS_DISABLED, frozenset({"t-any"}))
         u = api.commands.unavailable("t-any", v)
         assert u is not None and u.rule == "disabled"
         assert (u.provenance.source, u.provenance.scope) == ("user", v.buffer.scope[0])
@@ -154,7 +154,7 @@ async def test_disabled_is_the_union_of_every_scopes_value() -> None:
     async with core(setup) as (api, _):
         v = view(api)
         api.values.set(COMMANDS_DISABLED, frozenset({"t-any"}))
-        api.at(v.buffer).values.set(COMMANDS_DISABLED, frozenset({"t-other"}))
+        api.in_scope(v.buffer).values.set(COMMANDS_DISABLED, frozenset({"t-other"}))
         r = api.settings.resolve(COMMANDS_DISABLED, v)
         assert r.value == frozenset({"t-any", "t-other"})  # merged (Setting.merge)
         assert r.keys is not None and r.keys["t-any"].scope == GLOBAL
@@ -172,7 +172,7 @@ async def test_the_user_reenables_at_a_scope_what_a_plugin_disabled_there() -> N
 
     def user_reenables(api: UserApi) -> None:
         plugin_only(api)
-        api.at(MARKDOWN).values.remove(COMMANDS_DISABLED, "t-any")  # a tombstone above the Plugin's value
+        api.in_scope(MARKDOWN).values.remove(COMMANDS_DISABLED, "t-any")  # a tombstone above the Plugin's value
 
     async with core(plugin_only) as (api, _):
         v = view(api)
@@ -193,7 +193,7 @@ async def test_a_value_at_an_inner_scope_cannot_reenable_what_an_outer_scope_dis
 
     async with core(plugin_global) as (api, _):
         v = view(api)
-        api.at(v).values.set(COMMANDS_DISABLED, frozenset())
+        api.in_scope(v).values.set(COMMANDS_DISABLED, frozenset())
         assert api.commands.unavailable("t-any", v) is not None
 
 

@@ -276,7 +276,7 @@ def _bounded(lo: int, hi: int):  # noqa: ANN202
 # Every Setting is the user's alone (user_only: no config file sets it). Those
 # read at "directory" are read once, at the directory a shell starts in (see
 # the module docstring), so they may be set per Host or start directory with
-# ``api.at(directory(host, path))``; a nearer value replaces a wider one,
+# ``api.in_scope(directory(host, path))``; a nearer value replaces a wider one,
 # mappings included. A directory the program reports later (OSC 7) never
 # changes them.
 SHELL: Setting[tuple[str, ...]] = Setting(

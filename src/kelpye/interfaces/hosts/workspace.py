@@ -25,7 +25,7 @@ values at that directory's Scope, read as untrusted data:
   ``directory`` (itself included) under ``scope.config_files="all"``
   (the default), or only the nearest one holding a file under
   ``"nearest"``. Values at the Host's root directory never come from a
-  file on the Host, only from the user's config (``api.at(directory(host))``).
+  file on the Host, only from the user's config (``api.in_scope(directory(host))``).
 - Trust: the directory's own (``trust_of``) decides whether values whose
   ``WorkspacePolicy`` needs it count.
 - When: only ``Buffers.open``, ``Buffers.save(to=)``, ``Workspaces.open``

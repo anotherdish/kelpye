@@ -1,6 +1,6 @@
 """Buffer Types through the core: registration, choosing a Buffer's type,
 contributions at a type's Scope, and the Key State a View takes
-(text/buffer_type.py, Buffers, Registrar.at, PluginApi, keys.initial_state).
+(text/buffer_type.py, Buffers, Registrar.in_scope, PluginApi, keys.initial_state).
 """
 
 from __future__ import annotations
@@ -361,8 +361,8 @@ class Lsp(Extension):
     name: ClassVar[str] = "t-lsp"
     Config: ClassVar[type] = make_dataclass("Config", [], frozen=True)
 
-    def attach(self, at: Registrar, target: ScopeTarget) -> None:
-        at.keymap.bind(KeyBind("C-c l", cmd("t-lsp")))
+    def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
+        registrar.keymap.bind(KeyBind("C-c l", cmd("t-lsp")))
 
 
 def lsp_for_python(api: UserApi) -> None:
@@ -459,9 +459,9 @@ async def test_an_agent_cannot_bind_or_set_at_a_type(t: BufferType) -> None:
         session = api.child("s", label="Agent", agent_session=True)
         with session.acting():
             with pytest.raises(ConfigurationRefused):
-                session.at(t).keymap.bind(KeyBind("C-c x", cmd("t-x")))
+                session.in_scope(t).keymap.bind(KeyBind("C-c x", cmd("t-x")))
             with pytest.raises(ConfigurationRefused):
-                session.at(t).values.set(NOTE, "agent")
+                session.in_scope(t).values.set(NOTE, "agent")
 
 
 @async_test
@@ -480,8 +480,8 @@ async def test_a_type_change_reaches_subscribers_at_the_new_type_only() -> None:
     async with core(with_types(PYTHON, MARKDOWN)) as (api, _):  # a Client's Frames drain the queue
         at_python: list[Any] = []
         at_markdown: list[Any] = []
-        api.at(PYTHON).subscribe(BufferTypeChanged, lambda r: at_python.append(r.event))
-        api.at(MARKDOWN).subscribe(BufferTypeChanged, lambda r: at_markdown.append(r.event))
+        api.in_scope(PYTHON).subscribe(BufferTypeChanged, lambda r: at_python.append(r.event))
+        api.in_scope(MARKDOWN).subscribe(BufferTypeChanged, lambda r: at_markdown.append(r.event))
         b = api.buffers.create("a", type=PYTHON)
         api.buffers.set_type(b, MARKDOWN)
         await until(lambda: bool(at_markdown))
@@ -506,13 +506,13 @@ async def test_a_type_scope_ref_is_refused_wherever_a_scope_is_taken() -> None:
     async with core(with_types(PYTHON), attach=False) as (api, _):
         api.declare_setting(NOTE)
         with pytest.raises(ValueError):
-            api.at(PYTHON.scope)
+            api.in_scope(PYTHON.scope)
 
 
 @async_test
 async def test_keys_at_a_type_apply_to_its_buffers_only() -> None:
     async with core(with_types(PYTHON), attach=False) as (api, _):
-        api.at(PYTHON).keymap.bind(KeyBind("C-c r", cmd("t-run")))
+        api.in_scope(PYTHON).keymap.bind(KeyBind("C-c r", cmd("t-run")))
         assert resolve(api, "C-c r", api.buffers.create("a", type=PYTHON)) == "t-run"
         assert resolve(api, "C-c r", api.buffers.create("b")) is None
 
@@ -522,9 +522,9 @@ async def test_layers_are_buffer_then_type_then_parent_then_user() -> None:
     async with core(with_types(PYTHON, DJANGO), attach=False) as (api, _):
         b = api.buffers.create("a", type=DJANGO)
         api.keymap.bind(*(KeyBind(f"C-c {k}", cmd("t-user")) for k in "abcd"))
-        api.at(PYTHON).keymap.bind(*(KeyBind(f"C-c {k}", cmd("t-python")) for k in "abc"))
-        api.at(DJANGO).keymap.bind(*(KeyBind(f"C-c {k}", cmd("t-django")) for k in "ab"))
-        api.at(b).keymap.bind(KeyBind("C-c a", cmd("t-buffer")))
+        api.in_scope(PYTHON).keymap.bind(*(KeyBind(f"C-c {k}", cmd("t-python")) for k in "abc"))
+        api.in_scope(DJANGO).keymap.bind(*(KeyBind(f"C-c {k}", cmd("t-django")) for k in "ab"))
+        api.in_scope(b).keymap.bind(KeyBind("C-c a", cmd("t-buffer")))
         got = [resolve(api, f"C-c {k}", b) for k in "abcd"]
         assert got == ["t-buffer", "t-django", "t-python", "t-user"]
 
@@ -534,7 +534,7 @@ async def test_an_in_keystate_binding_at_a_type_beats_the_users_for_that_state()
     async with core(with_types(PYTHON), attach=False) as (api, _):
         b = api.buffers.create("a", type=PYTHON)
         api.in_keystate(NORMAL).bind(KeyBind("x", cmd("t-user")))
-        api.at(PYTHON).in_keystate(NORMAL).bind(KeyBind("x", cmd("t-python")))
+        api.in_scope(PYTHON).in_keystate(NORMAL).bind(KeyBind("x", cmd("t-python")))
         assert resolve(api, "x", b, NORMAL) == "t-python"
 
 
@@ -546,7 +546,7 @@ async def test_a_state_nobody_else_binds_keeps_their_in_keystate_bindings_out() 
     async with core(repl.setup, attach=False) as (api, _):
         api.in_keystate(NORMAL).bind(KeyBind("d", cmd("t-delete")))
         api.keymap.bind(KeyBind("M-x", cmd("t-execute")))
-        api.at(REPL).in_keystate(IPYTHON).bind(KeyBind("RET", cmd("t-submit")))
+        api.in_scope(REPL).in_keystate(IPYTHON).bind(KeyBind("RET", cmd("t-submit")))
         assert repl.console is not None
         console = repl.console
         assert resolve(api, "d", console, IPYTHON) is None
@@ -557,7 +557,7 @@ async def test_a_state_nobody_else_binds_keeps_their_in_keystate_bindings_out() 
 @async_test
 async def test_contributions_at_an_unregistered_type_wait_for_it() -> None:
     async with core(attach=False) as (api, _):
-        api.at(PYTHON).keymap.bind(KeyBind("C-c r", cmd("t-run")))
+        api.in_scope(PYTHON).keymap.bind(KeyBind("C-c r", cmd("t-run")))
         api.enable(types_plugin(PYTHON))
         assert resolve(api, "C-c r", api.buffers.create("a", type=PYTHON)) == "t-run"
 
@@ -567,7 +567,7 @@ async def test_setting_values_at_a_type_apply_to_its_buffers() -> None:
     async with core(with_types(PYTHON), attach=False) as (api, _):
         api.declare_setting(NOTE)
         api.values.set(NOTE, "user")
-        api.at(PYTHON).values.set(NOTE, "python")
+        api.in_scope(PYTHON).values.set(NOTE, "python")
         assert api.settings.get(NOTE, api.buffers.create("a", type=PYTHON)) == "python"
         assert api.settings.get(NOTE, api.buffers.create("b")) == "user"
 
@@ -576,7 +576,7 @@ async def test_setting_values_at_a_type_apply_to_its_buffers() -> None:
 async def test_a_subscription_at_a_type_sees_events_of_its_buffers_only() -> None:
     async with core(with_types(PYTHON)) as (api, _):  # a Client's Frames drain the queue
         seen: list[Any] = []
-        api.at(PYTHON).subscribe(BufferChanged, lambda r: seen.append(r.event.buffer))
+        api.in_scope(PYTHON).subscribe(BufferChanged, lambda r: seen.append(r.event.buffer))
         py, txt = api.buffers.create("a", type=PYTHON), api.buffers.create("b")
         edit(txt, Position(0, 0), "x")
         edit(py, Position(0, 0), "x")
@@ -603,7 +603,7 @@ async def test_a_types_rule_attaches_and_detaches_with_the_type() -> None:
 async def test_a_view_takes_the_initial_state_at_its_path() -> None:
     async with core(with_types(PYTHON)) as (api, _):
         api.values.set(INITIAL_KEY_STATE, NORMAL)
-        api.at(PYTHON).values.set(INITIAL_KEY_STATE, IPYTHON)
+        api.in_scope(PYTHON).values.set(INITIAL_KEY_STATE, IPYTHON)
         assert client(api).layout.open(api.buffers.create("a", type=PYTHON)).key_state == IPYTHON
         assert client(api).layout.open(api.buffers.create("b")).key_state == NORMAL
 
@@ -612,7 +612,7 @@ async def test_a_view_takes_the_initial_state_at_its_path() -> None:
 async def test_showing_another_buffer_takes_its_initial_state() -> None:
     async with core(with_types(PYTHON)) as (api, _):
         api.values.set(INITIAL_KEY_STATE, NORMAL)
-        api.at(PYTHON).values.set(INITIAL_KEY_STATE, IPYTHON)
+        api.in_scope(PYTHON).values.set(INITIAL_KEY_STATE, IPYTHON)
         v = client(api).layout.open(api.buffers.create("a", type=PYTHON))
         v.show(api.buffers.create("b"))
         assert v.key_state == NORMAL
@@ -622,7 +622,7 @@ async def test_showing_another_buffer_takes_its_initial_state() -> None:
 async def test_a_type_change_resets_the_state_of_views_showing_it() -> None:
     async with core(with_types(PYTHON)) as (api, _):
         api.values.set(INITIAL_KEY_STATE, NORMAL)
-        api.at(PYTHON).values.set(INITIAL_KEY_STATE, IPYTHON)
+        api.in_scope(PYTHON).values.set(INITIAL_KEY_STATE, IPYTHON)
         b = api.buffers.create("a")
         v = client(api).layout.open(b)
         api.buffers.set_type(b, PYTHON)
@@ -643,6 +643,6 @@ async def test_config_may_give_an_owned_type_a_state() -> None:
     repl = Repl()
     async with core(repl.setup) as (api, _):
         api.values.set(INITIAL_KEY_STATE, NORMAL)
-        api.at(REPL).values.set(INITIAL_KEY_STATE, NORMAL)
+        api.in_scope(REPL).values.set(INITIAL_KEY_STATE, NORMAL)
         assert repl.console is not None
         assert client(api).layout.open(repl.console).key_state == NORMAL

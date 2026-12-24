@@ -30,7 +30,7 @@ def fast(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def setup(api: UserApi) -> None:
     own_init.activate(api)
-    api.at(REVIEW_BUFFER).keymap.bind(KeyBind("d", file_sync_hunk_accept))  # an operator elsewhere in normal state
+    api.in_scope(REVIEW_BUFFER).keymap.bind(KeyBind("d", file_sync_hunk_accept))  # an operator elsewhere
 
 
 @async_test

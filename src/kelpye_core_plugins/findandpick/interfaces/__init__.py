@@ -120,15 +120,15 @@ def keys_field(default: KeyTable | None = None) -> Any:
     })
 
 
-def bind_keys(at: Registrar, keys: KeyTable, command: AbstractCommand[..., None] | None = None) -> None:
-    """Bind ``keys`` at ``at``'s Scope as ``command`` (default ``findandpick--action``) with ``action=<action>``,
+def bind_keys(registrar: Registrar, keys: KeyTable, command: AbstractCommand[..., None] | None = None) -> None:
+    """Bind ``keys`` at ``registrar``'s Scope as ``command`` (default ``findandpick--action``) with ``action=<action>``,
     ``ANY_STATE`` in the stateless Keymap. At a prompt View's Scope that
     beats every Keymap at ``PROMPT`` and wider, whatever the Key State."""
     from kelpye_core_plugins.findandpick.interfaces.commands import findandpick__action  # imports this module
 
     run = command or findandpick__action
     for state, table in keys.items():
-        keymap = at.keymap if state is ANY_STATE else at.in_keystate(state)
+        keymap = registrar.keymap if state is ANY_STATE else registrar.in_keystate(state)
         keymap.bind(*(KeyBind(spec, run.with_args(action=action)) for spec, action in table.items()))
 
 
@@ -363,9 +363,9 @@ class Picker[T](Extension):
         picker open."""
         return False
 
-    def attach(self, at: Registrar, target: ScopeTarget) -> None:
+    def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
         """Bind ``config.keys`` (see ``bind_keys``)."""
-        bind_keys(at, self.config.keys)
+        bind_keys(registrar, self.config.keys)
 
 
 DEFAULT_LIMIT = 50

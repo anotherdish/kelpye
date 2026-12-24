@@ -57,7 +57,7 @@ async def test_explicit_bindings_and_mounts_win_over_an_all_default():
         normal = recorder(api, "t-normal")
         km = api.in_keystate(TERM)
         km.set_default(cmd("t-input"), keys="all")
-        api.group(ESCAPE).bind(KeyBind("C-n", cmd("t-normal")))
+        api.in_group(ESCAPE).bind(KeyBind("C-n", cmd("t-normal")))
         km.bind(KeyBind("C-\\", ESCAPE))
         view(api).set_key_state(TERM)
         await d.press("C-\\ C-n")
@@ -130,7 +130,7 @@ async def test_describe_hides_what_an_all_default_shadows():
         vk = at_view(api, v).in_keystate(TERM)
         vk.set_default(cmd("t-input"), keys="all")
         vk.bind(KeyBind("C-\\", ESCAPE))
-        api.group(ESCAPE).bind(KeyBind("C-n", cmd("t-normal")))
+        api.in_group(ESCAPE).bind(KeyBind("C-n", cmd("t-normal")))
         v.set_key_state(TERM)
         desc = client(api).keyboard.describe()
         assert desc.default is not None and desc.default.command == "t-input"

@@ -59,7 +59,7 @@ class LangPlugin(Plugin):
         KeyOffer(LANG, KeyBind("r", lang_rename), KeyBind("a", lang_action_pick), KeyBind("f", lang_format), KeyBind("s", lang_symbols_pick),
                  KeyBind("S", lang_workspace_symbols_pick), KeyBind("d", lang_diagnostics_pick),
                  KeyBind("D", lang_workspace_diagnostics_pick), KeyBind("i", lang_implementation_goto)),
-        KeyOffer(None, KeyBind("q", lang_hover_close), at=HOVER_TYPE),
+        KeyOffer(None, KeyBind("q", lang_hover_close), scope=HOVER_TYPE),
     )
     # Reading, moving and formatting the Buffer an agent works in are allowed; rename and code
     # actions can edit and save many files, and run a server's command, so they ask.

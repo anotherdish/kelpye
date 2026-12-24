@@ -173,7 +173,7 @@ async def test_a_click_on_a_continuation_row_lands_in_its_part_of_the_line() -> 
         assert d is not None
         v = view(api)
         v.show(api.buffers.create("t", text="a" * 70 + " " + "b" * 20 + "\nz"))
-        api.at(v).values.set(WRAP, Wrap.WORD)
+        api.in_scope(v).values.set(WRAP, Wrap.WORD)
         await d.send(WindowFocus(True))
         await click(d, v, 1, 4)
         await click(d, v, 1, 50)  # past the row's end: the line's end

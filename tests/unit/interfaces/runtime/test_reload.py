@@ -64,7 +64,7 @@ class Ext(Extension):
     class Config:
         pass
 
-    def attach(self, at: Registrar, target: ScopeTarget) -> None:
+    def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
         pass
 
 

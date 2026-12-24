@@ -40,9 +40,9 @@ class ReplPlugin(Plugin):
         KeyOffer(EVAL, KeyBind("e", repl_expression_eval), KeyBind("r", repl_region_eval), KeyBind("b", repl_buffer_eval),
                  KeyBind("l", repl_line_eval)),
         KeyOffer(OPEN, KeyBind("r", repl)),
-        KeyOffer(None, *CONSOLE_KEYS, *LINE_KEYS, KeyDefault(text_insert), at=REPL, state=IPYTHON),
-        KeyOffer(CTL_C, KeyBind("C-k", repl_eval_cancel), at=REPL),
-        KeyOffer(LOCAL, KeyBind("k", repl_eval_cancel), KeyBind("e", repl_console_submit), at=REPL),
+        KeyOffer(None, *CONSOLE_KEYS, *LINE_KEYS, KeyDefault(text_insert), scope=REPL, state=IPYTHON),
+        KeyOffer(CTL_C, KeyBind("C-k", repl_eval_cancel), scope=REPL),
+        KeyOffer(LOCAL, KeyBind("k", repl_eval_cancel), KeyBind("e", repl_console_submit), scope=REPL),
     )
     # agent-repl-eval and agent-repl-complete run Python in kelpye's process, which reaches
     # everything: left to prompt. The Console's eval Commands refuse agents anyway.
@@ -60,10 +60,10 @@ class ReplPlugin(Plugin):
         for setting in SETTINGS:
             api.declare_setting(setting)
         api.register_buffer_type(REPL)
-        at = api.at(REPL)
-        at.values.set(core_settings.INITIAL_KEY_STATE, IPYTHON)
+        scoped = api.in_scope(REPL)
+        scoped.values.set(core_settings.INITIAL_KEY_STATE, IPYTHON)
         console = Console(api)
-        at.view_decorator(console.decorate)
+        scoped.view_decorator(console.decorate)
         commands.register(api, console)
         api.subscribe(AgentPermissionChanged, console.on_permission)
         api.spawn_task(console.follow(), name="repl console")

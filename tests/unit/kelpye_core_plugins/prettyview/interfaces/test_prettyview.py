@@ -154,7 +154,7 @@ async def test_the_users_values_win_over_a_presets_whenever_they_were_set() -> N
 async def test_a_users_narrower_scope_wins_over_a_preset() -> None:
     async with core(enabled("rounded")) as (api, _):
         v = client(api).view
-        api.at(v).values.set(cs.VIEW_RADIUS, 2)
+        api.in_scope(v).values.set(cs.VIEW_RADIUS, 2)
         assert api.settings.get(cs.VIEW_RADIUS, v) == 2
 
 

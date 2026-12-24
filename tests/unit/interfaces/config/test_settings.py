@@ -84,8 +84,8 @@ async def test_most_specific_scope_wins() -> None:
         v = view(api)
         v.show(b)
         api.values.set(SIZE, 2)
-        api.at(b).values.set(SIZE, 3)
-        api.at(v).values.set(SIZE, 4)
+        api.in_scope(b).values.set(SIZE, 3)
+        api.in_scope(v).values.set(SIZE, 4)
         assert api.settings.get(SIZE) == 2
         assert api.settings.get(SIZE, b) == 3
         assert api.settings.get(SIZE, v) == 4
@@ -183,10 +183,10 @@ async def test_writes_succeed_exactly_at_levels_read_at_reads(read_at: str, leve
     async with core(lambda api: api.declare_setting(BY_READ_AT[read_at])) as (api, _):
         v = view(api)
         registrar = {
-            "view": lambda: api.at(v),
-            "buffer": lambda: api.at(v.buffer),
-            "directory": lambda: api.at(Location(LOCAL, PurePosixPath("/a"))),
-            "buffer_type": lambda: api.at(v.buffer.type),
+            "view": lambda: api.in_scope(v),
+            "buffer": lambda: api.in_scope(v.buffer),
+            "directory": lambda: api.in_scope(Location(LOCAL, PurePosixPath("/a"))),
+            "buffer_type": lambda: api.in_scope(v.buffer.type),
             "global": lambda: api,
         }[level]()
         if level in ALLOWED[read_at]:
@@ -202,7 +202,7 @@ async def test_get_without_at_resolves_globally() -> None:
     async with core(declare) as (api, _):
         b = api.buffers.create("b")
         api.values.set(SIZE, 2)
-        api.at(b).values.set(SIZE, 3)
+        api.in_scope(b).values.set(SIZE, 3)
         r = api.settings.resolve(SIZE)
         assert (r.value, r.provenance.scope) == (2, GLOBAL)
 
@@ -212,10 +212,10 @@ async def test_get_at_view_reads_view_then_buffer_path() -> None:
     async with core(declare) as (api, _):
         v = view(api)
         b = v.buffer
-        api.at(b).values.set(SIZE, 3)
+        api.in_scope(b).values.set(SIZE, 3)
         r = api.settings.resolve(SIZE, v)
         assert (r.value, r.provenance.scope) == (3, b.scope[0])
-        api.at(v).values.set(SIZE, 4)
+        api.in_scope(v).values.set(SIZE, 4)
         r = api.settings.resolve(SIZE, v)
         assert (r.value, r.provenance.scope) == (4, v.scope[0])
         assert [s.value for s in r.stack[1:]] == [3]
@@ -225,7 +225,7 @@ async def test_get_at_view_reads_view_then_buffer_path() -> None:
 async def test_buffer_setting_at_view_skips_view_level() -> None:
     async with core(declare) as (api, _):
         v = view(api)
-        api.at(v.buffer).values.set(PER_BUFFER, 3)
+        api.in_scope(v.buffer).values.set(PER_BUFFER, 3)
         r = api.settings.resolve(PER_BUFFER, v)
         assert (r.value, r.provenance.scope) == (3, v.buffer.scope[0])
 
@@ -243,11 +243,11 @@ async def test_global_setting_ignores_specific_at() -> None:
 @async_test
 async def test_get_at_directory_location_reads_directory_chain() -> None:
     async with core(declare, attach=False) as (api, _):
-        api.at(directory(LOCAL, "/a")).values.set(SIZE, 5)
+        api.in_scope(directory(LOCAL, "/a")).values.set(SIZE, 5)
         r = api.settings.resolve(SIZE, Location(LOCAL, PurePosixPath("/a/b")))
         assert (r.value, r.provenance.scope) == (5, directory(LOCAL, "/a"))
         assert api.settings.get(SIZE, Location(LOCAL, PurePosixPath("/c"))) == 1
-        api.at(Location(LOCAL, PurePosixPath("/a/b"))).values.set(SIZE, 6)
+        api.in_scope(Location(LOCAL, PurePosixPath("/a/b"))).values.set(SIZE, 6)
         r = api.settings.resolve(SIZE, Location(LOCAL, PurePosixPath("/a/b")))  # the Location's own directory
         assert (r.value, r.provenance.scope) == (6, directory(LOCAL, "/a/b"))
 
@@ -267,10 +267,10 @@ async def test_get_at_buffer_type_reads_its_lineage_then_global() -> None:
     async with core(declare_with_type, attach=False) as (api, _):
         api.values.set(SIZE, 2)
         assert api.settings.get(SIZE, MARKDOWN) == 2
-        api.at(TEXT).values.set(SIZE, 3)
+        api.in_scope(TEXT).values.set(SIZE, 3)
         r = api.settings.resolve(SIZE, MARKDOWN)
         assert (r.value, r.provenance.scope) == (3, TEXT.scope)
-        api.at(MARKDOWN).values.set(PER_BUFFER, 4)
+        api.in_scope(MARKDOWN).values.set(PER_BUFFER, 4)
         r = api.settings.resolve(PER_BUFFER, MARKDOWN)
         assert (r.value, r.provenance.scope) == (4, MARKDOWN.scope)
 
@@ -279,8 +279,8 @@ async def test_get_at_buffer_type_reads_its_lineage_then_global() -> None:
 async def test_get_at_buffer_type_reads_no_buffer_or_directory_values() -> None:
     async with core(declare_with_type, attach=False) as (api, _):
         b = api.buffers.create("b", type=MARKDOWN)
-        api.at(b).values.set(SIZE, 5)
-        api.at(b.directory).values.set(SIZE, 6)
+        api.in_scope(b).values.set(SIZE, 5)
+        api.in_scope(b.directory).values.set(SIZE, 6)
         assert api.settings.get(SIZE, MARKDOWN) == 1
 
 
@@ -291,7 +291,7 @@ async def test_get_at_buffer_type_of_a_global_or_directory_setting_reads_global_
     async with core(declare_with_type, attach=False) as (api, _):
         api.values.set(ONE, 2)
         api.values.set(AT_DIRECTORY, 3)
-        api.at(directory(LOCAL)).values.set(AT_DIRECTORY, 4)
+        api.in_scope(directory(LOCAL)).values.set(AT_DIRECTORY, 4)
         for setting, value in ((ONE, 2), (AT_DIRECTORY, 3)):
             r = api.settings.resolve(setting, MARKDOWN)
             assert (r.value, r.provenance.scope) == (value, GLOBAL), setting.name
@@ -301,7 +301,7 @@ async def test_get_at_buffer_type_of_a_global_or_directory_setting_reads_global_
 async def test_set_global_setting_at_directory_raises_naming_declarer() -> None:
     async with core(declare, attach=False) as (api, _):
         with pytest.raises(ValueError) as raised:
-            api.at(directory(LOCAL, "/a")).values.set(ONE, 2)
+            api.in_scope(directory(LOCAL, "/a")).values.set(ONE, 2)
         assert all(part in str(raised.value) for part in ("t.one", "global", "user"))
         assert api.settings.get(ONE) == 1
 
@@ -311,7 +311,7 @@ async def test_set_buffer_setting_at_view_raises() -> None:
     async with core(declare) as (api, _):
         v = view(api)
         with pytest.raises(ValueError):
-            api.at(v).values.set(PER_BUFFER, 2)
+            api.in_scope(v).values.set(PER_BUFFER, 2)
         assert api.settings.get(PER_BUFFER, v) == 1
 
 
@@ -319,7 +319,7 @@ async def test_set_buffer_setting_at_view_raises() -> None:
 async def test_set_buffer_setting_at_buffer_type_allowed() -> None:
     async with core(declare) as (api, _):
         b = view(api).buffer
-        api.at(b.type).values.set(PER_BUFFER, 4)
+        api.in_scope(b.type).values.set(PER_BUFFER, 4)
         r = api.settings.resolve(PER_BUFFER, b)
         assert (r.value, r.provenance.scope) == (4, b.type.scope)
 
@@ -330,8 +330,8 @@ async def test_directory_scope_is_always_open() -> None:
     connected and whether or not the directory exists."""
     nowhere = HostId("t-nowhere")
     async with core(declare, attach=False) as (api, _):
-        api.at(directory(nowhere, "/no/such")).values.set(SIZE, 3)
-        api.at(directory(nowhere)).values.set(SIZE, 4)
+        api.in_scope(directory(nowhere, "/no/such")).values.set(SIZE, 3)
+        api.in_scope(directory(nowhere)).values.set(SIZE, 4)
         assert api.settings.get(SIZE, Location(nowhere, PurePosixPath("/no/such/x"))) == 3
         assert api.settings.get(SIZE, Location(nowhere, PurePosixPath("/elsewhere"))) == 4
 
@@ -340,8 +340,8 @@ async def test_directory_scope_is_always_open() -> None:
 async def test_user_value_at_host_root_beats_buffer_type_value(tmp_path: Path) -> None:
     async with core(declare, attach=False) as (api, _):
         b = await api.buffers.open(file(tmp_path, "a.txt"))
-        api.at(b.type).values.set(SIZE, 5)
-        api.at(directory(LOCAL)).values.set(SIZE, 7)
+        api.in_scope(b.type).values.set(SIZE, 5)
+        api.in_scope(directory(LOCAL)).values.set(SIZE, 7)
         r = api.settings.resolve(SIZE, b)
         assert (r.value, r.provenance.scope) == (7, directory(LOCAL))
         assert [s.value for s in r.stack[1:]] == [5]
@@ -379,7 +379,7 @@ async def test_set_undeclared_raises_keyerror() -> None:
 async def test_set_at_closed_target_raises() -> None:
     async with core(declare, attach=False) as (api, _):
         b = api.buffers.create("b")
-        at_b = api.at(b)
+        at_b = api.in_scope(b)
         api.buffers.close(b)
         with pytest.raises(ValueError):
             at_b.values.set(SIZE, 3)
@@ -390,8 +390,8 @@ async def test_unset_restores_lower_value() -> None:
     async with core(declare, attach=False) as (api, _):
         b = api.buffers.create("b")
         api.values.set(SIZE, 2)
-        api.at(b).values.set(SIZE, 3)
-        api.at(b).values.unset(SIZE)
+        api.in_scope(b).values.set(SIZE, 3)
+        api.in_scope(b).values.unset(SIZE)
         assert api.settings.get(SIZE, b) == 2
         api.values.unset(SIZE)
         assert api.settings.get(SIZE, b) == 1
@@ -411,7 +411,7 @@ async def test_values_removed_when_owner_goes_away() -> None:
 async def test_values_at_buffer_removed_when_buffer_closes() -> None:
     async with core(declare, attach=False) as (api, _):
         b = api.buffers.create("b")
-        api.at(b).values.set(SIZE, 3)
+        api.in_scope(b).values.set(SIZE, 3)
         api.buffers.close(b)
         assert api.settings.get(SIZE, b) == 1  # reading at a closed Buffer reads its last path
 
@@ -425,7 +425,7 @@ async def test_setting_changed_only_when_effective_value_changes() -> None:
         api.values.set(SIZE, 2)
         api.values.set(SIZE, 2)
         b = api.buffers.create("b")
-        api.at(b).values.set(SIZE, 2)  # same effective value there
+        api.in_scope(b).values.set(SIZE, 2)  # same effective value there
         changes = [r.event for r in logged(api, SettingChanged) if r.event.setting == SIZE]
         assert len(changes) == 1
         assert changes[0].at == GLOBAL
@@ -436,7 +436,7 @@ async def test_setting_changed_reaches_buffer_scoped_subscriber() -> None:
     async with core(declare, attach=False) as (api, _):
         b = api.buffers.create("b")
         heard: list[SettingChanged] = []
-        api.at(b).subscribe(SettingChanged, lambda r: heard.append(r.event))
+        api.in_scope(b).subscribe(SettingChanged, lambda r: heard.append(r.event))
         await drained(api, lambda: api.values.set(SIZE, 2))
         assert [e.setting for e in heard] == [SIZE]
 
@@ -725,8 +725,8 @@ async def test_a_merged_frozenset_is_the_union_along_the_path_with_each_elements
     async with core(declare_merged) as (api, _):
         v = view(api)
         api.values.set(TAGS, frozenset({"g"}))
-        api.at(v.buffer).values.set(TAGS, frozenset({"b"}))
-        api.at(v).values.set(TAGS, frozenset({"v", "g"}))
+        api.in_scope(v.buffer).values.set(TAGS, frozenset({"b"}))
+        api.in_scope(v).values.set(TAGS, frozenset({"v", "g"}))
         r = api.settings.resolve(TAGS, v)
         assert r.value == frozenset({"base", "g", "b", "v"})
         assert r.provenance.scope == v.scope[0]
@@ -741,7 +741,7 @@ async def test_a_merged_mapping_lets_inner_keys_win_and_orders_them_first() -> N
     async with core(declare_merged) as (api, _):
         v = view(api)
         api.values.set(GLOBS, {"*.a": "global", "*.b": "global"})
-        api.at(v).values.set(GLOBS, {"*.b": "view"})
+        api.in_scope(v).values.set(GLOBS, {"*.b": "view"})
         r = api.settings.resolve(GLOBS, v)
         assert list(r.value.items()) == [("*.b", "view"), ("*.a", "global"), ("*", "outer")]
         assert r.keys is not None

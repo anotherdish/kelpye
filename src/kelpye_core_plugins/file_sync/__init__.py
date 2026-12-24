@@ -30,7 +30,7 @@ class FileSyncPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
     keys: ClassVar[tuple[KeyOffer, ...]] = (
         KeyOffer(FILE, KeyBind("d", file_sync_review)),
-        KeyOffer(None, *REVIEW_KEYS, at=REVIEW_BUFFER),
+        KeyOffer(None, *REVIEW_KEYS, scope=REVIEW_BUFFER),
     )
     # Moving through a review. Left to prompt: file-sync-review, and accepting or rejecting
     # hunks (they reconcile a Buffer with its file on disk).

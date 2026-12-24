@@ -20,7 +20,7 @@ class NotifyPlugin(Plugin):
     keys: ClassVar[tuple[KeyOffer, ...]] = (
         KeyOffer(NOTIFY, KeyBind("o", notification_open), KeyBind("a", notifications_acknowledge),
                  KeyBind("h", notifications_show)),
-        KeyOffer(None, KeyBind("<mouse-1>", declared.notify__click), at=TOASTS),
+        KeyOffer(None, KeyBind("<mouse-1>", declared.notify__click), scope=TOASTS),
     )
 
     def activate(self, api: PluginApi) -> None:
@@ -39,10 +39,10 @@ class NotifyPlugin(Plugin):
         for setting in (*SETTINGS, *FACES):
             api.declare_setting(setting)
         api.register_buffer_type(TOASTS)
-        at = api.at(TOASTS)
-        at.values.set(FOCUSABLE, False)
+        scoped = api.in_scope(TOASTS)
+        scoped.values.set(FOCUSABLE, False)
         toasts = Toasts(api)
-        at.view_decorator(toasts.decorate)
+        scoped.view_decorator(toasts.decorate)
 
         @implements(declared.notify__click)
         async def click(ctx: CommandContext) -> None:

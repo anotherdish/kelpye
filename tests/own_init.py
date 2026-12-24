@@ -136,12 +136,12 @@ EVIL = (
     }), INSERTING, state=EMACS),
     KeyOffer(None, *binds({
         "RET": editing_commands.prompt_accept, "TAB": editing_commands.prompt_next, "ESC": evil_commands.evil_normal, "DEL": CHAR_BACK,
-    }), INSERTING, at=PROMPT, state=INSERT),
+    }), INSERTING, scope=PROMPT, state=INSERT),
     KeyOffer(None, *binds({
         "RET": editing_commands.prompt_accept, "ESC": editing_commands.prompt_cancel, "q": editing_commands.prompt_cancel, "j": editing_commands.prompt_next,
         "k": editing_commands.prompt_previous, "g g": editing_commands.prompt_select.with_args(index=0), "G": editing_commands.prompt_select.with_args(index=-1),
         **dict.fromkeys(("SPC", ":", "/", "@", "o", "O", "v", "V", "C-w", "C-z", "Z", "m", ".", "]"), editing_commands.ignore),
-    }), at=PROMPT, state=NORMAL),
+    }), scope=PROMPT, state=NORMAL),
     KeyOffer(core.GOTO, *binds({
         "g": move("buffer-start"), "j": move("line-down"), "k": move("line-up"), "0": move("row-start"),
         "$": move("row-end"), "u": start("lower"), "U": start("upper"), "i": evil_commands.evil_insert.with_args(at="last-insert"),
@@ -155,7 +155,8 @@ TERMINAL_MOUSE_KEYS: dict[str, Target] = {
 TERMINALS = (
     KeyOffer(core.OPEN, KeyBind("t", terminal_commands.terminal_new)),
     KeyOffer(None, *binds({**TERMINAL_MOUSE_KEYS, "M-x": core_commands.command_execute, "C-v": terminal_commands.terminal_paste}),
-             KeyDefault(terminal_commands.terminal__input, keys="all"), at=terminal.TERMINAL_TYPE, state=terminal.TERMINAL),
+             KeyDefault(terminal_commands.terminal__input, keys="all"),
+             scope=terminal.TERMINAL_TYPE, state=terminal.TERMINAL),
     KeyOffer(None, *binds({
         **TERMINAL_MOUSE_KEYS,
         **dict.fromkeys(("i", "a", "I", "A", "o", "O", "q", "<insert>"), terminal_commands.terminal_copy_mode_stop),
@@ -163,7 +164,7 @@ TERMINALS = (
                         terminal_commands.terminal__read_only),
         **dict.fromkeys(("p", "P", "C-v"), terminal_commands.terminal_paste),
         "r": terminal_commands.terminal_restart, "C-c": terminal_commands.terminal_copy, "RET": terminal_commands.terminal_link_open,
-    }), at=terminal.TERMINAL_TYPE, state=NORMAL),
+    }), scope=terminal.TERMINAL_TYPE, state=NORMAL),
     KeyOffer(terminal.TERMINAL_ESCAPE, KeyBind("C-n", terminal_commands.terminal_copy_mode),
              KeyBind("C-q", terminal_commands.terminal_key_quote), KeyBind("g", terminal_commands.terminal_keys_send.with_args(keys="C-g")),
              *(KeyBind(k, terminal_commands.terminal_keys_send.with_args(keys=k)) for k in ("C-\\", "C-v", "M-x", "M-SPC"))),
@@ -171,20 +172,20 @@ TERMINALS = (
 
 ASSISTANTS = (
     KeyOffer(core.AGENTS, KeyBind("r", assistant_commands.assistant_rewind_pick), KeyBind("c", assistant_commands.assistant_context_pick)),
-    KeyOffer(core.CTL_C, KeyBind("C-c", assistant_commands.assistant_submit), KeyBind("C-k", assistant_commands.assistant_cancel), at=assistant.ASSISTANT),
+    KeyOffer(core.CTL_C, KeyBind("C-c", assistant_commands.assistant_submit), KeyBind("C-k", assistant_commands.assistant_cancel), scope=assistant.ASSISTANT),
     KeyOffer(None, *binds({
         "RET": assistant_commands.assistant_submit, "M-RET": assistant_commands.assistant_submit_now, "S-RET": editing_commands.newline_insert, "C-j": editing_commands.newline_insert,
         "<up>": assistant_commands.assistant_input_recall.with_args(delta=-1), "<down>": assistant_commands.assistant_input_recall.with_args(delta=1),
         "ESC": assistant_commands.assistant_browse, "DEL": CHAR_BACK, "C-/": editing_commands.undo, "C-u": editing_commands.delete.with_args(unit=Unit.LINE_START),
         "C-e": editing_commands.move.with_args(unit=Unit.LINE_END), "<left>": editing_commands.move.with_args(unit=Unit.CHAR, count=-1),
-    }), INSERTING, at=assistant.ASSISTANT, state=assistant.TYPING),
+    }), INSERTING, scope=assistant.ASSISTANT, state=assistant.TYPING),
     KeyOffer(None, *binds({
         "RET": assistant_commands.assistant_entry_open, "TAB": assistant_commands.assistant_entry_toggle, "i": assistant_commands.assistant_type.with_args(at="here"),
         "a": assistant_commands.assistant_type.with_args(at="after"), "A": assistant_commands.assistant_type.with_args(at="end"),
-    }), at=assistant.ASSISTANT, state=NORMAL),
+    }), scope=assistant.ASSISTANT, state=NORMAL),
     KeyOffer(None, *binds({
         "RET": assistant_commands.assistant_turn_goto, "TAB": assistant_commands.assistant_turn_toggle, "d": assistant_commands.assistant_turn_diff,
-    }), at=assistant.BRANCHES),
+    }), scope=assistant.BRANCHES),
 )
 
 ANNOTATING = (
@@ -192,13 +193,14 @@ ANNOTATING = (
     KeyOffer(annotations.WALKTHROUGH_KEYS, KeyBind("s", annotations_commands.annotations_walkthrough_save),
              KeyBind("q", annotations_commands.annotations_walkthrough_stop)),
     KeyOffer(core.NEXT, KeyBind("a", annotations_commands.annotations_next)),
-    KeyOffer(core.NEXT, KeyBind("w", annotations_commands.annotations_walkthrough_next), at=annotations.WALKTHROUGH),
-    KeyOffer(core.PREVIOUS, KeyBind("w", annotations_commands.annotations_walkthrough_previous), at=annotations.WALKTHROUGH),
+    KeyOffer(core.NEXT, KeyBind("w", annotations_commands.annotations_walkthrough_next), scope=annotations.WALKTHROUGH),
+    KeyOffer(core.PREVIOUS, KeyBind("w", annotations_commands.annotations_walkthrough_previous),
+             scope=annotations.WALKTHROUGH),
     KeyOffer(None, *binds({
         "RET": annotations_commands.annotations_walkthrough_goto, "<mouse-1>": annotations_commands.annotations_walkthrough_goto,
         "n": annotations_commands.annotations_walkthrough_next, "p": annotations_commands.annotations_walkthrough_previous, "q": annotations_commands.annotations_walkthrough_stop,
-    }), at=annotations.OUTLINE),
-    KeyOffer(None, KeyBind("q", annotations_commands.annotations_popup_close), KeyBind("RET", annotations_commands.annotations_ask), at=annotations.POPUP),
+    }), scope=annotations.OUTLINE),
+    KeyOffer(None, KeyBind("q", annotations_commands.annotations_popup_close), KeyBind("RET", annotations_commands.annotations_ask), scope=annotations.POPUP),
 )
 
 REPL = (
@@ -206,8 +208,8 @@ REPL = (
         "RET": repl_commands.repl_console_submit, "TAB": repl_commands.repl_console_complete, "DEL": CHAR_BACK,
         **dict.fromkeys(("<up>", "C-p", "M-p"), repl_commands.repl_console_history_move.with_args(delta=-1)),
         **dict.fromkeys(("<down>", "C-n", "M-n"), repl_commands.repl_console_history_move.with_args(delta=1)),
-    }), INSERTING, at=repl.REPL, state=repl.IPYTHON),
-    KeyOffer(core.CTL_C, KeyBind("C-k", repl_commands.repl_eval_cancel), at=repl.REPL),
+    }), INSERTING, scope=repl.REPL, state=repl.IPYTHON),
+    KeyOffer(core.CTL_C, KeyBind("C-k", repl_commands.repl_eval_cancel), scope=repl.REPL),
 )
 
 FILEDIAL = (
@@ -215,24 +217,24 @@ FILEDIAL = (
     KeyOffer(core.PLAIN, KeyBind("M--", filedial_commands.filedial_dir_pick)),
     KeyOffer(core.TYPING, KeyBind("M--", filedial_commands.filedial_dir_pick)),
     KeyOffer(None, KeyBind("RET", filedial_commands.filedial__move_finish), KeyBind("M-x", editing_commands.ignore), KeyBind("TAB", editing_commands.ignore),
-             at=filedial.MOVE_PATH),
+             scope=filedial.MOVE_PATH),
     KeyOffer(None, *(KeyBind(k, filedial_commands.filedial__move_finish.with_args(accept=False)) for k in ("ESC", "q")),
-             at=filedial.MOVE_PATH, state=NORMAL),
+             scope=filedial.MOVE_PATH, state=NORMAL),
 )
 
 KEYS: tuple[KeyOffer, ...] = (
     *EVIL, *TERMINALS, *ASSISTANTS, *ANNOTATING, *REPL, *FILEDIAL,
     KeyOffer(None, KeyBind("M-x", core_commands.command_execute)),
-    KeyOffer(None, KeyBind("q", editing_commands.view_close), at=SPECIAL),
-    KeyOffer(None, KeyBind("<mouse-1>", notify__click), at=TOASTS),
+    KeyOffer(None, KeyBind("q", editing_commands.view_close), scope=SPECIAL),
+    KeyOffer(None, KeyBind("<mouse-1>", notify__click), scope=TOASTS),
     KeyOffer(None, KeyBind("<mouse-1>", bufferline_commands.bufferline__click), KeyBind("<mouse-2>", bufferline_commands.bufferline__close_click),
-             at=bufferline.BUFFERLINE),
+             scope=bufferline.BUFFERLINE),
     KeyOffer(core.LEADER, KeyBind("/", findandpick_commands.findandpick_live_grep), KeyBind("*", findandpick_commands.findandpick_grep_word),
              KeyBind("'", findandpick_commands.findandpick_resume)),
     KeyOffer(core.FILE, KeyBind("f", findandpick_commands.findandpick_files), KeyBind("w", editing_commands.buffer_write)),
     KeyOffer(core.BUFFER, KeyBind("b", findandpick_commands.findandpick_buffers)),
     KeyOffer(core.HELP, KeyBind("a", findandpick_commands.findandpick_commands), KeyBind("b", findandpick_commands.findandpick_keymaps)),
-    KeyOffer(core.NEXT, KeyBind("q", findandpick_commands.findandpick_result_next), at=RESULTS),
+    KeyOffer(core.NEXT, KeyBind("q", findandpick_commands.findandpick_result_next), scope=RESULTS),
     KeyOffer(core.TYPING, KeyBind("C-n", completion)),
     KeyOffer(core.GOTO, KeyBind("d", lang_commands.lang_definition_goto)),
 )
@@ -241,11 +243,11 @@ KEYS: tuple[KeyOffer, ...] = (
 def bind(api: UserApi, *offers: KeyOffer) -> None:
     """Bind ``offers`` as config code would, without ``bind_keys``, which binds the core's defaults too."""
     for offer in offers:
-        at = api.at(offer.at) if offer.at is not None else api
+        scoped = api.in_scope(offer.scope) if offer.scope is not None else api
         if offer.group is not None:
-            keymap = at.group(offer.group)
+            keymap = scoped.in_group(offer.group)
         else:
-            keymap = at.keymap if offer.state is None else at.in_keystate(offer.state)
+            keymap = scoped.keymap if offer.state is None else scoped.in_keystate(offer.state)
         for entry in offer.entries:
             if isinstance(entry, KeyDefault):
                 keymap.set_default(entry.command, keys=entry.keys)
@@ -286,12 +288,12 @@ def activate(api: UserApi) -> None:
         api.in_keystate(key_state).include(core.PLAIN)
     api.in_keystate(INSERT).include(core.TYPING)
     api.keymap.bind(KeyBind("C-h", core.HELP), KeyBind("C-c", core.CTL_C))
-    api.at(PROMPT).keymap.hide("M--")  # a prompt takes typing
-    api.at(terminal.TERMINAL_TYPE).in_keystate(terminal.TERMINAL).bind(KeyBind("C-\\", terminal.TERMINAL_ESCAPE))
-    api.group(core.LEADER).bind(
+    api.in_scope(PROMPT).keymap.hide("M--")  # a prompt takes typing
+    api.in_scope(terminal.TERMINAL_TYPE).in_keystate(terminal.TERMINAL).bind(KeyBind("C-\\", terminal.TERMINAL_ESCAPE))
+    api.in_group(core.LEADER).bind(
         KeyBind("f", core.FILE), KeyBind("b", core.BUFFER), KeyBind("h", core.HELP), KeyBind("o", core.OPEN),
         KeyBind("a", core.AGENTS))
-    api.group(core.AGENTS).bind(
+    api.in_group(core.AGENTS).bind(
         KeyBind("m", annotations.ANNOTATIONS), KeyBind("w", annotations.WALKTHROUGH_KEYS))
     api.values.update(AGENT_PERMISSIONS, core.CORE_AGENT_PERMISSIONS)
     for plugin in starter.PLUGINS:

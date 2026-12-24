@@ -89,10 +89,10 @@ class Registrar(Protocol):
         """
         ...
 
-    def group(self, group: KeyBindGroup) -> Keymap:
+    def in_group(self, group: KeyBindGroup) -> Keymap:
         """This owner's Keymap for ``group`` at ``scope``: stateless,
         reached wherever the group is placed, e.g.
-        ``api.at(PYTHON).group(LOCAL)`` for ``SPC m`` in Python Buffers.
+        ``api.in_scope(PYTHON).in_group(LOCAL)`` for ``SPC m`` in Python Buffers.
         Looks it up and places nothing; ``Keymap.group`` places.
         Raises TypeError unless ``group`` is a ``KeyBindGroup``.
         """
@@ -274,10 +274,12 @@ class Registrar(Protocol):
         """
         ...
 
-    def at(self, target: View | Buffer | Location | BufferType | Activity | ScopeRef) -> Registrar:
-        """A Registrar for the same owner at another Scope, e.g. to give a
-        popup View its own Keymap, or at a Buffer Type for every Buffer of
-        that type. A View or Buffer gives its own Scope, a Location the
+    def in_scope(self, target: View | Buffer | Location | BufferType | Activity | ScopeRef) -> Registrar:
+        """A Registrar for the same owner at another Scope, wider or
+        narrower, e.g. to give a popup View its own Keymap, or at a Buffer
+        Type for every Buffer of that type. It isn't a Keymap: go on with
+        ``.keymap``, ``.in_keystate(...)``, ``.in_group(...)`` or
+        ``.values``. A View or Buffer gives its own Scope, a Location the
         DIRECTORY Scope of that directory (``scope.directory``). A
         ``ScopeRef`` is accepted too, so a describe view can edit the Scope
         it shows. What it registers goes away with the owner, or when the
@@ -460,9 +462,9 @@ class Extension(ABC):
         self.config = config
 
     @abstractmethod
-    def attach(self, at: Registrar, target: ScopeTarget) -> None:
+    def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
         """Make the contributions. Must not block; start async work with
-        ``at.spawn_task``. Cleanup on detach is automatic.
+        ``registrar.spawn_task``. Cleanup on detach is automatic.
 
         If it raises, its contributions are removed, the failure is logged
         against the Plugin, and no ``ExtensionAttached`` is published.

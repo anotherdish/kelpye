@@ -35,7 +35,7 @@ def agent(api: PluginApi, name: str = "agent", label: str = "Agent") -> ChildReg
 
 
 def at_view(registrar: Registrar, view: View) -> Registrar:
-    return registrar.at(ScopeRef(ScopeKind.VIEW, view.id))
+    return registrar.in_scope(ScopeRef(ScopeKind.VIEW, view.id))
 
 
 def recorder(api: PluginApi, name: str) -> list[CommandContext]:

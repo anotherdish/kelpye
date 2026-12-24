@@ -569,9 +569,9 @@ class AgentManager:
         self._withdrawn: set[object] = set()
         self._logs: list[AgentLog] = []  # of every session, ended ones too, while their Buffer is open
         self._indicator: BufferImpl | None = None
-        at = RegistrarImpl(core, core.owner, GLOBAL)
-        at.subscribe(ViewClosed, lambda r: self._repair())
-        at.subscribe(BufferClosed, lambda r: self._repair())
+        registrar = RegistrarImpl(core, core.owner, GLOBAL)
+        registrar.subscribe(ViewClosed, lambda r: self._repair())
+        registrar.subscribe(BufferClosed, lambda r: self._repair())
 
     # --- tools ----------------------------------------------------------------------
 

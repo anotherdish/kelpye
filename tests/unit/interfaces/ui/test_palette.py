@@ -109,7 +109,7 @@ async def test_a_key_is_looked_up_at_the_faces_own_scope_path() -> None:
         v = view(api)
         assert (await painted(api, d, v, "global", "t-ink")).fg == "#112233"
         local = api.buffers.create("t-local", text="local")
-        api.at(local).values.update(cs.PALETTE, {"t-ink": "#445566"})
+        api.in_scope(local).values.update(cs.PALETTE, {"t-ink": "#445566"})
         v.show(local)
         api.decoration_layer(local, "t").replace([Span(Range(P(0, 0), P(0, 1)), "t-ink")], version=local.version)
         await until(lambda: d is not None and d.frame is not None and style_of(d, v, 0, 0).fg == "#445566")
@@ -189,8 +189,8 @@ async def test_a_hostile_palette_leaves_the_agent_outline_and_owner_label_visibl
             b = api.buffers.create("a", text="agent text")
             opened = client(api).layout.open(b, beside=view(api))
         if where == "buffer":
-            api.at(b).values.update(cs.PALETTE, HOSTILE)
-        api.at(opened).values.set(cs.VIEW_RADIUS, 3)  # a change to wait for
+            api.in_scope(b).values.update(cs.PALETTE, HOSTILE)
+        api.in_scope(opened).values.set(cs.VIEW_RADIUS, 3)  # a change to wait for
 
         def drawn() -> bool:
             vf = d.view_frame(opened.id) if d.frame is not None else None

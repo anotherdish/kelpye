@@ -114,13 +114,13 @@ def activate(api: UserApi) -> None:
     # Language servers: uncomment a line to start that server for Buffers of its type. Each is a
     # program you install yourself (kelpye never downloads one); in a Workspace you haven't
     # trusted, kelpye asks before starting it. TYPESCRIPT and JAVASCRIPT cover tsx and jsx.
-    # api.at(PYTHON).values.set(LANGUAGE_SERVERS, ("pyright", "ruff"))
-    # api.at(GO).values.set(LANGUAGE_SERVERS, ("gopls",))
-    # api.at(RUST).values.set(LANGUAGE_SERVERS, ("rust-analyzer",))
-    # api.at(C).values.set(LANGUAGE_SERVERS, ("clangd",))
-    # api.at(CPP).values.set(LANGUAGE_SERVERS, ("clangd",))
-    # api.at(TYPESCRIPT).values.set(LANGUAGE_SERVERS, ("typescript-language-server",))
-    # api.at(JAVASCRIPT).values.set(LANGUAGE_SERVERS, ("typescript-language-server",))
+    # api.in_scope(PYTHON).values.set(LANGUAGE_SERVERS, ("pyright", "ruff"))
+    # api.in_scope(GO).values.set(LANGUAGE_SERVERS, ("gopls",))
+    # api.in_scope(RUST).values.set(LANGUAGE_SERVERS, ("rust-analyzer",))
+    # api.in_scope(C).values.set(LANGUAGE_SERVERS, ("clangd",))
+    # api.in_scope(CPP).values.set(LANGUAGE_SERVERS, ("clangd",))
+    # api.in_scope(TYPESCRIPT).values.set(LANGUAGE_SERVERS, ("typescript-language-server",))
+    # api.in_scope(JAVASCRIPT).values.set(LANGUAGE_SERVERS, ("typescript-language-server",))
 
     # Agents the assistant launches over ACP (SPC a n). Each is a program you install and log in
     # to yourself; these commands change between releases, so verify the command for your install
@@ -134,9 +134,9 @@ def activate(api: UserApi) -> None:
 
     # Docks: assistant Threads and Walkthrough outlines open in the right dock, everything
     # else in the main area (ui.region at each Buffer Type); the default terminal (SPC o T) moves to
-    # the bottom dock while the main area shows text. C-w d (SPC w d)
+    # the bottom dock while the main area shows text. C-w d (SPC v d)
     # toggles, focuses and moves between them. Sizes are Cells, drawn at most 40% of the window.
-    # api.at(ASSISTANT).values.set(REGION, Region.LEFT)
+    # api.in_scope(ASSISTANT).values.set(REGION, Region.LEFT)
     # api.values.set(DOCK_RIGHT_SIZE, 100)
 
     # Keys: what the core and each Plugin offer, a later Plugin's winning where two offer the same
@@ -158,13 +158,13 @@ def activate(api: UserApi) -> None:
     # In every state and Buffer, prompts aside: M-SPC is the leader too, C-h help, C-c this Buffer's actions.
     api.keymap.bind(KeyBind("M-SPC", LEADER), KeyBind("C-h", HELP), KeyBind("C-c", CTL_C))
     # api.keymap.bind(KeyBind("M-m", LEADER))  # a leader no terminal program wants, instead of M-SPC
-    api.at(PROMPT).keymap.hide("M-SPC", "M--")  # a prompt takes typing, not the leader (evil blocks SPC there)
+    api.in_scope(PROMPT).keymap.hide("M-SPC", "M--")  # a prompt takes typing, not the leader (evil blocks SPC there)
     # A terminal sends every key to its program but M-x, C-v (paste), M-SPC (the leader) and C-\ (its
     # escape: C-\ C-v sends C-v, C-\ C-q any next key, C-\ C-n copy mode). C-h goes to the program, and
     # C-c too, but copies in copy mode (drag to select).
-    api.at(TERMINAL_TYPE).in_keystate(TERMINAL).bind(KeyBind("M-SPC", LEADER),
-                                                     KeyBind("C-\\", TERMINAL_ESCAPE))
-    api.group(LEADER).bind(
+    api.in_scope(TERMINAL_TYPE).in_keystate(TERMINAL).bind(KeyBind("M-SPC", LEADER),
+                                                           KeyBind("C-\\", TERMINAL_ESCAPE))
+    api.in_group(LEADER).bind(
         KeyBind("f", FILE),
         KeyBind("b", BUFFER),
         KeyBind("h", HELP),
@@ -180,7 +180,7 @@ def activate(api: UserApi) -> None:
         KeyBind("t", TOGGLE),
         KeyBind("p", PROJECT),
     )
-    api.group(AGENTS).bind(KeyBind("m", ANNOTATIONS), KeyBind("w", WALKTHROUGH_KEYS))
+    api.in_group(AGENTS).bind(KeyBind("m", ANNOTATIONS), KeyBind("w", WALKTHROUGH_KEYS))
 
     # What Agent Sessions may do (findandpick picker=agent-permissions lists it). Each Plugin
     # offers rules for its own Commands and Agent Tools; anything no rule names asks you.

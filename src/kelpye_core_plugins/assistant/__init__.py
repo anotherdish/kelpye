@@ -59,11 +59,11 @@ class AssistantPlugin(Plugin):
         KeyOffer(AGENTS, KeyBind("n", declared.assistant_new), KeyBind("q", declared.assistant_ask), KeyBind("s", declared.assistant_threads_pick), KeyBind("o", declared.assistant),
                  KeyBind("k", declared.assistant_cancel), KeyBind("e", declared.assistant_explain_at_point), KeyBind("c", declared.assistant_context_pick),
                  KeyBind("r", declared.assistant_rewind_pick), KeyBind("b", declared.assistant_branches_show)),
-        KeyOffer(LOCAL, KeyBind("c", declared.assistant_submit), KeyBind("n", declared.assistant_submit_now), KeyBind("k", declared.assistant_cancel), at=ASSISTANT),
-        KeyOffer(CTL_C, KeyBind("C-c", declared.assistant_submit), KeyBind("C-n", declared.assistant_submit_now), KeyBind("C-k", declared.assistant_cancel), at=ASSISTANT),
-        KeyOffer(None, *TYPING_KEYS, *LINE_KEYS, KeyDefault(text_insert), at=ASSISTANT, state=TYPING),
-        KeyOffer(None, *BROWSE_KEYS, at=ASSISTANT, state=NORMAL),
-        KeyOffer(None, *BRANCHES_KEYS, at=BRANCHES),
+        KeyOffer(LOCAL, KeyBind("c", declared.assistant_submit), KeyBind("n", declared.assistant_submit_now), KeyBind("k", declared.assistant_cancel), scope=ASSISTANT),
+        KeyOffer(CTL_C, KeyBind("C-c", declared.assistant_submit), KeyBind("C-n", declared.assistant_submit_now), KeyBind("C-k", declared.assistant_cancel), scope=ASSISTANT),
+        KeyOffer(None, *TYPING_KEYS, *LINE_KEYS, KeyDefault(text_insert), scope=ASSISTANT, state=TYPING),
+        KeyOffer(None, *BROWSE_KEYS, scope=ASSISTANT, state=NORMAL),
+        KeyOffer(None, *BRANCHES_KEYS, scope=BRANCHES),
     )
     # Listing Threads, their Turns and what those changed, and opening what an entry points at change nothing. Prompting, cancelling and
     # managing Threads stay with the user: AgentThreads refuses those calls from agents anyway. Going to
@@ -100,30 +100,30 @@ class AssistantPlugin(Plugin):
             api.declare_setting(setting)
         api.register_buffer_type(ASSISTANT)
         api.register_buffer_type(BRANCHES)
-        tree = api.at(BRANCHES)
+        tree = api.in_scope(BRANCHES)
         tree.values.set(core_settings.INITIAL_KEY_STATE, NORMAL)
         tree.values.set(core_settings.REGION, Region.RIGHT)
         assistant = Assistant(api)
-        at = api.at(ASSISTANT)
-        at.values.set(core_settings.MODE_LINE, mode_line(assistant))
-        at.values.set(core_settings.INITIAL_KEY_STATE, TYPING)
-        at.values.update(core_settings.CURSOR_SHAPE_BY_STATE, {TYPING.name: "bar"})
-        at.values.set(core_settings.WRAP, Wrap.WORD)  # agents write long paragraphs
-        at.values.set(core_settings.REGION, Region.RIGHT)
-        at.values.set(MIN_PREFIX, 1)
+        scoped = api.in_scope(ASSISTANT)
+        scoped.values.set(core_settings.MODE_LINE, mode_line(assistant))
+        scoped.values.set(core_settings.INITIAL_KEY_STATE, TYPING)
+        scoped.values.update(core_settings.CURSOR_SHAPE_BY_STATE, {TYPING.name: "bar"})
+        scoped.values.set(core_settings.WRAP, Wrap.WORD)  # agents write long paragraphs
+        scoped.values.set(core_settings.REGION, Region.RIGHT)
+        scoped.values.set(MIN_PREFIX, 1)
         menu_keys = api.settings.find(f"{MENU}.keys")
         assert menu_keys is not None
-        at.values.set(menu_keys, {
+        scoped.values.set(menu_keys, {
             "RET": MenuAction.ENTER, "TAB": MenuAction.ACCEPT, "ESC": MenuAction.DISMISS,
             "<down>": MenuAction.NEXT, "C-n": MenuAction.NEXT, "<up>": MenuAction.PREVIOUS, "C-p": MenuAction.PREVIOUS})
-        at.view_decorator(assistant.decorate)
+        scoped.view_decorator(assistant.decorate)
         api.provide(AssistantThreads, assistant)
         api.provide(FollowUps, ThreadFollowUps(api, assistant))
         api.subscribe(BufferClosed, assistant.on_closed)
         for shown in (KeyStateChanged, ViewCreated, ViewSwitched):
-            at.subscribe(shown, lambda r: assistant.on_state(r.event.view))
-        at.subscribe(BufferChanged, lambda r: assistant.on_changed(r.event.buffer))
-        at.subscribe(SelectionChanged, lambda r: assistant.keep_in_input(r.event.view))
+            scoped.subscribe(shown, lambda r: assistant.on_state(r.event.view))
+        scoped.subscribe(BufferChanged, lambda r: assistant.on_changed(r.event.buffer))
+        scoped.subscribe(SelectionChanged, lambda r: assistant.keep_in_input(r.event.view))
         api.spawn_task(assistant.follow(), name="assistant threads")
         commands.register(api, assistant)
         mentions.register(api, assistant)

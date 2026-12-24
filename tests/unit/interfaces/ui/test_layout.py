@@ -201,7 +201,7 @@ async def test_recent_view_is_the_last_active_tree_view_while_a_prompt_is_open()
     async with core() as (api, _):
         layout, v = client(api).layout, view(api)
         bar = layout.open(api.buffers.create("bar"), beside=None, side=Direction.UP, focus=False)
-        api.at(bar).values.set(FOCUSABLE, False)
+        api.in_scope(bar).values.set(FOCUSABLE, False)
         right = layout.split(v)
         assert layout.recent_view().id == right.id
         layout.focus(v)
@@ -218,7 +218,7 @@ async def test_recent_view_skips_unfocusable_and_floating_views():
         layout, v = client(api).layout, view(api)
         other = layout.split(v)
         layout.float(api.buffers.create("f"), TOP_RIGHT, max_width=5, max_height=5)
-        api.at(other).values.set(FOCUSABLE, False)
+        api.in_scope(other).values.set(FOCUSABLE, False)
         assert layout.recent_view().id == v.id
 
 
@@ -241,7 +241,7 @@ async def test_place_other_reuses_the_most_recently_focused_other_undedicated_vi
         layout, v = client(api).layout, view(api)
         older = layout.open(api.buffers.create("x"), beside=v)
         newer = layout.open(api.buffers.create("y"), beside=v, side=Direction.DOWN)
-        api.at(newer).values.set(DEDICATED, True)
+        api.in_scope(newer).values.set(DEDICATED, True)
         layout.focus(v)
         b = api.buffers.create("b")
         assert layout.place(b, "other", beside=v).id == older.id
@@ -254,7 +254,7 @@ async def test_place_replace_shows_in_beside_unless_it_is_dedicated():
         layout, v = client(api).layout, view(api)
         b = api.buffers.create("b")
         assert layout.place(b, "replace", beside=v).id == v.id and v.buffer is b
-        api.at(v).values.set(DEDICATED, True)
+        api.in_scope(v).values.set(DEDICATED, True)
         c = api.buffers.create("c")
         placed = layout.place(c, "replace", beside=v)
         assert placed.id != v.id and placed.buffer is c and v.buffer is b
@@ -928,7 +928,7 @@ async def test_zoom_raises_for_a_float_an_unfocusable_view_and_levels_below_one(
             layout.zoom(f)
         with pytest.raises(ValueError):
             layout.zoom(v, 0)
-        api.at(b).values.set(FOCUSABLE, False)
+        api.in_scope(b).values.set(FOCUSABLE, False)
         with pytest.raises(ValueError):
             layout.zoom(b)
         assert zooms(api) == []
@@ -974,7 +974,7 @@ async def test_a_zoomed_split_keeps_dedicated_views():
         layout, v = client(api).layout, view(api)
         bar = layout.open(api.buffers.create("bar", listed=False), beside=None, side=Direction.UP, size=Flex.fixed(1),
                           focus=False)
-        api.at(bar).values.set(DEDICATED, True)
+        api.in_scope(bar).values.set(DEDICATED, True)
         other = layout.split(v, focus=False)
         layout.zoom(v)
         bar_area, v_area = await area(d, bar), await area(d, v)

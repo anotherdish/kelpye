@@ -97,16 +97,16 @@ async def test_user_api_is_the_user_owner_at_user_scope() -> None:
 async def test_at_is_same_owner_at_another_scope() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
-        r = api.at(b)
+        r = api.in_scope(b)
         assert r.owner == "user"
         assert r.scope == b.scope[0]
-        assert api.at(b.scope[0]).scope == b.scope[0]  # a ScopeRef names the same Scope
+        assert api.in_scope(b.scope[0]).scope == b.scope[0]  # a ScopeRef names the same Scope
 
 
 @async_test
 async def test_at_a_location_is_that_directorys_scope() -> None:
     async with core(attach=False) as (api, _):
-        assert api.at(Location(LOCAL, PurePosixPath("/a/b"))).scope == directory(LOCAL, "/a/b")
+        assert api.in_scope(Location(LOCAL, PurePosixPath("/a/b"))).scope == directory(LOCAL, "/a/b")
 
 
 @async_test
@@ -116,7 +116,7 @@ async def test_at_target_that_isnt_open_raises() -> None:
         ref = b.scope[0]
         api.buffers.close(b)
         with pytest.raises(ValueError):
-            api.at(ref)
+            api.in_scope(ref)
 
 
 @async_test
@@ -131,8 +131,8 @@ async def test_at_a_host_root_works_before_it_connects() -> None:
 
     def setup(api: UserApi) -> None:  # runs before anything has connected the local Host
         api.declare_setting(setting)
-        api.at(directory(LOCAL)).values.set(setting, 2)
-        api.at(directory(HostId("t-unconfigured"))).values.set(setting, 3)  # directory Scopes are always open
+        api.in_scope(directory(LOCAL)).values.set(setting, 2)
+        api.in_scope(directory(HostId("t-unconfigured"))).values.set(setting, 3)  # directory Scopes are always open
 
     async with core(setup, attach=False) as (api, _):
         assert api.settings.get(setting, here) == 2
@@ -144,7 +144,7 @@ async def test_at_a_host_root_works_before_it_connects() -> None:
 async def test_at_registrations_go_away_when_target_closes() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
-        api.at(b).keymap.bind(KeyBind("C-c a", cmd("t-a")))
+        api.in_scope(b).keymap.bind(KeyBind("C-c a", cmd("t-a")))
         api.buffers.close(b)
         assert isinstance(api.keys.resolve(parse_keys("C-c a"), b), Unbound)
 
@@ -157,7 +157,7 @@ async def test_subscribe_receives_events_in_scope_only() -> None:
     async with core(attach=False) as (api, _):
         b1, b2 = api.buffers.create("b1"), api.buffers.create("b2")
         heard: list[BufferId] = []
-        api.at(b1).subscribe(Poke, lambda r: heard.append(r.event.buffer))
+        api.in_scope(b1).subscribe(Poke, lambda r: heard.append(r.event.buffer))
 
         def emit_both() -> None:
             api.emit(Poke(scope=b2.scope, buffer=b2.id))
@@ -247,11 +247,11 @@ async def test_service_closest_provider_wins() -> None:
         b = api.buffers.create("b")
         everywhere, here = Hello("everywhere"), Hello("here")
         api.provide(KEY, everywhere)
-        api.at(b).provide(KEY, here)
+        api.in_scope(b).provide(KEY, here)
         assert api.service(KEY) is everywhere
         assert api.service(KEY, b) is here
-        assert api.at(b).service(KEY) is everywhere  # None is GLOBAL, whatever the Registrar's Scope
-        assert api.at(b).provenance(KEY) == api.provenance(KEY, None)
+        assert api.in_scope(b).service(KEY) is everywhere  # None is GLOBAL, whatever the Registrar's Scope
+        assert api.in_scope(b).provenance(KEY) == api.provenance(KEY, None)
 
 
 @async_test
