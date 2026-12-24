@@ -285,8 +285,8 @@ class ClientContext(Protocol):
         ...
 
     async def read_clipboard(self) -> str | None:
-        """The system clipboard's text, or None if it holds no text or more
-        than ``MAX_CLIPBOARD_BYTES``.
+        """The system clipboard's text, its CRLFs as ``\\n``, or None if it
+        holds no text or more than ``MAX_CLIPBOARD_BYTES``.
         """
         ...
 

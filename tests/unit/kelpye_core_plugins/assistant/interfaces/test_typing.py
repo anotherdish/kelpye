@@ -11,9 +11,12 @@ import pytest
 from kelpye.interfaces.runtime.agent_threads import ThreadId, UserMessage
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view import View
 from kelpye.interfaces.ui.view_type import LIVE_INPUT
-from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask
+from kelpye_core_plugins.assistant.interfaces import ASSISTANT
+from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask, assistant_paste
+from kelpye_core_plugins.editing.interfaces.commands import clipboard_paste, undo
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from tests.unit.fakes.acp_agent import Say, Script
 from tests.unit.interfaces.harness import async_test
@@ -127,3 +130,50 @@ async def test_the_cursor_stays_in_the_input_while_typing(monkeypatch: pytest.Mo
         v.select(SelectionSet.cursor(Position(0, 0)))
         await until(lambda: v.selections.main.head.line > 0)
 
+
+@async_test
+async def test_a_paste_while_typing_keeps_its_lines_and_sends_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with thread(monkeypatch, tmp_path) as (e, id, v):
+        await e.d.type("see ")
+        e.d.clipboard = "one\ntwo\n"
+        await e.run(clipboard_paste.name, v)
+        await e.d.type("!")
+        assert draft(e, id) == "see one\ntwo\n!"
+        assert not e.assistant.view(id).entries  # type: ignore[attr-defined]
+
+
+@async_test
+@pytest.mark.parametrize(("after", "want"), [(True, "abXY!c"), (False, "aXY!bc")])
+async def test_pasting_while_browsing_types_again_there(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, after: bool,
+                                                        want: str) -> None:
+    async with thread(monkeypatch, tmp_path) as (e, id, v):
+        await e.d.type("abc")
+        await e.d.press("<left> <left> ESC")  # on b
+        e.d.clipboard = "XY"
+        await e.run(assistant_paste.name, v, after=after)
+        assert LIVE_INPUT in v.types
+        await e.d.type("!")
+        assert draft(e, id) == want
+
+
+@async_test
+async def test_pasting_from_the_transcript_goes_to_the_drafts_end(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with thread(monkeypatch, tmp_path, "one") as (e, id, v):
+        await e.d.type("ab")
+        await e.d.press("ESC g g")
+        e.d.clipboard = "X"
+        await e.run(assistant_paste.name, v, after=False)
+        assert draft(e, id) == "abX"
+
+
+@async_test
+async def test_a_paste_takes_a_register_and_a_count(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with thread(monkeypatch, tmp_path) as (e, id, v):
+        e.api.in_scope(ASSISTANT & NORMAL).keymap.bind(KeyBind("<f5>", assistant_paste))
+        await e.d.type("abc")
+        await e.d.press('ESC " q y l')  # c
+        e.d.clipboard = "not this"
+        await e.d.press('" q 3 <f5>')
+        assert draft(e, id) == "abcccc"
+        await e.run(undo.name, v)
+        assert draft(e, id) == "abc"

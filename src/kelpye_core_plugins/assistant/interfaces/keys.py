@@ -10,6 +10,7 @@ from kelpye_core_plugins.assistant.interfaces.commands import (
     assistant_entry_toggle,
     assistant_files_undo,
     assistant_input_recall,
+    assistant_paste,
     assistant_submit,
     assistant_submit_now,
     assistant_turn_diff,
@@ -42,5 +43,6 @@ BROWSE_KEYS: tuple[KeyBind, ...] = (
     *(KeyBind(k, assistant_type.with_args(at="here")) for k in ("i", "I", "<insert>")),
     KeyBind("a", assistant_type.with_args(at="after")),
     *(KeyBind(k, assistant_type.with_args(at="end")) for k in ("A", "o", "O", "q")),
+    KeyBind("p", assistant_paste.with_args(after=True)), KeyBind("P", assistant_paste.with_args(after=False)),
 )
 """For evil's ``NORMAL``."""

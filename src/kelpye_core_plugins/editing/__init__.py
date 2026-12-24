@@ -108,7 +108,8 @@ class EditingPlugin(Plugin):
     )
     # Text, Selections, Views, Buffers by name, prompts and help. Left to prompt: file-open,
     # buffer-revert (read files), buffer-save, buffers-save, buffer-write (write them), buffer-kill
-    # (can drop unsaved changes), activity-stop (ends what another Plugin began).
+    # (can drop unsaved changes), activity-stop (ends what another Plugin began), clipboard-paste
+    # (reads your clipboard).
     agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType({
         Glob("prompt-*"): "allow",                     # answering prompts the agent may answer
         **dict.fromkeys((

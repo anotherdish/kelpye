@@ -155,6 +155,19 @@ def register(api: PluginApi, service: EditingService) -> None:
             return
         apply_and_place(view, [TextEdit(s.range, text) for s in view.selections.selections])
 
+    @implements(declared.clipboard_paste)
+    async def paste_clipboard(ctx: CommandContext, view: View) -> None:
+        buffer = view.buffer
+        text = await ctx.read_clipboard()
+        if text and buffer.type.is_a(PROMPT):
+            text = text.rstrip("\n")  # a copied line's end isn't part of a one-line answer
+        if not text:
+            raise ValueError("the clipboard has no text")
+        if view.buffer is not buffer:
+            raise ValueError(f"{buffer.name} is no longer shown here")
+        # Not through text-insert: a run's arguments are published, and this is the user's clipboard.
+        apply_and_place(view, [TextEdit(s.range, text) for s in view.selections.selections])
+
     @implements(declared.newline_insert)
     def insert_newline(view: View, indent: bool) -> None:
         if view.buffer.type.is_a(PROMPT):
@@ -677,7 +690,8 @@ def register(api: PluginApi, service: EditingService) -> None:
     def ignore() -> None:
         pass
 
-    for fn in (insert_text, insert_newline, insert_tab, open_line, delete, delete_range, replace_range, apply_edits,
+    for fn in (insert_text, paste_clipboard, insert_newline, insert_tab, open_line, delete, delete_range,
+               replace_range, apply_edits,
                change_case, shift_lines, join_lines, transpose_chars, move, select_object, select_ranges, select_all,
                collapse_selections, goto_line, scroll, scroll_page, recenter, undo, redo, undo_travel, find_file,
                save_buffer, write_file, save_all, revert_buffer, switch_buffer, kill_buffer, next_buffer,

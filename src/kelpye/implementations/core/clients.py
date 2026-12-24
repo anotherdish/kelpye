@@ -202,7 +202,8 @@ class ClientState:
     def clipboard_answer(self, request: int, text: str | None) -> None:
         fut = self._clipboard_reads.pop(request, None)
         if fut is not None and not fut.done():
-            fut.set_result(text if text is None or len(text.encode("utf-8", "surrogatepass")) <= MAX_CLIPBOARD_BYTES else None)
+            fits = text is not None and len(text.encode("utf-8", "surrogatepass")) <= MAX_CLIPBOARD_BYTES
+            fut.set_result(text.replace("\r\n", "\n") if text is not None and fits else None)
 
     async def read_clipboard(self) -> str | None:
         request = next(self._clipboard_ids)

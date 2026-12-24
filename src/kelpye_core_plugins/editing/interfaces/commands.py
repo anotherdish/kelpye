@@ -25,6 +25,11 @@ def text_insert(text: str | None = None) -> None:
     """Insert ``text`` (from a key: what it typed) at every cursor, replacing non-empty Selections."""
 
 
+@abstract_command("clipboard-paste", label="paste", consequence="Put your clipboard's text in a Buffer")
+def clipboard_paste() -> None:
+    """Insert the system clipboard's text at every cursor, replacing non-empty Selections."""
+
+
 @abstract_command("newline-insert", label="newline")
 def newline_insert(indent: bool = True) -> None:
     """Break the line at every cursor, copying the line's indentation."""

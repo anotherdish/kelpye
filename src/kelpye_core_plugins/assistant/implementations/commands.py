@@ -22,7 +22,7 @@ from kelpye.interfaces.runtime.agent_threads import (
     UserMessage,
     path_to,
 )
-from kelpye.interfaces.runtime.command import Ask, CommandContext, MouseRegion
+from kelpye.interfaces.runtime.command import Ask, CommandContext, MouseRegion, PendingArg
 from kelpye.interfaces.runtime.content import Mention
 from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -49,7 +49,7 @@ from kelpye_core_plugins.assistant.interfaces import commands as declared
 from kelpye_core_plugins.editing.interfaces import Unit
 from kelpye_core_plugins.editing.interfaces.commands import move
 from kelpye_core_plugins.evil.interfaces import NORMAL
-from kelpye_core_plugins.evil.interfaces.commands import evil_state_set
+from kelpye_core_plugins.evil.interfaces.commands import evil_register_insert, evil_state_set
 from kelpye_core_plugins.file_sync.interfaces import REVIEW_BUFFER
 from kelpye_core_plugins.findandpick import FilesPicker
 from kelpye_core_plugins.findandpick.interfaces import Pickers, go_to
@@ -296,6 +296,14 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         view.reveal(head)
         tv.relock()
 
+    @implements(declared.assistant_paste)
+    async def assistant_paste(view: View, after: bool, count: Annotated[int | None, PendingArg()],
+                              register: Annotated[str | None, PendingArg()]) -> None:
+        # Typing first: the input is read-only while browsing.
+        await api.commands.run(declared.assistant_type.with_args(at="after" if after else "here"), view=view)
+        for _ in range(count or 1):
+            await api.commands.run(evil_register_insert.with_args(name=register or '"'), view=view)
+
     @implements(declared.assistant__mouse)
     async def assistant_mouse(ctx: CommandContext, action: Literal["click", "drag", "wheel-up", "wheel-down"]) -> None:
         hit = ctx.mouse
@@ -485,7 +493,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
     for fn in (assistant_new, assistant_ask, assistant_explain_at_point, assistant_submit, assistant_submit_now,
                assistant_recall, assistant_context, assistant_rewind, assistant_branches, assistant_turn_goto,
                assistant_turn_toggle, assistant_turns, assistant_files_undo, assistant_turn_diff,
-               assistant_browse, assistant_type, assistant_mouse, assistant_open_entry,
+               assistant_browse, assistant_type, assistant_paste, assistant_mouse, assistant_open_entry,
                assistant_toggle_entry, assistant_open, assistant_cancel, assistant_close, assistant_resume,
                assistant_delete, assistant_set_option, assistant_threads):
         api.register_command(fn)

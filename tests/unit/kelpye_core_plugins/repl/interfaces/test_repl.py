@@ -21,6 +21,7 @@ import pytest
 from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.runtime.agent_permissions import Glob
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
+from kelpye_core_plugins.editing.interfaces.commands import clipboard_paste
 from kelpye_core_plugins.repl.interfaces import CONSOLE, PLUGIN, REPL
 from kelpye.interfaces.runtime.agent import AgentTool
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
@@ -156,6 +157,18 @@ async def test_the_console_is_a_plain_ipython_repl_with_evil_enabled(repl: type[
         assert str(v.buffer.text).endswith("jk = ")
         execute = api.keys.resolve(parse_keys("M-x"), v)  # stateless GLOBAL keys still reach it
         assert isinstance(execute, Bound) and execute.command == "command-execute"
+
+
+@async_test
+async def test_a_pasted_block_runs_only_when_submitted(repl: type[Plugin]) -> None:
+    async with core(own_init.activate) as (api, d):
+        assert d is not None
+        v = await open_console(api)
+        d.clipboard = "for i in range(2):\n    print('got', i)\n"
+        await api.commands.run(clipboard_paste, view=v)
+        assert transcript(api).endswith(d.clipboard)
+        await d.press("RET")
+        await shows(api, r"got 0\ngot 1")
 
 
 def test_repl_offers_root_keys_only_at_the_console(repl: type[Plugin]) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.editing.interfaces import Unit
-from kelpye_core_plugins.editing.interfaces.commands import delete, move, undo
+from kelpye_core_plugins.editing.interfaces.commands import clipboard_paste, delete, move, undo
 
 LINE_KEYS: tuple[KeyBind, ...] = (
     *(KeyBind(k, move.with_args(unit=Unit.CHAR, count=-1)) for k in ("<left>", "C-b")),
@@ -20,6 +20,7 @@ LINE_KEYS: tuple[KeyBind, ...] = (
     KeyBind("C-k", delete.with_args(unit=Unit.LINE_END)),
     KeyBind("C-u", delete.with_args(unit=Unit.LINE_START)),
     *(KeyBind(k, undo) for k in ("C-/", "C-_")),
+    *(KeyBind(k, clipboard_paste) for k in ("C-v", "s-v")),
 )
-"""Readline's keys, for a Plugin's own typing Buffers, such as the Python
+"""Readline's keys and paste, for a Plugin's own typing Buffers, such as the Python
 Console's and the assistant's."""

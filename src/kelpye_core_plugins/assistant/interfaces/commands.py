@@ -58,6 +58,12 @@ def assistant_type(at: Literal["here", "after", "end"] = "end") -> None:
     """Type in the input again: at or after the cursor if it is there, else at its end."""
 
 
+@abstract_command("assistant-paste", applies_to=ASSISTANT, label="paste",
+                  consequence="Put a register or your clipboard in the message you are writing")
+def assistant_paste(after: bool = True, count: int | None = None, register: str | None = None) -> None:
+    """Type in the input again and insert a register (default: evil's unnamed one) after the cursor, or at it."""
+
+
 @abstract_command("assistant--mouse", applies_to=ASSISTANT, label="mouse", internal=True)
 def assistant__mouse(action: Literal["click", "drag", "wheel-up", "wheel-down"]) -> None:
     """The mouse while typing: the wheel scrolls, a click or drag in the input places the cursor or

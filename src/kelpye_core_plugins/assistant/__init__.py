@@ -9,10 +9,10 @@ shows its Buffer, ``SPC a s`` picks among Threads (live, kept, and the
 agent's own sessions), ``SPC a k`` cancels the running turn (the starter
 places ``AGENTS`` at ``SPC a``). In an assistant Buffer you type as in a
 shell (``TYPING_KEYS``): ``RET`` sends, ``S-RET`` or ``C-j`` starts a line,
-``<up>`` recalls. ``ESC`` browses the transcript with vim's keys
-(``BROWSE_KEYS``): ``RET`` opens an entry, ``TAB`` folds it, ``i`` types
-again. In both, ``C-c C-c`` sends and ``C-c C-k`` cancels the turn. ``@``
-names a file of the Workspace and ``/`` one of the agent's commands, with
+``<up>`` recalls, ``C-v`` pastes. ``ESC`` browses the transcript with vim's
+keys (``BROWSE_KEYS``): ``RET`` opens an entry, ``TAB`` folds it, ``i`` types
+again and ``p`` does with a register pasted. In both, ``C-c C-c`` sends and
+``C-c C-k`` cancels the turn. ``@`` names a file of the Workspace and ``/`` one of the agent's commands, with
 completion. While a turn runs ``RET`` queues; ``M-RET`` (``C-c C-n``)
 doesn't wait. ``SPC a c`` shows and trims what the next message is sent with.
 ``SPC a r`` goes back to before a message you pick, to edit it, and ``SPC a b``
