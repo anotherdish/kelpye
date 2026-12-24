@@ -24,4 +24,4 @@ REVIEW_KEYS: tuple[KeyBind, ...] = (
     KeyBind("RET", file_sync_hunk_goto),
     KeyBind("q", file_sync_review_defer),
 )
-"""At ``REVIEW_BUFFER``, with no Key State."""
+"""At ``REVIEW_BUFFER``."""

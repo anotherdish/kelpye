@@ -1,4 +1,4 @@
-"""evil's runtime state: Key States, insert sessions, dot repeat, marks,
+"""evil's runtime state: View Types, insert sessions, dot repeat, marks,
 jumps and visual Selections, per View and per actor.
 
 Nothing here is configuration: it lives for the core's life and is open to
@@ -23,6 +23,7 @@ from kelpye_core_plugins.evil.implementations import motions as m
 from kelpye_core_plugins.evil.implementations.registers import Registers, clipboard_text
 from kelpye.interfaces.config.scope import ViewScope
 from kelpye.interfaces.config.settings import Setting
+from kelpye.interfaces.core_settings import CursorShapeName
 from kelpye_core_plugins.editing.interfaces import Editing
 from kelpye_core_plugins.evil.interfaces import EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL, RegisterValue
 from kelpye.interfaces.runtime.command import CommandContext, Invocation, Next
@@ -30,7 +31,7 @@ from kelpye.interfaces.text.buffer import Buffer, BufferId, UndoHold
 from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
 from kelpye.interfaces.text.text import Position, Range
-from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.view_type import ViewType
 from kelpye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
@@ -97,9 +98,9 @@ CONFIRM_FOREIGN_MACROS: Setting[bool] = Setting(
 SETTINGS = (ESCAPE_KEYS, ESCAPE_DELAY, CLIPBOARD, SEARCH_CASE, SEARCH_WRAP, SEARCH_HIGHLIGHT,
             SEARCH_MAX_HIGHLIGHTS, SUBSTITUTE_MAX, CONFIRM_FOREIGN_MACROS)
 
-CURSOR_SHAPES = {NORMAL.name: "block", VISUAL.name: "block-within", OPERATOR_PENDING.name: "underline",
-                 INSERT.name: "bar", EMACS.name: "bar"}
-"""``ui.cursor_shape_by_state`` is keyed by Key State name."""
+CURSOR_SHAPES: dict[ViewType, CursorShapeName] = {
+    NORMAL: "block", VISUAL: "block-within", OPERATOR_PENDING: "underline", INSERT: "bar", EMACS: "bar"}
+"""``ui.cursor_shape`` at each."""
 
 MAX_JUMPS = 100
 CLIPBOARD_TIMEOUT = 1.0
@@ -209,13 +210,12 @@ class EvilState:
         active = client.prompt.active if client is not None else None
         return active is not None and active.secret
 
-    def set_state(self, view: View, state: KeyState | None) -> None:
-        old = view.key_state
-        if old == VISUAL and state != VISUAL:
+    def set_state(self, view: View, state: ViewType) -> None:
+        if VISUAL in view.types and state != VISUAL:
             self.leave_visual(view)
-        if old == INSERT and state != INSERT:
+        if INSERT in view.types and state != INSERT:
             self.end_session(view)
-        view.set_key_state(state)
+        view.enter(state)
         if state == NORMAL:
             self.clamp(view)
 
@@ -282,7 +282,7 @@ class EvilState:
         insert state: its input is never recorded."""
         self.end_session(view)
         session = self._open_session(view, actor.get(), count, record)
-        view.set_key_state(INSERT)
+        view.enter(INSERT)
         return session
 
     def _open_session(self, view: View, who: str, count: int = 1, record: Record | None = None) -> Session | None:
@@ -292,15 +292,15 @@ class EvilState:
         self.sessions[view.id] = session
         return session
 
-    def on_key_state(self, view: View) -> None:
-        """After a KeyStateChanged on ``view``: a View that left insert state
+    def on_types(self, view: View) -> None:
+        """After a ViewTypesChanged on ``view``: a View that left insert state
         loses its Session, unless ``C-o`` is running one normal command.
         Reads the View's state now, not the Event's, so a late Event can't
         undo a newer change. A View put in insert state by anyone else gets
         its Session from ``middleware`` on its first keyed run, since an
         Undo Hold joins the runs of the actor that opens it."""
         session = self.sessions.get(view.id)
-        if view.key_state != INSERT and session is not None and session.one_command is None:
+        if INSERT not in view.types and session is not None and session.one_command is None:
             self.end_session(view)
 
     def end_session(self, view: View) -> Session | None:
@@ -328,7 +328,7 @@ class EvilState:
         self.end_session(view)
         text = view.buffer.text
         moved = [Position(s.head.line, max(s.head.col - 1, 0)) for s in view.selections.selections]
-        view.set_key_state(NORMAL)
+        view.enter(NORMAL)
         self.cursors(view, [m.clamp_normal(text, p) for p in moved])
 
     async def replay_runs(self, view: View, runs: list[tuple[str, dict[str, Any]]]) -> None:
@@ -354,12 +354,12 @@ class EvilState:
                 return await nxt(inv)
             view = ctx.view
             session = self.sessions.get(view.id)
-            if session is None and ctx.keys and view.key_state == INSERT and inv.spec.name not in SESSION_COMMANDS:
-                # Insert state that evil's commands didn't start: keys.initial_state, another Plugin, a Reload.
+            if session is None and ctx.keys and INSERT in view.types and inv.spec.name not in SESSION_COMMANDS:
+                # Insert state that evil's commands didn't start: ui.initial_view_types, another Plugin, a Reload.
                 session = self._open_session(view, inv.source)
             keyed = session is not None and bool(ctx.keys) and session.actor == inv.source \
                 and inv.spec.name not in SESSION_COMMANDS
-            if session is not None and keyed and view.key_state == INSERT:
+            if session is not None and keyed and INSERT in view.types:
                 args = dict(inv.args)
                 if inv.spec.name == text_insert.name and "text" not in args:
                     args["text"] = ctx.text

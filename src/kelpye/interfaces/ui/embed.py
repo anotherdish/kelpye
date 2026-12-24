@@ -176,7 +176,7 @@ class Terminal:
     of each View showing it; it can only be placed over a whole View
     (``View.set_embed``), not in an ``EmbedBlock``.
 
-    Input doesn't go to the Embed: keys reach the View's Key State Keymaps
+    Input doesn't go to the Embed: keys reach the View's Keymaps
     like any other key, so the owner binds them there.
     """
 

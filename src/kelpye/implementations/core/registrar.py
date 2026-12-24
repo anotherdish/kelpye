@@ -19,8 +19,7 @@ from kelpye.implementations.core.implementations.trace.otel import check_attr
 from kelpye.implementations.core.faces import FacesImpl
 from kelpye.implementations.core.notifications import NotificationsView
 from kelpye.implementations.core.owners import Owner, acting
-from kelpye.implementations.core.scopes import path_of_at, provider_path
-from kelpye.interfaces.config.scope import At, BufferScope, Provenance, Scope, ScopePath, ViewScope, directory
+from kelpye.interfaces.config.scope import AnyOf, At, Provenance, Scope, ScopePath, alternatives, directory
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.config.settings import Setting, Settings, SettingValues
 from kelpye.interfaces.runtime import agent as _agent
@@ -39,8 +38,11 @@ from kelpye.interfaces.text.buffer_type import BufferTypes
 from kelpye.interfaces.ui.decoration import DecorationLayer, ViewDecorator
 from kelpye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
 from kelpye.interfaces.text.buffer_type import BufferType
-from kelpye.interfaces.ui.keymap import KeyBindGroup, Keymap, KeyResolver, KeyState
+from kelpye.interfaces.ui.keymap import KeyBindGroup, Keymap, KeyResolver
 from kelpye.interfaces.ui.view import View, ViewId
+from kelpye.interfaces.ui.view_type import ViewType, ViewTypes
+from kelpye.implementations.core.keys import EachKeymap
+from kelpye.implementations.core.scopes import refuse_view_types
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -82,7 +84,7 @@ def check_emittable(event: Event) -> None:
 class RegistrarImpl:
     """``Registrar`` for ``owner`` at ``scope``."""
 
-    def __init__(self, core: Core, owner: Owner, scope: Scope) -> None:
+    def __init__(self, core: Core, owner: Owner, scope: Scope | AnyOf) -> None:
         self._core = core
         self._owner = owner
         self._scope = scope
@@ -92,22 +94,21 @@ class RegistrarImpl:
         return self._owner.name
 
     @property
-    def scope(self) -> Scope:
-        return self._scope
+    def scopes(self) -> tuple[Scope, ...]:
+        return self._core.scopes.open_alternatives(self._scope)
 
     @property
     def keymap(self) -> Keymap:
-        return self._core.keys.keymap(self._owner, self._scope)
+        return self._keymap(None)
 
-    def in_keystate(self, state: KeyState) -> Keymap:
-        if not isinstance(state, KeyState):
-            raise TypeError(f"in_keystate takes a KeyState, not {type(state).__name__}")
-        return self._core.keys.keymap(self._owner, self._scope, state)
+    def _keymap(self, group: KeyBindGroup | None) -> Keymap:
+        maps = [self._core.keys.keymap(self._owner, s, group) for s in self.scopes]
+        return maps[0] if len(maps) == 1 else EachKeymap(maps)
 
     def in_group(self, group: KeyBindGroup) -> Keymap:
         if not isinstance(group, KeyBindGroup):
             raise TypeError(f"in_group takes a KeyBindGroup, not {type(group).__name__}")
-        return self._core.keys.keymap(self._owner, self._scope, None, group)
+        return self._keymap(group)
 
     @property
     def settings(self) -> Settings:
@@ -115,7 +116,7 @@ class RegistrarImpl:
 
     @property
     def values(self) -> SettingValues:
-        return self._core.settings.values_for(self._owner, self._scope)
+        return self._core.settings.values_for(self._owner, *self.scopes)
 
     @property
     def notifications(self) -> NotificationsView:
@@ -148,48 +149,56 @@ class RegistrarImpl:
             raise TypeError(f"provide needs an abstract class (an ABC with abstract methods), not {interface!r}")
         if not isinstance(impl, interface):
             raise TypeError(f"{impl!r} isn't a {interface_name(interface)}")
-        self._core.services.provide(interface, impl, self._owner, self._scope)
+        for scope in self.scopes:
+            refuse_view_types(scope, "a Service")
+        for scope in self.scopes:
+            self._core.services.provide(interface, impl, self._owner, scope)
 
     def service[T](self, interface: type[T], at: At = None) -> T:
         _check_class(interface)
-        return self._core.services.get(interface, path_of_at(at))  # type: ignore[no-any-return]
+        return self._core.services.get(interface, self._core.scopes.path_of(at))  # type: ignore[no-any-return]
 
     def provenance(self, interface: type[Any], at: At = None) -> Provenance | None:
         _check_class(interface)
-        return self._core.services.provenance(interface, path_of_at(at))
+        return self._core.services.provenance(interface, self._core.scopes.path_of(at))
 
     def add_provider(self, name: str, *handlers: Handler[Any]) -> ProviderRef:
-        return self._core.providers.add(self._owner, self._scope, name, handlers)
+        if len(self.scopes) > 1:
+            raise ValueError("a Provider is registered at one Scope: add one at each alternative")
+        return self._core.providers.add(self._owner, self.scopes[0], name, handlers)
 
     def ask[R](self, request: Request[R], *, at: At = None, timeout: float | None = None) -> Asking[R]:
-        return self._core.providers.ask(request, _request_path(request, at), timeout)
+        return self._core.providers.ask(request, self._request_path(request, at), timeout)
 
     async def ask_one[R](
         self, provider: ProviderRef, request: Request[R], *, timeout: float | None = None
     ) -> R | None:
-        return await self._core.providers.ask_one(provider, request, _request_path(request, None), timeout)
+        return await self._core.providers.ask_one(provider, request, self._request_path(request, None), timeout)
 
     def describe_providers(self, request: type[Request[Any]], at: At = None) -> Sequence[ProviderInfo]:
         if not (isinstance(request, type) and issubclass(request, Request)):
             raise TypeError(f"describe_providers takes a Request type, not {request!r:.60}")
-        return self._core.providers.describe(request, provider_path(at))
+        return self._core.providers.describe(request, self._core.scopes.provider_path(at))
+
+    def _request_path(self, request: Request[Any], at: At) -> ScopePath:
+        if not isinstance(request, Request):
+            raise TypeError(f"expected a Request, not {type(request).__name__}")
+        if at is None and isinstance(request, BufferRequest):
+            at = request.buffer
+        return self._core.scopes.provider_path(at)
 
     def request_types(self, name: str | None = None) -> Sequence[type[Request[Any]]]:
         return self._core.providers.request_types(name)
 
-    def in_scope(self, target: View | Buffer | Location | Scope) -> RegistrarImpl:
-        if isinstance(target, Location):
-            return RegistrarImpl(self._core, self._owner, directory(target.host, target.path))
-        if isinstance(target, Scope):
-            scope = target  # a Buffer Type or Activity needn't be registered or running: what is there waits
-        else:
-            path = getattr(target, "scope", None)
-            if not isinstance(path, tuple) or not path or not isinstance(path[0], (ViewScope, BufferScope)):
-                raise TypeError(f"in_scope takes a View, Buffer, Location or Scope, not "
-                                f"{type(target).__name__}")
-            scope = path[0]
-        if not self._core.scopes.is_open(scope):
-            raise ValueError(f"{scope} isn't open")
+    def in_scope(self, target: View | Buffer | Location | Scope | AnyOf) -> RegistrarImpl:
+        # A type or Activity needn't be registered or running: what is contributed there waits.
+        scope = (directory(target.host, target.path) if isinstance(target, Location)
+                 else target if isinstance(target, (Scope, AnyOf)) else getattr(target, "scope", None))
+        if not isinstance(scope, (Scope, AnyOf)):
+            raise TypeError(f"in_scope takes a View, Buffer, Location or Scope, not {type(target).__name__}")
+        for s in alternatives(scope):
+            if not self._core.scopes.is_open(s):
+                raise ValueError(f"{s} isn't open")
         return RegistrarImpl(self._core, self._owner, scope)
 
     def span(self, name: str, **attrs: SpanValue) -> AbstractContextManager[Span]:
@@ -303,6 +312,13 @@ class PluginApiImpl(RegistrarImpl):
     @property
     def buffer_types(self) -> BufferTypes:
         return self._core.buffer_types
+
+    def register_view_type(self, type: ViewType) -> None:
+        self._core.view_types.register(type, self._owner)
+
+    @property
+    def view_types(self) -> ViewTypes:
+        return self._core.view_types
 
     def register_activity(self, activity: Activity) -> None:
         self._core.activities.register(activity, self._owner)
@@ -423,7 +439,7 @@ class UserApiImpl(PluginApiImpl):
 
         settings = self._core.extensions.config_settings(extension, list(fields))
         checked = [validate(s, v) for s, v in zip(settings, fields.values())]  # all or nothing
-        values = self._core.settings.values_for(self._owner, self._scope)
+        values = self._core.settings.values_for(self._owner, *self.scopes)
         for setting, value in zip(settings, checked):
             values.set(setting, value)
 
@@ -436,14 +452,6 @@ class UserApiImpl(PluginApiImpl):
 
     def patches(self) -> Sequence[Patch]:
         return self._core.plugins.patches()
-
-
-def _request_path(request: Request[Any], at: At) -> ScopePath:
-    if not isinstance(request, Request):
-        raise TypeError(f"expected a Request, not {type(request).__name__}")
-    if at is None and isinstance(request, BufferRequest):
-        at = request.buffer
-    return provider_path(at)
 
 
 def _check_class(interface: object) -> None:

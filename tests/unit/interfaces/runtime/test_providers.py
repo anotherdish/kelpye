@@ -625,7 +625,7 @@ async def test_providers_changed_on_add_and_withdraw() -> None:
         ref = c.in_scope(b).add_provider("p", ping(says("x")))
         c.close()
         events = [r.event for r in logged(api, ProvidersChanged)]
-        assert [(e.provider, e.added, e.scope) for e in events] == [(ref, True, b.scope), (ref, False, b.scope)]
+        assert [(e.provider, e.added, e.scope) for e in events] == [(ref, True, b.scope_path), (ref, False, b.scope_path)]
 
 
 @async_test

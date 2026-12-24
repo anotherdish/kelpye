@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import Owner, run_as
+from kelpye.implementations.core.scopes import holds
 from kelpye.implementations.core.registrar import RegistrarImpl
 from kelpye.implementations.core.settings import READS
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, BufferScope, Provenance, Scope, ScopePath, ViewScope
@@ -104,9 +105,9 @@ class _Attachment:
 def target_ref(target: ScopeTarget) -> Scope:
     """The VIEW or BUFFER Scope of a View or Buffer."""
     scope = getattr(target, "scope", None)
-    if not isinstance(scope, tuple) or not scope or not isinstance(scope[0], (ViewScope, BufferScope)):
+    if not isinstance(scope, (ViewScope, BufferScope)):
         raise TypeError(f"Extensions attach to a View or Buffer, not {type(target).__name__}")
-    return scope[0]
+    return scope
 
 
 class ExtensionManager:
@@ -163,8 +164,8 @@ class ExtensionManager:
         enabled: Setting[bool] = Setting(f"{name}.enabled", bool, True, f"Whether {name} attaches.",
                                          read_at=read_at)
         for s in settings.values():
-            self.core.settings.declare(s, owner)
-        self.core.settings.declare(enabled, owner, off_only=True)
+            self.core.settings.declare(s, owner, extension=True)
+        self.core.settings.declare(enabled, owner, off_only=True, extension=True)
         entry = _Class(cls, owner, settings, enabled)
         self._classes[name] = entry
 
@@ -382,11 +383,11 @@ class ExtensionManager:
         if any(setting.name == c.enabled.name for c in self._classes.values()):
             self.core.agents.tools_changed()
             for ref, target in list(self._targets.items()):
-                if at in self.core.scopes.path_of(ref):
+                if holds(at, self.core.scopes.path_of(ref)):
                     self.reconcile(target)
             return
         for key, inst in list(self._instances.items()):
-            if setting.name in inst.settings and at in self.core.scopes.path_of(inst.ref):
+            if setting.name in inst.settings and holds(at, self.core.scopes.path_of(inst.ref)):
                 self._rebuild_if_changed(key, inst)
 
     def refresh(self, target: ScopeTarget) -> None:

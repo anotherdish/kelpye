@@ -44,7 +44,7 @@ async def test_describe_buffer_type_shows_its_lineage_origin_keys_and_settings()
         assert "Lineage: notes → text (file type)" in body
         assert "Registered by: notes" in body
         assert "n is notes: " in body
-        assert "  any state, bound by notes:\n    C-c n  buffer-save\n" in body
+        assert "  own keys, bound by notes:\n    C-c n  buffer-save\n" in body
         assert f"{TAB_WIDTH.name} = 2  from notes at notes type" in body
 
 
@@ -60,5 +60,5 @@ async def test_describe_buffer_type_lists_what_waits_for_an_unregistered_type() 
         body = await api.commands.run("buffer-type-describe", view=view(api), name="later")
         assert isinstance(body, str)
         assert body.startswith("later: not registered by any Plugin")
-        assert "  any state, bound by user:\n    C-c l  buffer-save  (" in body or \
-            "  any state, bound by user:\n    C-c l  buffer-save\n" in body
+        assert "  own keys, bound by user:\n    C-c l  buffer-save  (" in body or \
+            "  own keys, bound by user:\n    C-c l  buffer-save\n" in body

@@ -9,7 +9,7 @@ from kelpye.interfaces.runtime.declaration import abstract_command
 
 @abstract_command("evil-state-set", label="set state")
 def evil_state_set(state: str) -> None:
-    """Put the View in a Key State: normal, insert, visual, operator-pending or emacs."""
+    """Put the View in one of evil's states: normal, insert, visual, operator-pending or emacs."""
 
 
 @abstract_command("evil-normal", label="normal state")

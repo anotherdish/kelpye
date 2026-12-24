@@ -24,7 +24,8 @@ from itertools import count, islice
 from typing import Any
 
 from kelpye.implementations.core.interfaces.trace import Tracer
-from kelpye.interfaces.config.scope import Scope, ScopePath
+from kelpye.implementations.core.scopes import holds
+from kelpye.interfaces.config.scope import AnyOf, Scope, ScopePath, alternatives
 from kelpye.interfaces.runtime.events import (
     Callback,
     Event,
@@ -48,7 +49,7 @@ class _Sub:
     type: type[Event]
     callback: Callback[Any]
     owner: Any
-    within: Scope
+    within: tuple[Scope, ...]  # any of them
     bus: QueuedEventBus = field(repr=False)
     active: bool = True
 
@@ -180,8 +181,8 @@ class QueuedEventBus:
         finally:
             self._cause.reset(token)
 
-    def subscribe[E: Event](self, type: type[E], callback: Callback[E], *, owner: Any, within: Scope) -> _Sub:
-        sub = _Sub(self._sub_count, type, callback, owner, within, self)
+    def subscribe[E: Event](self, type: type[E], callback: Callback[E], *, owner: Any, within: Scope | AnyOf) -> _Sub:
+        sub = _Sub(self._sub_count, type, callback, owner, alternatives(within), self)
         self._sub_count += 1
         self._subs.append(sub)
         return sub
@@ -203,13 +204,13 @@ class QueuedEventBus:
         for sub in list(self._subs):
             if sub.seq >= item.subs_before:
                 break
-            if sub.active and isinstance(event, sub.type) and self._matches(event, sub.within):
+            if sub.active and isinstance(event, sub.type) and any(self._matches(event, s) for s in sub.within):
                 self._call(sub, item)
 
     def _matches(self, event: Event, within: Scope) -> bool:
-        if within in event.scope:
+        if holds(within, event.scope):
             return True
-        return isinstance(event, SettingChanged) and event.at in self._path_of(within)
+        return isinstance(event, SettingChanged) and holds(event.at, self._path_of(within))
 
     def _call(self, sub: _Sub, item: _Queued) -> None:
         try:

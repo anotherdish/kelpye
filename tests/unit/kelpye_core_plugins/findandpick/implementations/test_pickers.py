@@ -157,7 +157,7 @@ async def test_commands_keymaps_and_settings_show_provenance(tmp_path: Path) -> 
         api.bind_keys(Offering)
 
     async with ready(tmp_path, init) as (api, d, ctx):
-        ctx.view.set_key_state(NORMAL)
+        ctx.view.enter(NORMAL)
         commands = {e.value: e for e in await found(make(CommandsPicker), ctx)}
         assert "findandpick" in commands
         assert commands["buffer-save"].detail.endswith("[SPC f <f7>]")

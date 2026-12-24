@@ -317,7 +317,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     @implements(declared.evil_ex)
     async def evil_ex(ctx: CommandContext, view: View, line: str | None, range: str | None) -> None:
-        if view.key_state == VISUAL:
+        if VISUAL in view.types:
             ev.set_state(view, NORMAL)
         if line is None:
             line = await ex_complete(ctx, view, ":", range or "")
@@ -342,7 +342,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
                 del keys[-len(stop):]
             value = RegisterValue((format_keys(tuple(keys)) if keys else "",), "char", rec["actor"], "record")
             ev.registers.set_register(rec["register"], value)
-            api.emit(MacroRecording(scope=view.scope, view=view.id, register=None))
+            api.emit(MacroRecording(scope=view.scope_path, view=view.id, register=None))
             return
         if register is None:
             register = await read_char(ctx)
@@ -361,7 +361,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
         client = api.client_for(view)
         sub = api.subscribe(KeyInput, on_key)
         recording["current"] = {"register": register, "keys": keys, "actor": who, "sub": sub}
-        api.emit(MacroRecording(scope=view.scope, view=view.id, register=register))
+        api.emit(MacroRecording(scope=view.scope_path, view=view.id, register=register))
         ctx.notify(f"recording @{register}")
 
     @implements(declared.evil_macro_execute)

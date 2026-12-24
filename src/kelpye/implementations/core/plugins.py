@@ -54,10 +54,10 @@ from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Scope
 from kelpye.interfaces.core_defaults import CORE_KEYS
 from kelpye.interfaces.runtime.events import EventId, EventRecord, KeyInput, LoadEnded
 from kelpye.interfaces.runtime.plugin import KeyConflict, KeyDefault, KeyOffer, Patch, Plugin, UserApi
-from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeyBindGroup, KeySequence, KeyState, format_keys
+from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeyBindGroup, KeySequence, format_keys
 from kelpye.interfaces.ui.notification import Level
 
-type _Target = tuple[Scope, KeyState | None, KeyBindGroup | None]
+type _Target = tuple[Scope, KeyBindGroup | None]
 from kelpye.interfaces.commands import init_report_close
 from kelpye.interfaces.ui.view import AtCenter
 
@@ -261,7 +261,7 @@ class PluginManager:
                 span.set_core("kelpye.reload.asked_by", asked_by)
                 if approved_by is not None:
                     span.set_core("kelpye.reload.approved_by", approved_by)
-                with self.core.buffer_types.held():  # choose once, with the new Configuration in place
+                with self.core.buffer_types.held(), self.core.view_types.held():  # choose once, with the new Configuration in place
                     report = await self._reload(asked_by, approved_by)
                     await self.core.workspaces.reread()
                 await self._load_ended("reload", cause)
@@ -479,7 +479,7 @@ class PluginManager:
     def show_report(self, client: ClientState) -> None:
         """Show ``*init*`` in a Floating View that takes focus. ``q``
         (``init-report-close``, in a Keymap of that View, so it wins over
-        any Key State's) and C-g close it, and focus goes back."""
+        any View Type's) and C-g close it, and focus goes back."""
         buffer = self.report_buffer
         if buffer is None or buffer.closed:
             return
@@ -491,7 +491,7 @@ class PluginManager:
         core = self.core
         with run_as(core.owner):
             view = layout.float(buffer, AtCenter(), width=0.8, focus=True)
-            scoped = RegistrarImpl(core, core.owner, view.ref)
+            scoped = RegistrarImpl(core, core.owner, view.scope)
             scoped.keymap.bind(KeyBind("q", init_report_close))
 
             def on_key(r: EventRecord[KeyInput]) -> None:
@@ -583,30 +583,30 @@ class PluginManager:
         defaults: dict[_Target, tuple[KeyDefault, str]] = {}
         conflicts: list[KeyConflict] = []
         for source, offers in sources:
-            for offer in offers:
-                target = (offer.scope_ref, offer.state, offer.group)
+            for offer, scope in ((o, s) for o in offers for s in o.scopes):
+                target = (scope, offer.group)
                 table = binds.setdefault(target, {})
                 for e in offer.entries:
                     if isinstance(e, KeyDefault):
                         old = defaults.get(target)
                         if old is not None and old[0] != e:
-                            conflicts.append(KeyConflict((), offer.group, offer.scope_ref, offer.state, source, old[1]))
+                            conflicts.append(KeyConflict((), offer.group, scope, source, old[1]))
                         defaults[target] = (e, source)
                         continue
                     n = len(e.keys)
                     for keys in [k for k in table if k[:n] == e.keys or e.keys[:len(k)] == k]:
                         kb, was = table.pop(keys)
                         if kb != e:
-                            conflicts.append(KeyConflict(keys, offer.group, offer.scope_ref, offer.state, source, was))
+                            conflicts.append(KeyConflict(keys, offer.group, scope, source, was))
                     table[e.keys] = (e, source)
         with self.core.tracer.span("key.bind_offers", owner=by.name):
-            for (scope, state, group), table in binds.items():
-                km = self.core.keys.keymap(by, scope, state, group)
+            for (scope, group), table in binds.items():
+                km = self.core.keys.keymap(by, scope, group)
                 places = {place.keys for place in km.places()}
                 by_source: dict[str, list[KeyBind]] = {}
                 for kb, source in table.values():
                     if kb.keys in places:  # init.py says these keys lead to a group: keep that
-                        conflicts.append(KeyConflict(kb.keys, group, scope, state, by.name, source))
+                        conflicts.append(KeyConflict(kb.keys, group, scope, by.name, source))
                         continue
                     by_source.setdefault(source, []).append(kb)
                 for source, entries in by_source.items():
@@ -617,16 +617,14 @@ class PluginManager:
                             try:
                                 km.bind_offered(source, [kb])
                             except ValueError:
-                                conflicts.append(KeyConflict(kb.keys, group, scope, state, by.name, source))
-            for (scope, state, group), (default, source) in defaults.items():
-                self.core.keys.keymap(by, scope, state, group).set_default_offered(source, default.command,
-                                                                                     default.keys)
+                                conflicts.append(KeyConflict(kb.keys, group, scope, by.name, source))
+            for (scope, group), (default, source) in defaults.items():
+                self.core.keys.keymap(by, scope, group).set_default_offered(source, default.command, default.keys)
         for c in conflicts:
-            where = f"{c.group.name} group" if c.group is not None else (
-                f"{c.state.name} state" if c.state is not None else "every state")
+            where = f"{c.group.name} group, " if c.group is not None else ""
             what = format_keys(c.keys) if c.keys else "the default"
             self.core.notifications.notify(
-                by, f"{what} ({where}, {c.scope}): keeping {c.kept}'s, not {c.dropped}'s offer", Level.WARNING)
+                by, f"{what} ({where}{c.scope}): keeping {c.kept}'s, not {c.dropped}'s offer", Level.WARNING)
         return conflicts
 
     def _check_keys(self) -> None:
@@ -668,7 +666,8 @@ class PluginManager:
             if entry is not None and name in (_name(r) for r in entry[0].requires):
                 self.disable(entry[0])
         _, owner = self._enabled.pop(name)
-        owner.close()
+        with self.core.view_types.held():
+            owner.close()
 
     async def close(self) -> None:
         """Unload every Plugin and the ``user`` Plugin: their tasks are

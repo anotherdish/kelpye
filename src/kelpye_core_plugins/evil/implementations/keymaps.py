@@ -1,4 +1,4 @@
-"""evil's default keys, as data: one table per Key State, and its ``g``,
+"""evil's default keys, as data: one table per View Type, and its ``g``,
 ``z`` and ``C-x`` keys for the ``GOTO``, ``VIEW`` and ``CTL_X`` groups
 (``init.py`` places them; normal and visual state share ``GOTO`` and
 ``VIEW``).

@@ -14,7 +14,7 @@ the whole stack (``_fold``), where tombstones and clears hide what is below.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import count
 from types import MappingProxyType
@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from kelpye.implementations.core.geometry import owners_of
 from kelpye.implementations.core.owners import STACK_ORDER, Owner, check_configuration_write, config_file, running
 from kelpye.interfaces import core_settings
-from kelpye.implementations.core.scopes import path_of_at, provider_path
+from kelpye.implementations.core.scopes import ScopeTable, refuse_view_types
 from kelpye.interfaces.config.scope import (
     GLOBAL,
     At,
@@ -40,6 +40,7 @@ from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.runtime.events import SettingChanged
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.chrome import AGENT_SETTINGS
+from kelpye.interfaces.ui.view_type import ViewType
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
@@ -52,9 +53,10 @@ READS: dict[ReadAt, frozenset[type[Scope]]] = {
     "global": frozenset({GlobalScope}),
     "directory": frozenset({DirectoryScope, GlobalScope}),
     "buffer": frozenset({BufferScope, DirectoryScope, BufferType, GlobalScope}),
-    "view": frozenset({ViewScope, BufferScope, DirectoryScope, BufferType, GlobalScope}),
+    "view": frozenset({ViewScope, BufferScope, DirectoryScope, BufferType, ViewType, GlobalScope}),
 }
-"""The Scope kinds each ``ReadAt`` reads, and so the only ones it may be set at.
+"""The Scope kinds each ``ReadAt`` reads, and so the only ones it may be set at,
+alone or together.
 None reads an Activity's Scope (runtime/activity.py)."""
 
 
@@ -85,6 +87,7 @@ class _Declared:
     setting: Setting[Any]
     owner: Owner | None
     off_only: bool = False  # any directory file may set it to False, as for ``{ext}.enabled``
+    extension: bool = False  # an Extension's Config or ``enabled``
 
 
 def validate(setting: Setting[Any], value: Any) -> Any:
@@ -104,20 +107,32 @@ class SettingsStore:
     def __init__(self, core: Core) -> None:
         self.core = core
         self._declared: dict[str, _Declared] = {}
-        self._values: dict[tuple[str, Scope], list[_Entry]] = {}
-        self._config: dict[tuple[str, Scope], list[_ConfigEntry]] = {}
+        self._set: dict[str, ScopeTable[_Entry | _ConfigEntry]] = {}
+        """Each Setting's values, from code and config files."""
+
+    def _at(self, name: str, scope: Scope) -> Sequence[_Entry | _ConfigEntry]:
+        table = self._set.get(name)
+        return table.at(scope) if table is not None else ()
+
+    def _table(self, name: str) -> ScopeTable[_Entry | _ConfigEntry]:
+        table = self._set.get(name)
+        if table is None:
+            table = self._set[name] = ScopeTable()
+        return table
 
     # --- declarations ----------------------------------------------------------
 
-    def declare(self, setting: Setting[Any], owner: Owner | None, *, off_only: bool = False) -> None:
+    def declare(self, setting: Setting[Any], owner: Owner | None, *, off_only: bool = False,
+                extension: bool = False) -> None:
         """``off_only``: a directory file whose Workspace is untrusted may
-        set the Setting only to False (``{ext}.enabled``).
+        set the Setting only to False (``{ext}.enabled``). ``extension``: an
+        Extension reads it, so it can't be set at a View Type.
         """
         if not isinstance(setting, Setting):
             raise TypeError("declare_setting needs a Setting")
         if setting.name in self._declared:
             raise ValueError(f"Setting {setting.name!r} is already declared")
-        decl = _Declared(setting, owner, off_only)
+        decl = _Declared(setting, owner, off_only, extension)
         self._declared[setting.name] = decl
 
         def release() -> None:
@@ -150,7 +165,8 @@ class SettingsStore:
         return self.resolve(setting, at).value
 
     def resolve[T](self, setting: Setting[T], at: At = None) -> Resolved[T]:
-        return self.resolve_path(setting, provider_path(at) if setting.tooling else path_of_at(at))
+        return self.resolve_path(setting, self.core.scopes.provider_path(at) if setting.tooling
+                                 else self.core.scopes.path_of(at))
 
     def get_path[T](self, setting: Setting[T], path: ScopePath) -> T:
         return self.resolve_path(setting, path).value
@@ -163,11 +179,13 @@ class SettingsStore:
         reads = READS[decl.setting.read_at]
         stack: list[Resolved[T]] = []
         ignored: list[Resolved[T]] = []
-        for ref in path:
-            if type(ref) in reads:
-                stack.extend(self._stack_at(decl, ref, ignored))
+        table = self._set.get(setting.name)
+        for ref, entries in table.along(path) if table is not None else ():
+            if all(type(m) in reads for m in ref.members):
+                stack.extend(self._stack_at(decl, ref, entries, ignored))
             else:
-                ignored.extend(_resolved(v, self._config_provenance(c, ref)) for c, v in self._config_values(decl.setting, ref))
+                ignored.extend(_resolved(v, self._config_provenance(c, ref))
+                               for c, v in self._config_values(decl.setting, entries))
         if decl.setting.merge:
             return self._fold(decl, stack, tuple(ignored))
         if stack:
@@ -224,32 +242,36 @@ class SettingsStore:
         resolved = self.resolve(setting, at)
         if resolved.provenance.scope is None:
             return None
-        for e in self._values.get((setting.name, resolved.provenance.scope), []):
-            if e.provenance is resolved.provenance:
+        for e in self._at(setting.name, resolved.provenance.scope):
+            if isinstance(e, _Entry) and e.provenance is resolved.provenance:
                 return e.owner
         return None
 
-    def _config_values(self, setting: Setting[Any], ref: Scope) -> list[tuple[_ConfigEntry, Any]]:
-        """The config values set at ``ref`` that pass validation."""
+    @staticmethod
+    def _config_values(setting: Setting[Any], entries: Sequence[_Entry | _ConfigEntry]) -> list[tuple[_ConfigEntry, Any]]:
+        """The config values among ``entries`` that pass validation."""
         out = []
-        for c in self._config.get((setting.name, ref), []):
+        for c in entries:
+            if not isinstance(c, _ConfigEntry):
+                continue
             try:
                 out.append((c, validate(setting, c.raw)))
             except (ValueError, TypeError):
                 log.warning("ignored invalid value for %s in %s", setting.name, c.source)
         return out
 
-    def _stack_at(self, decl: _Declared, ref: Scope, ignored: list[Resolved[Any]]) -> list[Resolved[Any]]:
-        """The values set at ``ref`` in stack order: by Layer, then rank
+    def _stack_at(self, decl: _Declared, ref: Scope, entries: Sequence[_Entry | _ConfigEntry],
+                  ignored: list[Resolved[Any]]) -> list[Resolved[Any]]:
+        """``entries``, the values set at ``ref``, in stack order: by Layer, then rank
         (``Layer``). Config values that don't count go to ``ignored``."""
         setting = decl.setting
         ranked: list[tuple[tuple[int, ...], Resolved[Any]]] = [
             (e.rank, Resolved(e.value, e.provenance, keys=e.keys if e.keys is not None else _keys(e.value, e.provenance),
                               removed=e.removed or None, cleared=e.cleared))
-            for e in self._values.get((setting.name, ref), [])
+            for e in entries if isinstance(e, _Entry)
         ]
         workspace = STACK_ORDER["workspace"]
-        for c, value in self._config_values(setting, ref):
+        for c, value in self._config_values(setting, entries):
             resolved = _resolved(value, self._config_provenance(c, ref))
             if self._config_applies(decl, ref, value):
                 ranked.append(((workspace, c.seq), resolved))
@@ -299,8 +321,8 @@ class SettingsStore:
 
     # --- writing ---------------------------------------------------------------------
 
-    def values_for(self, owner: Owner, scope: Scope) -> SettingValuesImpl:
-        return SettingValuesImpl(self, owner, scope)
+    def values_for(self, owner: Owner, *scopes: Scope) -> SettingValuesImpl:
+        return SettingValuesImpl(self, owner, scopes)
 
     def set_value(self, owner: Owner, setting: Setting[Any], value: Any, at: Scope) -> None:
         setting = self._check_write(owner, setting, "set a Setting", at)
@@ -360,7 +382,7 @@ class SettingsStore:
         return setting
 
     def _mine(self, owner: Owner, setting: Setting[Any], at: Scope) -> _Entry | None:
-        return next((e for e in self._values.get((setting.name, at), []) if e.owner is owner), None)
+        return next((e for e in self._at(setting.name, at) if isinstance(e, _Entry) and e.owner is owner), None)
 
     def _here(self, owner: Owner, at: Scope) -> Provenance:
         """The Provenance of a write by ``owner`` at ``at`` now."""
@@ -377,12 +399,15 @@ class SettingsStore:
         self._check_own_config(owner, setting)
         decl = self._declaration(setting)
         setting = decl.setting
-        if isinstance(at, Activity):
-            raise ValueError(f"{setting.name}: Settings aren't set at an Activity's Scope ({at.name})")
-        if type(at) not in READS[setting.read_at]:
-            declarer = decl.owner.name if decl.owner is not None else "core"
-            raise ValueError(f"{setting.name} (declared by {declarer}) has read_at={setting.read_at!r}, "
-                             f"so it is never read at a {at.kind} Scope")
+        for m in at.members:
+            if isinstance(m, Activity):
+                raise ValueError(f"{setting.name}: Settings aren't set at an Activity's Scope ({m.name})")
+            if type(m) not in READS[setting.read_at]:
+                declarer = decl.owner.name if decl.owner is not None else "core"
+                raise ValueError(f"{setting.name} (declared by {declarer}) has read_at={setting.read_at!r}, "
+                                 f"so it is never read at a {m.kind} Scope")
+        if decl.extension:
+            refuse_view_types(at, f"{setting.name}, an Extension's Setting,")
         if setting.user_only and not _users_config_code(owner):
             raise PermissionError(f"{setting.name} is set only by the user's init.py")
         return setting
@@ -403,14 +428,14 @@ class SettingsStore:
         if not self.core.scopes.is_open(at):
             raise ValueError(f"{at} isn't open")
         with self._watch(setting, at):
-            self._remove(entry.owner, setting.name, at)
-            entries = self._values.setdefault((setting.name, at), [])
-            entries.append(entry)
+            self._remove(entry.owner, setting, at)
+            table = self._table(setting.name)
+            table.add(at, entry)
 
             def release() -> None:
-                if entry in entries:
+                if any(e is entry for e in table.at(at)):
                     with self._watch(setting, at):
-                        entries.remove(entry)
+                        table.remove(at, entry)
 
             self.core.scopes.own(entry.owner, at, release)
 
@@ -419,12 +444,12 @@ class SettingsStore:
         if not self.core.scopes.is_open(at):
             raise ValueError(f"{at} isn't open")
         with self._watch(setting, at):
-            self._remove(owner, setting.name, at)
+            self._remove(owner, setting, at)
 
-    def _remove(self, owner: Owner, name: str, at: Scope) -> None:
-        entries = self._values.get((name, at))
-        if entries:
-            entries[:] = [e for e in entries if e.owner is not owner]
+    def _remove(self, owner: Owner, setting: Setting[Any], at: Scope) -> None:
+        mine = self._mine(owner, setting, at)
+        if mine is not None:
+            self._table(setting.name).remove(at, mine)
 
     def _check_own_config(self, owner: Owner, setting: Setting[Any]) -> None:
         is_own = getattr(self.core.extensions, "is_own_config", None)
@@ -433,18 +458,18 @@ class SettingsStore:
 
     def set_config(self, source: str, at: Scope, raw: dict[str, Any]) -> None:
         """Replace the values config file ``source`` sets at ``at``."""
-        touched = {name for (name, ref), es in self._config.items() if ref == at for e in es if e.source == source}
-        touched |= set(raw)
+        old = [(name, e) for name, table in self._set.items() for e in table.at(at)
+               if isinstance(e, _ConfigEntry) and e.source == source]
+        touched = {name for name, _ in old} | set(raw)
         watched = [self._declared[n].setting for n in touched if n in self._declared]
         with self._watch_many(watched, at):
-            for key in list(self._config):
-                if key[1] == at:
-                    self._config[key] = [e for e in self._config[key] if e.source != source]
+            for name, e in old:
+                self._table(name).remove(at, e)
             for name, value in raw.items():
-                self._config.setdefault((name, at), []).append(_ConfigEntry(source, value))
+                self._table(name).add(at, _ConfigEntry(source, value))
 
     def config_names(self, at: Scope) -> list[str]:
-        return [name for (name, ref), es in self._config.items() if ref == at and es]
+        return [name for name, table in self._set.items() if any(isinstance(e, _ConfigEntry) for e in table.at(at))]
 
     def reresolving(self, at: Scope) -> _Watch:
         """Around a change outside the store that affects config values at
@@ -542,22 +567,34 @@ def _differs(before: Any, after: Any) -> bool:
 
 
 class SettingValuesImpl:
-    """Implements ``SettingValues`` for one owner at one Scope."""
+    """Implements ``SettingValues`` for one owner at each of ``scopes``:
+    a write is checked at all of them before it is made at any."""
 
-    def __init__(self, store: SettingsStore, owner: Owner, scope: Scope) -> None:
-        self._store, self._owner, self._scope = store, owner, scope
+    def __init__(self, store: SettingsStore, owner: Owner, scopes: tuple[Scope, ...]) -> None:
+        self._store, self._owner, self._scopes = store, owner, scopes
+
+    def _checked(self, setting: Setting[Any]) -> tuple[Scope, ...]:
+        if len(self._scopes) > 1:
+            for scope in self._scopes:
+                self._store._check_write(self._owner, setting, "set a Setting", scope)
+        return self._scopes
 
     def set(self, setting: Setting[Any], value: Any) -> None:
-        self._store.set_value(self._owner, setting, value, self._scope)
+        for scope in self._checked(setting):
+            self._store.set_value(self._owner, setting, value, scope)
 
     def update(self, setting: Setting[Any], value: Any) -> None:
-        self._store.update_value(self._owner, setting, value, self._scope)
+        for scope in self._checked(setting):
+            self._store.update_value(self._owner, setting, value, scope)
 
     def remove(self, setting: Setting[Any], *keys: Any) -> None:
-        self._store.remove_value(self._owner, setting, keys, self._scope)
+        for scope in self._checked(setting):
+            self._store.remove_value(self._owner, setting, keys, scope)
 
     def clear(self, setting: Setting[Any]) -> None:
-        self._store.clear_value(self._owner, setting, self._scope)
+        for scope in self._checked(setting):
+            self._store.clear_value(self._owner, setting, scope)
 
     def unset(self, setting: Setting[Any]) -> None:
-        self._store.unset_value(self._owner, setting, self._scope)
+        for scope in self._checked(setting):
+            self._store.unset_value(self._owner, setting, scope)

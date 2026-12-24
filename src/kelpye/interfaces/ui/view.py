@@ -36,14 +36,14 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, NewType, Protocol
 
 from kelpye.interfaces.text.buffer import Buffer
-from kelpye.interfaces.config.scope import Provenance, ScopePath
+from kelpye.interfaces.config.scope import Provenance, ScopePath, ViewScope
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.style import Face
 
 if TYPE_CHECKING:
     from kelpye.interfaces.ui.embed import Embed
-    from kelpye.interfaces.ui.keymap import KeyState
+    from kelpye.interfaces.ui.view_type import ViewType
 
 ViewId = NewType("ViewId", str)
 
@@ -111,9 +111,16 @@ class View(Protocol):
     def buffer(self) -> Buffer: ...
 
     @property
-    def scope(self) -> ScopePath:
-        """``(view,) + buffer.scope``, with each running Activity's Scope
-        (newest started first) before GLOBAL (``runtime/activity.py``)."""
+    def scope(self) -> ViewScope:
+        """This View's own Scope: ``view.scope & NORMAL`` is this View in
+        normal state."""
+        ...
+
+    @property
+    def scope_path(self) -> ScopePath:
+        """``(view, *buffer.scope_path)``, with each running Activity (newest
+        started first, ``runtime/activity.py``), then the lineage of each of
+        ``types``, before GLOBAL."""
         ...
 
     @property
@@ -227,24 +234,39 @@ class View(Protocol):
         ...
 
     @property
-    def key_state(self) -> KeyState | None:
-        """The View's Key State. Keymaps bound for it are checked before
-        stateless ones at each Scope (``KeyResolver.resolve``).
+    def types(self) -> tuple[ViewType, ...]:
+        """The View Types it is in, one of each family, the most recently
+        entered family first (``ui/view_type.py``).
 
-        The core sets it to ``keys.initial_state`` at the View's Scope path
-        when the View is created, shows another Buffer, or its Buffer's
-        type changes. The prompt View is the exception: it takes it when a
-        prompt opens and has None between prompts. Plugins change it from
-        there (evil's ``ESC``).
+        The core enters ``ui.initial_view_types`` when the View is created,
+        shows another Buffer, or its Buffer's type changes; types of
+        families that Setting doesn't name stay. The prompt View does so
+        when a prompt opens and is in none between prompts. Plugins change
+        them from there (evil's ``ESC``).
         """
         ...
 
-    def set_key_state(self, state: KeyState | None) -> None:
-        """Set the Key State; TypeError for anything but a ``KeyState`` or
-        None. If it changes, publishes ``KeyStateChanged`` and clears this View's Pending
-        input, so a command that changes state and pends arguments does it
-        in that order. It is runtime, not configuration, so agents may set it.
+    def active(self, type: ViewType) -> ViewType | None:
+        """The one of ``types`` that is ``type`` or descends from it:
+        ``view.active(EVIL)`` is ``NORMAL`` in normal state."""
+        ...
+
+    def enter(self, *types: ViewType) -> None:
+        """Be in each of ``types``, in place of the current type of its
+        family. A family the View wasn't in goes first in ``types``.
+
+        If anything changes, publishes ``ViewTypesChanged`` and clears this
+        View's Pending input, so a command that changes type and pends
+        arguments does it in that order. It is runtime, not configuration,
+        so agents may do it, except on a View that asks for a secret
+        (PermissionError). Raises ValueError for a type that isn't
+        registered or two of one family, TypeError for anything else.
         """
+        ...
+
+    def leave(self, type: ViewType) -> None:
+        """Be in no type of the family if ``active(type)``, else do nothing.
+        Otherwise like ``enter``."""
         ...
 
     @property

@@ -545,7 +545,7 @@ async def test_feature_hook_registrar_closed_on_stop() -> None:
     async with core(lsp_setup(host), attach=False) as (api, _):
         a, _ = await opened(api, host)
         sub = clients(api).add_feature(feature)  # added while one runs: called for it now
-        assert len(calls) == 1 and calls[0][1].scope.key == ROOT.uri()
+        assert len(calls) == 1 and calls[0][1].scopes[0].key == ROOT.uri()
         assert [i.provider.name for i in api.describe_providers(Format, at=a)] == ["fake-format"]
 
         key = calls[0][0]

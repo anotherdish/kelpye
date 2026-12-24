@@ -1,11 +1,11 @@
 """The ``terminal`` Plugin (``plugins/terminal.py``): terminal emulators on
-any Host, their Key States and copy mode, the policy over what programs
+any Host, their keys and copy mode, the policy over what programs
 send, and the ``agent-terminal-*`` Agent Tools.
 
-A terminal is a ``TERMINAL_TYPE`` Buffer whose Views start in the
-``TERMINAL`` Key State, where the Keymap's default sends every key to the
+A terminal is a ``TERMINAL`` Buffer whose Views start in
+``LIVE_INPUT``, where the Keymap's default sends every key to the
 program; it offers ``TERMINAL_KEYS`` there and ``COPY_MODE_KEYS`` in evil's
-normal state, both at ``TERMINAL_TYPE`` only, and ``ESCAPE_KEYS`` in its
+normal state, both in ``TERMINAL`` Buffers only, and ``ESCAPE_KEYS`` in its
 ``TERMINAL_ESCAPE`` group.
 """
 
@@ -19,6 +19,7 @@ from kelpye.interfaces.core_defaults import LOCAL, OPEN
 from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy, Tool
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.view_type import INPUT, LIVE_INPUT
 from kelpye_core_plugins.evil import EvilPlugin
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.interfaces import (
@@ -27,7 +28,6 @@ from kelpye_core_plugins.terminal.interfaces import (
     PLUGIN,
     TERMINAL,
     TERMINAL_ESCAPE,
-    TERMINAL_TYPE,
 )
 from kelpye_core_plugins.terminal.interfaces.commands import (
     terminal__input,
@@ -46,11 +46,11 @@ class TerminalPlugin(Plugin):
     requires: ClassVar[tuple[type[Plugin], ...]] = (EvilPlugin,)  # copy mode is evil's normal state
     keys: ClassVar[tuple[KeyOffer, ...]] = (
         KeyOffer(OPEN, KeyBind("t", terminal_new), KeyBind("T", terminal_default)),
-        KeyOffer(None, *TERMINAL_KEYS, KeyDefault(terminal__input, keys="all"), scope=TERMINAL_TYPE,
-                 state=TERMINAL),
-        KeyOffer(None, *COPY_MODE_KEYS, scope=TERMINAL_TYPE, state=NORMAL),
+        KeyOffer(None, *TERMINAL_KEYS, KeyDefault(terminal__input, keys="all"),
+                 scope=TERMINAL & LIVE_INPUT),
+        KeyOffer(None, *COPY_MODE_KEYS, scope=TERMINAL & NORMAL),
         KeyOffer(TERMINAL_ESCAPE, *ESCAPE_KEYS),
-        KeyOffer(LOCAL, KeyBind("r", terminal_restart), scope=TERMINAL_TYPE),
+        KeyOffer(LOCAL, KeyBind("r", terminal_restart), scope=TERMINAL),
     )
     # Copy mode and back only change a View; reading a terminal's screen and command history is
     # like reading any Buffer. Left to prompt: starting terminals, keys and pastes into them
@@ -67,7 +67,7 @@ class TerminalPlugin(Plugin):
         from kelpye.interfaces import core_settings
         from kelpye_core_plugins.terminal.interfaces import SETTINGS, CommandOutput
         from kelpye.interfaces.runtime.agent import AgentDetached
-        from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, KeyStateChanged, ViewCreated, ViewSwitched
+        from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, ViewTypesChanged, ViewCreated, ViewSwitched
         from kelpye.interfaces.ui.style import StyledRun
         from kelpye.interfaces.ui.view import View
         from kelpye_core_plugins.terminal.implementations import commands, llm_context
@@ -78,12 +78,12 @@ class TerminalPlugin(Plugin):
 
         for setting in SETTINGS:
             api.declare_setting(setting)
-        api.register_buffer_type(TERMINAL_TYPE)
+        api.register_buffer_type(TERMINAL)
         terms = Terminals(api, FACTORY)
         default = DefaultTerminal(api, terms)
 
-        scoped = api.in_scope(TERMINAL_TYPE)
-        scoped.values.set(core_settings.INITIAL_KEY_STATE, TERMINAL)
+        scoped = api.in_scope(TERMINAL)
+        scoped.values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: LIVE_INPUT})
 
         def title(view: View) -> tuple[StyledRun, ...]:
             s = terms.of(view.buffer)
@@ -98,12 +98,13 @@ class TerminalPlugin(Plugin):
         for tool in make_tools(terms):
             api.register_extension(tool)
 
-        def on_state(r: EventRecord[KeyStateChanged]) -> None:
+        def on_shown(r: EventRecord[ViewTypesChanged] | EventRecord[ViewSwitched]) -> None:
             view = api.view(r.event.view)
-            if view is not None and r.event.state == TERMINAL:
+            if view is not None:
                 terms.sync(view)
 
-        api.subscribe(KeyStateChanged, on_state)
+        api.subscribe(ViewTypesChanged, on_shown)
+        api.subscribe(ViewSwitched, on_shown)  # from a View already in LIVE_INPUT, such as the Console's
         api.subscribe(ViewCreated, default.on_shown)
         api.subscribe(ViewSwitched, default.on_shown)
         api.subscribe(BufferClosed, lambda r: terms.closed(r.event.buffer))

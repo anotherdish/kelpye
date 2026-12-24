@@ -214,10 +214,10 @@ async def test_get_at_view_reads_view_then_buffer_path() -> None:
         b = v.buffer
         api.in_scope(b).values.set(SIZE, 3)
         r = api.settings.resolve(SIZE, v)
-        assert (r.value, r.provenance.scope) == (3, b.scope[0])
+        assert (r.value, r.provenance.scope) == (3, b.scope)
         api.in_scope(v).values.set(SIZE, 4)
         r = api.settings.resolve(SIZE, v)
-        assert (r.value, r.provenance.scope) == (4, v.scope[0])
+        assert (r.value, r.provenance.scope) == (4, v.scope)
         assert [s.value for s in r.stack[1:]] == [3]
 
 
@@ -227,7 +227,7 @@ async def test_buffer_setting_at_view_skips_view_level() -> None:
         v = view(api)
         api.in_scope(v.buffer).values.set(PER_BUFFER, 3)
         r = api.settings.resolve(PER_BUFFER, v)
-        assert (r.value, r.provenance.scope) == (3, v.buffer.scope[0])
+        assert (r.value, r.provenance.scope) == (3, v.buffer.scope)
 
 
 @async_test
@@ -729,10 +729,10 @@ async def test_a_merged_frozenset_is_the_union_along_the_path_with_each_elements
         api.in_scope(v).values.set(TAGS, frozenset({"v", "g"}))
         r = api.settings.resolve(TAGS, v)
         assert r.value == frozenset({"base", "g", "b", "v"})
-        assert r.provenance.scope == v.scope[0]
+        assert r.provenance.scope == v.scope
         assert r.keys is not None
-        assert r.keys["v"].scope == v.scope[0] and r.keys["b"].scope == v.buffer.scope[0]
-        assert r.keys["g"].scope == v.scope[0]  # the innermost value naming it
+        assert r.keys["v"].scope == v.scope and r.keys["b"].scope == v.buffer.scope
+        assert r.keys["g"].scope == v.scope  # the innermost value naming it
         assert r.keys["base"].scope is None
 
 
@@ -745,7 +745,7 @@ async def test_a_merged_mapping_lets_inner_keys_win_and_orders_them_first() -> N
         r = api.settings.resolve(GLOBS, v)
         assert list(r.value.items()) == [("*.b", "view"), ("*.a", "global"), ("*", "outer")]
         assert r.keys is not None
-        assert r.keys["*.b"].scope == v.scope[0] and r.keys["*.a"].scope == GLOBAL
+        assert r.keys["*.b"].scope == v.scope and r.keys["*.a"].scope == GLOBAL
 
 
 @async_test

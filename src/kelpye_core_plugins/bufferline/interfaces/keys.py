@@ -14,4 +14,4 @@ BAR_KEYS: tuple[KeyBind, ...] = (
     KeyBind("<mouse-2>", bufferline__close_click),
     *(KeyBind(k, ignore) for k in _IGNORED),
 )
-"""At ``BUFFERLINE``, with no Key State: every mouse key, so nothing else acts on the bar."""
+"""At ``BUFFERLINE``: every mouse key, so nothing else acts on the bar."""

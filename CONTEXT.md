@@ -113,19 +113,15 @@ A TOML file of `[palette]` and `[faces.<face>]` tables, applied by the `theme` P
 _Avoid_: colorscheme
 
 **Prompt**:
-The core's way of asking the user for input, such as a file name or a choice from candidates, optionally several marked candidates and a named action. While a prompt is active, its input is a one-line Buffer shown in a prompt View in the Echo Area, and a plugin draws its candidates. The prompt View takes the Key State a Plugin chooses, so with evil it opens in insert state and has a normal state too.
+The core's way of asking the user for input, such as a file name or a choice from candidates, optionally several marked candidates and a named action. While a prompt is active, its input is a one-line Buffer shown in a prompt View in the Echo Area, and a plugin draws its candidates. The prompt View takes the View Types set at `prompt`, so with evil it opens in `insert` and has `normal` too.
 _Avoid_: minibuffer, input box
 
 **Transient Keymap**:
 A temporary keymap that one Client checks before its Scope chain. Commands like incremental search, C-u and reading a single key use it. It ends when a key it doesn't handle arrives, on C-g, when focus moves, or after one use if it is one-shot.
 _Avoid_: key capture, overriding map, mode
 
-**Key State**:
-The input scheme a View is using, such as evil's `normal` or the repl's `ipython`. A View takes the `keys.initial_state` Setting at its Scope path when it is created, shows another Buffer or its Buffer's type changes; Plugins change it from there. Within one Layer at one Scope, Keymaps bound for a View's Key State are checked before its stateless Keymaps, so a Key State no other Plugin binds keeps their state Keymaps out; a higher Layer's stateless binding still beats a lower Layer's state Keymap. So the user's stateless global binding applies in every Key State: binding `j k` takes `j` in evil's insert state too. To limit a binding to one state, bind it on that state's Keymap.
-_Avoid_: mode, evil state, editing mode
-
 **Pending Arguments**:
-Named values, such as a count or a register, that one command leaves for the next command run from input on the same View. They are kept with any keys typed so far, belong to the actor that left them, and are cleared by C-g, an unbound key, a focus change, a Key State change or input from a different actor.
+Named values, such as a count or a register, that one command leaves for the next command run from input on the same View. They are kept with any keys typed so far, belong to the actor that left them, and are cleared by C-g, an unbound key, a focus change, a View Type change or input from a different actor.
 _Avoid_: prefix argument, numeric argument, operator state
 
 **Echo Area**:
@@ -151,12 +147,16 @@ _Avoid_: open request, server-edit, emacsclient
 ### Scopes and behaviour
 
 **Scope**:
-A level at which configuration and behaviour can be attached: view, buffer, directory, Buffer Type, Activity or global. Lookups go from the most specific Scope to the least: the View, its Buffer, the Buffer's directory and each ancestor directory (innermost first, up to the Host's root), the Buffer Type and then its parents, each running Activity (a View's path only, newest first), then global. A declared default belongs to no Scope.
+Where configuration and behaviour apply: a View, Buffer or directory, a Buffer Type, Activity or View Type, or global. Each is a value, and two join: `PYTHON & NORMAL` holds where both do, and contributing at `NORMAL | VISUAL` contributes at each. Lookups go from the most specific Scope to the least: the View, its Buffer, the Buffer's directory and each ancestor directory (innermost first, up to the Host's root), the Buffer Type and then its parents, then, on a View's path only, each running Activity (newest first) and the View's View Types, then global. A joined Scope stands where its narrowest member does, before that member alone. A narrower Scope always beats a wider one, whatever the Layer. A declared default belongs to no Scope.
 _Avoid_: context, level, locality
 
 **Buffer Type**:
 What a Buffer is, such as `python`, `repl` or `prompt`, as a Scope between directory and global. Every Buffer has exactly one; it may have one parent, whose Scope follows it. A Plugin declares one as a value and binds keys, sets Settings and writes Activation Rules for it. File types descend from `text`; types whose content and keys a Plugin owns descend from `special` or `prompt`. The `lang` Plugin registers the language types, such as `python`, `go` and `tsx` (a child of `typescript`), each chosen by file name; a type's name is, by default, the language id its language servers are sent.
 _Avoid_: major mode, filetype, buffer kind, mode
+
+**View Type**:
+How a View is being used, such as evil's `normal` or the core's `live-input` (keys go to the content, as in a terminal), as a Scope between Activity and global. Types form families, each under one root, and a View is in at most one type of a family and in all its ancestors: entering `insert` leaves `normal`. evil's types and `live-input` share the `input` family, so a View typing into a terminal is out of evil. Between two families, the one entered most recently wins. A View takes the types `ui.initial_view_types` names when it is created, shows another Buffer or its Buffer's type changes; Commands change them from there. Keymaps, Settings, Subscriptions and View decorators work at one; Services, Providers and Extension Config don't.
+_Avoid_: key state, evil state, editing mode, minor mode
 
 **Activity**:
 Something long-lived the user is doing that isn't tied to one View (a guided walkthrough, stepping through results). A Plugin declares it as a value; while a run of it is live its Scope is on every View's path, so Keymaps, Services, Providers and View decorators at that Scope apply wherever focus is. Only its Plugin begins a run, and what a run provides or creates goes when it ends. Settings aren't set at it.
@@ -278,18 +278,18 @@ A named, ordered spot where plugins can change data before the core acts on it, 
 _Avoid_: before-hook, filter
 
 **Keymap**:
-One owner's set of Key Binds, attached to a Scope and either to one Key Bind Group or to the root (optionally for one Key State), in the owner's Layer. A root Keymap can also include a Key Bind Group, whose keys then work as if bound there, after its own. Its default Command handles printable keys and typed text that it doesn't bind. It can also hide keys, which makes them unbound for everything below it in the stack, other owners' bindings included. Because Layer beats Key State within a Scope, a stateless Keymap in a higher Layer applies in every Key State; bind on a Key State's Keymap to limit a binding to that state.
+One owner's set of Key Binds, attached to a Scope and either to one Key Bind Group or to the root, in the owner's Layer. A root Keymap can also include a Key Bind Group, whose keys then work as if bound there, after its own. Its default Command handles printable keys and typed text that it doesn't bind. It can also hide keys, which makes them unbound for everything below it in the stack, other owners' bindings included. One at global applies in every View Type, unless a narrower Keymap takes the key first; bind at a View Type to limit a binding to it.
 _Avoid_: bindings table
 
 **Key Bind**:
 A key sequence that runs a Command, optionally with fixed arguments, or that leads to a Key Bind Group, such as `SPC` → `leader` in evil's normal state. It holds the Command or group itself, never its name; which implementation of a Command runs is decided when the key is pressed. It has no label of its own: displays show the group's label, or the Command's, else the first line of its docstring.
 
 **Key Bind Group**:
-A named group of related Key Binds, such as `file` (the keys after `SPC f`). Only the user's config places one: under keys, as often as it likes, or included in a root Keymap. Its bindings belong to the group, not to a path that reaches it: they work wherever it is placed and in every Key State, resolved along the Scopes and Layers the keys were typed in. A group never leads back to itself. key-describe shows the groups a key crossed and where each was placed.
+A named group of related Key Binds, such as `file` (the keys after `SPC f`). Only the user's config places one: under keys, as often as it likes, or included in a root Keymap. Its bindings belong to the group, not to a path that reaches it: they work wherever it is placed, resolved along the Scopes and Layers the keys were typed in. A group never leads back to itself. key-describe shows the groups a key crossed and where each was placed, and why each other binding of the key lost; key-history shows the same for the last keys typed.
 _Avoid_: keyspace, key mount, prefix map, leader map
 
 **Key Offer**:
-Keys a Plugin offers (`Plugin.keys`), into a Key Bind Group or the root Keymap of its own Buffer Types, Key States and Activities. `init.py` binds them with `bind_keys`; Plugins bind no keys themselves.
+Keys a Plugin offers (`Plugin.keys`), into a Key Bind Group or the root Keymap of its own Buffer Types, View Types and Activities. `init.py` binds them with `bind_keys`; Plugins bind no keys themselves.
 
 ### Finding and picking
 

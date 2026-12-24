@@ -58,7 +58,7 @@ class Wait:
         named = core.settings.get(core_settings.VISIT_KEYS)  # a config file's text
         keys = {chord: spec.command for chord, name in named.items() if (spec := core.commands.get(name)) is not None}
         for b in self.pending.values():
-            keymap = RegistrarImpl(core, self._owner, b.ref).keymap
+            keymap = RegistrarImpl(core, self._owner, b.scope).keymap
             for chord, command in keys.items():
                 keymap.bind(KeyBind(chord, command))
         registrar = RegistrarImpl(core, self._owner, GLOBAL)

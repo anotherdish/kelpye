@@ -8,10 +8,11 @@ from typing import Annotated, Any, Literal
 
 import pytest
 
+from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.runtime.agent_permissions import Glob, PermissionKey
 from kelpye.interfaces.runtime.command import Ask, CommandContext, PendingArg, command
 from kelpye.interfaces.runtime.declaration import ASKED, AbstractCommand, abstract_command, implements
-from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
+from kelpye.interfaces.runtime.plugin import Plugin, UserApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.editing import EditingPlugin
 from tests.unit.interfaces.harness import async_test, core, view
@@ -227,12 +228,12 @@ async def test_command_describe_says_where_it_is_declared_implemented_and_bound(
 
     async with core(setup) as (api, _):
         [site] = api.keys.binds(t_step)
-        assert (site.owner, site.group, site.state) == ("user", None, None)
+        assert (site.owner, site.group, site.scope) == ("user", None, GLOBAL)
         body = await api.commands.run("command-describe", view=view(api), name="t-step")
         spec = api.commands.get("t-step")
         assert spec is not None
         assert f"Declared at {t_step.defined_at}\nImplemented at {spec.defined_at}" in body
-        assert "Bound at:\n  C-t in every state, global scope — user" in body
+        assert "Bound at:\n  C-t at global scope — user" in body
 
 
 @async_test

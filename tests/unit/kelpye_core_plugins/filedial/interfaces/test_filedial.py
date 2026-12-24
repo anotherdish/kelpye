@@ -96,7 +96,7 @@ async def test_the_float_edits_the_whole_path_and_ret_moves_file_and_buffer(tmp_
         type_into(b, Position(0, 0), "unsaved ")
         view = await edit_path(api, d)
         assert str(view.buffer.text) == str(tmp_path / "old.txt")
-        assert view.key_state == NORMAL and client(api).view is view
+        assert NORMAL in view.types and client(api).view is view
         assert view.selections.main.head == Position(0, len(str(tmp_path)) + 1)
         await d.press("c w")
         await d.type("new")
@@ -126,7 +126,7 @@ async def test_c_g_first_clears_a_pending_operator(tmp_path: Path) -> None:
     async with opened(tmp_path) as (api, d, _):
         view = await edit_path(api, d)
         await d.press("d C-g")
-        assert path_float(api) is view and view.key_state == NORMAL
+        assert path_float(api) is view and NORMAL in view.types
 
 
 @pytest.mark.parametrize("keys", [":", "SPC", "o", "v", "/", "@ a", "C-w", "] b", "M-x", "M-SPC", "M--", "TAB", "C-z"])
@@ -137,7 +137,7 @@ async def test_keys_that_reach_beyond_the_line_do_nothing(tmp_path: Path, keys: 
         before = str(view.buffer.text)
         await d.press(keys)
         assert path_float(api) is view and client(api).view is view and client(api).prompt.active is None
-        assert str(view.buffer.text) == before and view.key_state in (NORMAL, INSERT)
+        assert str(view.buffer.text) == before and {NORMAL, INSERT} & set(view.types)
 
 
 @async_test

@@ -90,7 +90,7 @@ def plugin(plugin_name: str, activate: Callable[[PluginApi], None]) -> type[Plug
 async def test_user_api_is_the_user_owner_at_user_scope() -> None:
     async with core(attach=False) as (api, _):
         assert api.owner == "user"
-        assert api.scope == GLOBAL
+        assert api.scopes == (GLOBAL,)
 
 
 @async_test
@@ -99,21 +99,21 @@ async def test_at_is_same_owner_at_another_scope() -> None:
         b = api.buffers.create("b")
         r = api.in_scope(b)
         assert r.owner == "user"
-        assert r.scope == b.scope[0]
-        assert api.in_scope(b.scope[0]).scope == b.scope[0]  # a Scope names itself
+        assert r.scopes == (b.scope,)
+        assert api.in_scope(b.scope).scopes == (b.scope,)  # a Scope names itself
 
 
 @async_test
 async def test_at_a_location_is_that_directorys_scope() -> None:
     async with core(attach=False) as (api, _):
-        assert api.in_scope(Location(LOCAL, PurePosixPath("/a/b"))).scope == directory(LOCAL, "/a/b")
+        assert api.in_scope(Location(LOCAL, PurePosixPath("/a/b"))).scopes == (directory(LOCAL, "/a/b"),)
 
 
 @async_test
 async def test_at_target_that_isnt_open_raises() -> None:
     async with core(attach=False) as (api, _):
         b = api.buffers.create("b")
-        ref = b.scope[0]
+        ref = b.scope
         api.buffers.close(b)
         with pytest.raises(ValueError):
             api.in_scope(ref)
@@ -160,8 +160,8 @@ async def test_subscribe_receives_events_in_scope_only() -> None:
         api.in_scope(b1).subscribe(Poke, lambda r: heard.append(r.event.buffer))
 
         def emit_both() -> None:
-            api.emit(Poke(scope=b2.scope, buffer=b2.id))
-            api.emit(Poke(scope=b1.scope, buffer=b1.id))
+            api.emit(Poke(scope=b2.scope_path, buffer=b2.id))
+            api.emit(Poke(scope=b1.scope_path, buffer=b1.id))
 
         await drained(api, emit_both)
         assert heard == [b1.id]
@@ -173,7 +173,7 @@ async def test_user_scope_subscription_hears_every_event() -> None:
         b = api.buffers.create("b")
         heard: list[Event] = []
         api.subscribe(Event, lambda r: heard.append(r.event))
-        await drained(api, lambda: api.emit(Poke(scope=b.scope, buffer=b.id)))
+        await drained(api, lambda: api.emit(Poke(scope=b.scope_path, buffer=b.id)))
         assert any(isinstance(e, Poke) for e in heard)
 
 

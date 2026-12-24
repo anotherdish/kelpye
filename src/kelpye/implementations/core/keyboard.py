@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
 from kelpye.implementations.core.keys import bound_to
@@ -25,6 +27,7 @@ from kelpye.interfaces.ui.keymap import (
     C_G,
     KEY_FALLBACKS,
     MAX_FEED,
+    MAX_KEY_HISTORY,
     MAX_LABEL,
     MAX_PENDING_ARGS,
     MAX_SEQUENCE,
@@ -38,6 +41,8 @@ from kelpye.interfaces.ui.keymap import (
     KeyChoice,
     KeyChord,
     KeyDescription,
+    KeyExplanation,
+    KeyRecord,
     KeySequence,
     Pending,
     Prefix,
@@ -49,6 +54,7 @@ from kelpye.interfaces.ui.keymap import (
 )
 from kelpye.interfaces.ui.notification import Ack, Level
 from kelpye.interfaces.ui.prompt import PromptCancelled
+from kelpye.interfaces.ui.view_type import ViewType
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState
@@ -79,6 +85,22 @@ def escape_chords(core: Core) -> tuple[KeyChord, ...]:
     if C_G not in out:
         out.append(C_G)
     return tuple(out)
+
+
+@dataclass(frozen=True, slots=True)
+class _Kept:
+    """One input in the history, and what the core needs to explain it."""
+
+    record: KeyRecord
+    who: Owner
+    revision: int  # ``KeyRegistry.revision`` when it was handled
+    layer: str
+
+
+def _without_keys(record: KeyRecord) -> KeyRecord:
+    """What an Agent Session may know of a key it didn't send (runtime/agent.py)."""
+    bound = record.bound and replace(record.bound, args=(), path=())
+    return replace(record, keys=None, bound=bound)
 
 
 class TransientImpl:
@@ -156,6 +178,7 @@ class KeyboardImpl:
         self.client = client
         self.transients: list[TransientImpl] = []
         self._pending = Pending()
+        self._history: deque[_Kept] = deque(maxlen=MAX_KEY_HISTORY)
         self._pending_view: ViewImpl | None = None
         self._reading = False
         self._passing: EmbedInstance | None = None
@@ -244,7 +267,7 @@ class KeyboardImpl:
         self._pending = new
         self._pending_view = None if empty else view
         if target is not None:
-            self.core.publish(KeyPending(scope=target.scope, view=target.id, keys=keys, args=args))
+            self.core.publish(KeyPending(scope=target.scope_path, view=target.id, keys=keys, args=args))
 
     # --- hooks from the Layout and Views ------------------------------------------
 
@@ -259,7 +282,7 @@ class KeyboardImpl:
         if self._pending_view is view:
             self.clear_pending()
 
-    def key_state_changed(self, view: ViewImpl) -> None:
+    def types_changed(self, view: ViewImpl) -> None:
         if self._pending_view is view:
             self.clear_pending()
 
@@ -309,7 +332,7 @@ class KeyboardImpl:
         view = self.client.layout.active
         keys = self.core.keys
         seq = self._pending.keys if prefix is None else tuple(prefix)
-        found = keys.describe(seq, view, view.key_state)
+        found = keys.describe(seq, view)
         default = None
         if not seq:
             merged: dict[KeyChord, KeyChoice | None] = {}  # None: an unavailable Command's chord
@@ -323,10 +346,10 @@ class KeyboardImpl:
                 merged.setdefault(choice.chord, choice)
             found = tuple(c for c in merged.values() if c is not None)
             if default is None:
-                default = keys.default(view, view.key_state)
+                default = keys.default(view)
         return KeyDescription(
             view=view.id,
-            state=view.key_state,
+            types=view.types,
             pending=self._pending,
             transients=tuple(t.info() for t in reversed(self.transients)),
             passing_through=self._passing,
@@ -334,12 +357,30 @@ class KeyboardImpl:
             default=default,
         )
 
+    def history(self) -> Sequence[KeyRecord]:
+        who = actor()
+        if who is None or not who.agent_session:
+            return [k.record for k in self._history]
+        return [k.record if k.who.agent_session and (k.who.within(who) or who.within(k.who)) else _without_keys(k.record)
+                for k in self._history]
+
+    def explain(self, record: KeyRecord) -> KeyExplanation:
+        kept = next((k for k in self._history if k.record is record), None)
+        stale = kept is None or kept.revision != self.core.keys.revision
+        if not record.keys or (record.bound is not None and record.bound.via == "transient"):
+            return KeyExplanation((), stale)
+        keys = record.keys
+        if kept is not None and kept.layer == "fallback":
+            last = keys[-1]
+            keys = (*keys[:-1], KeyChord(KEY_FALLBACKS[last.key], last.mods))
+        return KeyExplanation(self.core.keys.explain_path(keys, record.path), stale)
+
     def where_is(self, command: str | CommandRef[..., Any]) -> Sequence[KeySequence]:
         name = command if isinstance(command, str) else command.name
         view = self.client.layout.active
         out = [(chord,) for t in reversed(self.transients) for chord, kb in t.bindings.items()
                if kb.target.command.name == name]
-        out += [s for s in self.core.keys.where_is(command, view, view.key_state) if s not in out]
+        out += [s for s in self.core.keys.where_is(command, view) if s not in out]
         return out
 
     # --- dispatch --------------------------------------------------------------------
@@ -358,20 +399,29 @@ class KeyboardImpl:
             key, text = input, input.text
         # the core builds MouseTargets from its own Views
         view = cast("ViewImpl", mouse.view) if mouse is not None else self.client.layout.active
-        if key is not None and not key.chord.key.endswith("-drag"):
-            self.core.publish(KeyInput(scope=view.scope, chord=key.chord, fed=fed), source=actor.name)
+        path = view.scope_path
+        drag = key is not None and key.chord.key.endswith("-drag")
+        if key is not None and not drag:
+            self.core.publish(KeyInput(scope=path, chord=key.chord, fed=fed), source=actor.name)
+        keep = not drag and not self.client.secret_active
+        before = self._pending.keys if mouse is None and self._pending.actor == actor.name else ()
         self._started = None
         with self.core.tracer.span("key.dispatch", owner="core") as span:
             layer, result, bound, length = self._dispatch(key, text, view, mouse, actor, fed, quit_only)
+            if keep:
+                keys = (*before, key.chord) if key is not None else ()
+                record = KeyRecord(keys, actor.name, view.id, path, result, bound)
+                self._history.append(_Kept(record, actor, self.core.keys.revision, layer))
             if span.recording:
                 attrs: dict[str, Any] = {"kelpye.key.layer": layer, "kelpye.key.result": result,
                                          "kelpye.key.length": length, "kelpye.key.fed": fed}
                 if bound is not None:
                     attrs["kelpye.key.owner"] = bound.owner
                     if bound.scope is not None:
-                        attrs["kelpye.key.scope"] = bound.scope.kind
-                    if bound.state is not None:
-                        attrs["kelpye.key.state"] = bound.state.name
+                        attrs["kelpye.key.scope"] = " & ".join(m.kind for m in bound.scope.members)
+                        types = [m.name for m in bound.scope.members if isinstance(m, ViewType)]
+                        if types:
+                            attrs["kelpye.key.view_type"] = " & ".join(types)
                 for k, v in attrs.items():
                     span.set_core(k, v)
         return result, self._started
@@ -414,7 +464,7 @@ class KeyboardImpl:
                         t.finish("used")
                     self._run(b, view=active, key=key, keys=(chord,), text=None, mouse=mouse, who=who)
                     return "transient", "run", b, 1
-            r = self.core.keys.resolve((chord,), view, view.key_state)
+            r = self.core.keys.resolve((chord,), view)
             if isinstance(r, Bound):
                 self._run(r, view=active, key=key, keys=(chord,), text=None, mouse=mouse, who=who)
                 return "mouse", "run", r, 1
@@ -455,28 +505,28 @@ class KeyboardImpl:
                 self.client.notify(f"{format_keys(pending.keys)} {text[:20]!r} is undefined", Level.WARNING, ack=Ack.TRANSIENT)
                 self.clear_pending()
                 return "text-default", "unbound", None, len(pending.keys) + 1
-            d = self.core.keys.default(view, view.key_state)
+            d = self.core.keys.default(view)
             if d is None:
                 self.client.notify("typed text has no command here", Level.WARNING, ack=Ack.TRANSIENT)
                 return "text-default", "unbound", None, 1
             self._run(d, view=view, key=None, keys=(), text=text, mouse=None, who=who)
             return "text-default", "run", d, 1
 
-        # 6. The Scope chain, in the View's Key State.
+        # 6. The Scope chain.
         assert chord is not None
         seq = (*pending.keys, chord)
         layer = "keymap"
         if len(seq) > MAX_SEQUENCE:
             r: Any = None
         else:
-            r = self.core.keys.resolve(seq, view, view.key_state)
+            r = self.core.keys.resolve(seq, view)
             fallback = KEY_FALLBACKS.get(chord.key)
             if not isinstance(r, (Bound, Prefix)) and fallback is not None:
-                r = self.core.keys.resolve((*pending.keys, KeyChord(fallback, chord.mods)), view, view.key_state)
+                r = self.core.keys.resolve((*pending.keys, KeyChord(fallback, chord.mods)), view)
                 layer = "fallback"
         if isinstance(r, Bound):
             if layer != "fallback":
-                layer = "state" if r.state is not None else r.via
+                layer = r.via
             self._run(r, view=view, key=key, keys=seq, text=text, mouse=None, who=who)
             return layer, "run", r, len(seq)
         if isinstance(r, Prefix):

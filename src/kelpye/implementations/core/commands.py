@@ -321,7 +321,7 @@ class CommandRegistry:
             # Subscribers have seen everything published before a run from code
             # (``Commands.run``); input is handled after the previous input's drain.
             await self.core.bus.drain()
-        scope = v.scope if v is not None else GLOBAL_PATH
+        scope = v.scope_path if v is not None else GLOBAL_PATH
         explicit = tuple(args.items())
         keys = input.keys if input is not None else ()
         binding = input.binding if input is not None else None

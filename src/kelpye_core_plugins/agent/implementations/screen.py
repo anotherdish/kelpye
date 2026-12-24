@@ -5,7 +5,7 @@ View (its Buffer and Selections), so it is pinned by golden tests. Every
 string passes the Wire's text-safety rules (``client.safe_text``).
 
 Each View is a block, in draw order (Views, Bars, floats, Echo Area): a
-header with the View's id, Buffer, geometry, focus and Key State; its
+header with the View's id, Buffer, geometry, focus and View Types; its
 Selections, 1-based ``line:col``, ``anchor-head`` for a range and ``*`` on
 the primary when there are several; then one row per drawn line,
 ``<screen row> <label> <mark>|<gutter and text>``, where the mark ``>`` is the row
@@ -32,7 +32,7 @@ class ViewInfo:
 
     buffer_id: str
     buffer_name: str
-    key_state: str | None = None
+    types: tuple[str, ...] = ()
     selections: SelectionSet | None = None
     top: tuple[int, int] = (0, 0)  # the View's (top_line, top_row): the first Line's row within its Buffer line
 
@@ -63,8 +63,8 @@ def _view(kind: str, vf: ViewFrame, frame: Frame, info: ViewInfo | None) -> list
     head += f" at {_geometry(a)}"
     if vf.view == frame.active:
         head += ", active"
-    if info is not None and info.key_state:
-        head += f", state {info.key_state}"
+    if info is not None and info.types:
+        head += f", in {', '.join(info.types)}"
     out = [head]
     if info is not None and info.selections is not None:
         out.append("  selections: " + _selections(info.selections))

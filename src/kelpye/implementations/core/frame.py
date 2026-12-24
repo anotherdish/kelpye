@@ -330,7 +330,7 @@ class _Build:
         font = Font(settings.get(core_settings.FONT_FAMILY), settings.get(core_settings.FONT_SIZE))
         initial_size = Size(*settings.get(core_settings.INITIAL_SIZE))
         if self.cursor is not None:
-            shape = self._shape(self.active)
+            shape = self.core.settings.get(core_settings.CURSOR_SHAPE, self.active)
             self.cursor = Cursor(self.cursor.row, self.cursor.col, self.cursor_shape
                                  or (CursorShape.BLOCK if shape == "block-within" else CursorShape(shape)))
         return Frame(
@@ -349,14 +349,6 @@ class _Build:
             initial_size=initial_size,
         )
 
-    def _shape(self, view: ViewImpl) -> str:
-        """The cursor shape name for ``view``'s Key State (``ui.cursor_shape_by_state``)."""
-        settings = self.core.settings
-        state = view.key_state
-        by_state = settings.get(core_settings.CURSOR_SHAPE_BY_STATE, view) if state else None
-        shape = by_state.get(state.name) if by_state and state else None
-        return shape or settings.get(core_settings.CURSOR_SHAPE, view)
-
     def _pass_through(self) -> PassThrough | None:
         instance = self.client.keyboard.passing_through
         if instance is None:
@@ -366,7 +358,7 @@ class _Build:
     # --- one View ---------------------------------------------------------------------
 
     def _view(self, view: ViewImpl, box: ViewBox, *, tree: bool) -> ViewFrame:
-        path = view.scope
+        path = view.scope_path
         base_face = "default" if tree else view.face
         base = self.table.style((), path, base_face)
         tab = self.core.settings.get_path(core_settings.TAB_WIDTH, path)
@@ -406,7 +398,7 @@ class _Build:
             embeds.append(EmbedPlacement(view.embed.id, box.text, box.text))
         lines: list[Line] = []
         text = view.buffer.text
-        heads = [_drawn_head(sel, text) for sel in sels.selections] if self._shape(view) == "block-within" else None
+        heads = [_drawn_head(sel, text) for sel in sels.selections] if self.core.settings.get(core_settings.CURSOR_SHAPE, view) == "block-within" else None
         main_head = heads[sels.primary] if heads is not None else sels.main.head
         top = box.text.top
         unsafe = self.table.unsafe_style((), path, base_face)
@@ -451,7 +443,7 @@ class _Build:
     def _outline(self, view: ViewImpl, base: int) -> Outline | None:
         """``view``'s Outline (ui/chrome.py), the agent floor first."""
         settings = self.core.settings
-        path = view.scope
+        path = view.scope_path
         border = settings.get_path(core_settings.VIEW_BORDER, path)
         chrome = settings.get_path(core_settings.VIEW_CHROME, path)
         radius = settings.get_path(core_settings.VIEW_RADIUS, path) if chrome else 0
@@ -838,7 +830,7 @@ class _Build:
     def _title_runs(self, clip: _Clip, view: ViewImpl, face: Face) -> None:
         clip.put(label_text(view), self.table.label_style())
         runs = self._call(core_settings.VIEW_TITLE, view, "frame.view-title") or (StyledRun(view.buffer.name),)
-        self._styled(clip, (StyledRun(" "), *runs, StyledRun(" ")), view.scope, face)
+        self._styled(clip, (StyledRun(" "), *runs, StyledRun(" ")), view.scope_path, face)
 
     def _separators(self) -> None:
         """``SEPARATOR`` down each SPLIT_H gap's first column, while no
@@ -860,7 +852,7 @@ class _Build:
         view = client.layout.prompt_view
         assert view is not None
         area = self.geometry.echo
-        path = view.scope
+        path = view.scope_path
         base = self.table.style((), path, "default")
         if area.height == 0:
             return ViewFrame(view.id, area, base, (), area)
@@ -1079,7 +1071,7 @@ def _workspace_flag(view: ViewImpl) -> str:
 def _default_mode_line(view: ViewImpl) -> tuple[StyledRun, ...]:
     buffer = view.buffer
     flags = (" *" if buffer.modified else "") + (" [read-only]" if buffer.read_only else "") + _disk_flag(buffer)
-    state = f" <{view.key_state.name}>" if view.key_state else ""
+    state = "".join(f" <{t.label}>" for t in view.types if t.label)
     if view.zoomed:
         state += " [Z]"
     return (StyledRun(f"{state} {buffer.name}{flags}  ({buffer.type.label}){_workspace_flag(view)} "),)

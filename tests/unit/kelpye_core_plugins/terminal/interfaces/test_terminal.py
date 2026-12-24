@@ -28,6 +28,7 @@ from typing import Any
 
 import pytest
 
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.runtime.agent_permissions import Glob, Tool
 from kelpye.interfaces.config.scope import directory
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, REGION, VIEW_TITLE
@@ -51,7 +52,6 @@ from kelpye_core_plugins.terminal.interfaces import (
     SHELL_INTEGRATION,
     AGENT_OUTPUT_MAX,
     TERMINAL,
-    TERMINAL_TYPE,
     CommandRecord,
 )
 from kelpye.interfaces.runtime.agent import AgentTool
@@ -333,10 +333,10 @@ async def test_spc_o_t_opens_a_terminal_from_normal_state() -> None:
     async with core(sh()) as (api, d):
         assert d is not None
         v = client(api).view
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
         await d.press("SPC o t")
-        await until(lambda: client(api).view.buffer.type == TERMINAL_TYPE)
-        assert client(api).view.key_state == TERMINAL
+        await until(lambda: client(api).view.buffer.type == TERMINAL)
+        assert LIVE_INPUT in client(api).view.types
 
 
 @async_test
@@ -344,13 +344,13 @@ async def test_every_other_key_in_terminal_state_is_terminal_input() -> None:
     async with core(sh()) as (api, _):
         _, v = await new_terminal(api)
         for keys in ("a", "M-a", "C-x", "<up>", "TAB", "RET", "<f5>", "SPC"):
-            got = api.keys.resolve(parse_keys(keys), v, TERMINAL)
+            got = api.keys.resolve(parse_keys(keys), v)
             assert isinstance(got, Bound) and got.command == terminal__input.name, keys
             assert got.via == "default", keys
 
 
 def test_terminal_offers_root_keys_only_at_terminal_buffers() -> None:
-    assert all(o.scope == TERMINAL_TYPE for o in terminal_plugin().keys if o.group is None)
+    assert all(TERMINAL in o.scope.members for o in terminal_plugin().keys if o.group is None)
 
 
 # --- terminal-new -------------------------------------------------------------------------------
@@ -368,8 +368,8 @@ async def test_terminal_new_names_buffers_terminal_then_terminal_2() -> None:
 async def test_terminal_new_shows_a_terminal_embed_in_terminal_state() -> None:
     async with core(sh()) as (api, _):
         name, v = await new_terminal(api)
-        assert v.buffer.type == TERMINAL_TYPE and v.buffer.owner == PLUGIN
-        assert v.key_state == TERMINAL
+        assert v.buffer.type == TERMINAL and v.buffer.owner == PLUGIN
+        assert LIVE_INPUT in v.types
         assert v.embed is not None and isinstance(v.embed.content, Terminal)
 
 
@@ -386,7 +386,7 @@ async def test_terminal_new_opens_in_the_current_main_view() -> None:
 
 @async_test
 async def test_init_py_can_open_terminals_in_a_dock_instead() -> None:
-    async with core(sh(then=lambda api: api.in_scope(TERMINAL_TYPE).values.set(REGION, Region.BOTTOM))) as (api, _):
+    async with core(sh(then=lambda api: api.in_scope(TERMINAL).values.set(REGION, Region.BOTTOM))) as (api, _):
         _, v = await new_terminal(api)
         assert client(api).layout.region_of(v) is Region.BOTTOM
 
@@ -403,7 +403,7 @@ async def default_terminal(api: PluginApi) -> View:
     """Run ``terminal-default``; the active View, which shows it."""
     name = await api.commands.run(terminal_default)
     v = client(api).view
-    assert v.buffer.name == name and v.buffer.type == TERMINAL_TYPE
+    assert v.buffer.name == name and v.buffer.type == TERMINAL
     return v
 
 
@@ -529,9 +529,9 @@ async def test_an_ended_default_terminal_restarts_and_a_closed_one_starts_afresh
         first = v.buffer
         await shows(d, v, r"\S")
         await command(d, "exit")
-        await until(lambda: v.key_state == NORMAL)
+        await until(lambda: NORMAL in v.types)
         assert (await default_terminal(api)).buffer is first
-        await until(lambda: v.key_state == TERMINAL)
+        await until(lambda: LIVE_INPUT in v.types)
         api.buffers.close(first)
         assert (await default_terminal(api)).buffer is not first
 
@@ -541,7 +541,7 @@ async def test_concurrent_runs_start_one_default_terminal() -> None:
     async with core(sh()) as (api, _):
         names = await asyncio.gather(*(api.commands.run(terminal_default) for _ in range(3)))
         assert len(set(names)) == 1
-        assert len([b for b in api.buffers.all() if b.type == TERMINAL_TYPE]) == 1
+        assert len([b for b in api.buffers.all() if b.type == TERMINAL]) == 1
 
 
 @async_test
@@ -769,7 +769,7 @@ async def test_m_x_opens_the_command_picker_in_terminal_state(tmp_path: Path) ->
         await d.press("M-x")
         await until(lambda: client(api).prompt.active is not None)
         assert b"\x1bx" not in log.read_bytes()
-        assert v.key_state == TERMINAL
+        assert LIVE_INPUT in v.types
 
 
 @async_test
@@ -783,7 +783,7 @@ async def test_c_g_stays_kelpyes_quit_and_doesnt_reach_the_program(tmp_path: Pat
         await d.press("a")
         await logged_input(log, b"a")
         assert log.read_bytes() == b"a"
-        assert v.key_state == TERMINAL
+        assert LIVE_INPUT in v.types
 
 
 @pytest.mark.parametrize(("keys", "sent"), [("C-\\ C-\\", b"\x1c"), ("C-\\ g", b"\x07"), ("C-\\ M-SPC", b"\x1b "),
@@ -813,7 +813,7 @@ async def test_copy_mode_is_normal_state_over_screen_and_scrollback_read_only() 
         await command(d, "seq 1 60; echo t-$((1+2))-done")
         await shows(d, v, "t-3-done")
         await d.press("C-\\ C-n")
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
         text = [line.rstrip() for line in str(v.buffer.text).splitlines()]
         assert "1" in text and "60" in text and "t-3-done" in text  # scrolled off and on screen
         assert v.buffer.read_only
@@ -845,7 +845,7 @@ async def test_editing_keys_in_copy_mode_change_nothing(keys: str) -> None:
         await d.press("C-\\ C-n")
         before = str(v.buffer.text)
         await d.press(keys)
-        assert v.key_state == NORMAL and v.key_state != VISUAL
+        assert NORMAL in v.types and VISUAL not in v.types
         assert str(v.buffer.text) == before
 
 
@@ -856,9 +856,9 @@ async def test_leaving_copy_mode_returns_to_terminal_state(keys: str) -> None:
         assert d is not None
         _, v = await new_terminal(api)
         await d.press("C-\\ C-n")
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
         await d.press(keys)
-        assert v.key_state == TERMINAL
+        assert LIVE_INPUT in v.types
         await command(d, "echo t-$((2+5))-back")
         await shows(d, v, "t-7-back")
 
@@ -870,10 +870,10 @@ async def test_other_views_keep_updating_during_copy_mode() -> None:
         _, v = await new_terminal(api)
         layout = client(api).layout
         other = layout.split(v, focus=False)
-        assert other.key_state == TERMINAL
+        assert LIVE_INPUT in other.types
         await command(d, "sleep 0.5; echo t-late-$((1+1))")
         await d.press("C-\\ C-n")
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
         await shows(d, other, "t-late-2")
         assert "t-late-2" not in str(v.buffer.text)  # the text is as of when copy mode started
 
@@ -897,7 +897,7 @@ async def test_closing_a_view_leaves_the_shell_running() -> None:
         assert b is not None
         other.show(b)
         layout.focus(other)
-        assert other.key_state == TERMINAL
+        assert LIVE_INPUT in other.types
         await command(d, "echo t-$((2+2))-again")
         await shows(d, other, "t-4-again")
 
@@ -909,7 +909,7 @@ async def test_shell_exit_shows_a_final_line_and_enters_copy_mode() -> None:
         _, v = await new_terminal(api)
         await shows(d, v, r"\S")  # the prompt
         await command(d, "exit 3")
-        await until(lambda: v.key_state == NORMAL)
+        await until(lambda: NORMAL in v.types)
         assert v.embed is not None or str(v.buffer.text).strip()  # the screen stays
 
 
@@ -923,9 +923,9 @@ async def test_r_restarts_the_shell_in_the_last_reported_directory(tmp_path: Pat
         _, v = await new_terminal(api, cwd=str(tmp_path))
         await command(d, f"cd {sub}")
         await command(d, "exit")
-        await until(lambda: v.key_state == NORMAL)
+        await until(lambda: NORMAL in v.types)
         await d.press("r")
-        await until(lambda: v.key_state == TERMINAL)
+        await until(lambda: LIVE_INPUT in v.types)
         await command(d, "echo t-cwd-$(pwd)")
         await shows(d, v, re.escape(f"t-cwd-{sub}") + "$")
 
@@ -1201,15 +1201,15 @@ async def test_dragging_selects_and_c_c_copies_then_interrupts_again(tmp_path: P
         _, v = await new_terminal(api)
         await ready(d, v)
         await mouse_on(d, v, MouseKind.PRESS, "t-word")
-        assert v.key_state == TERMINAL
+        assert LIVE_INPUT in v.types
         await mouse_on(d, v, MouseKind.DRAG, "t-word", 3)
-        assert v.key_state == NORMAL and selected(v) == "t-w"
+        assert NORMAL in v.types and selected(v) == "t-w"
         await mouse_on(d, v, MouseKind.DRAG, "t-word", 6)  # the text hasn't moved under the pointer
         await mouse_on(d, v, MouseKind.RELEASE, "t-word", 6)
         assert selected(v) == "t-word"
         await d.press("C-c")
         await until(lambda: d.clipboard == "t-word")
-        assert v.key_state == TERMINAL and log.read_bytes() == b""
+        assert LIVE_INPUT in v.types and log.read_bytes() == b""
         await d.press("C-c")
         await logged_input(log, b"\x03")
 
@@ -1241,7 +1241,7 @@ async def test_double_and_triple_clicks_select_a_word_and_a_line(tmp_path: Path,
         for n in range(1, clicks + 1):
             await mouse_on(d, v, MouseKind.PRESS, "t-word", 1, n)
             await mouse_on(d, v, MouseKind.RELEASE, "t-word", 1, n)
-        assert v.key_state == NORMAL and selected(v).rstrip() == want
+        assert NORMAL in v.types and selected(v).rstrip() == want
 
 
 @async_test
@@ -1254,7 +1254,7 @@ async def test_a_plain_click_stays_in_the_terminal(tmp_path: Path) -> None:
         await mouse_on(d, v, MouseKind.PRESS, "t-ready")
         await mouse_on(d, v, MouseKind.RELEASE, "t-ready")
         await mouse_on(d, v, MouseKind.DRAG, "t-ready", 3)  # the press was released
-        assert v.key_state == TERMINAL
+        assert LIVE_INPUT in v.types
 
 
 @pytest.mark.parametrize("mode", [b"1000", b"1002"], ids=["clicks-only", "drags"])
@@ -1269,7 +1269,7 @@ async def test_dragging_in_a_program_that_asked_for_the_mouse_selects_nothing(tm
         await mouse_on(d, v, MouseKind.DRAG, "t-ready", 3)
         await mouse_on(d, v, MouseKind.RELEASE, "t-ready", 3)
         await logged_input(log, b"m")
-        assert v.key_state == TERMINAL
+        assert LIVE_INPUT in v.types
 
 
 @async_test
@@ -1282,7 +1282,7 @@ async def test_c_c_in_copy_mode_with_nothing_selected_only_goes_back(tmp_path: P
         await ready(d, v)
         await d.press("C-\\ C-n")
         await d.press("C-c")
-        assert v.key_state == TERMINAL
+        assert LIVE_INPUT in v.types
         await d.press("a")
         await logged_input(log, b"a")
         assert log.read_bytes() == b"a" and d.clipboard == "t-kept"
@@ -1294,12 +1294,12 @@ async def test_c_c_after_the_shell_ended_copies_and_stays() -> None:
         assert d is not None
         _, v = await new_terminal(api)
         await command(d, "echo t-last; exit")
-        await until(lambda: v.key_state == NORMAL)
+        await until(lambda: NORMAL in v.types)
         row = [line.rstrip() for line in str(v.buffer.text).splitlines()].index("t-last")
         v.select(SelectionSet((Selection(Position(row, 0), Position(row, 6)),)))
         await d.press("C-c")
         await until(lambda: d.clipboard == "t-last")
-        assert v.key_state == NORMAL and selected(v) == ""
+        assert NORMAL in v.types and selected(v) == ""
 
 
 # --- paste --------------------------------------------------------------------------------------
@@ -1479,7 +1479,7 @@ async def test_run_returns_output_and_exit_code() -> None:
         assert "t-out" in got["output"] and "printf" not in got["output"]
         assert isinstance(got["duration_ms"], int) and got["duration_ms"] >= 0
         b = buffer_named(api, got["terminal"])
-        assert b is not None and b.type == TERMINAL_TYPE
+        assert b is not None and b.type == TERMINAL
 
 
 @needs_bash
@@ -1944,7 +1944,7 @@ async def test_clicking_a_path_with_ctrl_or_cmd_opens_it_at_its_line_without_ask
         assert active.buffer is b and active is not v
         assert active.selections.main.head.line == 1
         assert client(api).prompt.active is None
-        assert v.key_state == TERMINAL and v.buffer.type == TERMINAL_TYPE
+        assert LIVE_INPUT in v.types and v.buffer.type == TERMINAL
 
 
 @pytest.mark.parametrize("mods", LINK_MODS)
@@ -1957,7 +1957,7 @@ async def test_clicking_a_path_with_ctrl_or_cmd_in_copy_mode_opens_it(tmp_path: 
         _, v = await new_terminal(api, cwd=str(w))
         await ready(d, v)
         await d.press("C-\\ C-n")
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
         await click_on(d, v, "t-open.txt", mods)
         b = await opened(api, local(w / "t-open.txt"))
         assert client(api).view.buffer is b
@@ -2190,13 +2190,13 @@ async def test_row_and_col_name_a_live_screen_cell_and_the_files_uri_is_returned
         assert d is not None
         _, v = await new_terminal(api, cwd=str(w))
         await ready(d, v)
-        assert v.key_state == TERMINAL
+        assert LIVE_INPUT in v.types
         assert await open_link_at(api, d, v, "t-open.txt") == local(w / "t-open.txt").uri()
         assert client(api).view.selections.main.head.line == 2
 
 
 @async_test
-async def test_without_row_and_col_in_the_terminal_key_state_it_raises(tmp_path: Path) -> None:
+async def test_without_row_and_col_in_live_input_it_raises(tmp_path: Path) -> None:
     w = files(tmp_path, "t-open.txt")
     setup, _ = probe(tmp_path, b"t-open.txt\r\n", **RIGHT)
     async with core(setup) as (api, d):

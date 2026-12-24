@@ -38,7 +38,7 @@ from kelpye_core_plugins.annotations.interfaces.models import (
 )
 from kelpye_core_plugins.annotations.interfaces.service import Resolved, Stale, StaleReason
 from kelpye_core_plugins.lang.interfaces.requests import Symbol, Symbols, WorkspaceSymbols
-from kelpye_core_plugins.terminal.interfaces import TERMINAL_TYPE, CommandOutput
+from kelpye_core_plugins.terminal.interfaces import TERMINAL, CommandOutput
 
 MAX_NEARBY = 5
 
@@ -103,7 +103,7 @@ class Resolver:
         match selector:
             case TerminalCommandSelector(terminal=name):
                 b = self.api.buffers.named(name) if name is not None else view.buffer if view is not None else None
-                if b is None or not b.type.is_a(TERMINAL_TYPE):
+                if b is None or not b.type.is_a(TERMINAL):
                     what = f"no terminal named {name!r:.80}" if name is not None else "the target View isn't a terminal"
                     return Stale(StaleReason.NOT_FOUND, f"{what}; name one with terminal")
                 return Where(buffer=b)

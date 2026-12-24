@@ -264,7 +264,7 @@ async def test_show_publishes_view_switched_at_the_new_path():
         v.show(other)
         [rec] = [r for r in logged(api, ViewSwitched) if r.event.view == v.id]
         assert (rec.event.previous, rec.event.buffer) == (before.id, other.id)
-        assert rec.event.scope == v.scope
+        assert rec.event.scope == v.scope_path
 
 
 @async_test

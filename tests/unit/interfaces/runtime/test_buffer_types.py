@@ -1,6 +1,6 @@
 """Buffer Types through the core: registration, choosing a Buffer's type,
-contributions at a type's Scope, and the Key State a View takes
-(text/buffer_type.py, Buffers, Registrar.in_scope, PluginApi, keys.initial_state).
+contributions at a type's Scope, and the View Types a View takes
+(text/buffer_type.py, Buffers, Registrar.in_scope, PluginApi, ui.initial_view_types).
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import pytest
 
 from kelpye.interfaces.config.scope import GLOBAL, BufferScope, DirectoryScope, GlobalScope
 from kelpye.interfaces.config.settings import ConfigurationRefused, Setting
-from kelpye.interfaces.core_settings import INITIAL_KEY_STATE, TYPE_FILES
+from kelpye.interfaces.core_settings import INITIAL_VIEW_TYPES, TYPE_FILES
 from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.events import BufferChanged, BufferTypeChanged
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
@@ -22,8 +22,20 @@ from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import CORE_TYPES, SPECIAL, TEXT, BufferType
 from kelpye.interfaces.text.text import Position
-from kelpye.interfaces.ui.keymap import Bound, KeyBind, KeyState, parse_keys
-from tests.unit.interfaces.harness import async_test, cmd, core, edit, file, logged, workspace
+from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
+from kelpye.interfaces.ui.view_type import INPUT, LIVE_INPUT, ViewType
+from tests.unit.interfaces.harness import (
+    NORMAL,
+    async_test,
+    cmd,
+    core,
+    edit,
+    file,
+    logged,
+    register_types,
+    within,
+    workspace,
+)
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 PYTHON = BufferType("python", "Python", parent=TEXT)
@@ -31,8 +43,6 @@ DJANGO = BufferType("django", "Django", parent=PYTHON)
 MARKDOWN = BufferType("markdown", "Markdown", parent=TEXT)
 REPL = BufferType("repl", "IPython", parent=SPECIAL)
 FORGED_REPL = BufferType("repl", "Not the repl", parent=TEXT)  # equal to REPL: a type is its name
-NORMAL = KeyState("normal")
-IPYTHON = KeyState("ipython")
 NOTE: Setting[str] = Setting("t.note", str, "", "A test Setting.", read_at="buffer")
 
 
@@ -76,8 +86,8 @@ class Repl:
         api.enable(self.cls)
 
 
-def resolve(api: UserApi, spec: str, at: Any, state: KeyState | None = None) -> str | None:
-    r = api.keys.resolve(parse_keys(spec), at, state)
+def resolve(api: UserApi, spec: str, at: Any, type: ViewType | None = None) -> str | None:
+    r = api.keys.resolve(parse_keys(spec), within(api, at, type) if type else at)
     return r.command if isinstance(r, Bound) else None
 
 
@@ -204,9 +214,9 @@ async def test_the_registering_plugin_and_its_sub_owners_create_its_owned_type()
 async def test_the_path_holds_the_type_lineage_between_buffer_and_global() -> None:
     async with core(with_types(PYTHON, DJANGO), attach=False) as (api, _):
         b = api.buffers.create("a", type=DJANGO)
-        kinds = [type(r) for r in b.scope]
-        assert isinstance(b.scope[0], BufferScope) and GLOBAL in b.scope
-        assert [r for r in b.scope if isinstance(r, BufferType)] == [DJANGO, PYTHON, TEXT]
+        kinds = [type(r) for r in b.scope_path]
+        assert isinstance(b.scope, BufferScope) and GLOBAL in b.scope_path
+        assert [r for r in b.scope_path if isinstance(r, BufferType)] == [DJANGO, PYTHON, TEXT]
         assert kinds.index(BufferType) < kinds.index(GlobalScope)
 
 
@@ -214,7 +224,7 @@ async def test_the_path_holds_the_type_lineage_between_buffer_and_global() -> No
 async def test_a_view_path_holds_its_buffers_type() -> None:
     async with core(with_types(PYTHON)) as (api, _):
         v = client(api).layout.open(api.buffers.create("a", type=PYTHON))
-        assert PYTHON in v.scope
+        assert PYTHON in v.scope_path
 
 
 # --- choosing a file Buffer's type --------------------------------------------------------
@@ -522,28 +532,28 @@ async def test_layers_are_buffer_then_type_then_parent_then_user() -> None:
 
 
 @async_test
-async def test_an_in_keystate_binding_at_a_type_beats_the_users_for_that_state() -> None:
+async def test_a_binding_at_a_type_and_a_view_type_beats_one_at_the_view_type() -> None:
     async with core(with_types(PYTHON), attach=False) as (api, _):
         b = api.buffers.create("a", type=PYTHON)
-        api.in_keystate(NORMAL).bind(KeyBind("x", cmd("t-user")))
-        api.in_scope(PYTHON).in_keystate(NORMAL).bind(KeyBind("x", cmd("t-python")))
+        api.in_scope(NORMAL).keymap.bind(KeyBind("x", cmd("t-user")))
+        api.in_scope(PYTHON & NORMAL).keymap.bind(KeyBind("x", cmd("t-python")))
         assert resolve(api, "x", b, NORMAL) == "t-python"
 
 
 @async_test
-async def test_a_state_nobody_else_binds_keeps_their_in_keystate_bindings_out() -> None:
-    """The repl's case: evil's normal-state keys at GLOBAL don't reach IPYTHON;
-    stateless GLOBAL keys still do."""
+async def test_live_input_keeps_an_editing_schemes_bindings_out() -> None:
+    """The repl's case: evil's normal-state keys don't reach LIVE_INPUT;
+    GLOBAL keys still do."""
     repl = Repl()
     async with core(repl.setup, attach=False) as (api, _):
-        api.in_keystate(NORMAL).bind(KeyBind("d", cmd("t-delete")))
+        api.in_scope(NORMAL).keymap.bind(KeyBind("d", cmd("t-delete")))
         api.keymap.bind(KeyBind("M-x", cmd("t-execute")))
-        api.in_scope(REPL).in_keystate(IPYTHON).bind(KeyBind("RET", cmd("t-submit")))
+        api.in_scope(REPL & LIVE_INPUT).keymap.bind(KeyBind("RET", cmd("t-submit")))
         assert repl.console is not None
         console = repl.console
-        assert resolve(api, "d", console, IPYTHON) is None
-        assert resolve(api, "M-x", console, IPYTHON) == "t-execute"
-        assert resolve(api, "RET", console, IPYTHON) == "t-submit"
+        assert resolve(api, "d", console, LIVE_INPUT) is None
+        assert resolve(api, "M-x", console, LIVE_INPUT) == "t-execute"
+        assert resolve(api, "RET", console, LIVE_INPUT) == "t-submit"
 
 
 @async_test
@@ -588,53 +598,58 @@ async def test_a_types_rule_attaches_and_detaches_with_the_type() -> None:
         assert resolve(api, "C-c l", b) is None
 
 
-# --- the Key State a View takes --------------------------------------------------------------
+# --- the View Types a View takes --------------------------------------------------------------
 
 
 @async_test
-async def test_a_view_takes_the_initial_state_at_its_path() -> None:
+async def test_a_view_takes_the_initial_types_at_its_path() -> None:
     async with core(with_types(PYTHON)) as (api, _):
-        api.values.set(INITIAL_KEY_STATE, NORMAL)
-        api.in_scope(PYTHON).values.set(INITIAL_KEY_STATE, IPYTHON)
-        assert client(api).layout.open(api.buffers.create("a", type=PYTHON)).key_state == IPYTHON
-        assert client(api).layout.open(api.buffers.create("b")).key_state == NORMAL
+        register_types(api)
+        api.values.update(INITIAL_VIEW_TYPES, {INPUT: NORMAL})
+        api.in_scope(PYTHON).values.update(INITIAL_VIEW_TYPES, {INPUT: LIVE_INPUT})
+        assert client(api).layout.open(api.buffers.create("a", type=PYTHON)).types == (LIVE_INPUT,)
+        assert client(api).layout.open(api.buffers.create("b")).types == (NORMAL,)
 
 
 @async_test
-async def test_showing_another_buffer_takes_its_initial_state() -> None:
+async def test_showing_another_buffer_takes_its_initial_types() -> None:
     async with core(with_types(PYTHON)) as (api, _):
-        api.values.set(INITIAL_KEY_STATE, NORMAL)
-        api.in_scope(PYTHON).values.set(INITIAL_KEY_STATE, IPYTHON)
+        register_types(api)
+        api.values.update(INITIAL_VIEW_TYPES, {INPUT: NORMAL})
+        api.in_scope(PYTHON).values.update(INITIAL_VIEW_TYPES, {INPUT: LIVE_INPUT})
         v = client(api).layout.open(api.buffers.create("a", type=PYTHON))
         v.show(api.buffers.create("b"))
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
 
 
 @async_test
-async def test_a_type_change_resets_the_state_of_views_showing_it() -> None:
+async def test_a_type_change_resets_the_types_of_views_showing_it() -> None:
     async with core(with_types(PYTHON)) as (api, _):
-        api.values.set(INITIAL_KEY_STATE, NORMAL)
-        api.in_scope(PYTHON).values.set(INITIAL_KEY_STATE, IPYTHON)
+        register_types(api)
+        api.values.update(INITIAL_VIEW_TYPES, {INPUT: NORMAL})
+        api.in_scope(PYTHON).values.update(INITIAL_VIEW_TYPES, {INPUT: LIVE_INPUT})
         b = api.buffers.create("a")
         v = client(api).layout.open(b)
         api.buffers.set_type(b, PYTHON)
-        assert v.key_state == IPYTHON
+        assert LIVE_INPUT in v.types
 
 
 @async_test
-async def test_owned_types_start_with_no_key_state() -> None:
+async def test_owned_types_start_in_no_editing_scheme() -> None:
     repl = Repl()
     async with core(repl.setup) as (api, _):
-        api.values.set(INITIAL_KEY_STATE, NORMAL)
+        register_types(api)
+        api.values.update(INITIAL_VIEW_TYPES, {INPUT: NORMAL})
         assert repl.console is not None
-        assert client(api).layout.open(repl.console).key_state is None
+        assert client(api).layout.open(repl.console).types == ()
 
 
 @async_test
-async def test_config_may_give_an_owned_type_a_state() -> None:
+async def test_config_may_give_an_owned_type_an_initial_type() -> None:
     repl = Repl()
     async with core(repl.setup) as (api, _):
-        api.values.set(INITIAL_KEY_STATE, NORMAL)
-        api.in_scope(REPL).values.set(INITIAL_KEY_STATE, NORMAL)
+        register_types(api)
+        api.values.update(INITIAL_VIEW_TYPES, {INPUT: NORMAL})
+        api.in_scope(REPL).values.update(INITIAL_VIEW_TYPES, {INPUT: NORMAL})
         assert repl.console is not None
-        assert client(api).layout.open(repl.console).key_state == NORMAL
+        assert client(api).layout.open(repl.console).types == (NORMAL,)

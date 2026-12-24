@@ -120,7 +120,7 @@ async def test_an_agent_can_open_the_console_but_not_submit_as_it() -> None:
         assert "\"outcome\":\"completed\"" in str(opened_.content[0])
         layout = client(api).layout
         [v] = [v for v in layout.views() if v.buffer.name == CONSOLE]
-        got_key = api.keys.resolve(parse_keys("RET"), v, v.key_state)  # bound though an agent opened it
+        got_key = api.keys.resolve(parse_keys("RET"), v)  # bound though an agent opened it
         assert isinstance(got_key, Bound) and got_key.command == repl_console_submit.name
         layout.focus(v)
         await d.type("1")

@@ -9,7 +9,7 @@ is live, the Activity's Scope is in every View's Scope path, after the
 Buffer Types and before GLOBAL, the newest started Activity first. So the
 Keymaps, Services, Providers and View decorators contributed at it apply
 wherever focus is, and a Buffer Type's keys (a prompt's, a terminal's)
-still beat them. ``Buffer.scope`` never holds it.
+still beat them. ``Buffer.scope_path`` never holds it.
 
 Anything may be contributed at an Activity's Scope before it is registered
 or running (``Registrar.in_scope(activity)``): it waits until a run is live, so

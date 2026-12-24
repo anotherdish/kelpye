@@ -25,10 +25,10 @@ from kelpye.interfaces.runtime.events import (
     CommandInvoked,
     EventRecord,
     KeyInput,
-    KeyStateChanged,
     ViewClosed,
     ViewFocused,
     ViewSwitched,
+    ViewTypesChanged,
 )
 from kelpye.interfaces.runtime.extension import Attachment, Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -475,8 +475,9 @@ def register(api: PluginApi) -> Menus:
         def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
             registrar.keymap.bind(*(KeyBind(key, _ACTIONS[action]) for key, action in self.config.keys.items()))
 
-            assert isinstance(registrar.scope, ViewScope)
-            view = registrar.scope.id
+            (scope,) = registrar.scopes
+            assert isinstance(scope, ViewScope)
+            view = scope.id
 
             def on_key(r: EventRecord[KeyInput]) -> None:
                 if r.event.chord == C_G:
@@ -513,7 +514,7 @@ def register(api: PluginApi) -> Menus:
             return
         invoked = api.events.get(ctx.invocation)
         keys = invoked.event.keys if invoked is not None and isinstance(invoked.event, CommandInvoked) else ()
-        bound = api.keys.resolve(keys, view, view.key_state) if keys else None
+        bound = api.keys.resolve(keys, view) if keys else None
         if isinstance(bound, Bound) and bound.command != declared.completion_enter.name:
             args: dict[str, Any] = dict(bound.args)
             await api.commands.run(bound.command, view=view, chosen=True, **args)
@@ -559,7 +560,7 @@ def register(api: PluginApi) -> Menus:
 
     api.subscribe(CommandCompleted, on_completed)
     api.subscribe(ViewFocused, on_focus)
-    for event in (KeyStateChanged, ViewSwitched, ViewClosed):
+    for event in (ViewTypesChanged, ViewSwitched, ViewClosed):
         api.subscribe(event, closer)
     return menus
 

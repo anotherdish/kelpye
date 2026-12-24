@@ -50,6 +50,7 @@ from kelpye.implementations.core.providers import Providers
 from kelpye.implementations.core.services import Services
 from kelpye.implementations.core.settings import SettingsStore
 from kelpye.implementations.core.tunnels import TunnelManager
+from kelpye.implementations.core.view_types import ViewTypesImpl
 from kelpye.implementations.core.visits import VisitingImpl, Visits
 from kelpye.implementations.core.workspaces import WorkspacesImpl
 from kelpye.implementations.threads.manager import AgentThreadsImpl
@@ -99,7 +100,7 @@ class Core:
         self.new_storage: Callable[..., TextStorage] = RopeStorage
         """Called as ``new_storage(text=...)``."""
         self.new_history: Callable[[], Any] = TreeHistory
-        self.scopes = ScopeTargets(lambda type: self.buffer_types.lineage(type))
+        self.scopes = ScopeTargets(lambda type: self.buffer_types.lineage(type), lambda type: self.view_types.lineage(type))
         self.settings = SettingsStore(self)
         self.tracer = OtelTracer(
             max_spans=lambda: self.settings.get(core_settings.PROFILE_MAX_SPANS),
@@ -124,6 +125,7 @@ class Core:
         self.commands = CommandRegistry(self)
         self.keys = KeyRegistry(self)
         self.buffer_types = BufferTypesImpl(self)
+        self.view_types = ViewTypesImpl(self)
         self.activities = ActivitiesImpl(self)
         self.buffers = Buffers(self)
         self.workspaces = WorkspacesImpl(self)

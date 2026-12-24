@@ -16,7 +16,7 @@ import weakref
 import pytest
 
 from kelpye.interfaces.text.buffer_type import PROMPT
-from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.view_type import INPUT
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.runtime.command import CommandContext, Unattended, command
 from kelpye.interfaces.runtime.events import (
@@ -31,7 +31,7 @@ from kelpye.interfaces.runtime.events import (
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.client import TextInput
 from kelpye.interfaces.ui.prompt import Candidate, Pick, PromptCancelled
-from tests.unit.interfaces.harness import async_test, core, editing, logged
+from tests.unit.interfaces.harness import INSERT, NORMAL, async_test, core, editing, logged, register_types
 from tests.unit.interfaces.ui.ui_helpers import agent, asking, client, start_prompt, until
 
 FRUIT = [Candidate("apple", 1), Candidate("apricot", 2), Candidate("banana", 3)]
@@ -776,35 +776,32 @@ async def test_a_mark_carries_over_to_an_equal_candidate_from_a_rerun():
         assert (await finish(task)).values == ("v",)
 
 
-# --- the prompt's Key State -------------------------------------------------------------
+# --- the prompt's View Types -------------------------------------------------------------
 
 
 @async_test
-async def test_prompt_view_takes_the_initial_state_at_prompt_while_active():
+async def test_prompt_view_takes_the_initial_types_at_prompt_while_active():
     async with core(editing) as (api, _):
-        api.values.set(core_settings.INITIAL_KEY_STATE, KeyState("normal"))
-        api.in_scope(PROMPT).values.set(core_settings.INITIAL_KEY_STATE, KeyState("insert"))
+        register_types(api)
+        api.values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: NORMAL})
+        api.in_scope(PROMPT).values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: INSERT})
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Q: "))
         view = active(api).view
-        assert view.key_state == KeyState("insert") and view.buffer.type == PROMPT
+        assert view.types == (INSERT,) and view.buffer.type == PROMPT
         client(api).prompt.accept()
         await finish(task)
-        assert view.key_state is None
+        assert view.types == ()
 
 
 @async_test
-async def test_prompt_key_state_defaults_to_none_whatever_user_sets():
+async def test_a_prompt_starts_in_no_editing_scheme_whatever_is_set_globally():
     async with core(editing) as (api, _):
-        api.values.set(core_settings.INITIAL_KEY_STATE, KeyState("normal"))
+        register_types(api)
+        api.values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: NORMAL})
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Q: "))
-        assert active(api).view.key_state is None
+        assert active(api).view.types == ()
         client(api).prompt.cancel()
         await finish(task)
-
-
-def test_initial_key_state_takes_only_a_key_state_value():
-    with pytest.raises(ValueError):
-        core_settings.INITIAL_KEY_STATE.validate("insert")  # type: ignore[misc]
 
 
 class Thing:

@@ -11,7 +11,7 @@ from kelpye.interfaces.text.buffer_type import TEXT, BufferType
 from kelpye.interfaces.text.codec import CodecInfo
 from kelpye.interfaces.hosts.host import ChangeKind, FileStat
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.config.scope import ScopePath
+from kelpye.interfaces.config.scope import BufferScope, ScopePath
 from kelpye.interfaces.hosts.workspace import Workspace, WorkspaceBinding
 from kelpye.interfaces.text.text import Position, Text, TextEdit
 
@@ -153,7 +153,12 @@ class Buffer(Protocol):
         ...
 
     @property
-    def scope(self) -> ScopePath:
+    def scope(self) -> BufferScope:
+        """This Buffer's own Scope."""
+        ...
+
+    @property
+    def scope_path(self) -> ScopePath:
         """``(buffer, *directories, *type lineage, GLOBAL)``. The DIRECTORY
         Scopes are ``directory``'s and every ancestor's, innermost first,
         ending at its Host's root; the BUFFER_TYPE Scopes are

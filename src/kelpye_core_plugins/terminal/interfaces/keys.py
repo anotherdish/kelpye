@@ -30,7 +30,7 @@ TERMINAL_KEYS: tuple[KeyBind, ...] = (
     KeyBind("C-v", terminal_paste), KeyBind("s-v", terminal_paste),
     *_MOUSE_KEYS,
 )
-"""For ``TERMINAL`` at ``TERMINAL_TYPE``."""
+"""At ``TERMINAL & LIVE_INPUT``."""
 
 ESCAPE_KEYS: tuple[KeyBind, ...] = (
     KeyBind("C-n", terminal_copy_mode),
@@ -53,4 +53,4 @@ COPY_MODE_KEYS: tuple[KeyBind, ...] = (
                                                 "~", "J", "u", "C-r", ".")),
     *_MOUSE_KEYS,
 )
-"""For evil's ``NORMAL`` at ``TERMINAL_TYPE``."""
+"""At ``TERMINAL & NORMAL``."""

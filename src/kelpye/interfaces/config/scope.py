@@ -7,32 +7,42 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, ClassVar, Literal, final
+from typing import TYPE_CHECKING, ClassVar, Literal, final, overload
 
 from kelpye.interfaces.hosts.location import HostId, Location
 
 if TYPE_CHECKING:
-    from kelpye.interfaces.runtime.activity import Activity
     from kelpye.interfaces.text.buffer import Buffer, BufferId
-    from kelpye.interfaces.text.buffer_type import BufferType
     from kelpye.interfaces.ui.view import View, ViewId
 
 
-_SEALED = frozenset({
-    (__name__, "ViewScope"), (__name__, "BufferScope"), (__name__, "DirectoryScope"), (__name__, "GlobalScope"),
+_KINDS = (
+    (__name__, "ViewScope"), (__name__, "BufferScope"), (__name__, "DirectoryScope"),
     ("kelpye.interfaces.text.buffer_type", "BufferType"), ("kelpye.interfaces.runtime.activity", "Activity"),
-})
+    ("kelpye.interfaces.ui.view_type", "ViewType"), (__name__, "GlobalScope"),
+)
+"""Every kind of Scope but ``AllOf``, in the order they take on a path, narrowest first."""
 
 
 class Scope:
-    """One concrete Scope: a frozen value of one of the classes in
-    ``_SEALED``, one for each kind of Scope. A Buffer Type or an Activity is
-    itself a Scope. Subclassing it anywhere else raises TypeError.
+    """Where something applies: a frozen value of one of the classes in
+    ``_KINDS``, or several of them at once (``AllOf``). A Buffer Type, an
+    Activity and a View Type are themselves Scopes. Subclassing it anywhere
+    else raises TypeError.
+
+    ``PYTHON & NORMAL`` applies where both do, and ``NORMAL | VISUAL``
+    contributes at each (``AnyOf``). ``GLOBAL & x`` is ``x``. ``&`` takes at
+    most one Scope of each ``axis``: a Buffer has one type, and a View is in
+    one View Type of a family, so ``PYTHON & GO`` and ``NORMAL & INSERT``
+    raise ValueError, as does ``NORMAL & EVIL``, which ``NORMAL`` implies.
 
     On a path (``ScopePath``) the order is view > buffer > directory >
-    buffer type > activity > global: a directory's config beats a Buffer
-    Type's defaults, a type's keys beat a running Activity's, and an
-    Activity's beat global ones.
+    buffer type > activity > view type > global: a directory's config beats a
+    Buffer Type's defaults, a type's keys beat a running Activity's, and
+    those beat a View Type's. Scopes that hold together compare by their
+    narrowest member, then the next; where one runs out, the one with more
+    members is narrower. So ``PYTHON & NORMAL`` beats ``PYTHON``, which
+    beats ``NORMAL``.
 
     ``kind`` and ``key`` name it on the wire and in traces, ``str`` in
     displays; code tells Scopes apart by class and value.
@@ -42,7 +52,7 @@ class Scope:
     kind: ClassVar[str]
 
     def __init_subclass__(cls) -> None:  # runs twice for a slots dataclass, which is built again
-        if (cls.__module__, cls.__qualname__) not in _SEALED:
+        if (cls.__module__, cls.__qualname__) not in (*_KINDS, (__name__, "AllOf")):
             raise TypeError(f"{cls.__qualname__} can't be a kind of Scope: the kinds are fixed")
 
     @property
@@ -50,8 +60,102 @@ class Scope:
         """Which one of its kind; ``""`` for GLOBAL."""
         raise NotImplementedError
 
+    @property
+    def axis(self) -> tuple[str, ...]:
+        """What it is one choice of: two different Scopes of one axis are never
+        combined with ``&``."""
+        return (self.kind,)
+
+    @property
+    def members(self) -> tuple[Scope, ...]:
+        """The Scopes that must all hold: itself, but for ``AllOf``."""
+        return (self,)
+
+    @overload
+    def __and__(self, other: Scope) -> Scope: ...
+    @overload
+    def __and__(self, other: Scope | AnyOf) -> Scope | AnyOf: ...
+    def __and__(self, other: Scope | AnyOf) -> Scope | AnyOf:
+        if isinstance(other, AnyOf):
+            return AnyOf.of(*(self & s for s in other.scopes))
+        if not isinstance(other, Scope):
+            return NotImplemented
+        by_axis: dict[tuple[str, ...], Scope] = {}
+        for m in (*self.members, *other.members):
+            if m != GLOBAL and by_axis.setdefault(m.axis, m) != m:
+                raise ValueError(f"{by_axis[m.axis]} and {m} can't be combined with &: name one of them")
+        if len(by_axis) < 2:
+            return next(iter(by_axis.values()), GLOBAL)
+        return AllOf(tuple(sorted(by_axis.values(), key=lambda m: (kind_order(m), m.axis))))
+
+    def __or__(self, other: Scope | AnyOf) -> Scope | AnyOf:
+        if not isinstance(other, (Scope, AnyOf)):
+            return NotImplemented
+        return AnyOf.of(self, *(other.scopes if isinstance(other, AnyOf) else (other,)))
+
     def __str__(self) -> str:
         return f"{self.kind} scope"
+
+
+def kind_order(scope: Scope) -> int:
+    """Where ``scope``'s kind comes on a path: 0 is narrowest. Not for ``AllOf``."""
+    return _KINDS.index((type(scope).__module__, type(scope).__qualname__))
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class AllOf(Scope):
+    """Two or more Scopes that must all hold, made with ``&``, in one fixed
+    order: ``A & B == B & A``."""
+
+    kind: ClassVar[str] = "all"
+    all: tuple[Scope, ...]
+
+    @property
+    def members(self) -> tuple[Scope, ...]:
+        return self.all
+
+    @property
+    def key(self) -> str:
+        return " & ".join(f"{m.kind}:{m.key}" for m in self.all)
+
+    def __str__(self) -> str:
+        return " & ".join(str(m) for m in self.all)
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class AnyOf:
+    """Two or more Scopes to contribute at, made with ``|``: what is
+    registered here is registered at each, with that Scope's own place in
+    the stack. Not a Scope: nothing is looked up for one, or comes from one.
+    """
+
+    scopes: tuple[Scope, ...]
+
+    @staticmethod
+    def of(*scopes: Scope) -> Scope | AnyOf:
+        """The Scopes, each once; the Scope itself when that leaves one."""
+        once = tuple(dict.fromkeys(scopes))
+        return once[0] if len(once) == 1 else AnyOf(once)
+
+    def __and__(self, other: Scope | AnyOf) -> Scope | AnyOf:
+        if not isinstance(other, (Scope, AnyOf)):
+            return NotImplemented
+        return AnyOf.of(*(a & b for a in self.scopes for b in alternatives(other)))
+
+    def __or__(self, other: Scope | AnyOf) -> Scope | AnyOf:
+        if not isinstance(other, (Scope, AnyOf)):
+            return NotImplemented
+        return AnyOf.of(*self.scopes, *alternatives(other))
+
+    def __str__(self) -> str:
+        return " | ".join(str(s) for s in self.scopes)
+
+
+def alternatives(scope: Scope | AnyOf) -> tuple[Scope, ...]:
+    """The Scopes ``scope`` contributes at."""
+    return scope.scopes if isinstance(scope, AnyOf) else (scope,)
 
 
 @final
@@ -117,26 +221,31 @@ type ScopePath = tuple[Scope, ...]
 
 DIRECTORY repeats for the directory and every ancestor, innermost first,
 ending at the Host root. BUFFER_TYPE repeats along ``BufferType.lineage``.
-ACTIVITY repeats for each running Activity, newest started first, in a
-View's path only (``runtime/activity.py``). The core computes paths (``View.scope``, ``Buffer.scope``); readers pass an
-``At`` and never build them.
+ACTIVITY repeats for each running Activity, newest started first, and
+VIEW TYPE along the ``ViewType.lineage`` of each type the View is in, the
+most recently entered family first; both in a View's path only. Never an
+``AllOf``: one holds where all its members are on the path. The core computes
+paths (``View.scope_path``, ``Buffer.scope_path``); readers pass an ``At``
+and never build them.
 """
 
 GLOBAL_PATH: ScopePath = (GLOBAL,)
 """The path of something global, e.g. a global Event's ``scope``."""
 
 
-type At = View | Buffer | Location | BufferType | Activity | None
+type At = View | Buffer | Location | Scope | None
 """What a lookup (Settings, Keymaps, Services) is for. The core turns it
 into a ScopePath:
 
-- a View or Buffer: its ``scope``. A closed one reads the path it had
+- a View or Buffer: its ``scope_path``. A closed one reads the path it had
   when it closed, so values at its own Scope are gone.
 - a Location: it names a directory. That directory and each ancestor,
   innermost first, then GLOBAL; for a file, pass its
   ``Location.parent``.
-- a BufferType: its ``lineage``'s Scopes, then GLOBAL: what every Buffer
-  of the type shares, e.g. for a describe view of the type.
+- a Scope: what everything there shares, e.g. a Buffer Type's ``lineage``,
+  then GLOBAL, for a describe view of the type. For an ``AllOf``, its
+  members' paths together, each member in place of what was on its axis: so
+  ``view.scope & VISUAL`` is the View as if it were in ``VISUAL``.
 - None: GLOBAL alone.
 
 Settings cut the path to the Setting's ``read_at``, so a too-general

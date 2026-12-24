@@ -38,14 +38,16 @@ from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from kelpye.interfaces.config.scope import AnyOf, GlobalScope
 from kelpye.interfaces.config.settings import ReadAt
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.runtime.declaration import AbstractCommand
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
 from kelpye.interfaces.text.text import Range
-from kelpye.interfaces.ui.keymap import ANY_STATE, C_G, AnyState, KeyBind, KeyState, parse_keys
+from kelpye.interfaces.ui.keymap import C_G, KeyBind, parse_keys
 from kelpye.interfaces.ui.prompt import ANYONE, Answerer
+from kelpye.interfaces.ui.view_type import ViewType
 
 if TYPE_CHECKING:
     from kelpye.interfaces.hosts.host import Host
@@ -66,14 +68,14 @@ OPEN_ACTIONS = frozenset({"default", "split", "vsplit"})
 is a plain accept (RET)."""
 
 MAX_KEYS = 64
-"""Keys per state in one ``KeyTable``."""
+"""Keys per View Type in one ``KeyTable``."""
 
 SOURCE = "source"
 """``Picker.answerer`` for a dispatcher: the ``findandpick`` run's source."""
 
-type KeyTable = Mapping[KeyState | AnyState, Mapping[str, str]]
-"""``{state: {key: action}}``: a ``KeyState`` (e.g. evil's ``NORMAL``) or
-``ANY_STATE``, keys in ``parse_keys`` notation, action names
+type KeyTable = Mapping[ViewType | GlobalScope, Mapping[str, str]]
+"""``{type: {key: action}}``: a ``ViewType`` (e.g. evil's ``NORMAL``) or
+``GLOBAL`` for any, keys in ``parse_keys`` notation, action names
 ``[a-z0-9][a-z0-9-]*``."""
 
 _ACTION = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -81,32 +83,32 @@ _ACTION = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 def check_keys(value: Any) -> KeyTable:
     """Validate a ``KeyTable`` and freeze it (read-only mappings). Raises
-    ValueError for a state that isn't a ``KeyState`` or ``ANY_STATE``, a key that
+    ValueError for a type that isn't a ``ViewType`` or ``GLOBAL``, a key that
     doesn't parse or contains C-g, an action that isn't
     ``[a-z0-9][a-z0-9-]*`` (at most 64 characters), or more than
-    ``MAX_KEYS`` keys in one state.
+    ``MAX_KEYS`` keys in one type.
     """
     if not isinstance(value, Mapping):
-        raise ValueError("keys must be a table of {state: {key: action}}")  # noqa: TRY004 (Setting validators raise ValueError)
-    out: dict[KeyState | AnyState, Mapping[str, str]] = {}
-    for state, table in value.items():
-        if not isinstance(state, KeyState | AnyState):
-            raise ValueError(f"keys: {state!r:.40} isn't a KeyState or ANY_STATE")  # noqa: TRY004
+        raise ValueError("keys must be a table of {type: {key: action}}")  # noqa: TRY004 (Setting validators raise ValueError)
+    out: dict[ViewType | GlobalScope, Mapping[str, str]] = {}
+    for type, table in value.items():
+        if not isinstance(type, ViewType | GlobalScope):
+            raise ValueError(f"keys: {type!r:.40} isn't a ViewType or GLOBAL")  # noqa: TRY004
         if not isinstance(table, Mapping):
-            raise ValueError(f"keys.{state} must be a table of {{key: action}}")  # noqa: TRY004
+            raise ValueError(f"keys.{type} must be a table of {{key: action}}")  # noqa: TRY004
         if len(table) > MAX_KEYS:
-            raise ValueError(f"keys.{state} has more than {MAX_KEYS} keys")
+            raise ValueError(f"keys.{type} has more than {MAX_KEYS} keys")
         checked: dict[str, str] = {}
         for keys, action in table.items():
             if not isinstance(keys, str) or not isinstance(action, str):
-                raise ValueError(f"keys.{state}: keys and actions are strings")  # noqa: TRY004
+                raise ValueError(f"keys.{type}: keys and actions are strings")  # noqa: TRY004
             seq = parse_keys(keys)
             if C_G in seq:
                 raise ValueError("C-g can't be bound")
             if len(action) > 64 or not _ACTION.fullmatch(action):
                 raise ValueError(f"invalid action name: {action!r:.70}")
             checked[keys] = action
-        out[state] = MappingProxyType(checked)
+        out[type] = MappingProxyType(checked)
     return MappingProxyType(out)
 
 
@@ -116,20 +118,20 @@ def keys_field(default: KeyTable | None = None) -> Any:
     table = check_keys(default or {})
     return field(default_factory=lambda: table, metadata={
         "validate": check_keys,
-        "doc": "Keys bound while this picker is open, {state: {key: action}}; state ANY_STATE means any state.",
+        "doc": "Keys bound while this picker is open, {type: {key: action}}; GLOBAL means in any View Type.",
     })
 
 
 def bind_keys(registrar: Registrar, keys: KeyTable, command: AbstractCommand[..., None] | None = None) -> None:
     """Bind ``keys`` at ``registrar``'s Scope as ``command`` (default ``findandpick--action``) with ``action=<action>``,
-    ``ANY_STATE`` in the stateless Keymap. At a prompt View's Scope that
-    beats every Keymap at ``PROMPT`` and wider, whatever the Key State."""
+    each table where its View Type holds too. At a prompt View's Scope that
+    beats every Keymap at ``PROMPT`` and wider, whatever its View Type."""
     from kelpye_core_plugins.findandpick.interfaces.commands import findandpick__action  # imports this module
 
     run = command or findandpick__action
-    for state, table in keys.items():
-        keymap = registrar.keymap if state is ANY_STATE else registrar.in_keystate(state)
-        keymap.bind(*(KeyBind(spec, run.with_args(action=action)) for spec, action in table.items()))
+    for type, table in keys.items():
+        at = AnyOf.of(*(s & type for s in registrar.scopes))
+        registrar.in_scope(at).keymap.bind(*(KeyBind(spec, run.with_args(action=action)) for spec, action in table.items()))
 
 
 @dataclass(frozen=True)
@@ -448,7 +450,7 @@ def entry_row(entry: Entry[Any], positions: Sequence[int] | None = None) -> dict
 
 
 __all__ = [
-    "ANY_STATE", "DEFAULT_LIMIT", "NAVIGATION", "OPEN_ACTIONS", "SOURCE", "Entry", "FindContext",
+    "DEFAULT_LIMIT", "NAVIGATION", "OPEN_ACTIONS", "SOURCE", "Entry", "FindContext",
     "FindOptions", "KeyTable", "Picker", "PickerConfig", "Pickers", "Preview", "Reroot", "SearchStart",
     "bind_keys", "check_keys", "entry_row", "go_to", "keys_field",
 ]

@@ -2,7 +2,7 @@
 Commands and the ``agent-repl-*`` Agent Tools, all frontends on the core's Python
 Shell. It holds no Python state: the Console is drawn from
 ``PythonShell.watch``, so a Reload rebuilds it. The Console is a ``REPL``
-Buffer whose Views start in the ``IPYTHON`` Key State; ``CONSOLE_KEYS`` are
+Buffer whose Views start in ``LIVE_INPUT``; ``CONSOLE_KEYS`` are
 offered for it at ``REPL`` and nowhere else.
 """
 
@@ -16,10 +16,11 @@ from kelpye.interfaces.core_defaults import CTL_C, EVAL, LOCAL, OPEN
 from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.view_type import INPUT, LIVE_INPUT
 from kelpye_core_plugins.editing import EditingPlugin
 from kelpye_core_plugins.editing.interfaces.commands import text_insert
 from kelpye_core_plugins.editing.interfaces.keys import LINE_KEYS
-from kelpye_core_plugins.repl.interfaces import IPYTHON, PLUGIN, REPL
+from kelpye_core_plugins.repl.interfaces import PLUGIN, REPL
 from kelpye_core_plugins.repl.interfaces.commands import (
     repl,
     repl_buffer_eval,
@@ -40,7 +41,7 @@ class ReplPlugin(Plugin):
         KeyOffer(EVAL, KeyBind("e", repl_expression_eval), KeyBind("r", repl_region_eval), KeyBind("b", repl_buffer_eval),
                  KeyBind("l", repl_line_eval)),
         KeyOffer(OPEN, KeyBind("r", repl)),
-        KeyOffer(None, *CONSOLE_KEYS, *LINE_KEYS, KeyDefault(text_insert), scope=REPL, state=IPYTHON),
+        KeyOffer(None, *CONSOLE_KEYS, *LINE_KEYS, KeyDefault(text_insert), scope=REPL & LIVE_INPUT),
         KeyOffer(CTL_C, KeyBind("C-k", repl_eval_cancel), scope=REPL),
         KeyOffer(LOCAL, KeyBind("k", repl_eval_cancel), KeyBind("e", repl_console_submit), scope=REPL),
     )
@@ -61,7 +62,7 @@ class ReplPlugin(Plugin):
             api.declare_setting(setting)
         api.register_buffer_type(REPL)
         scoped = api.in_scope(REPL)
-        scoped.values.set(core_settings.INITIAL_KEY_STATE, IPYTHON)
+        scoped.values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: LIVE_INPUT})
         console = Console(api)
         scoped.view_decorator(console.decorate)
         commands.register(api, console)

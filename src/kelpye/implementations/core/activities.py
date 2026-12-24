@@ -2,7 +2,7 @@
 
 A run is a child Owner of the Plugin that began it, at the Activity's
 Scope, so its cleanup is the Owner's. ``scopes`` is the part of every
-View's path the live runs add (``ViewImpl.scope``).
+View's path the live runs add (``ViewImpl.scope_path``).
 """
 
 from __future__ import annotations

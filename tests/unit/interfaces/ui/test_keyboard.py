@@ -18,12 +18,22 @@ from kelpye.interfaces.ui.client import Mouse, MouseKind, TextInput
 from kelpye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Image, Page
 from kelpye.interfaces.ui.keymap import MAX_FEED, MAX_TRANSIENT_DEPTH, Key, KeyBind, KeyChord, Pending, parse_keys
 from kelpye.interfaces.ui.view import ViewId
-from tests.unit.interfaces.harness import HELLO, allow_agents, async_test, clients_core, cmd, core, editing, logged, register, view
+from tests.unit.interfaces.harness import (
+    HELLO,
+    NORMAL,
+    allow_agents,
+    async_test,
+    clients_core,
+    cmd,
+    core,
+    editing,
+    logged,
+    register,
+    view,
+    within,
+)
 from tests.unit.interfaces.ui.ui_helpers import client, recorder, start_prompt, until
-from kelpye.interfaces.ui.keymap import KeyState
 
-INSERT = KeyState("insert")
-NORMAL = KeyState("normal")
 
 
 def png_1x1() -> bytes:
@@ -457,12 +467,12 @@ async def test_mouse_keys_never_join_pending_and_an_unbound_one_keeps_it():
 
 
 @async_test
-async def test_pending_is_cleared_by_a_key_state_change_and_a_prompt():
+async def test_pending_is_cleared_by_a_view_type_change_and_a_prompt():
     async with core(editing) as (api, d):
         api.keymap.bind(KeyBind("C-c a", cmd("x")))
         kb = client(api).keyboard
         await d.press("C-c")
-        view(api).set_key_state(NORMAL)
+        within(api, view(api), NORMAL)
         assert kb.pending == Pending()
         kb.pend(count=3)
         task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Name: "))
@@ -706,17 +716,17 @@ async def test_feed_refuses_mouse_keys_and_too_many_keys():
 
 
 @async_test
-async def test_describe_merges_transients_state_and_the_pending_prefix():
+async def test_describe_merges_transients_view_types_and_the_pending_prefix():
     async with core() as (api, d):
         api.keymap.bind(KeyBind("C-c a", cmd("c-a")))
         api.keymap.set_default(cmd("insert"))
-        api.in_keystate(NORMAL).bind(KeyBind("j", cmd("down")))
+        api.in_scope(NORMAL).keymap.bind(KeyBind("j", cmd("down")))
         kb = client(api).keyboard
         v = view(api)
-        v.set_key_state(NORMAL)
+        within(api, v, NORMAL)
         kb.transient(KeyBind("q", cmd("quit-it")), label="isearch")
         desc = kb.describe()
-        assert desc.view == v.id and desc.state == NORMAL
+        assert desc.view == v.id and desc.types == (NORMAL,)
         assert [t.label for t in desc.transients] == ["isearch"]
         assert {c.chord: (c.bound.command if c.bound else None) for c in desc.choices} == {
             chord("q"): "quit-it", chord("j"): "down", chord("C-c"): None}

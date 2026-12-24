@@ -109,11 +109,11 @@ CORE_TEXT_ATTRS = frozenset(
         "kelpye.event.type",  # an Event class's qualified name
         "kelpye.host",  # a HostId
         "kelpye.message",  # a wire message's type name, e.g. "Frame"
-        "kelpye.key.layer",  # which layer decided a key: "transient", "state", "keymap", "default", ...
+        "kelpye.key.layer",  # which layer decided a key: "transient", "keymap", "default", ...
         "kelpye.key.result",  # what it did: "run", "prefix", "unbound", "consumed" or "dropped"
         "kelpye.key.owner",  # the owner name of the binding that matched
         "kelpye.key.scope",  # the binding's Scope kind
-        "kelpye.key.state",  # the binding's Key State name
+        "kelpye.key.view_type",  # the View Types the binding needs
         "kelpye.key.reason",  # why a Transient Keymap ended (keymap.EndReason)
         "kelpye.key.group",  # the name of the group a key crossed into
         "kelpye.reload.asked_by",  # the owner name that ran config-reload

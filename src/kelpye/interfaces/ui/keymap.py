@@ -12,8 +12,7 @@ mouse keys and committed text all go through its ``Keyboard``, in this order:
    Transient Keymap; failing that, it cancels the active prompt; failing
    that, the newest command run from input.
 2. A mouse key: Transient Keymaps' explicit bindings, then the Scope chain
-   of the View it targets (``MouseTarget.view``), in that View's Key State:
-   the View under the pointer, or for a drag or release the View its
+   of the View it targets (``MouseTarget.view``): the View under the pointer, or for a drag or release the View its
    button's press hit. A mouse-1 press has already focused that View if it
    is focusable (``ui.focusable``). Mouse keys never join a pending
    sequence, and an unbound one does nothing.
@@ -21,11 +20,11 @@ mouse keys and committed text all go through its ``Keyboard``, in this order:
 4. Transient Keymaps, newest first, when no keys are pending.
 5. Committed text of more than one code point goes to Keymap defaults.
    Text of one code point is handled exactly like the key that types it.
-6. The Scope chain of the active View in its Key State (``KeyResolver``);
+6. The Scope chain of the active View (``KeyResolver``);
    an unbound key falls back through ``KEY_FALLBACKS``. Unbound
    ``core_settings.PREFIX_HELP_KEY`` (C-h) after a prefix runs
    ``core_defaults.SHOW_KEYS`` for that prefix; any other unbound key is
-   reported. A Key State's Keymap whose default takes every key
+   reported. A Keymap whose default takes every key
    (``set_default(..., keys="all")``) decides every chord, so nothing at a
    later stack position is reached: how a terminal sends keys to its program.
 
@@ -44,15 +43,16 @@ import re
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from enum import Enum, IntFlag
+from enum import IntFlag, StrEnum
 from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
-from kelpye.interfaces.config.scope import At, Layer, Scope
+from kelpye.interfaces.config.scope import GLOBAL, At, Layer, Scope, ScopePath
 from kelpye.interfaces.runtime.declaration import CommandCall, CommandRef, NoArgs, Runnable, as_call
 from kelpye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
     from kelpye.interfaces.ui.embed import EmbedInstance
+    from kelpye.interfaces.ui.view_type import ViewType
 
 
 _NAMED_KEY = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
@@ -66,8 +66,8 @@ MAX_SEQUENCE = 8
 """Chords in a binding or in pending keys."""
 MAX_TRANSIENT_DEPTH = 16
 """Transient Keymaps active on one Client at once."""
-MAX_KEY_STATE = 32
-"""Characters in a Key State name."""
+MAX_GROUP_NAME = 32
+"""Characters in a Key Bind Group's name."""
 MAX_PENDING_ARGS = 16
 """Pending Arguments held at once."""
 MAX_ARG_TEXT = 256
@@ -159,41 +159,6 @@ def check_text(text: str, limit: int) -> None:
         raise ValueError(f"text longer than {limit} code points")
     if any(unicodedata.category(ch) in ("Cc", "Cs") for ch in text):
         raise ValueError("control character in text")
-
-
-@dataclass(frozen=True, slots=True)
-class KeyState:
-    """A Key State: the input scheme a View is using, such as evil's
-    ``normal`` or the repl's ``ipython`` (CONTEXT.md). A module-level value
-    in the owning Plugin's ``interfaces`` module, so find-references lists
-    every Keymap bound for it. Not registered: equal values are the same
-    state. Names appear only in config files, the wire and displays.
-
-    Raises ValueError for a name that isn't ``[a-z0-9]+(-[a-z0-9]+)*`` or
-    is longer than ``MAX_KEY_STATE``.
-    """
-
-    name: str
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or len(self.name) > MAX_KEY_STATE or not _NAMED_KEY.fullmatch(self.name):
-            raise ValueError(f"invalid Key State: {self.name!r:.40}")
-
-    def __repr__(self) -> str:
-        return f"KeyState({self.name!r})"
-
-
-class AnyState(Enum):
-    """``ANY_STATE``: in a table keyed by Key State, the stateless Keymap,
-    whose keys apply whatever Key State the View is in."""
-
-    ANY_STATE = "*"
-
-    def __repr__(self) -> str:
-        return "ANY_STATE"
-
-
-ANY_STATE = AnyState.ANY_STATE
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,12 +272,12 @@ class KeyBindGroup:
     Plugins offer bindings into it (``KeyOffer``) and ``init.py`` places it,
     as often as it likes: under keys with a ``KeyBind``, so ``SPC`` and
     ``M-SPC`` can both reach ``LEADER``, or with no keys of its own with
-    ``Keymap.include``. A module-level value, like ``KeyState``: not
+    ``Keymap.include``. A module-level value, like a ``Scope``: not
     registered, identified by ``name``. ``label`` is what which-key shows
     for keys that lead to it.
 
     Raises ValueError for a name that isn't ``[a-z0-9]+(-[a-z0-9]+)*`` or is
-    longer than ``MAX_KEY_STATE``, or a label ``check_text`` refuses (at
+    longer than ``MAX_GROUP_NAME``, or a label ``check_text`` refuses (at
     most ``MAX_LABEL``).
     """
 
@@ -321,7 +286,7 @@ class KeyBindGroup:
     doc: str = field(default="", compare=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or len(self.name) > MAX_KEY_STATE or not _NAMED_KEY.fullmatch(self.name):
+        if not isinstance(self.name, str) or len(self.name) > MAX_GROUP_NAME or not _NAMED_KEY.fullmatch(self.name):
             raise ValueError(f"invalid group name: {self.name!r:.40}")
         check_text(self.label, MAX_LABEL)
 
@@ -405,11 +370,10 @@ def key_sequence(keys: str | KeyChord | KeySequence) -> KeySequence:
 
 
 class Keymap(Protocol):
-    """One owner's bindings at one Scope, either the root Keymap
-    (optionally for one Key State) or a group's (``Registrar.in_group``,
-    always stateless: a Key State limits where a group is placed, not its
-    bindings), in the owner's
-    ``Layer``. Removed with its owner.
+    """One owner's bindings at one Scope, either the root Keymap or a
+    group's (``Registrar.in_group``), in the owner's ``Layer``. Removed with
+    its owner. At an ``AnyOf`` it stands for this owner's Keymap at each
+    Scope: a change is made in all of them, or in none if one refuses it.
 
     Only the user's own Keymaps (``Layer`` ``"user"``: what ``init.py`` and
     the Python Console bind, not a ``child``'s) place groups, so the user's
@@ -419,11 +383,6 @@ class Keymap(Protocol):
     ``ConfigurationRefused`` when the actor is an Agent Session or acts for
     one.
     """
-
-    @property
-    def state(self) -> KeyState | None:
-        """The Key State this Keymap applies in, or None for every state."""
-        ...
 
     def bind(self, *items: KeyEntry) -> None:
         """Add bindings, all or none: every item is checked
@@ -441,8 +400,8 @@ class Keymap(Protocol):
         An item that leads to a group places it. Raises PermissionError
         unless this Keymap is the user's own, and ValueError if the group
         would then lead back to itself (counting placements at every Scope).
-        One that shadows another owner's binding at the same Scope and Key
-        State is reported as a warning, not refused.
+        One that shadows another owner's binding at the same Scope
+        is reported as a warning, not refused.
         """
         ...
 
@@ -451,7 +410,7 @@ class Keymap(Protocol):
         ``group`` at this Keymap's Scope, so nesting reads as a path:
         ``api.in_group(LEADER).group("p", PROJECT).bind(...)``. That Keymap is
         ``Registrar.in_group``'s: what it binds belongs to the group, so it
-        works wherever the group is placed and in every Key State.
+        works wherever the group is placed.
         """
         ...
 
@@ -496,9 +455,9 @@ class Keymap(Protocol):
           editing Plugin uses this for self-insert.
         - ``"all"``: that, and also every other single chord except mouse
           keys: control, Meta and named keys (``RET``, ``<up>``, ``<f5>``).
-          C-g never reaches it (it can't be bound). Only for a Keymap with
-          a Key State; raises ValueError on a stateless one, so no Keymap
-          can take every key in every state.
+          C-g never reaches it (it can't be bound). Only for a Keymap at
+          a View Type (alone or with ``&``); raises ValueError otherwise,
+          so a View can always be taken out of it (``View.enter``).
 
         Raises ValueError on a group's Keymap: a group has no default.
         """
@@ -517,14 +476,13 @@ binding, or a Keymap's default (``Keymap.set_default``)."""
 class GroupStep:
     """One group a key sequence crossed on its way to a binding: the keys
     that led to it (relative to the Keymap placing it, ``()`` for
-    ``Keymap.include``), the group, and that Keymap's owner, Scope, Key State,
+    ``Keymap.include``), the group, and that Keymap's owner, Scope,
     Layer and where the user's config code bound it."""
 
     keys: KeySequence
     group: KeyBindGroup
     owner: str
     scope: Scope
-    state: KeyState | None
     layer: Layer
     file: str | None = None
     line: int | None = None
@@ -553,7 +511,6 @@ class Bound:
     doc: str = ""
     owner: str = ""  # the owner of the Keymap or Transient Keymap
     scope: Scope | None = None  # None for a Transient Keymap
-    state: KeyState | None = None  # the Keymap's Key State, None if stateless
     via: BindingVia = "keymap"
     file: str | None = None
     layer: Layer | None = None
@@ -568,18 +525,36 @@ class Bound:
 
 @dataclass(frozen=True, slots=True)
 class Hidden:
-    """A tombstone (``Keymap.hide``), in ``KeyResolver.bindings`` (every
-    binding listed after it is hidden by it) and ``KeymapInfo.hidden``.
+    """A tombstone (``Keymap.hide``), in ``KeyResolver.explain`` and ``KeymapInfo.hidden``.
     ``keys`` is the sequence it was written at, which may be a proper
     prefix of the one looked up."""
 
     keys: KeySequence
     owner: str
     scope: Scope
-    state: KeyState | None
     layer: Layer
     file: str | None = None
     line: int | None = None
+
+
+class Lost(StrEnum):
+    """Why a binding of some keys isn't what they run (``Candidate``)."""
+
+    HIDDEN = "hidden"  # a tombstone before it (``Keymap.hide``)
+    PREFIX = "prefix"  # the keys wait for a longer binding found before it
+    WIDER_SCOPE = "wider scope"
+    EARLIER_FAMILY = "family entered earlier"  # both at View Types, of families entered in this order
+    LOWER_LAYER = "lower layer"
+    LOWER_RANK = "lower rank"  # one Scope and Layer: a Plugin enabled earlier, or a group included later
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    """One entry of ``KeyResolver.explain``. ``lost`` is None for the binding
+    that runs, and for a tombstone that took effect."""
+
+    binding: Bound | Hidden
+    lost: Lost | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -619,7 +594,6 @@ class BindSite:
     keys: KeySequence
     owner: str
     scope: Scope
-    state: KeyState | None
     group: KeyBindGroup | None
     offered_by: str | None = None
     file: str | None = None
@@ -636,7 +610,7 @@ class KeymapInfo:
     ``includes`` the groups it includes."""
 
     owner: str
-    state: KeyState | None
+    scope: Scope
     bindings: tuple[tuple[KeyBind, str | None], ...]
     placed: tuple[KeyBind[KeyBindGroup], ...]
     includes: tuple[KeyBindGroup, ...]
@@ -650,17 +624,14 @@ class KeymapInfo:
 class KeyResolver(Protocol):
     """Keymap lookup. ``at`` (see ``At``) is what keys are looked up for,
     usually a View; its Scope path gives the stack, and None means GLOBAL
-    alone. ``state`` is passed separately (None: stateless
-    Keymaps only), so a caller can ask about a Key State the View isn't in.
+    alone. ``view.scope & VISUAL`` asks about a View Type the View isn't in.
 
     Lookups walk the stack (see ``Layer``) one *stack position* at a time.
-    A stack position is one Scope on the path and one Layer at it, holding
-    that Layer's Keymaps for ``state`` (when set), then its stateless ones.
-    Positions go Scope by Scope, innermost first, and within a Scope Layer
-    by Layer, highest first. So a narrower Scope beats a higher Layer, a
-    higher Layer beats Key State (the user's stateless binding beats a
-    Plugin's state Keymap at the same Scope, and so applies in every Key
-    State), and Key State decides only within one Layer.
+    A stack position is one Scope that holds on the path (an ``AllOf``
+    where all its members do) and one Layer at it. Positions go Scope by
+    Scope, narrowest first (``Scope``), and within a Scope Layer by Layer,
+    highest first. So a narrower Scope beats a higher Layer: a Plugin's
+    binding at ``NORMAL`` beats the user's at GLOBAL.
 
     Within a stack position, Keymaps are in Plugin rank (``Layer``): the Plugin
     enabled last first, a Plugin's sub-owners (``Registrar.child``,
@@ -669,7 +640,7 @@ class KeyResolver(Protocol):
     owner, a later ``bind`` replaces an earlier one.
     """
 
-    def resolve(self, seq: KeySequence, at: At, state: KeyState | None = None) -> KeyResolution:
+    def resolve(self, seq: KeySequence, at: At) -> KeyResolution:
         """Check stack positions in order (see the class docstring). Each DIRECTORY
         and BUFFER_TYPE Scope on the path is its own Scope, innermost
         directory first and a type's before its parent's, so a nearer
@@ -690,20 +661,20 @@ class KeyResolver(Protocol):
         ``Bound(via="default")``. The first stack position that decides
         wins, so a default taking every key shadows every later one.
 
-        For a key, the core passes the active View and its Key State.
+        For a key, the core passes the active View.
         For a mouse key it passes the View the key targets
         (``MouseTarget.view``), so a click on an unfocusable View, such as
         a tab bar, acts on what was clicked.
         """
         ...
 
-    def default(self, at: At, state: KeyState | None = None) -> Bound | None:
+    def default(self, at: At) -> Bound | None:
         """The default at the first stack position, in the order above, that has one:
         what committed text runs.
         """
         ...
 
-    def describe(self, prefix: KeySequence, at: At, state: KeyState | None = None) -> Sequence[KeyChoice]:
+    def describe(self, prefix: KeySequence, at: At) -> Sequence[KeyChoice]:
         """Every chord that can follow ``prefix`` and how the sequence
         resolves, in stack order, leaving out what is shadowed or hidden
         (all a later stack position binds, after a default taking every key
@@ -718,7 +689,7 @@ class KeyResolver(Protocol):
         """
         ...
 
-    def where_is(self, command: str | CommandRef[..., Any], at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
+    def where_is(self, command: str | CommandRef[..., Any], at: At) -> Sequence[KeySequence]:
         """Sequences that resolve to ``command`` here (for command-describe),
         through groups too: a binding in ``FILE``, placed under ``SPC f``
         and ``M-SPC f``, is found at both. Leaves out any longer than
@@ -733,25 +704,23 @@ class KeyResolver(Protocol):
 
     def keymaps(self, scope: Scope) -> Sequence[KeymapInfo]:
         """Every Keymap at the one Scope ``scope`` that binds, includes,
-        defaults or hides anything: root ones for every Key State
-        (stateless first, then each state's by name), then each group's
-        by name, each group in stack order (Layer, highest first, then
-        rank; see the class docstring).
+        defaults or hides anything, then those at each ``AllOf`` it is a
+        member of. At each Scope: the root ones, then each group's by name,
+        in stack order (Layer, highest first, then rank; see the class
+        docstring).
         For a Buffer Type that includes what waits for it to be registered
         (``Registrar.in_scope``). Takes time in proportion to what it lists.
         """
         ...
 
-    def bindings(self, seq: KeySequence, at: At, state: KeyState | None = None) -> Sequence[Bound | Hidden]:
+    def explain(self, seq: KeySequence, at: At) -> Sequence[Candidate]:
         """Every exact binding of ``seq`` and every tombstone at ``seq`` or
         a proper prefix of it along ``at``'s path, through groups as
         ``resolve`` crosses them, Transient Keymaps left out, in the order
-        ``resolve`` checks them: the stack, top first.
-        The first Bound runs unless ``resolve`` decides earlier, as a
-        prefix, by a default or by a Hidden; the rest are shadowed, and
-        everything after a Hidden is hidden. For key-describe and which-key
-        to show what a binding hides. Empty when nothing binds or hides
-        ``seq``.
+        ``resolve`` checks them, each with why it lost. A default is listed
+        only where it is what runs. For key-describe, key-history and
+        which-key to show what a binding shadows. Empty when nothing binds
+        or hides ``seq``.
         """
         ...
 
@@ -804,12 +773,46 @@ class KeyDescription:
     """
 
     view: ViewId
-    state: KeyState | None
+    types: tuple[ViewType, ...]  # the View's (``View.types``)
     pending: Pending
     transients: tuple[TransientInfo, ...]  # newest first
     passing_through: EmbedInstance | None
     choices: tuple[KeyChoice, ...]
     default: Bound | None
+
+
+MAX_KEY_HISTORY = 50
+"""Inputs a Client's ``Keyboard.history`` keeps."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class KeyRecord:
+    """One input a Client handled (``Keyboard.history``): what was pressed,
+    what the View was at the time, and what it did.
+
+    ``keys`` is the sequence it completed or extended, ``()`` for committed
+    text, and None where the reader may not know it: an Agent Session sees
+    the keys only of input it sent. ``bound`` then has no ``args`` or
+    ``path``, which could tell them. ``result`` says what happened
+    (``"run"``, ``"prefix"``, ``"unbound"``...) and ``bound`` what ran, by
+    a default included (``Bound.via``).
+    """
+
+    keys: KeySequence | None
+    source: str  # the actor that typed or sent it
+    view: ViewId
+    path: ScopePath  # the View's ``scope_path``, its View Types included
+    result: str
+    bound: Bound | None
+
+
+@dataclass(frozen=True, slots=True)
+class KeyExplanation:
+    """``KeyResolver.explain`` for a ``KeyRecord``. ``stale`` is True if a
+    Keymap changed since, so this is what the keys would meet now."""
+
+    candidates: tuple[Candidate, ...]
+    stale: bool
 
 
 class Keyboard(Protocol):
@@ -874,7 +877,7 @@ class Keyboard(Protocol):
         one after it. Publishes ``KeyPending``.
 
         Pending input is cleared by C-g, an unbound key, a focus change
-        (a prompt opening included), its View's Key State changing or
+        (a prompt opening included), its View changing View Type or
         closing, Pass-through starting, and keys from a different actor.
 
         Raises ValueError for arguments that fail ``check_args`` together
@@ -951,9 +954,27 @@ class Keyboard(Protocol):
         as ``KeyResolver.describe`` does, Transient Keymaps' included."""
         ...
 
+    def history(self) -> Sequence[KeyRecord]:
+        """The last ``MAX_KEY_HISTORY`` inputs, oldest first. Nothing is
+        kept while a secret prompt is active."""
+        ...
+
+    def explain(self, record: KeyRecord) -> KeyExplanation:
+        """What else ``record``'s keys were bound to at its path, and why each
+        lost. No candidates for a record without keys, or one that a
+        Transient Keymap handled."""
+        ...
+
     def where_is(self, command: str | CommandRef[..., Any]) -> Sequence[KeySequence]:
         """Sequences that run ``command`` now, Transient Keymaps' chords included."""
         ...
+
+
+def scope_key(scope: Scope) -> str:
+    """``scope`` as briefly as it can be told: ``PYTHON & NORMAL``, or the
+    kind of one that has no name of its own (a View, Buffer or directory)."""
+    return " & ".join(m.key.upper() if m.kind in ("buffer_type", "activity", "view_type") else m.kind
+                      for m in scope.members)
 
 
 def group_trail(bound: Bound, keys: KeySequence) -> str:
@@ -967,12 +988,12 @@ def group_trail(bound: Bound, keys: KeySequence) -> str:
 
     path = bound.path
     home = (bound.group.name.upper() if bound.group is not None
-            else f"@{bound.state.name.upper()}" if bound.state is not None else "root")
+            else f"@{scope_key(bound.scope)}" if bound.scope is not None and bound.scope != GLOBAL else "root")
     parts = [f"{bound.offered_by or bound.owner} -> {home}{site(bound.file, bound.line)}"]
     for i in range(len(path) - 1, -1, -1):
         step = path[i]
         reached = format_keys(step.keys) if step.keys else "(included)"
         held = (f" in {path[i - 1].group.name.upper()}" if i
-                else f" @{step.state.name.upper()}" if step.state is not None else "")
+                else f" @{scope_key(step.scope)}" if step.scope != GLOBAL else "")
         parts.append(f"<- {reached}{held}{site(step.file, step.line)}")
     return " ".join(parts) + f" = {format_keys(keys)}"

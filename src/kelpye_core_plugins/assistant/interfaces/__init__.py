@@ -8,10 +8,10 @@ an editable input region (``ui/transcript.py``). Everything the agent sends is
 untrusted text in the transcript; who wrote what is drawn by the Plugin as
 Virtual Text and gutter marks, which no agent text can produce.
 
-Its Views start in ``TYPING``, where the cursor stays in the input, text
+Its Views start in ``LIVE_INPUT``, where the cursor stays in the input, text
 inserts and ``TYPING_KEYS`` apply. ESC (``assistant-browse``) leaves for evil's
 ``NORMAL``, with ``BROWSE_KEYS``, to move through, search and copy the whole
-Buffer. While no View of a Buffer is ``TYPING`` its input is read-only too
+Buffer. While no View of a Buffer is ``LIVE_INPUT`` its input is read-only too
 (``Transcript.lock``), so nothing browsing runs changes the draft.
 
 A message, wherever it is asked from, may mention files (``@src/app.py``,
@@ -55,7 +55,6 @@ from kelpye.interfaces.core_settings import face
 from kelpye.interfaces.runtime.agent_threads import ThreadId
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
-from kelpye.interfaces.ui.keymap import KeyState
 from kelpye.interfaces.ui.style import Style
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.llmcontext.interfaces.models import Entry, ItemRef
@@ -68,7 +67,6 @@ ASSISTANT = BufferType("assistant", "Assistant", parent=SPECIAL,
 BRANCHES = BufferType("assistant-branches", "Assistant branches", parent=SPECIAL,
                       doc="An agent Thread's Turns as a tree, one line each; RET continues from one.")
 
-TYPING = KeyState("assistant")
 
 class AssistantThreads(ABC):
     """A Service at GLOBAL: which Thread a View's questions go to."""
@@ -128,6 +126,6 @@ FACES = (
 
 __all__ = [
     "AGENT", "ASSISTANT", "BRANCHES", "DEFAULT_AGENT", "FACES", "FOLDED",
-    "HERE", "MENTION", "PLUGIN", "PROMPT", "SETTINGS", "TOOL", "TYPING", "WAITING", "YOU",
+    "HERE", "MENTION", "PLUGIN", "PROMPT", "SETTINGS", "TOOL", "WAITING", "YOU",
     "AssistantThreads",
 ]

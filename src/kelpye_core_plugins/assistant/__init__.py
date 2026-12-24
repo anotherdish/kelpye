@@ -30,12 +30,12 @@ from kelpye.interfaces.core_defaults import AGENTS, CTL_C, LOCAL
 from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.view_type import INPUT, LIVE_INPUT
 from kelpye_core_plugins.annotations import AnnotationsPlugin
 from kelpye_core_plugins.assistant.interfaces import (
     ASSISTANT,
     BRANCHES,
     PLUGIN,
-    TYPING,
 )
 from kelpye_core_plugins.assistant.interfaces import commands as declared
 from kelpye_core_plugins.assistant.interfaces.keys import BRANCHES_KEYS, BROWSE_KEYS, TYPING_KEYS
@@ -61,8 +61,8 @@ class AssistantPlugin(Plugin):
                  KeyBind("r", declared.assistant_rewind_pick), KeyBind("b", declared.assistant_branches_show)),
         KeyOffer(LOCAL, KeyBind("c", declared.assistant_submit), KeyBind("n", declared.assistant_submit_now), KeyBind("k", declared.assistant_cancel), scope=ASSISTANT),
         KeyOffer(CTL_C, KeyBind("C-c", declared.assistant_submit), KeyBind("C-n", declared.assistant_submit_now), KeyBind("C-k", declared.assistant_cancel), scope=ASSISTANT),
-        KeyOffer(None, *TYPING_KEYS, *LINE_KEYS, KeyDefault(text_insert), scope=ASSISTANT, state=TYPING),
-        KeyOffer(None, *BROWSE_KEYS, scope=ASSISTANT, state=NORMAL),
+        KeyOffer(None, *TYPING_KEYS, *LINE_KEYS, KeyDefault(text_insert), scope=ASSISTANT & LIVE_INPUT),
+        KeyOffer(None, *BROWSE_KEYS, scope=ASSISTANT & NORMAL),
         KeyOffer(None, *BRANCHES_KEYS, scope=BRANCHES),
     )
     # Listing Threads, their Turns and what those changed, and opening what an entry points at change nothing. Prompting, cancelling and
@@ -79,10 +79,10 @@ class AssistantPlugin(Plugin):
         from kelpye.interfaces.runtime.events import (
             BufferChanged,
             BufferClosed,
-            KeyStateChanged,
             SelectionChanged,
             ViewCreated,
             ViewSwitched,
+            ViewTypesChanged,
         )
         from kelpye.interfaces.ui.view import Region, Wrap
         from kelpye_core_plugins.annotations.interfaces.follow_ups import FollowUps
@@ -101,13 +101,13 @@ class AssistantPlugin(Plugin):
         api.register_buffer_type(ASSISTANT)
         api.register_buffer_type(BRANCHES)
         tree = api.in_scope(BRANCHES)
-        tree.values.set(core_settings.INITIAL_KEY_STATE, NORMAL)
+        tree.values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: NORMAL})
         tree.values.set(core_settings.REGION, Region.RIGHT)
         assistant = Assistant(api)
         scoped = api.in_scope(ASSISTANT)
         scoped.values.set(core_settings.MODE_LINE, mode_line(assistant))
-        scoped.values.set(core_settings.INITIAL_KEY_STATE, TYPING)
-        scoped.values.update(core_settings.CURSOR_SHAPE_BY_STATE, {TYPING.name: "bar"})
+        scoped.values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: LIVE_INPUT})
+        api.in_scope(ASSISTANT & LIVE_INPUT).values.set(core_settings.CURSOR_SHAPE, "bar")
         scoped.values.set(core_settings.WRAP, Wrap.WORD)  # agents write long paragraphs
         scoped.values.set(core_settings.REGION, Region.RIGHT)
         scoped.values.set(MIN_PREFIX, 1)
@@ -120,7 +120,7 @@ class AssistantPlugin(Plugin):
         api.provide(AssistantThreads, assistant)
         api.provide(FollowUps, ThreadFollowUps(api, assistant))
         api.subscribe(BufferClosed, assistant.on_closed)
-        for shown in (KeyStateChanged, ViewCreated, ViewSwitched):
+        for shown in (ViewTypesChanged, ViewCreated, ViewSwitched):
             scoped.subscribe(shown, lambda r: assistant.on_state(r.event.view))
         scoped.subscribe(BufferChanged, lambda r: assistant.on_changed(r.event.buffer))
         scoped.subscribe(SelectionChanged, lambda r: assistant.keep_in_input(r.event.view))

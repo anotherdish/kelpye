@@ -1,13 +1,13 @@
 """The ``evil`` Plugin: vim's modal editing on top of the
-``editing`` Plugin's commands, as Key States with their own Keymaps.
+``editing`` Plugin's commands, as View Types with their own Keymaps.
 
-Views start in ``NORMAL`` (``keys.initial_state`` at GLOBAL) and prompts in
+Views start in ``NORMAL`` (``ui.initial_view_types`` at GLOBAL) and prompts in
 ``INSERT`` (at ``PROMPT``), where typing inserts and ESC leaves for normal
 state; there ESC or ``q`` cancels, ``j``/``k`` and ``gg``/``G`` move the
 selection, RET accepts, and vim's motions and operators edit the input.
 Keys that would reach beyond the prompt (``keymaps.PROMPT_BLOCKED``) run
-``ignore``. Owned types (``SPECIAL``) start with no Key State, so evil
-stays out of them unless config sets a state at the type.
+``ignore``. Owned types (``SPECIAL``) start in none of its types, so evil
+stays out of them unless config sets one at the type.
 
 It offers each state's keys, its ``g`` and ``z`` keys in the core ``GOTO``
 and ``VIEW`` groups, and emacs state's ``C-x`` keys in its own ``CTL_X``.
@@ -73,13 +73,13 @@ class EvilPlugin(Plugin):
     name: ClassVar[str] = "evil"
     requires: ClassVar[tuple[type[Plugin], ...]] = (EditingPlugin,)
     keys: ClassVar[tuple[KeyOffer, ...]] = (
-        KeyOffer(None, *keymaps.binds(keymaps.normal()), state=NORMAL),
-        KeyOffer(None, *keymaps.binds(keymaps.visual()), state=VISUAL),
-        KeyOffer(None, *keymaps.binds(keymaps.operator_pending()), state=OPERATOR_PENDING),
-        KeyOffer(None, *keymaps.binds(keymaps.insert()), _TYPING, state=INSERT),
-        KeyOffer(None, *keymaps.binds(keymaps.emacs()), _TYPING, state=EMACS),
-        KeyOffer(None, *keymaps.binds(keymaps.prompt()), _TYPING, scope=PROMPT, state=INSERT),
-        KeyOffer(None, *keymaps.binds(keymaps.prompt_normal()), scope=PROMPT, state=NORMAL),
+        KeyOffer(None, *keymaps.binds(keymaps.normal()), scope=NORMAL),
+        KeyOffer(None, *keymaps.binds(keymaps.visual()), scope=VISUAL),
+        KeyOffer(None, *keymaps.binds(keymaps.operator_pending()), scope=OPERATOR_PENDING),
+        KeyOffer(None, *keymaps.binds(keymaps.insert()), _TYPING, scope=INSERT),
+        KeyOffer(None, *keymaps.binds(keymaps.emacs()), _TYPING, scope=EMACS),
+        KeyOffer(None, *keymaps.binds(keymaps.prompt()), _TYPING, scope=PROMPT & INSERT),
+        KeyOffer(None, *keymaps.binds(keymaps.prompt_normal()), scope=PROMPT & NORMAL),
         KeyOffer(GOTO, *keymaps.binds(keymaps.goto())),
         KeyOffer(VIEW, *keymaps.binds(keymaps.view())),
         KeyOffer(CTL_X, *keymaps.binds(keymaps.ctl_x())),
@@ -108,31 +108,35 @@ class EvilPlugin(Plugin):
             CommandCompleted,
             CommandInvoked,
             KeyPending,
-            KeyStateChanged,
             ViewClosed,
+            ViewTypesChanged,
         )
         from kelpye.interfaces.ui.style import Style
+        from kelpye.interfaces.ui.view_type import INPUT
         from kelpye_core_plugins.evil.implementations import commands, excmd, search
         from kelpye_core_plugins.evil.implementations.service import EvilService
         from kelpye_core_plugins.evil.implementations.state import CURSOR_SHAPES, SETTINGS, EvilState
-        from kelpye_core_plugins.evil.interfaces import Evil
+        from kelpye_core_plugins.evil.interfaces import VIEW_TYPES, Evil
 
         for setting in SETTINGS:
             api.declare_setting(setting)
         api.declare_setting(core_settings.face("search-match", Style(fg="base-0", bg="yellow"), "Matches of the last search."))
+        for view_type in VIEW_TYPES:
+            api.register_view_type(view_type)
         ev = EvilState(api)
         api.provide(Evil, EvilService(ev))
         api.add_middleware(ev.middleware)
         commands.register(api, ev)
         search.register(api, ev)
         excmd.register(api, ev)
-        api.values.set(core_settings.INITIAL_KEY_STATE, NORMAL)
-        api.in_scope(PROMPT).values.set(core_settings.INITIAL_KEY_STATE, INSERT)
-        api.values.update(core_settings.CURSOR_SHAPE_BY_STATE, CURSOR_SHAPES)
+        api.values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: NORMAL})
+        api.in_scope(PROMPT).values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: INSERT})
+        for view_type, shape in CURSOR_SHAPES.items():
+            api.in_scope(view_type).values.set(core_settings.CURSOR_SHAPE, shape)
 
         def on_pending(r: Any) -> None:
             view = api.view(r.event.view)
-            if view is None or view.key_state != OPERATOR_PENDING:
+            if view is None or OPERATOR_PENDING not in view.types:
                 return
             client = api.client_for(view)
             if client is None:
@@ -150,16 +154,16 @@ class EvilPlugin(Plugin):
                     continue
                 view = session.view
                 client = api.client_for(view)
-                if view.key_state == NORMAL and (client is None or not client.keyboard.pending.args):
+                if NORMAL in view.types and (client is None or not client.keyboard.pending.args):
                     session.one_command = None
-                    view.set_key_state(INSERT)
+                    view.enter(INSERT)
 
-        def on_key_state(r: Any) -> None:
+        def on_types(r: Any) -> None:
             view = api.view(r.event.view)
             if view is not None and view.id in ev.sessions:
-                ev.on_key_state(view)
+                ev.on_types(view)
 
-        api.subscribe(KeyStateChanged, on_key_state)
+        api.subscribe(ViewTypesChanged, on_types)
         api.subscribe(ViewClosed, lambda r: ev.forget_view(r.event.view))
         api.subscribe(BufferChanged, lambda r: ev.on_change(r.event.buffer, r.event.batches, r.event.version))
         api.subscribe(KeyPending, on_pending)

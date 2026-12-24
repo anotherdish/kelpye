@@ -23,6 +23,7 @@ from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL, Provenance
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.text.buffer_type import CORE_TYPES, PROMPT, SPECIAL, TEXT, BufferType
+from kelpye.interfaces.ui.view_type import INPUT
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
@@ -62,10 +63,10 @@ class BufferTypesImpl:
         self._held = 0
 
     def install_core_values(self) -> None:
-        """``keys.initial_state`` None at ``SPECIAL`` and ``PROMPT``, as the
+        """No type of ``INPUT`` at ``SPECIAL`` and ``PROMPT``, as the
         core: set first, so every owner's value there wins."""
         for t in (SPECIAL, PROMPT):
-            self.core.settings.values_for(self.core.owner, t).set(core_settings.INITIAL_KEY_STATE, None)
+            self.core.settings.values_for(self.core.owner, t).set(core_settings.INITIAL_VIEW_TYPES, {INPUT: None})
 
     # --- BufferTypes ----------------------------------------------------------------
 

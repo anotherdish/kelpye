@@ -12,7 +12,7 @@ tool                    arguments                               result
 ======================  ======================================  ========================================
 agent-state-get         (targets)                               clients (id, name, size, focus, layout:
                                                                 main tree and docks, floats, Views with
-                                                                Region, Buffer, Key State, Selections,
+                                                                Region, Buffer, View Types, Selections,
                                                                 scroll, Embed),
                                                                 active prompt (label, owner label,
                                                                 answerer, input unless secret,

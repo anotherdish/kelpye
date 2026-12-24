@@ -43,11 +43,12 @@ from kelpye.interfaces.ui.decoration import Decoration, DecorationLayer, GutterM
 from kelpye.interfaces.ui.style import StyledRun
 from kelpye.interfaces.ui.transcript import Transcript, end_of
 from kelpye.interfaces.ui.view import View, ViewId
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins.assistant.implementations import render
 from kelpye_core_plugins.assistant.implementations.branches import Branches, Row, rows
 from kelpye_core_plugins.assistant.implementations.explain import Explains
 from kelpye_core_plugins.assistant.implementations.tokens import tokens
-from kelpye_core_plugins.assistant.interfaces import AGENT, ASSISTANT, MENTION, PROMPT, TYPING, AssistantThreads
+from kelpye_core_plugins.assistant.interfaces import AGENT, ASSISTANT, MENTION, PROMPT, AssistantThreads
 from kelpye_core_plugins.llmcontext.interfaces.models import Entry as LLMContextEntry
 from kelpye_core_plugins.llmcontext.interfaces.models import ItemRef
 
@@ -220,7 +221,7 @@ class ThreadView:
         t = self.transcript
         if t is not None and t.open:
             views = t.views()
-            t.lock(bool(views) and all(v.key_state != TYPING for v in views))
+            t.lock(bool(views) and all(LIVE_INPUT not in v.types for v in views))
 
     def recall(self, view: View, delta: int) -> None:
         """Replace the input with the message ``-delta`` before the one it
@@ -419,7 +420,7 @@ class Assistant(AssistantThreads):
         return found if not found.buffer.type.is_a(ASSISTANT) else view
 
     def on_state(self, id: ViewId) -> None:
-        """A View came to show an assistant Buffer, or changed its Key State."""
+        """A View came to show an assistant Buffer, or changed its View Types."""
         view = self.api.view(id)
         tv = self.of(view.buffer) if view is not None else None
         if view is None or tv is None:
@@ -428,9 +429,9 @@ class Assistant(AssistantThreads):
         self.keep_in_input(id, end=True)
 
     def keep_in_input(self, id: ViewId, *, end: bool = False) -> None:
-        """While ``TYPING``, bring a cursor that left the input back to its start, or its ``end``."""
+        """While ``LIVE_INPUT``, bring a cursor that left the input back to its start, or its ``end``."""
         view = self.api.view(id)
-        tv = self.of(view.buffer) if view is not None and view.key_state == TYPING else None
+        tv = self.of(view.buffer) if view is not None and LIVE_INPUT in view.types else None
         t = tv.transcript if tv is not None else None
         if view is None or t is None or t.in_input(view):
             return

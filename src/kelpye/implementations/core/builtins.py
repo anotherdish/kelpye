@@ -60,23 +60,33 @@ from typing import TYPE_CHECKING, Annotated, Any
 from kelpye.implementations.core.agent_permissions import approval
 from kelpye.implementations.core.geometry import owners_of
 from kelpye.implementations.core.owners import Owner, actor, session_of
-from kelpye.implementations.core.scopes import provider_path
 from kelpye.implementations.core.settings import validate
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import Provenance, ViewScope
+from kelpye.interfaces.config.scope import GLOBAL, Provenance, ViewScope
 from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYS
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.agent import DetachReason
 from kelpye.interfaces.runtime.agent_permissions import Glob, PermissionDenied, PermissionKey, Policy, key_text
 from kelpye.interfaces.runtime.command import Ask, CommandContext
-from kelpye.interfaces.runtime.events import CommandInvoked, KeyInput
+from kelpye.interfaces.runtime.events import CommandInvoked
 from kelpye.interfaces.runtime.plugin import KeyOffer
 from kelpye.interfaces.text.buffer import Buffer
-from kelpye.interfaces.ui.keymap import KeyBind, KeyDescription, format_keys, group_trail, parse_keys
+from kelpye.interfaces.ui.keymap import (
+    Bound,
+    Hidden,
+    KeyBind,
+    KeyDescription,
+    KeyRecord,
+    format_keys,
+    group_trail,
+    parse_keys,
+    scope_key,
+)
 from kelpye.interfaces.ui.notification import Ack, Level, Notification, NotificationId
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import PLACEMENTS, Wrap
+from kelpye.interfaces.ui.view_type import ViewType
 from kelpye.interfaces import commands as declared
 from kelpye.interfaces.runtime.declaration import implements
 
@@ -88,7 +98,7 @@ PLUGINS_BUFFER = "*plugins*"
 PROVIDERS_BUFFER = "*providers*"
 NOTIFICATIONS_BUFFER = "*notifications*"
 KEYS_BUFFER = "*keys*"
-RECENT_KEYS_BUFFER = "*recent-keys*"
+KEY_HISTORY_BUFFER = "*key-history*"
 AUTO_TYPE = "auto"
 
 _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
@@ -97,6 +107,24 @@ _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
 def _where(p: Provenance) -> str:
     at = f" at {p.scope.kind}{':' + p.scope.key if p.scope.key else ''}" if p.scope is not None else " (default)"
     return p.source + at + (f" ({p.file}:{p.line})" if p.file else "")
+
+
+def _at(b: Bound | Hidden) -> str:
+    """Whose binding or tombstone it is, where."""
+    by = b.offered_by if isinstance(b, Bound) and b.offered_by else b.owner
+    layer = f", {b.layer} layer" if b.layer is not None else ""
+    site = f", {b.file}:{b.line}" if b.file else ""
+    return f" ({by} at {scope_key(b.scope) if b.scope is not None else 'transient'}{layer}{site})"
+
+
+def _typed(r: KeyRecord) -> bool:
+    """Whether ``r`` may be text the user typed. key-history leaves it out, bindings it would
+    have reached included: an Agent Session can read the Buffer (runtime/agent.py). What ran
+    a binding is no secret, its Event names the Command."""
+    if not r.keys:
+        return r.keys is not None
+    bound = r.bound is not None and r.bound.via == "keymap"
+    return r.keys[-1].printable and not bound and r.result != "prefix"
 
 
 def _waited(core: Core, ctx: CommandContext) -> Buffer:
@@ -167,7 +195,7 @@ def register(core: Core) -> None:
         rows: list[str] = []
         for kind in kinds:
             rows.append(f"{kind.name} ({kind.__module__}.{kind.__qualname__}{', edits' if kind.edits else ''})")
-            for info in core.providers.describe(kind, provider_path(ctx.view)):
+            for info in core.providers.describe(kind, core.scopes.provider_path(ctx.view)):
                 p = info.provider
                 place = f"{info.rank:>4}" if info.rank is not None else "   -"
                 why = "" if info.excluded is None else (
@@ -206,11 +234,10 @@ def register(core: Core) -> None:
         """``name``'s offered keys and Agent Permission rules, each with what holds now."""
         lines: list[str] = []
         for offer in keys:
-            where = offer.group.name if offer.group is not None else (
-                offer.state.name if offer.state is not None else "every state")
-            if offer.scope is not None:
-                where += f" at {offer.scope.name}"
-            infos = [i for i in core.keys.keymaps(offer.scope_ref) if i.group == offer.group and i.state == offer.state]
+            where = offer.group.name if offer.group is not None else "root"
+            if offer.scope != GLOBAL:
+                where += f" at {' | '.join(scope_key(s) for s in offer.scopes)}"
+            infos = [i for s in offer.scopes for i in core.keys.keymaps(s) if i.group == offer.group and i.scope == s]
             for e in offer.entries:
                 if not isinstance(e, KeyBind):
                     lines.append(f"  {where:24} {'default':8} {e.command.name}")
@@ -419,7 +446,8 @@ def register(core: Core) -> None:
             return
         from kelpye.interfaces.ui.view import Direction
 
-        ctx.layout.open(buffer, beside=ctx.view, side=Direction.DOWN, focus=False)
+        beside = ctx.view if ctx.view in ctx.layout.views() else None  # a float has no beside
+        ctx.layout.open(buffer, beside=beside, side=Direction.DOWN, focus=False)
 
     @implements(declared.keys_show)
     def show_keys(ctx: CommandContext, prefix: str) -> str:
@@ -428,12 +456,11 @@ def register(core: Core) -> None:
             desc: KeyDescription | None = ctx.keyboard.describe(seq)
             choices = desc.choices if desc is not None else ()
         else:
-            choices = tuple(core.keys.describe(seq, ctx.view, ctx.view.key_state))
+            choices = tuple(core.keys.describe(seq, ctx.view))
             desc = None
-        state = ctx.view.key_state
         head = f"Keys after {prefix}" if prefix else "Keys"
         lines = [f"{head} in {ctx.view.buffer.name} ({ctx.view.buffer.type.name}"
-                 + (f", {state.name} state)" if state is not None else ")"), ""]
+                 + "".join(f", {t.name}" for t in ctx.view.types) + ")", ""]
         for c in sorted(choices, key=lambda c: format_keys((c.chord,))):
             keys = (*seq, c.chord)
             if c.bound is None:
@@ -448,11 +475,31 @@ def register(core: Core) -> None:
         _show_beside(ctx, KEYS_BUFFER, body)
         return body
 
-    @implements(declared.keys_recent)
-    def recent_keys(ctx: CommandContext) -> str:
-        chords = [r.event.chord for r in core.bus.recent(1000) if isinstance(r.event, KeyInput)][-300:]
-        body = format_keys(tuple(chords)) + "\n" if chords else "No keys yet\n"
-        _show_beside(ctx, RECENT_KEYS_BUFFER, body)
+    @implements(declared.key_history)
+    def key_history(ctx: CommandContext) -> str:
+        records = list(reversed(ctx.keyboard.history())) if ctx.has_client else []
+        lines = ["Keys, newest first. Under each: what it also reached, and why that lost.", ""] if records else ["No keys yet"]
+        for r in records:
+            b = r.bound
+            typed = _typed(r)
+            keys = "(hidden)" if r.keys is None else "(text)" if typed else format_keys(r.keys)
+            what = b.command if b is not None else r.result
+            types = ", ".join(m.name for m in r.path if isinstance(m, ViewType) and m.label) or "-"
+            path = " > ".join(dict.fromkeys(scope_key(m) for m in r.path))
+            lines.append(f"  {keys:12} {what}{_at(b) if b is not None else ''}  [{types}]"
+                         + ("" if r.source == "user" else f"  sent by {r.source}"))
+            lines.append(f"  {'':12}   path: {path}")
+            if typed:
+                continue
+            found = ctx.keyboard.explain(r)
+            for c in found.candidates:
+                if c.lost is not None:
+                    was = "a tombstone" if isinstance(c.binding, Hidden) else c.binding.command
+                    lines.append(f"  {'':12}   shadowed: {was}{_at(c.binding)}, {c.lost}")
+            if found.stale and found.candidates:
+                lines.append(f"  {'':12}   (bindings changed since: this is what the keys reach now)")
+        body = "\n".join([*lines, ""])
+        _show_beside(ctx, KEY_HISTORY_BUFFER, body)
         return body
 
     @implements(declared.config_open)
@@ -463,7 +510,7 @@ def register(core: Core) -> None:
         buffer = await core.buffers.open(Location(LOCAL, PurePosixPath(config_dir / "init.py")))
         ctx.layout.show_buffer(buffer, view=ctx.view)
 
-    for fn in (show_keys, recent_keys, open_config, close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, describe_providers,
+    for fn in (show_keys, key_history, open_config, close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, describe_providers,
                reload_config, close_init_report, set_buffer_type, show_buffer,
                set_view_chrome, toggle_view_wrap, agent_stop, show_agent_log,
                raise_notification, list_notifications, open_notification, acknowledge_notification,

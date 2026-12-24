@@ -1,6 +1,6 @@
 """The bundled ``terminal`` Plugin's contract: terminal emulators on any Host.
 
-A terminal is a ``TERMINAL_TYPE`` Buffer the Plugin owns, named
+A terminal is a ``TERMINAL`` Buffer the Plugin owns, named
 ``*terminal*``, ``*terminal<2>*``, ..., running a shell on a pseudo-terminal
 (``Host.spawn_pty``) of the Host it was started on. Its screen is a Terminal
 Embed (``ui/embed.py``) over the View; the Buffer's text is the screen and
@@ -49,9 +49,9 @@ when the reported directory moves; ``r`` restarts with them resolved at the
 directory it starts in. ``open_file_in`` is read at the View, when a link
 opens.
 
-Key States (``keys.initial_state`` at ``TERMINAL_TYPE`` is ``TERMINAL``):
+View Types (``ui.initial_view_types`` at ``TERMINAL`` is ``LIVE_INPUT``):
 
-- ``TERMINAL``: every key goes to the program (``terminal--input``, the
+- ``LIVE_INPUT``: every key goes to the program (``terminal--input``, the
   Keymap's default taking every key) except C-g, which stays kelpye's quit,
   ``TERMINAL_KEYS``, and what ``init.py`` places there (the starter:
   ``M-SPC`` for the leader, ``C-\\`` for ``TERMINAL_ESCAPE``). ``M-x`` stays
@@ -61,7 +61,7 @@ Key States (``keys.initial_state`` at ``TERMINAL_TYPE`` is ``TERMINAL``):
 - evil's ``NORMAL``: copy mode, over the Buffer, read-only. Moving,
   searching and yanking work as anywhere; ``COPY_MODE_KEYS`` override the
   rest. The program keeps running and its screen keeps updating in other
-  Views. Dragging, double-clicking or triple-clicking in ``TERMINAL`` starts
+  Views. Dragging, double-clicking or triple-clicking in ``LIVE_INPUT`` starts
   it with that text selected, unless the program asked for the mouse.
 
 Lifetime: closing a View leaves the shell running. Closing the Buffer kills
@@ -87,7 +87,7 @@ Agent Permission ``agent-read-clipboard``, whichever is stricter, since what
 the agent ran could hand the clipboard back to it.
 
 Links: ``C-<mouse-1>`` or ``s-<mouse-1>`` (Qt on macOS swaps Cmd and Ctrl,
-so binding both covers both platforms), in either Key State, or ``RET`` in
+so binding both covers both platforms), in either View Type, or ``RET`` in
 copy mode, runs ``terminal-link-open`` on what is under it. These keys are
 bound, so they are resolved before ``terminal--mouse`` and never reach a
 program that asked for the mouse. A link is an OSC 8 hyperlink, else the
@@ -112,10 +112,10 @@ token of plain text under the cell, read as ``resolve_link`` reads it
 
 Copying (``terminal-copy``, ``C-c`` in copy mode) puts the selected text on
 the Client's clipboard, line breaks as drawn, and goes back to the program;
-with nothing selected it only goes back. In ``TERMINAL`` nothing is selected,
+with nothing selected it only goes back. In ``LIVE_INPUT`` nothing is selected,
 so ``C-c`` there always reaches the program (interrupt).
 
-Pasting (``terminal-paste``, ``C-v`` in either Key State) sends the Client's clipboard, newlines as
+Pasting (``terminal-paste``, ``C-v`` in either View Type) sends the Client's clipboard, newlines as
 ``\r``, bracketed if the program asked; a multi-line paste into a program
 that didn't ask is confirmed first.
 
@@ -168,15 +168,14 @@ from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.provider import BufferRequest
 from kelpye.interfaces.text.text import Range
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
-from kelpye.interfaces.ui.keymap import KeyBindGroup, KeyState
+from kelpye.interfaces.ui.keymap import KeyBindGroup
 from kelpye.interfaces.ui.view import PLACEMENTS, Placement
 
 PLUGIN = "terminal"
-TERMINAL_TYPE = BufferType(
+TERMINAL = BufferType(
     "terminal", "Terminal", parent=SPECIAL,
     doc="A terminal emulator; its text is the screen and scrollback as of the last copy mode.",
 )
-TERMINAL = KeyState("terminal")
 TERMINAL_ESCAPE = KeyBindGroup("terminal-escape", "terminal escape",
                            "Keys after C-\\ in a terminal: copy mode, and keys kelpye would take sent to the program.")
 

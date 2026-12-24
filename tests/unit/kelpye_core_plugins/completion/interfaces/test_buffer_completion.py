@@ -336,7 +336,7 @@ async def test_ret_and_esc_unbound() -> None:
         await opened(api)
         await d.press("ESC")
         await closed(api)
-        assert str(b.text) == "fo\nfo" and v.key_state is not None and v.key_state.name == "normal"
+        assert str(b.text) == "fo\nfo" and [t.name for t in v.types] == ["normal"]
 
 
 @async_test

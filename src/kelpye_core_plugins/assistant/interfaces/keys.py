@@ -30,7 +30,7 @@ TYPING_KEYS: tuple[KeyBind, ...] = (
     KeyBind("<wheel-up>", assistant__mouse.with_args(action="wheel-up")),
     KeyBind("<wheel-down>", assistant__mouse.with_args(action="wheel-down")),
 )
-"""For ``TYPING``, with editing's ``LINE_KEYS``; typed text inserts (the Keymap's default)."""
+"""At ``ASSISTANT & LIVE_INPUT``, with editing's ``LINE_KEYS``; typed text inserts (the Keymap's default)."""
 
 BRANCHES_KEYS: tuple[KeyBind, ...] = (
     KeyBind("RET", assistant_turn_goto), KeyBind("TAB", assistant_turn_toggle),

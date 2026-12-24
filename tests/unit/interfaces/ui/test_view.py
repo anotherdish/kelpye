@@ -7,19 +7,15 @@ from __future__ import annotations
 import pytest
 
 from kelpye.interfaces.config.scope import ViewScope
-from kelpye.interfaces.runtime.events import KeyStateChanged, SelectionChanged, ViewCreated, ViewFocused
+from kelpye.interfaces.runtime.events import SelectionChanged, ViewCreated, ViewFocused
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.embed import Asset, Page
 from tests.unit.interfaces.harness import async_test, core, edit, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt
-from kelpye.interfaces.ui.keymap import KeyState
 from kelpye.interfaces.core_settings import WRAP
 from kelpye.interfaces.ui.view import Wrap
 
-INSERT = KeyState("insert")
-NORMAL = KeyState("normal")
-OPERATOR_PENDING = KeyState("operator-pending")
 
 
 def P(line: int, col: int) -> Position:
@@ -64,7 +60,7 @@ async def test_tree_view_is_not_a_prompt_view():
 async def test_scope_is_the_view_then_its_buffers_scope():
     async with core() as (api, _):
         v = view(api)
-        assert v.scope == (ViewScope(v.id), *v.buffer.scope)
+        assert v.scope_path == (ViewScope(v.id), *v.buffer.scope_path)
 
 
 @async_test
@@ -358,41 +354,3 @@ async def test_labelled_actor_may_cover_a_view_it_opened():
             e = a.embed(page())
             own.set_embed(e)
         assert own.embed is not None and own.embed.id == e.id
-
-
-# --- Key State ---------------------------------------------------------------------
-
-
-@async_test
-async def test_set_key_state_publishes_once_per_change():
-    async with core() as (api, _):
-        v = view(api)
-        assert v.key_state is None
-        v.set_key_state(NORMAL)
-        v.set_key_state(NORMAL)
-        v.set_key_state(OPERATOR_PENDING)
-        v.set_key_state(None)
-        assert v.key_state is None
-        changes = [(r.event.previous, r.event.state) for r in logged(api, KeyStateChanged)]
-        assert changes == [(None, NORMAL), (NORMAL, OPERATOR_PENDING), (OPERATOR_PENDING, None)]
-        assert all(r.event.view == v.id for r in logged(api, KeyStateChanged))
-
-
-@async_test
-async def test_a_key_state_is_a_value_not_a_name():
-    async with core() as (api, _):
-        v = view(api)
-        for bad in ("normal", 3):
-            with pytest.raises(TypeError):
-                v.set_key_state(bad)  # type: ignore[arg-type]
-        assert v.key_state is None
-
-
-@async_test
-async def test_an_agent_may_set_a_key_state():
-    async with core() as (api, _):
-        session = api.child("session-1", label="Agent", agent_session=True)
-        with session.acting():
-            view(api).set_key_state(INSERT)
-        [rec] = logged(api, KeyStateChanged)
-        assert rec.source == "user:session-1"

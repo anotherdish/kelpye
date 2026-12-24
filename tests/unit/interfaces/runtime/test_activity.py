@@ -21,15 +21,15 @@ from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.text.buffer_type import BufferType
-from kelpye.interfaces.ui.keymap import Bound, KeyBind, KeyState, parse_keys
+from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
 from kelpye.interfaces.ui.prompt import PromptCancelled
-from tests.unit.interfaces.harness import async_test, cmd, core, editing, logged, register, view
+from kelpye.interfaces.ui.view_type import ViewType
+from tests.unit.interfaces.harness import NORMAL, async_test, cmd, core, editing, logged, register, view, within
 from tests.unit.interfaces.runtime.trace_harness import named
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 WALK = Activity("walk", "Walk", "A test walkthrough.")
 OTHER = Activity("other", "Other")
-NORMAL = KeyState("normal")
 SIZE: Setting[int] = Setting("t.size", int, 1, "A test Setting.", read_at="view")
 
 
@@ -92,8 +92,8 @@ def activity_scopes(path: Any) -> list[str]:
     return [r.key for r in path if isinstance(r, Activity)]
 
 
-def runs_cmd(api: UserApi, keys: str, at: Any, state: KeyState | None = None) -> str | None:
-    r = api.keys.resolve(parse_keys(keys), at, state)
+def runs_cmd(api: UserApi, keys: str, at: Any, type: ViewType | None = None) -> str | None:
+    r = api.keys.resolve(parse_keys(keys), within(api, at, *([type] if type else [])))
     return r.command if isinstance(r, Bound) else None
 
 
@@ -146,7 +146,7 @@ async def test_a_run_is_a_child_owner_at_the_activity_scope_with_info() -> None:
     w = Walker()
     async with core(w.setup(), attach=False) as (api, _):
         first, second = w.papi.begin(WALK), w.papi.begin(WALK)
-        assert first.scope == WALK
+        assert first.scopes == (WALK,)
         assert first.info.id == "walk#1" and second.info.id == "walk#2"
         assert first.info.actor == "user" and first.info.owner == first.owner
         assert first.owner.startswith("walker:")
@@ -166,19 +166,19 @@ async def test_a_views_path_holds_running_activities_newest_first_before_global(
     w = Walker()
     async with core(w.setup()) as (api, _):
         v = view(api)
-        assert activity_scopes(v.scope) == []
+        assert activity_scopes(v.scope_path) == []
         walk = w.papi.begin(WALK)
-        assert v.scope[-2:] == (WALK, GLOBAL)
-        assert isinstance(v.scope[-3], BufferType)
+        assert v.scope_path[-2:] == (WALK, GLOBAL)
+        assert isinstance(v.scope_path[-3], BufferType)
         other = w.papi.begin(OTHER)
         again = w.papi.begin(WALK)
-        assert activity_scopes(v.scope) == ["walk", "other"]  # one Scope per Activity, its newest run's place
+        assert activity_scopes(v.scope_path) == ["walk", "other"]  # one Scope per Activity, its newest run's place
         again.close()
-        assert activity_scopes(v.scope) == ["other", "walk"]
-        assert activity_scopes(v.buffer.scope) == []
+        assert activity_scopes(v.scope_path) == ["other", "walk"]
+        assert activity_scopes(v.buffer.scope_path) == []
         other.close()
         walk.close()
-        assert activity_scopes(v.scope) == []
+        assert activity_scopes(v.scope_path) == []
 
 
 @async_test
@@ -188,7 +188,7 @@ async def test_activity_keys_beat_global_keys_lose_to_buffer_type_keys_and_wait_
     def bind(api: UserApi) -> None:
         t_global = register(api, lambda: None, "t-global")
         t_walk = register(api, lambda: None, "t-walk")
-        api.in_keystate(NORMAL).bind(KeyBind("x", t_global))
+        api.in_scope(NORMAL).keymap.bind(KeyBind("x", t_global))
         api.in_scope(WALK).keymap.bind(KeyBind("x", t_walk))  # before WALK is registered: it waits
         api.in_scope(PROMPT).keymap.set_default(cmd("t-insert"))
 
@@ -264,7 +264,7 @@ async def test_a_command_during_an_activity_is_unavailable_until_a_run_is_live()
             pass
 
         api.register_command(step)
-        api.in_keystate(NORMAL).bind(KeyBind("s", step))
+        api.in_scope(NORMAL).keymap.bind(KeyBind("s", step))
 
     async with core(w.setup(setup)) as (api, _):
         v = view(api)
@@ -272,11 +272,11 @@ async def test_a_command_during_an_activity_is_unavailable_until_a_run_is_live()
         assert spec is not None and spec.during == (WALK,)
         why = api.commands.unavailable("t-step", v)
         assert why is not None and why.rule is UnavailableRule.INACTIVE and why.provenance == spec.provenance
-        assert all(c.bound is None or c.bound.command != "t-step" for c in api.keys.describe((), v, NORMAL))
+        assert all(c.bound is None or c.bound.command != "t-step" for c in api.keys.describe((), within(api, v, NORMAL)))
         run = w.papi.begin(WALK)
         assert api.commands.unavailable("t-step", v) is None
         assert api.commands.unavailable("t-step") is None  # with no View too
-        assert any(c.bound is not None and c.bound.command == "t-step" for c in api.keys.describe((), v, NORMAL))
+        assert any(c.bound is not None and c.bound.command == "t-step" for c in api.keys.describe((), within(api, v, NORMAL)))
         run.close()
         assert api.commands.unavailable("t-step") is not None
 

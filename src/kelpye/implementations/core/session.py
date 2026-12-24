@@ -487,11 +487,11 @@ class SessionImpl:
             if input.dark != client.dark:
                 client.dark = input.dark
                 view = client.layout.active
-                self.core.publish(AppearanceChanged(scope=view.scope, view=view.id, dark=input.dark), source="user")
+                self.core.publish(AppearanceChanged(scope=view.scope_path, view=view.id, dark=input.dark), source="user")
             self.core.invalidate()
         elif isinstance(input, WindowFocus):
             view = client.layout.active
-            self.core.publish(WindowFocusChanged(scope=view.scope, view=view.id, focused=input.focused), source="user")
+            self.core.publish(WindowFocusChanged(scope=view.scope_path, view=view.id, focused=input.focused), source="user")
         elif isinstance(input, CloseRequested):
             name = self.core.settings.get(core_settings.CLOSE_COMMAND)
             client.start_run(self.core.commands.run_from_input(

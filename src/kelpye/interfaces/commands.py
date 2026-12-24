@@ -175,14 +175,16 @@ def notifications_show() -> None:
 
 @abstract_command("keys-show", label="keys here")
 def keys_show(prefix: str = "") -> str:
-    """List the keys that can follow ``prefix`` (all keys when empty) in this View and its Key State,
+    """List the keys that can follow ``prefix`` (all keys when empty) in this View,
     and how each reached its binding: the groups it crossed, and where each was placed."""
     ...
 
 
-@abstract_command("keys-recent", label="recent keys")
-def keys_recent() -> str:
-    """Show the last keys typed or fed, oldest first (keys typed in a secret prompt are never kept)."""
+@abstract_command("key-history", label="key history")
+def key_history() -> str:
+    """Show the last inputs, newest first: the View Types the View was in, what each ran, and what that
+    shadowed and why. Text you typed shows as (text), since an agent can read the Buffer: ask key-describe
+    about such a key. Keys typed in a secret prompt are never kept."""
     ...
 
 

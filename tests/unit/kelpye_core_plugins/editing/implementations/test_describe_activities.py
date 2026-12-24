@@ -53,7 +53,7 @@ async def test_describe_activities_lists_runs_with_cause_and_each_activitys_keys
         assert isinstance(body, str)
         assert "tour#1" in body and "owner tour:tour-1" in body and "caused by command tour-begin" in body
         assert "tour (Tour), registered by tour: A test walkthrough." in body
-        assert "C-c n  buffer-save  (any state, user" in body
+        assert "C-c n  buffer-save  (own keys, user" in body
 
 
 @async_test

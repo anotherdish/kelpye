@@ -10,9 +10,9 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
+from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.hosts.location import HostId, Location
 from kelpye_core_plugins.findandpick.interfaces import (
-    ANY_STATE,
     Entry,
     FindContext,
     KeyTable,
@@ -67,7 +67,7 @@ SWITCH = "workspace-switch"
 
 @dataclass(frozen=True)
 class SearchConfig(PickerConfig):
-    keys: KeyTable = keys_field({ANY_STATE: {"M-w": SWITCH}})  # noqa: RUF009 - a field()
+    keys: KeyTable = keys_field({GLOBAL: {"M-w": SWITCH}})  # noqa: RUF009 - a field()
 
 
 class WorkspaceSearch[T](Picker[T]):

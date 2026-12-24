@@ -13,7 +13,7 @@ known; the source runs before the Client's next input is handled.
 Actions that keep the picker open (kill a Buffer, delete a mark, refine)
 end the pick and the loop asks again with the same query, so the finder
 runs again. The last state per Client (picker, query, selection, marks,
-refine, Key State) is kept in memory for ``findandpick picker=resume``.
+refine, View Types) is kept in memory for ``findandpick picker=resume``.
 """
 
 from __future__ import annotations
@@ -51,11 +51,12 @@ from kelpye_core_plugins.findandpick.interfaces import (
 )
 from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.command import CommandContext, PendingArg, RootArg, command
-from kelpye.interfaces.runtime.events import EventRecord, KeyStateChanged, PromptChanged
+from kelpye.interfaces.runtime.events import EventRecord, ViewTypesChanged, PromptChanged
 from kelpye.interfaces.runtime.extension import Attachment, ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.text import Position, Range, TextEdit
-from kelpye.interfaces.ui.keymap import MAX_LABEL, KeyState
+from kelpye.interfaces.ui.keymap import MAX_LABEL
+from kelpye.interfaces.ui.view_type import ViewType
 from kelpye.interfaces.ui.prompt import ActivePrompt, Candidate, Pick
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.findandpick.implementations import settings as S
@@ -104,7 +105,7 @@ class State:
     selected: AnyEntry | None = None
     marked: tuple[AnyEntry, ...] = ()
     refine: Refine | None = None
-    key_state: KeyState | None = None
+    types: tuple[ViewType, ...] = ()
 
 
 class Session:
@@ -121,7 +122,7 @@ class Session:
         # Asked with the run's source as answerer for a dispatcher (Agent Permissions); in the run's body here.
         self.answerer = self.api.agent_permissions.answerer() if self.cls.answerer == SOURCE else self.cls.answerer
         self.child = child
-        self.restore_key_state = state.key_state if resumed else None
+        self.restore_types = state.types if resumed else ()
         self.ask: ChildRegistrar | None = None  # the current pick's child
         self.attached_for: ChildRegistrar | None = None
         self.attachment: Attachment[AnyPicker] | None = None
@@ -138,7 +139,7 @@ class Session:
                            opens_buffers=settings.get(S.PREVIEW_OPENS_BUFFERS, at))
         self.prompt_view: View | None = None
         child.subscribe(PromptChanged, self.on_prompt)
-        child.subscribe(KeyStateChanged, self.on_key_state)
+        child.subscribe(ViewTypesChanged, self.on_types)
 
     @property
     def picker(self) -> AnyPicker:
@@ -196,9 +197,8 @@ class Session:
                 self.attachment = ask.attach(self.cls, view)
             except (KeyError, ValueError):
                 log.warning("couldn't attach %s", self.cls.name, exc_info=True)
-            if self.restore_key_state is not None:
-                view.set_key_state(self.restore_key_state)
-                self.restore_key_state = None
+            view.enter(*(t for t in self.restore_types if self.api.view_types.get(t.name) is not None))
+            self.restore_types = ()
 
     def rank(self, text: str, candidates: Sequence[Candidate[Any]], limit: int) -> Sequence[Candidate[Any]]:
         """The global ``prompt.rank``, timed as ``findandpick.rank``."""
@@ -274,15 +274,15 @@ class Session:
                      self.fctx.host.home)
         self.request_preview(st.selected)
 
-    def on_key_state(self, record: EventRecord[KeyStateChanged]) -> None:
-        """Remember the prompt's Key State (insert or normal) for the next pick and resume."""
+    def on_types(self, record: EventRecord[ViewTypesChanged]) -> None:
+        """Remember the prompt's View Types (insert or normal) for the next pick and resume."""
         e = record.event
-        if self.prompt_view is not None and e.view == self.prompt_view.id and e.state is not None:
-            self.state.key_state = e.state
+        if self.prompt_view is not None and e.view == self.prompt_view.id and e.types:
+            self.state.types = e.types
 
     def again(self) -> None:
-        """The next pick of this session starts in the Key State the last one ended in."""
-        self.restore_key_state = self.state.key_state
+        """The next pick of this session starts in the View Types the last one ended in."""
+        self.restore_types = self.state.types
 
     def reroot(self, to: Reroot, fctx: FindContext) -> None:
         """The next pick searches ``to.root``, for the query a refine was filtering if there is one."""

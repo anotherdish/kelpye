@@ -91,7 +91,7 @@ async def highlight(ev: EvilState, view: View, pattern: str | None) -> None:
     if pattern is None or not ev.setting(SEARCH_HIGHLIGHT, view):
         layer.replace([], version=view.buffer.version)
         if _highlighted.pop(view.id, None) is not None:
-            api.emit(SearchChanged(scope=view.scope, view=view.id, active=False))
+            api.emit(SearchChanged(scope=view.scope_path, view=view.id, active=False))
         return
     text, version = view.buffer.text, view.buffer.version
     try:
@@ -102,7 +102,7 @@ async def highlight(ev: EvilState, view: View, pattern: str | None) -> None:
     layer.replace([Span(r, "search-match") for r in found.ranges], version=version)
     if view.id not in _highlighted:
         _highlighted[view.id] = True
-        api.emit(SearchChanged(scope=view.scope, view=view.id, active=True))
+        api.emit(SearchChanged(scope=view.scope_path, view=view.id, active=True))
 
 
 def register(api: PluginApi, ev: EvilState) -> None:
@@ -168,7 +168,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
 
     async def move_to(view: View, p: Position) -> None:
         text = view.buffer.text
-        if view.key_state == VISUAL:
+        if VISUAL in view.types:
             kind, vims = ev.vim_selections(view)
             ev.show_visual(view, kind, [m.VimSel(vims[0].anchor, p)], 0)
         else:

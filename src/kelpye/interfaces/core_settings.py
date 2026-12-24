@@ -12,7 +12,8 @@ from typing import Any, Literal
 
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.style import HEX_COLOUR, PALETTE_KEY, PaletteKey, Style, StyledRun
-from kelpye.interfaces.ui.keymap import KeyState, parse_keys
+from kelpye.interfaces.ui.keymap import parse_keys
+from kelpye.interfaces.ui.view_type import INPUT, ViewType
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
@@ -55,20 +56,15 @@ def _one_of(value: Any, allowed: tuple[str, ...]) -> Any:
     return value
 
 
-def _shapes_by_state(value: Any) -> dict[str, str]:
-    if not isinstance(value, dict) or len(value) > 64:
-        raise ValueError("expected a table of at most 64 Key States")
-    for state, shape in value.items():
-        if not isinstance(state, str) or not 0 < len(state) <= 32:
-            raise ValueError(f"invalid Key State: {state!r}")
-        _one_of(shape, ("block", "bar", "underline", "block-within"))
-    return dict(value)
-
-
-def _key_state_or_none(value: Any) -> KeyState | None:
-    if value is not None and not isinstance(value, KeyState):
-        raise ValueError("expected a KeyState or None")
-    return value
+def _initial_view_types(value: Any) -> Mapping[ViewType, ViewType | None]:
+    if not isinstance(value, Mapping):
+        raise ValueError("expected a table of {family: ViewType or None}")  # noqa: TRY004 - a bad value, not a bad call
+    for family, type in value.items():
+        if not isinstance(family, ViewType) or family.parent is not None:
+            raise ValueError(f"{family!r:.60} isn't a family: use the root of a ViewType's lineage")
+        if type is not None and (not isinstance(type, ViewType) or type.family != family):
+            raise ValueError(f"{type!r:.60} isn't a ViewType of the {family.name} family, or None")
+    return MappingProxyType(dict(value))
 
 
 def _type_files(value: Any) -> Mapping[str, str]:
@@ -321,12 +317,6 @@ CURSOR_SHAPE: Setting[CursorShapeName] = Setting(
     validate=lambda v: _one_of(v, ("block", "bar", "underline", "block-within")),
 )
 
-CURSOR_SHAPE_BY_STATE: Setting[Mapping[str, CursorShapeName]] = Setting(
-    "ui.cursor_shape_by_state", dict, {},
-    "The primary cursor's shape for each View Key State, e.g. {insert = 'bar'}; other states use ui.cursor_shape.",
-    read_at="view", workspace="always", validate=_shapes_by_state, merge=True,
-)
-
 TAB_WIDTH: Setting[int] = Setting(
     "ui.tab_width", int, 8, "Columns between tab stops where tabs are drawn, 1 to 16.", read_at="buffer",
     workspace="always",
@@ -492,11 +482,11 @@ TYPE_FILES: Setting[Mapping[str, str]] = Setting(
     "are skipped.",
     read_at="directory", validate=_type_files, merge=True,
 )
-INITIAL_KEY_STATE: Setting[KeyState | None] = Setting(
-    "keys.initial_state", object, None,
-    "The Key State a View takes, read at its Scope path, when it is created, shows another Buffer "
-    "or its Buffer's type changes. None: no Key State.",
-    read_at="view", code_only=True, validate=lambda v: _key_state_or_none(v),
+INITIAL_VIEW_TYPES: Setting[Mapping[ViewType, ViewType | None]] = Setting(
+    "ui.initial_view_types", object, MappingProxyType({INPUT: None}),
+    "The View Type of each family a View takes, {family: type}, when it is created, shows another Buffer or its "
+    "Buffer's type changes. None: no type of that family. Families it doesn't name are left as they are.",
+    read_at="buffer", code_only=True, validate=_initial_view_types, merge=True,
 )
 PROMPT_MAX_CANDIDATES: Setting[int] = Setting(
     "prompt.max_candidates", int, 200, "The most candidates a prompt keeps after ranking.", read_at="global"

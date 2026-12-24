@@ -1,5 +1,5 @@
 """The public contract of the bundled ``evil`` Plugin: vim's
-modal editing as Key States, commands and registers.
+modal editing as View Types, commands and registers.
 
 Everything evil does is a command with typed arguments (``evil-operator-apply``,
 ``evil-ex``, ``evil-macro-execute`` ...), so an agent drives it without
@@ -27,21 +27,22 @@ from typing import Literal
 from kelpye.interfaces.runtime.events import Event, ViewEvent
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.text import Position
-from kelpye.interfaces.ui.keymap import KeyBindGroup, KeyState
+from kelpye.interfaces.ui.keymap import KeyBindGroup
+from kelpye.interfaces.ui.view_type import INPUT, ViewType
 
-NORMAL = KeyState("normal")
-INSERT = KeyState("insert")
-VISUAL = KeyState("visual")
-OPERATOR_PENDING = KeyState("operator-pending")
-EMACS = KeyState("emacs")
-CTL_X = KeyBindGroup("ctl-x", "C-x", "Emacs's C-x keys: save, find file, switch buffer, windows.")
-STATES = (NORMAL, INSERT, VISUAL, OPERATOR_PENDING, EMACS)
-"""evil's Key States. evil sets ``keys.initial_state`` to ``NORMAL`` at
+EVIL = ViewType("evil", parent=INPUT, doc="vim's modal editing: a View in any of evil's states.")
+NORMAL = ViewType("normal", "normal", parent=EVIL, doc="Keys move and edit.")
+INSERT = ViewType("insert", "insert", parent=EVIL, doc="Typing inserts.")
+VISUAL = ViewType("visual", "visual", parent=EVIL, doc="Motions extend the selection.")
+OPERATOR_PENDING = ViewType("operator-pending", "operator-pending", parent=EVIL, doc="An operator waits for its motion.")
+EMACS = ViewType("emacs", "emacs", parent=EVIL, doc="Typing inserts, with Emacs's keys.")
+VIEW_TYPES = (EVIL, NORMAL, INSERT, VISUAL, OPERATOR_PENDING, EMACS)
+"""evil's View Types. evil sets ``ui.initial_view_types`` to ``NORMAL`` at
 GLOBAL and to ``INSERT`` at ``PROMPT``; the core's None at ``SPECIAL``
-keeps evil out of owned types such as the repl's Console. evil binds Keymaps only for these
-states and acts only on Views whose Key State is one of them: its
-Middleware and Subscriptions leave every other View alone, so a View in
-another Plugin's state (the repl's ``IPYTHON``) or none is untouched."""
+keeps evil out of owned types such as the repl's Console. evil binds Keymaps
+only at these and acts only on Views in ``EVIL``: its Middleware and
+Subscriptions leave every other View alone, one in ``LIVE_INPUT`` included."""
+CTL_X = KeyBindGroup("ctl-x", "C-x", "Emacs's C-x keys: save, find file, switch buffer, windows.")
 
 
 class MotionKind(StrEnum):

@@ -58,7 +58,7 @@ def extension(
             style: str = field(default="plain", metadata={"workspace": "always"})
 
         def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
-            calls.append(Attach(registrar.owner, registrar.scope, target, self.config))
+            calls.append(Attach(registrar.owner, registrar.scopes[0], target, self.config))
             registrar.keymap.bind(KeyBind("C-c e", cmd("t-ext")))
             if on_attach is not None:
                 on_attach(self, registrar, target)
@@ -141,7 +141,7 @@ async def test_rule_attaches_to_matching_targets_with_resolved_config() -> None:
         [call] = calls
         assert call.target is x
         assert call.config.level == 3
-        assert call.scope == x.scope[0]
+        assert call.scope == x.scope
         assert call.owner == "user/ext"
 
 
@@ -151,7 +151,7 @@ async def test_attach_publishes_extension_attached() -> None:
     async with core(setup_with(ext, buffer_rule(ext)), attach=False) as (api, _):
         x = api.buffers.create("x1")
         [attached] = [r.event for r in logged(api, ExtensionAttached)]
-        assert (attached.extension, attached.at) == ("ext", x.scope[0])
+        assert (attached.extension, attached.at) == ("ext", x.scope)
 
 
 @async_test
@@ -172,7 +172,7 @@ async def test_one_instance_per_target_and_earliest_rule_named() -> None:
         x = api.buffers.create("x1")
         assert len(calls) == 1
         [(name, at, provenance)] = api.extensions(x)
-        assert (name, at, provenance.rule) == ("ext", x.scope[0], "first")
+        assert (name, at, provenance.rule) == ("ext", x.scope, "first")
 
 
 @async_test
@@ -312,7 +312,7 @@ async def test_view_rule_rechecked_when_view_shows_another_buffer() -> None:
         x: Buffer = api.buffers.create("x1")
         v.show(x)
         [call] = calls
-        assert call.target is v and call.scope == v.scope[0]
+        assert call.target is v and call.scope == v.scope
 
 
 @async_test
@@ -354,7 +354,7 @@ async def test_attach_without_a_rule_names_the_attacher_in_provenance() -> None:
         assert calls[0].owner == "user/ext" and calls[0].target is x
         assert bound(api, x)
         [(name, ref, prov)] = api.extensions(x)
-        assert (name, ref, prov.rule) == ("ext", x.scope[0], "attached by user")
+        assert (name, ref, prov.rule) == ("ext", x.scope, "attached by user")
         assert len(logged(api, ExtensionAttached)) == 1
 
 

@@ -12,10 +12,11 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Iterable
 from pathlib import PurePosixPath
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.hosts.host import Host, HostError
 from kelpye.interfaces.hosts.location import HostId
 from kelpye_core_plugins.evil.interfaces import NORMAL
-from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_TYPE, CommandOutput, CommandSpan
+from kelpye_core_plugins.terminal.interfaces import TERMINAL, CommandOutput, CommandSpan
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.decoration import Decoration
@@ -92,7 +93,7 @@ class Terminals:
 
     async def _start(self, host: HostId, cwd: PurePosixPath | None, agent: str | None,
                      size: tuple[int, int] | None, name: str | None) -> Session:
-        b = self.api.buffers.create(name or self._free_name(), type=TERMINAL_TYPE, read_only=True)
+        b = self.api.buffers.create(name or self._free_name(), type=TERMINAL, read_only=True)
         s = Session(self, b, host, agent, size or DEFAULT_SIZE)
         self.sessions[b.id] = s
         self.api.buffers.guard_close(b, s.close_reason)
@@ -107,7 +108,7 @@ class Terminals:
         """Start a new shell in an ended terminal, its Views back from copy mode."""
         await self.as_plugin(s.start(None))
         for v in list(s.views()):
-            if v.key_state == NORMAL:
+            if NORMAL in v.types:
                 s.leave_copy(v)
 
     def _free_name(self) -> str:
@@ -153,7 +154,7 @@ class Terminals:
     def sync(self, view: View) -> None:
         """A View in ``TERMINAL`` draws the Embed; one on an ended shell goes to copy mode."""
         s = self.sessions.get(view.buffer.id)
-        if s is None or view.prompt or view.key_state != TERMINAL:
+        if s is None or view.prompt or LIVE_INPUT not in view.types:
             return
         if s.state == "ended":
             s.enter_copy(view)
@@ -161,11 +162,11 @@ class Terminals:
             view.set_embed(s.embed)
 
     def decorate(self, view: View, first: int, last: int) -> Iterable[Decoration]:
-        """A View decorator at ``TERMINAL_TYPE``: notices a View that needs
+        """A View decorator at ``TERMINAL``: notices a View that needs
         ``sync`` (e.g. one switched from one terminal to another) and syncs
         it as the Plugin, outside the Frame being built."""
         s = self.sessions.get(view.buffer.id)
-        if (s is not None and view.key_state == TERMINAL and view.embed is not s.embed
+        if (s is not None and LIVE_INPUT in view.types and view.embed is not s.embed
                 and view.id not in self._syncing):
             self._syncing.add(view.id)
 

@@ -33,10 +33,9 @@ import dataclasses
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from kelpye.implementations.core.scopes import path_of_at
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL_PATH, At, Provenance, ScopePath
-from kelpye.interfaces.config.settings import Resolved, Setting
+from kelpye.interfaces.config.settings import Resolved
 from kelpye.interfaces.ui.chrome import MIN_CONTRAST
 from kelpye.interfaces.ui.client import ResolvedStyle
 from kelpye.interfaces.ui.embed import TermColor, TermStyle
@@ -279,7 +278,7 @@ class FacesImpl:
         self._core = core
 
     def explain(self, face: Face, at: At = None) -> FaceExplanation:
-        return StyleTable(self._core).explain(face, path_of_at(at))
+        return StyleTable(self._core).explain(face, self._core.scopes.path_of(at))
 
 
 def _hex_only(colour: str | None) -> str | None:

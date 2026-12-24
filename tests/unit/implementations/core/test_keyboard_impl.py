@@ -4,12 +4,12 @@ each key and what it did, with names and numbers but never a chord or text.
 
 from __future__ import annotations
 
-from kelpye.interfaces.ui.keymap import KeyState
 from kelpye.interfaces.ui.keymap import KeyBind
 
 from typing import Any
 
 from kelpye.interfaces.ui.client import TextInput
+from tests.unit.interfaces.harness import NORMAL, register_types
 from tests.unit.interfaces.harness import async_test, core, register
 
 
@@ -28,7 +28,8 @@ async def test_each_layer_and_result_is_recorded() -> None:
         t_noop = register(api, lambda: None, "t-noop")
         api.keymap.bind(KeyBind("C-c a", t_noop))
         api.keymap.set_default(t_noop)
-        api.in_keystate(KeyState("normal")).bind(KeyBind("j", t_noop))
+        register_types(api)
+        api.in_scope(NORMAL).keymap.bind(KeyBind("j", t_noop))
         api.profile.start()
         await d.press("C-c a")
         await d.press("x")
@@ -36,7 +37,7 @@ async def test_each_layer_and_result_is_recorded() -> None:
         await d.send(TextInput("日本"))
         client = api.active_client()
         assert client is not None
-        client.view.set_key_state(KeyState("normal"))
+        client.view.enter(NORMAL)
         await d.press("j")
         client.keyboard.transient(KeyBind("t", t_noop))
         await d.press("t")
@@ -49,12 +50,12 @@ async def test_each_layer_and_result_is_recorded() -> None:
             ("default", "run"),
             ("keymap", "unbound"),
             ("text-default", "run"),
-            ("state", "run"),
+            ("keymap", "run"),
             ("transient", "run"),
             ("quit", "consumed"),
         ]
         assert got[1]["kelpye.key.length"] == 2 and got[1]["kelpye.key.owner"] == "user"
-        assert got[1]["kelpye.key.scope"] == "global" and got[5]["kelpye.key.state"] == "normal"
+        assert got[1]["kelpye.key.scope"] == "global" and got[5]["kelpye.key.view_type"] == "normal"
         assert not any(a["kelpye.key.fed"] for a in got)
 
 

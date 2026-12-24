@@ -34,7 +34,6 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Any
 
-from kelpye.implementations.core.scopes import provider_path
 from kelpye.implementations.core.workspaces import where
 from kelpye.interfaces import commands as declared
 from kelpye.interfaces import core_settings
@@ -174,7 +173,7 @@ def register(core: Core) -> None:
     async def tooling(root: Location, buffer: Buffer | None) -> tuple[list[ToolStatus], bool]:
         """What ``WorkspaceTooling`` Providers say, and whether any was asked."""
         request = WorkspaceTooling(root=root, buffer=buffer)
-        async with core.providers.ask(request, provider_path(buffer), TOOLING_SECONDS) as asking:
+        async with core.providers.ask(request, core.scopes.provider_path(buffer), TOOLING_SECONDS) as asking:
             answers = await asking.collect()
             asked = bool(asking.providers)
         return [t for a in answers for t in a.value], asked

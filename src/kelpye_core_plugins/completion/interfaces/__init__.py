@@ -22,7 +22,7 @@ of every Provider at the Buffer and shows the merged answers in a popup.
 - Items are ranked by a literal fuzzy match of their ``filter_text`` (else
   ``label``) against the text from their edit's start to the cursor. Each
   row shows the label, kind and ``[provider]``.
-- It closes on a Key State change, focus moving away, the View showing
+- It closes on a View Type change, focus moving away, the View showing
   another Buffer, the cursor leaving the word, C-g, ``DISMISS``, or no item
   matching.
 - While it is open, the ``MENU`` Extension is attached to the View: its

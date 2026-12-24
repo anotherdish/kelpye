@@ -21,9 +21,7 @@ from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.client import start_core
 from kelpye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
 from tests.unit.interfaces.harness import HELLO, async_test, cmd, core, register, view
-from kelpye.interfaces.ui.keymap import KeyState
 
-NORMAL = KeyState("normal")
 
 
 

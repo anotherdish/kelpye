@@ -67,7 +67,7 @@ async def test_the_starter_enables_bundled_plugins_and_places_every_offer_withou
 async def test_every_offered_key_names_a_registered_command_and_is_bound() -> None:
     async with core(starter.activate, attach=False) as (api, _):
         for offer in (*CORE_KEYS, *(o for p in starter.PLUGINS for o in p.keys)):
-            infos = [i for i in api.keys.keymaps(offer.scope_ref) if (i.group, i.state) == (offer.group, offer.state)]
+            infos = [i for s in offer.scopes for i in api.keys.keymaps(s) if (i.group, i.scope) == (offer.group, s)]
             for e in offer.entries:
                 ref = e.target.command if isinstance(e, KeyBind) else e.command
                 assert api.commands.get(ref.name) is not None, ref

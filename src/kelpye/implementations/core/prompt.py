@@ -231,8 +231,9 @@ class PromptImpl:
         view.select(SelectionSet.cursor(Position(initial.count("\n"), len(initial.rpartition("\n")[2]))))
         state.unlisten = buffer.add_listener(lambda batch: self._input_changed())
         buffer.edit_guard = lambda: self._guard(state)
-        # Before the prompt shows, so the first key typed already meets this Key State.
-        view.set_key_state(self.core.settings.get(core_settings.INITIAL_KEY_STATE, view))
+        # Before the prompt shows, so the first key typed already meets these View Types.
+        view.set_types(())  # nothing an Agent Session entered while it was idle
+        view.take_initial_types()
         self._run_source(state)
         before = self.client.layout.focus_prompt()
         self._changed()
@@ -249,7 +250,7 @@ class PromptImpl:
             self._state = None
             state.cleared.set()
             if not view.closed:
-                view.set_key_state(None)
+                view.set_types(())
             if secret:
                 view.switch(self.client.prompt_buffer)
                 self.core.buffers.close_silently(buffer)
@@ -268,7 +269,7 @@ class PromptImpl:
     def _changed(self) -> None:
         view = self.client.layout.prompt_view
         assert view is not None
-        self.core.publish(PromptChanged(scope=view.scope, view=view.id))
+        self.core.publish(PromptChanged(scope=view.scope_path, view=view.id))
 
     def _delay(self, s: _State) -> None:
         if s.accept_delay:

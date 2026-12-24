@@ -157,9 +157,9 @@ class Prompt(Protocol):
     reads as a space.
 
     The prompt Buffer's type is ``PROMPT``. When a prompt opens, the
-    prompt View takes ``keys.initial_state`` at its Scope (None unless a
-    Plugin sets it at ``PROMPT``); it goes back to None when the prompt
-    ends.
+    prompt View enters ``ui.initial_view_types`` (no editing scheme unless a
+    Plugin sets one at ``PROMPT``); it leaves every View Type when the
+    prompt ends.
     """
 
     async def read_text(

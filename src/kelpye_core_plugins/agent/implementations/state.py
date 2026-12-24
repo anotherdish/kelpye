@@ -56,7 +56,7 @@ def embed_kind(embed: Embed[Any]) -> str:
 def view(v: View, layout: Layout) -> Json:
     region = layout.region_of(v)
     out: dict[str, Json] = {
-        "id": v.id, "region": region.value if region is not None else None, "buffer": v.buffer.id, "buffer_name": safe_text(v.buffer.name), "key_state": v.key_state.name if v.key_state else None,
+        "id": v.id, "region": region.value if region is not None else None, "buffer": v.buffer.id, "buffer_name": safe_text(v.buffer.name), "view_types": [t.name for t in v.types],
         "selections": selections(v.selections),
         "scroll": {"top_line": v.top_line + 1, "left_col": v.left_col, "height": v.height, "width": v.width},
     }

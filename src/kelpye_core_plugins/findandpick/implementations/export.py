@@ -12,7 +12,7 @@ from pathlib import PurePosixPath
 from typing import Any, ClassVar
 
 from kelpye.interfaces.core_settings import FOCUSABLE
-from kelpye.interfaces.ui.keymap import ANY_STATE
+from kelpye.interfaces.config.scope import GLOBAL
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.findandpick.interfaces import (
     RESULTS,
@@ -52,7 +52,7 @@ def export_line(entry: Entry[Any], root: PurePosixPath) -> str:
 
 @dataclass(frozen=True)
 class ExportConfig:
-    keys: KeyTable = keys_field({ANY_STATE: {"RET": "goto"}, NORMAL: {"g f": "goto"}})
+    keys: KeyTable = keys_field({GLOBAL: {"RET": "goto"}, NORMAL: {"g f": "goto"}})
 
 
 class ExportKeys(Extension):

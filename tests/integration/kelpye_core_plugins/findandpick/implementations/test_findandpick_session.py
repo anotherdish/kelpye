@@ -34,7 +34,7 @@ from kelpye_core_plugins.findandpick.implementations.pickers.search import SWITC
 from kelpye_core_plugins.findandpick.interfaces import RESULTS, Entry, Results
 from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_files, findandpick_grep_word, findandpick_live_grep
 from tests import own_init
-from tests.unit.interfaces.harness import HELLO, Driver, allow_agents, async_test, core, isolate_home, workspace
+from tests.unit.interfaces.harness import HELLO, Driver, allow_agents, async_test, core, isolate_home, workspace, within
 from tests.unit.interfaces.ui.ui_helpers import until
 
 needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
@@ -122,7 +122,7 @@ async def test_spc_f_f_lists_files_previews_and_opens(tmp_path: Path) -> None:
         await d.press("SPC f f")
         await settled(client, lambda: len(labels(client)) == 3)
         assert active(client).label == "files: "
-        assert active(client).view.key_state == INSERT
+        assert INSERT in active(client).view.types
         shown = floats(client)
         assert set(shown) == {"*findandpick*", "*findandpick preview*"}  # completion's list is hidden
         # 80 columns is narrow: the preview goes below the results.
@@ -205,7 +205,7 @@ async def test_marks_export_and_step_through_results(tmp_path: Path) -> None:
 async def test_an_export_is_a_results_run_whose_keys_go_with_its_buffer(tmp_path: Path) -> None:
     async with picker_core(tmp_path) as (api, d, client, _):
         view = client.view
-        assert not isinstance(api.keys.resolve(parse_keys("] q"), view, NORMAL), Bound)
+        assert not isinstance(api.keys.resolve(parse_keys("] q"), within(api, view, NORMAL)), Bound)
         why = api.commands.unavailable("findandpick-result-next", view)
         assert why is not None and why.rule is UnavailableRule.INACTIVE
         await d.press("SPC f f")
@@ -213,7 +213,7 @@ async def test_an_export_is_a_results_run_whose_keys_go_with_its_buffer(tmp_path
         await d.press("C-q")
         export = client.view.buffer
         [run] = api.activities.running(RESULTS)
-        bound = api.keys.resolve(parse_keys("] q"), view, NORMAL)
+        bound = api.keys.resolve(parse_keys("] q"), within(api, view, NORMAL))
         assert isinstance(bound, Bound) and bound.command == "findandpick-result-next"
         assert bound.scope == RESULTS
         assert api.service(Results, at=view).buffer is export
@@ -221,7 +221,7 @@ async def test_an_export_is_a_results_run_whose_keys_go_with_its_buffer(tmp_path
         api.buffers.close(export)
         await until(lambda: not api.activities.running(RESULTS))  # once BufferClosed is delivered
         assert [r.event.run for r in api.events.recent() if isinstance(r.event, ActivityEnded)] == [run.id]
-        assert not isinstance(api.keys.resolve(parse_keys("] q"), view, NORMAL), Bound)
+        assert not isinstance(api.keys.resolve(parse_keys("] q"), within(api, view, NORMAL)), Bound)
 
 
 @needs_rg
@@ -253,7 +253,7 @@ async def test_resume_reopens_the_last_picker_as_it_was(tmp_path: Path) -> None:
         a = active(client)
         assert a.label == "live-grep: " and str(a.view.buffer.text) == "alpha"
         assert a.selected is not None and a.candidates[a.selected].label == selected
-        assert a.view.key_state == NORMAL
+        assert NORMAL in a.view.types
         await d.press("ESC")
 
 
@@ -327,7 +327,7 @@ async def test_buffers_dd_kills_and_keeps_the_picker_open(tmp_path: Path) -> Non
         await d.type("doomed")
         await settled(client, lambda: labels(client) == ["doomed"])
         await d.press("ESC")
-        assert active(client).view.key_state == NORMAL
+        assert NORMAL in active(client).view.types
         await d.press("d d")
         await settled(client, lambda: "doomed" not in labels(client))
         assert api.buffers.get(scratch.id) is None
@@ -356,13 +356,13 @@ async def test_picker_keys_are_bound_on_the_prompt_view_only_while_open(tmp_path
         await d.press("SPC b b")
         await settled(client, lambda: len(labels(client)) >= 1)
         view = active(client).view
-        bound = api.keys.resolve(parse_keys("d d"), view, NORMAL)
+        bound = api.keys.resolve(parse_keys("d d"), within(api, view, NORMAL))
         assert isinstance(bound, Bound) and (bound.command, bound.args) == ("findandpick--action", (("action", "kill"),))
         assert bound.owner == "findandpick/findandpick-buffers"
-        tab = api.keys.resolve(parse_keys("TAB"), view, INSERT)
+        tab = api.keys.resolve(parse_keys("TAB"), within(api, view, INSERT))
         assert isinstance(tab, Bound) and tab.args == (("action", "mark"),)
         await d.press("C-g")
-        assert api.keys.resolve(parse_keys("TAB"), view, INSERT) != tab
+        assert api.keys.resolve(parse_keys("TAB"), within(api, view, INSERT)) != tab
 
 
 @async_test
@@ -397,22 +397,22 @@ async def test_configuring_an_open_picker_rebuilds_its_keys(tmp_path: Path) -> N
         await settled(client, lambda: "doomed" in labels(client))
         view = active(client).view
         api.configure(BuffersPicker, keys={NORMAL: {"x x": "kill"}})
-        xx = api.keys.resolve(parse_keys("x x"), view, NORMAL)
+        xx = api.keys.resolve(parse_keys("x x"), within(api, view, NORMAL))
         assert isinstance(xx, Bound) and xx.args == (("action", "kill"),)
         assert xx.owner == "findandpick/findandpick-buffers"
-        dd = api.keys.resolve(parse_keys("d d"), view, NORMAL)
+        dd = api.keys.resolve(parse_keys("d d"), within(api, view, NORMAL))
         assert not (isinstance(dd, Bound) and dd.command == "findandpick--action")
-        # The picker keeps working with the rebuilt instance.
+        within(api, view, INSERT)  # the picker keeps working with the rebuilt instance
         await d.type("doomed")
         await settled(client, lambda: labels(client) == ["doomed"])
         await d.press("ESC x x")
         await settled(client, lambda: "doomed" not in labels(client))
         assert api.buffers.get(scratch.id) is None
         assert active(client).label == "buffers: "
-        again = api.keys.resolve(parse_keys("x x"), active(client).view, NORMAL)
-        assert isinstance(again, Bound) and again.args == (("action", "kill"),)
-        nav = api.keys.resolve(parse_keys("C-n"), active(client).view, INSERT)
+        nav = api.keys.resolve(parse_keys("C-n"), within(api, active(client).view, INSERT))
         assert isinstance(nav, Bound) and nav.args == (("action", "next"),)  # shared keys stay
+        again = api.keys.resolve(parse_keys("x x"), within(api, active(client).view, NORMAL))
+        assert isinstance(again, Bound) and again.args == (("action", "kill"),)
         await d.press("ESC")
         assert client.prompt.active is None
 
@@ -704,7 +704,7 @@ async def test_the_switch_key_is_configurable(tmp_path: Path) -> None:
         await searching(client, other, 1)
         await d.press("C-c o")
         await searching(client, root, 4)
-        active(client).view.set_key_state(NORMAL)
+        active(client).view.enter(NORMAL)
         await d.press("o")
         await searching(client, other, 1)
         await quit_picker(d, run)

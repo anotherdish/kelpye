@@ -42,14 +42,14 @@ def frame(**kw: object) -> Frame:
 
 
 INFOS = {
-    V1: ViewInfo("b1", "*scratch*", "normal", SelectionSet((Selection(P(1, 2), P(1, 2)),))),
+    V1: ViewInfo("b1", "*scratch*", ("normal",), SelectionSet((Selection(P(1, 2), P(1, 2)),))),
     E1: ViewInfo("b9", "*prompt*"),
 }
 
 
 def test_one_view_and_the_echo_area() -> None:
     assert render_screen(frame(), INFOS) == (
-        '[view v1] buffer "*scratch*" (b1) at row 0 col 0, 40x3, active, state normal\n'
+        '[view v1] buffer "*scratch*" (b1) at row 0 col 0, 40x3, active, in normal\n'
         "  selections: 2:3\n"
         "   0 L1  |hello\n"
         "   1 L2 >|world\n"

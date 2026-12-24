@@ -8,7 +8,7 @@ from typing import Any, ClassVar
 
 from kelpye.interfaces.config.scope import Provenance, Scope
 from kelpye_core_plugins.findandpick.interfaces import SOURCE, Entry, FindContext, Picker, Preview
-from kelpye.interfaces.ui.keymap import MAX_SEQUENCE, ArgValue, Bound, KeySequence, KeyState, format_keys, group_trail
+from kelpye.interfaces.ui.keymap import MAX_SEQUENCE, ArgValue, Bound, KeySequence, format_keys, group_trail
 from kelpye.interfaces.ui.prompt import Answerer
 from kelpye_core_plugins.findandpick.implementations.search import clean
 from kelpye_core_plugins.editing.interfaces.commands import setting_describe
@@ -41,13 +41,11 @@ def _origin(p: Provenance) -> str:
 
 
 def describe_binding(bound: Bound) -> str:
-    """Where a binding came from: owner and config file:line, Scope, Key State and Layer."""
+    """Where a binding came from: owner and config file:line, Scope and Layer."""
     parts = [_who(bound.owner or "?", bound.file, bound.line),
              scope_name(bound.scope) if bound.scope is not None else "transient keymap"]
     if bound.group is not None:
         parts.append(f"{bound.group.name} group")
-    if bound.state is not None:
-        parts.append(f"{bound.state.name} state")
     if bound.layer is not None:
         parts.append(f"{bound.layer} layer")
     if bound.offered_by is not None:
@@ -57,10 +55,6 @@ def describe_binding(bound: Bound) -> str:
 
 def _call(command: str, args: Sequence[tuple[str, ArgValue]]) -> str:
     return command + "".join(f" {k}={v}" for k, v in args)
-
-
-def _key_state(ctx: FindContext) -> KeyState | None:
-    return ctx.view.key_state if ctx.view is not None else None
 
 
 def _cannot(picker: Picker[Any], action: str) -> ValueError:
@@ -79,7 +73,7 @@ class CommandsPicker(Picker[str]):
         for spec in sorted(ctx.api.commands.all(), key=lambda s: s.name):
             if spec.internal or ctx.api.commands.unavailable(spec.name, ctx.view) is not None:
                 continue  # plumbing, or hidden where it would run (runtime/command.py)
-            keys = ctx.api.keys.where_is(spec.name, ctx.view, _key_state(ctx))
+            keys = ctx.api.keys.where_is(spec.name, ctx.view)
             shown = ", ".join(format_keys(k) for k in keys[:3])
             detail = _summary(spec.doc) + (f"  [{shown}]" if shown else "")
             yield Entry(spec.name, spec.name, detail=clean(detail), match_detail=True)
@@ -88,7 +82,7 @@ class CommandsPicker(Picker[str]):
         spec = ctx.api.commands.get(entry.value)
         if spec is None:
             return None
-        keys = ", ".join(format_keys(k) for k in ctx.api.keys.where_is(spec.name, ctx.view, _key_state(ctx)))
+        keys = ", ".join(format_keys(k) for k in ctx.api.keys.where_is(spec.name, ctx.view))
         shadows = f"\nIt replaces the {spec.name} of {spec.shadows.provenance.source}." if spec.shadows else ""
         defined = "".join(f"\n{line}" for line in spec.source_lines)
         return Preview(text=f"{spec.name}\n\nProvided by {_origin(spec.provenance)}.{shadows}{defined}\n"
@@ -104,7 +98,7 @@ class CommandsPicker(Picker[str]):
 
 class KeymapsPicker(Picker[Binding]):
     """Every key sequence bound where the picker was opened (in that View's
-    Key State), with the command it runs and where the binding came from;
+    View Types), with the command it runs and where the binding came from;
     picking one runs it."""
 
     command = findandpick_keymaps
@@ -112,7 +106,7 @@ class KeymapsPicker(Picker[Binding]):
     answerer: ClassVar[Answerer] = SOURCE  # a dispatcher (runtime/agent_permissions.py)
 
     def _walk(self, ctx: FindContext, prefix: KeySequence) -> Iterator[tuple[KeySequence, Bound]]:
-        for choice in ctx.api.keys.describe(prefix, ctx.view, _key_state(ctx)):
+        for choice in ctx.api.keys.describe(prefix, ctx.view):
             seq = (*prefix, choice.chord)
             if choice.bound is not None:
                 yield seq, choice.bound

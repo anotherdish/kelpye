@@ -65,8 +65,9 @@ from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.undo import Batch
 from kelpye.interfaces.ui.client import ClientId
-from kelpye.interfaces.ui.keymap import ArgValue, Bound, KeyChord, KeyState
+from kelpye.interfaces.ui.keymap import ArgValue, Bound, KeyChord
 from kelpye.interfaces.ui.view import ViewId
+from kelpye.interfaces.ui.view_type import ViewType
 
 if TYPE_CHECKING:  # provider.py imports trace.py, and activity.py extension.py, which import this module
     from kelpye.interfaces.runtime.activity import Activity, EndReason
@@ -80,8 +81,8 @@ EventId = NewType("EventId", int)
 class Event:
     """The base of all Events. Every field must be immutable.
 
-    ``scope`` is the subject's Scope path (e.g. ``view.scope`` or
-    ``buffer.scope``). Host Events use ``(directory(host), GLOBAL)``.
+    ``scope`` is the subject's Scope path (e.g. ``view.scope_path`` or
+    ``buffer.scope_path``). Host Events use ``(directory(host), GLOBAL)``.
     Global Events use ``GLOBAL_PATH``.
     """
 
@@ -329,11 +330,15 @@ class SelectionChanged(ViewEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
-class KeyStateChanged(ViewEvent):
-    """A View's Key State changed (``View.set_key_state``)."""
+class ViewTypesChanged(ViewEvent):
+    """A View entered or left View Types (``View.enter``): ``types`` are the
+    ones it is in now. Changing type within a family is both, ``INSERT``
+    entered and ``NORMAL`` left. Its Scope path is the one after the change,
+    so subscribe at GLOBAL, not at a type, to see that type left."""
 
-    state: KeyState | None
-    previous: KeyState | None
+    types: tuple[ViewType, ...]
+    entered: tuple[ViewType, ...]
+    left: tuple[ViewType, ...]
 
 
 @dataclass(frozen=True, kw_only=True)

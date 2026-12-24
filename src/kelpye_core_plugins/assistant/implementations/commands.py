@@ -31,6 +31,7 @@ from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.transcript import end_of
 from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins.annotations.interfaces.models import MAX_QUOTE
 from kelpye_core_plugins.assistant.implementations import asking, going
 from kelpye_core_plugins.assistant.implementations.asking import refusal
@@ -43,7 +44,7 @@ from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
 from kelpye_core_plugins.assistant.implementations.render import Link
 from kelpye_core_plugins.assistant.implementations.rewind import RewindPicker
 from kelpye_core_plugins.assistant.implementations.slash import clears
-from kelpye_core_plugins.assistant.interfaces import ASSISTANT, DEFAULT_AGENT, TYPING
+from kelpye_core_plugins.assistant.interfaces import ASSISTANT, DEFAULT_AGENT
 from kelpye_core_plugins.assistant.interfaces import commands as declared
 from kelpye_core_plugins.editing.interfaces import Unit
 from kelpye_core_plugins.editing.interfaces.commands import move
@@ -290,7 +291,7 @@ def register(api: PluginApi, assistant: Assistant) -> None:
             head = end_of(text)
         elif at == "after":
             head = Position(head.line, min(head.col + 1, len(text.line(head.line))))
-        view.set_key_state(TYPING)
+        view.enter(LIVE_INPUT)
         view.select(SelectionSet.cursor(head))
         view.reveal(head)
         tv.relock()

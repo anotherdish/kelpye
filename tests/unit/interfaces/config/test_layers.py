@@ -19,10 +19,10 @@ from kelpye.interfaces.config.settings import ConfigurationRefused, Setting
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, COMMANDS_DISABLED
 from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from kelpye.interfaces.ui.keymap import Bound, Hidden, KeyBind, KeyState, Prefix, Unbound, parse_keys
-from tests.unit.interfaces.harness import async_test, cmd, core, file, permissions, view, workspace
+from kelpye.interfaces.ui.keymap import Bound, Hidden, KeyBind, Lost, Prefix, Unbound, parse_keys
+from kelpye.interfaces.ui.view_type import ViewType
+from tests.unit.interfaces.harness import NORMAL, async_test, cmd, core, file, permissions, view, workspace, within
 
-NORMAL = KeyState("normal")
 
 SIZE = Setting("t.size", int, 1, "A plain Setting.", read_at="view")
 TABLE: Setting[Mapping[str, int]] = Setting(
@@ -65,8 +65,8 @@ def init(*steps: Callable[[UserApi], Any]) -> Callable[[UserApi], None]:
     return setup
 
 
-def resolve_keys(api: UserApi, spec: str, at: Any = None, state: KeyState | None = None) -> Any:
-    return api.keys.resolve(parse_keys(spec), at, state)
+def resolve_keys(api: UserApi, spec: str, at: Any = None, type: ViewType | None = None) -> Any:
+    return api.keys.resolve(parse_keys(spec), within(api, at, type) if type else at)
 
 
 # --- Provenance.layer and line --------------------------------------------------------------
@@ -195,7 +195,7 @@ async def test_a_merged_frozenset_folds_every_layer_and_scope() -> None:
         api.in_scope(v).values.set(TAGS, frozenset({"view"}))
         r = api.settings.resolve(TAGS, v)
         assert r.value == frozenset({"view", "user", "plugin", "base"})
-        assert r.keys is not None and r.keys["plugin"].source == "p" and r.keys["view"].scope == v.scope[0]
+        assert r.keys is not None and r.keys["plugin"].source == "p" and r.keys["view"].scope == v.scope
 
 
 @async_test
@@ -424,17 +424,18 @@ async def test_a_narrower_scope_beats_a_higher_layer_for_keys() -> None:
 
 
 @async_test
-async def test_a_higher_layers_stateless_binding_beats_a_lower_layers_in_keystate_binding() -> None:
+async def test_a_binding_at_a_narrower_scope_beats_a_higher_layer() -> None:
     def activate(api: PluginApi) -> None:
-        api.in_keystate(NORMAL).bind(KeyBind("x", cmd("t-plug-normal")))
-        api.in_keystate(NORMAL).set_default(cmd("t-plug-all"), keys="all")
+        api.in_scope(NORMAL).keymap.bind(KeyBind("x", cmd("t-plug-normal")))
+        api.in_scope(NORMAL).keymap.set_default(cmd("t-plug-all"), keys="all")
 
     async with core(lambda api: (api.enable(plugin("p", activate)), api.keymap.bind(KeyBind("C-c o", cmd("t-user"))),
                                  api.keymap.bind(KeyBind("x", cmd("t-user-x"))))) as (api, _):
         v = view(api)
-        assert [b.command for b in (resolve_keys(api, k, v, NORMAL) for k in ("x", "C-c o"))] == ["t-user-x", "t-user"]
-        bound = resolve_keys(api, "y", v, NORMAL)
-        assert isinstance(bound, Bound) and (bound.command, bound.via, bound.layer) == ("t-plug-all", "default", "plugin")
+        assert [b.command for b in (resolve_keys(api, k, v, NORMAL) for k in ("x", "C-c o"))] == ["t-plug-normal", "t-user"]
+        assert resolve_keys(api, "y", v, NORMAL).via == "default"
+        lost = api.keys.explain(parse_keys("x"), v)[1]
+        assert isinstance(lost.binding, Bound) and (lost.binding.command, lost.lost) == ("t-user-x", Lost.WIDER_SCOPE)
 
 
 @async_test
@@ -469,9 +470,9 @@ async def test_hide_makes_other_owners_bindings_prefixes_and_defaults_unbound() 
 
 
 @async_test
-async def test_hide_hides_a_plugins_state_bindings() -> None:
-    p = plugin("p", lambda api: api.in_keystate(NORMAL).bind(KeyBind("SPC f F", cmd("t-plug"))))
-    async with core(lambda api: (api.enable(p), api.keymap.hide("SPC f F")), attach=False) as (api, _):
+async def test_a_hide_at_a_view_type_hides_a_plugins_bindings_there() -> None:
+    p = plugin("p", lambda api: api.in_scope(NORMAL).keymap.bind(KeyBind("SPC f F", cmd("t-plug"))))
+    async with core(lambda api: (api.enable(p), api.in_scope(NORMAL).keymap.hide("SPC f F")), attach=False) as (api, _):
         assert resolve_keys(api, "SPC f F", None, NORMAL) == Unbound()
         assert resolve_keys(api, "SPC f", None, NORMAL) == Prefix()
 
@@ -511,11 +512,11 @@ async def test_hide_refuses_what_bind_refuses_in_its_own_keymap() -> None:
 
 
 @async_test
-async def test_bindings_lists_a_tombstone_before_what_it_hides() -> None:
+async def test_explain_lists_a_tombstone_before_what_it_hides() -> None:
     async with core(lambda api: (api.enable(plugin("p", _binds)), api.keymap.hide("C-c p"))) as (api, _):
-        found = api.keys.bindings(parse_keys("C-c p q"), view(api))
-        assert len(found) == 2
-        hidden, bound = found
+        found = api.keys.explain(parse_keys("C-c p q"), view(api))
+        assert [c.lost for c in found] == [None, Lost.HIDDEN]
+        hidden, bound = [c.binding for c in found]
         assert isinstance(hidden, Hidden) and (hidden.keys, hidden.owner, hidden.scope, hidden.layer) == (
             parse_keys("C-c p"), "user", GLOBAL, "user")
         assert isinstance(bound, Bound) and (bound.command, bound.layer) == ("t-plug-pq", "plugin")

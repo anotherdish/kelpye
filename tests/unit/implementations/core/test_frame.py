@@ -5,7 +5,6 @@ faces.py). Driven through a Client reading Frames.
 
 from __future__ import annotations
 
-from kelpye.interfaces.ui.keymap import KeyState
 from kelpye.interfaces.ui.keymap import KeyBind
 
 import pytest
@@ -19,6 +18,7 @@ from kelpye.interfaces.ui.decoration import EmbedBlock, GutterMark, Placement, S
 from kelpye.interfaces.ui.embed import Asset, EmbedInstance, Page
 from kelpye.interfaces.ui.style import Style, StyledRun
 from kelpye.interfaces.ui.view import AtCorner, AtPosition, Corner, Direction, Mode, Wrap
+from tests.unit.interfaces.harness import INSERT, NORMAL, register_types
 from tests.unit.implementations.core.presentation_helpers import (
     bar_texts,
     client,
@@ -144,16 +144,17 @@ async def test_cursor_shape_comes_from_the_setting() -> None:
 
 
 @async_test
-async def test_cursor_shape_follows_the_active_views_key_state() -> None:
+async def test_cursor_shape_follows_the_active_views_types() -> None:
     def setup(api) -> None:  # type: ignore[no-untyped-def]
-        api.values.set(cs.CURSOR_SHAPE_BY_STATE, {"insert": "bar", "replace": "underline"})
+        register_types(api)
+        api.in_scope(INSERT).values.set(cs.CURSOR_SHAPE, "bar")
 
     async with client(setup) as (api, d):
         v = view(api)
-        v.set_key_state(KeyState("insert"))
+        v.enter(INSERT)
         frame = await d.refresh()
         assert frame.cursor is not None and frame.cursor.shape is CursorShape.BAR
-        v.set_key_state(KeyState("normal"))
+        v.enter(NORMAL)
         frame = await d.refresh()
         assert frame.cursor is not None and frame.cursor.shape is CursorShape.BLOCK
 
@@ -161,11 +162,12 @@ async def test_cursor_shape_follows_the_active_views_key_state() -> None:
 @async_test
 async def test_block_within_draws_the_block_on_the_last_selected_character() -> None:
     def setup(api) -> None:  # type: ignore[no-untyped-def]
-        api.values.set(cs.CURSOR_SHAPE_BY_STATE, {"visual": "block-within"})
+        register_types(api)
+        api.in_scope(NORMAL).values.set(cs.CURSOR_SHAPE, "block-within")
 
     async with client(setup) as (api, d):
         v, vf = await showing(api, d, "abcdef")
-        v.set_key_state(KeyState("visual"))
+        v.enter(NORMAL)
         v.select(SelectionSet((Selection(P(0, 1), P(0, 4)),)))
         frame = await d.refresh()
         assert frame.cursor is not None and frame.cursor.shape is CursorShape.BLOCK
@@ -176,10 +178,10 @@ async def test_block_within_draws_the_block_on_the_last_selected_character() -> 
 
 
 @async_test
-async def test_default_mode_line_shows_the_key_state() -> None:
-    async with client() as (api, d):
+async def test_default_mode_line_shows_the_labelled_view_types() -> None:
+    async with client(register_types) as (api, d):
         v, _ = await showing(api, d, "")
-        v.set_key_state(KeyState("normal"))
+        v.enter(NORMAL)
         frame = await d.refresh()
         ml = view_frame(frame, v.id).mode_line
         assert ml is not None and "".join(r.text for r in ml).strip() == "<normal> t  (Text)"

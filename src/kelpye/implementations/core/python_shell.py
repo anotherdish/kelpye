@@ -520,7 +520,7 @@ class PythonShellImpl(PythonShell):
         token = _current.set(run)
         try:
             with acting(run.owner):
-                scope = run.view.scope if run.view is not None else GLOBAL_PATH
+                scope = run.view.scope_path if run.view is not None else GLOBAL_PATH
                 started = core.publish(EvaluationStarted(scope=scope, number=run.number))
                 with core.bus.handling(started) if started is not None else nullcontext(), \
                         core.tracer.span("python.eval", owner=run.owner.name, event=started):
@@ -566,7 +566,7 @@ class PythonShellImpl(PythonShell):
             flush.cancel()
         run.set_status(status)
         if started is not None:
-            self._core.publish(EvaluationFinished(scope=run.view.scope if run.view is not None else GLOBAL_PATH,
+            self._core.publish(EvaluationFinished(scope=run.view.scope_path if run.view is not None else GLOBAL_PATH,
                                                   number=run.number, status=status))
         self._finished.append(run.number)
         while len(self._finished) > KEPT_EVALUATIONS:

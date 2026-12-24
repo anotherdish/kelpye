@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_threads import ThreadId, UserMessage
 from kelpye.interfaces.runtime.content import Lines, Mention
@@ -16,7 +17,7 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.assistant.interfaces import MENTION, TYPING
+from kelpye_core_plugins.assistant.interfaces import MENTION
 from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask
 from kelpye_core_plugins.completion.interfaces import DELAY, POPUP
 from kelpye_core_plugins.lang.interfaces.requests import Completions, Trigger, TriggerKind
@@ -100,7 +101,7 @@ async def test_deleting_widens_the_list_and_esc_only_closes_it(
         await e.d.press("DEL DEL")
         await until(lambda: "src/util.py" in rows(e))
         await e.d.press("ESC")
-        assert rows(e) == [] and v.key_state == TYPING and draft(e, id) == "@src/"
+        assert rows(e) == [] and LIVE_INPUT in v.types and draft(e, id) == "@src/"
 
 
 @async_test

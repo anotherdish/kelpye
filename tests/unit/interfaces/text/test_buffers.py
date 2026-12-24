@@ -231,9 +231,9 @@ async def test_scope_holds_the_directory_chain_innermost_first(tmp_path: Path) -
     loc = file(root, "src/a.py", "")
     async with core() as (api, _):
         b = await api.buffers.open(loc)
-        kinds = [kind for kind, _ in groupby(b.scope, key=type)]
+        kinds = [kind for kind, _ in groupby(b.scope_path, key=type)]
         assert kinds == [BufferScope, DirectoryScope, BufferType, GlobalScope]
-        dirs = [ref for ref in b.scope if isinstance(ref, DirectoryScope)]
+        dirs = [ref for ref in b.scope_path if isinstance(ref, DirectoryScope)]
         assert dirs[0] == directory(loc.host, loc.path.parent)
         assert dirs[-1] == directory(loc.host)  # the Host root is outermost
         paths = [ref.location.path for ref in dirs]
@@ -256,7 +256,7 @@ async def test_created_buffer_directory_defaults_to_local_host_home() -> None:
         home = (await api.host(LOCAL)).home
         b = api.buffers.create("b")
         assert b.directory == Location(LOCAL, home)
-        dirs = [ref for ref in b.scope if isinstance(ref, DirectoryScope)]
+        dirs = [ref for ref in b.scope_path if isinstance(ref, DirectoryScope)]
         assert dirs[0] == directory(LOCAL, home) and dirs[-1] == directory(LOCAL)
 
 
@@ -268,7 +268,7 @@ async def test_created_buffer_takes_given_directory(tmp_path: Path) -> None:
         await api.workspaces.open(at)
         b = api.buffers.create("b", directory=at)
         assert b.directory == at
-        assert next(ref for ref in b.scope if isinstance(ref, DirectoryScope)) == directory(LOCAL, str(root))
+        assert next(ref for ref in b.scope_path if isinstance(ref, DirectoryScope)) == directory(LOCAL, str(root))
         assert b.containing_workspace is not None and path_of(b.containing_workspace.root) == root
 
 
@@ -284,7 +284,7 @@ async def test_create_doesnt_discover_a_workspace(tmp_path: Path) -> None:
 async def test_scope_has_every_ancestor_directory_to_the_host_root() -> None:
     async with core() as (api, _):
         b = api.buffers.create("b", directory=Location(LOCAL, PurePosixPath("/a/b")))
-        dirs = [ref for ref in b.scope if isinstance(ref, DirectoryScope)]
+        dirs = [ref for ref in b.scope_path if isinstance(ref, DirectoryScope)]
         assert dirs == [directory(LOCAL, "/a/b"), directory(LOCAL, "/a"), directory(LOCAL)]
 
 
@@ -320,18 +320,18 @@ async def test_set_directory_publishes_buffer_moved_at_the_new_path(tmp_path: Pa
         [rec] = [r for r in logged(api, BufferMoved) if r.event.buffer == b.id]
         assert (rec.event.directory, rec.event.previous_directory) == (new, old)
         assert rec.event.location is None and rec.event.previous_location is None
-        assert rec.event.scope == b.scope and directory(LOCAL, str(tmp_path)) in rec.event.scope
+        assert rec.event.scope == b.scope_path and directory(LOCAL, str(tmp_path)) in rec.event.scope
 
 
 @async_test
 async def test_set_directory_to_the_current_directory_does_nothing() -> None:
     async with core() as (api, _):
         owner, b = owned(api)
-        scope = b.scope
+        scope = b.scope_path
         with owner.acting():
             api.buffers.set_directory(b, b.directory)
         await api.commands.run(register(api, lambda: None, "t-noop"))
-        assert b.scope == scope
+        assert b.scope_path == scope
         assert not [r for r in logged(api, BufferMoved) if r.event.buffer == b.id]
 
 
@@ -401,7 +401,7 @@ async def test_save_to_another_directory_publishes_buffer_moved(tmp_path: Path) 
         [rec] = [r for r in logged(api, BufferMoved) if r.event.buffer == b.id]
         assert (rec.event.directory, rec.event.previous_directory) == (b.directory, loc.parent)
         assert (rec.event.location, rec.event.previous_location) == (to, loc)
-        assert rec.event.scope == b.scope
+        assert rec.event.scope == b.scope_path
 
 
 @async_test
@@ -735,14 +735,14 @@ async def test_buffer_moved_from_move_save_to_and_set_directory(tmp_path: Path) 
     async with core() as (api, _):
         b = await api.buffers.open(a)
         await api.buffers.save(b, to=b_loc)
-        scopes = [b.scope]
+        scopes = [b.scope_path]
         await api.buffers.move(b_loc, c_loc)
-        scopes.append(b.scope)
+        scopes.append(b.scope_path)
         owner, free = owned(api)
         home = free.directory
         with owner.acting():
             api.buffers.set_directory(free, sub)
-        scopes.append(free.scope)
+        scopes.append(free.scope_path)
         await api.commands.run(register(api, lambda: None, "t-noop"))
         moved = [(r.event.buffer, r.event.location, r.event.previous_location,
                   r.event.directory, r.event.previous_directory) for r in logged(api, BufferMoved)]

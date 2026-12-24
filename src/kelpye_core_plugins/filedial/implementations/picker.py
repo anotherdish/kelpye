@@ -6,10 +6,10 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
+from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.hosts.location import Location
 from kelpye_core_plugins.filedial.interfaces.commands import filedial_dir_pick
 from kelpye_core_plugins.findandpick.interfaces import (
-    ANY_STATE,
     Entry,
     FindContext,
     KeyTable,
@@ -25,7 +25,7 @@ PARENT = "parent"
 
 @dataclass(frozen=True)
 class DirConfig(PickerConfig):
-    keys: KeyTable = keys_field({ANY_STATE: {"M--": PARENT}})  # noqa: RUF009 - a field()
+    keys: KeyTable = keys_field({GLOBAL: {"M--": PARENT}})  # noqa: RUF009 - a field()
 
 
 class DirPicker(Picker[Found]):

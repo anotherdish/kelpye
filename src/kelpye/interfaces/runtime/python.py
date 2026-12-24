@@ -211,7 +211,7 @@ class PythonShell(ABC):
 
 @dataclass(frozen=True, kw_only=True)
 class EvaluationStarted(Event):
-    """Scope: the Evaluation's ``view.scope``, else ``GLOBAL_PATH``.
+    """Scope: the Evaluation's ``view.scope_path``, else ``GLOBAL_PATH``.
     ``source`` is its actor. Carries no code.
     """
 

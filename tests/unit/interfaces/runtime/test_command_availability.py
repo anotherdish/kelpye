@@ -143,7 +143,7 @@ async def test_disabled_names_a_command_at_the_views_path() -> None:
         api.in_scope(v.buffer).values.set(COMMANDS_DISABLED, frozenset({"t-any"}))
         u = api.commands.unavailable("t-any", v)
         assert u is not None and u.rule == "disabled"
-        assert (u.provenance.source, u.provenance.scope) == ("user", v.buffer.scope[0])
+        assert (u.provenance.source, u.provenance.scope) == ("user", v.buffer.scope)
         assert api.commands.unavailable("t-any", other) is None
         assert api.commands.unavailable("t-any", None) is None
         assert api.commands.unavailable("t-any", v.buffer) == u  # the Buffer's path holds the value too
@@ -161,7 +161,7 @@ async def test_disabled_is_the_union_of_every_scopes_value() -> None:
         outer = api.commands.unavailable("t-any", v)
         inner = api.commands.unavailable("t-other", v)
         assert outer is not None and outer.provenance.scope == GLOBAL
-        assert inner is not None and inner.provenance.scope == v.buffer.scope[0]
+        assert inner is not None and inner.provenance.scope == v.buffer.scope
 
 
 @async_test

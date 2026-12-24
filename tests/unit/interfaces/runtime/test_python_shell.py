@@ -587,7 +587,7 @@ async def test_evaluation_started_has_the_views_scope() -> None:
         v = view(api)
         ev = await shell(api).evaluate("1", view=v)
         [started] = [r for r in logged(api, EvaluationStarted) if r.event.number == ev.number]
-        assert started.event.scope == v.scope
+        assert started.event.scope == v.scope_path
 
 
 # --- Reload ---------------------------------------------------------------------------------

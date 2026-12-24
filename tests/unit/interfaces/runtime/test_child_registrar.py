@@ -73,7 +73,7 @@ async def test_child_owner_is_parent_colon_name() -> None:
     async with core(attach=False) as (api, _):
         c = api.child("agent-1")
         assert c.owner == "user:agent-1"
-        assert c.scope == GLOBAL
+        assert c.scopes == (GLOBAL,)
         assert c.child("tool").owner == "user:agent-1:tool"
 
 

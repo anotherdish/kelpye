@@ -95,8 +95,8 @@ async def test_q_closes_the_view_its_buffer_and_embed(tmp_path: Path) -> None:
         await api.commands.run("image-show", path=path)
         f: View = client(api).layout.floats()[-1]
         buf = f.buffer
-        assert f.buffer.type == IMAGE and f.key_state is None  # an owned type: no evil
-        bound = api.keys.resolve(parse_keys("q"), f, f.key_state)
+        assert f.buffer.type == IMAGE and f.types == ()  # an owned type: no evil
+        bound = api.keys.resolve(parse_keys("q"), f)
         assert isinstance(bound, Bound) and bound.command == "view-close"
         await d.press("q")
         await until(lambda: not client(api).layout.floats())

@@ -22,9 +22,10 @@ from kelpye.interfaces.runtime.content import Mention
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins.assistant.implementations.buffer import Assistant
 from kelpye_core_plugins.assistant.implementations.tokens import MAX_MENTIONS, Token, tokens
-from kelpye_core_plugins.assistant.interfaces import ASSISTANT, TYPING
+from kelpye_core_plugins.assistant.interfaces import ASSISTANT
 from kelpye_core_plugins.completion.interfaces.matching import best
 from kelpye_core_plugins.findandpick.interfaces.files import FileIndex
 from kelpye_core_plugins.lang.interfaces.requests import CompletionItem, CompletionList, Completions, ItemKind
@@ -102,7 +103,7 @@ def absolute(text: str, found: Sequence[Mention], host: HostId) -> str:
 def typist(api: PluginApi, buffer: Buffer, at: Position) -> ClientContext | None:
     """The Client whose user types in ``buffer`` at ``at``, if one does."""
     return next((c for c in api.clients() for v in c.layout.views()
-                 if v.buffer.id == buffer.id and v.key_state == TYPING and v.selections.main.head == at), None)
+                 if v.buffer.id == buffer.id and LIVE_INPUT in v.types and v.selections.main.head == at), None)
 
 
 @dataclass(frozen=True, slots=True)

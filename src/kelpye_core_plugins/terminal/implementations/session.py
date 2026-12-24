@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.host import HostUnavailable, PtyProcess, PtySize
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
@@ -38,7 +39,6 @@ from kelpye_core_plugins.terminal.interfaces import (
     SETTINGS,
     SHELL,
     SHELL_INTEGRATION,
-    TERMINAL,
     CommandRecord,
 )
 from kelpye.interfaces.text.buffer import Buffer
@@ -376,7 +376,7 @@ class Session:
             self._done.set_exception(ValueError("the shell exited"))
         self._prompt.set()
         for v in list(self.views()):
-            if v.key_state == TERMINAL:
+            if LIVE_INPUT in v.types:
                 self.enter_copy(v)
 
     # --- what programs ask for ----------------------------------------------------------------------
@@ -563,7 +563,7 @@ class Session:
         ``at``, the text staying where it was drawn; else at the program's cursor."""
         self.snapshot()
         view.set_embed(None)
-        view.set_key_state(NORMAL)
+        view.enter(NORMAL)
         if at is not None:
             view.scroll_to(self.snapshot_first, 0)
             view.select(SelectionSet.cursor(self.copy_position(at)))
@@ -587,7 +587,7 @@ class Session:
         if self.state == "ended":
             raise ValueError(f"{self.buffer.name}: the shell has exited; r starts a new one")
         view.set_embed(self.embed)
-        view.set_key_state(TERMINAL)
+        view.enter(LIVE_INPUT)
 
     def link_input(self, at: tuple[int, int] | Position) -> tuple[str, int, Osc8 | None]:
         """What ``resolve_link`` reads at ``at``: a (row, col) cell of the live

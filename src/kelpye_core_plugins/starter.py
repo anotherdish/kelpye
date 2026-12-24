@@ -68,7 +68,8 @@ from kelpye_core_plugins import (
 )
 from kelpye_core_plugins.annotations.interfaces import ANNOTATIONS, WALKTHROUGH_KEYS
 from kelpye_core_plugins.evil.interfaces import CTL_X, EMACS, INSERT, NORMAL, VISUAL
-from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_ESCAPE, TERMINAL_TYPE
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
+from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_ESCAPE
 
 # For the language-server lines in activate:
 from kelpye_core_plugins.lang.interfaces.buffer_types import CPP, GO, JAVASCRIPT, PYTHON, RUST, TYPESCRIPT, C  # noqa: F401
@@ -142,19 +143,20 @@ def activate(api: UserApi) -> None:
     # Keys: what the core and each Plugin offer, a later Plugin's winning where two offer the same
     # keys (the Init Report lists each such conflict). Then where each group is reached from.
     api.bind_keys(*PLUGINS)
-    for state in (NORMAL, VISUAL):
-        keymap = api.in_keystate(state)
-        keymap.bind(
-            KeyBind("SPC", LEADER),
-            KeyBind("C-w", WINDOW),
-            KeyBind("]", NEXT),
-            KeyBind("[", PREVIOUS),
-            KeyBind("g", GOTO),
-            KeyBind("z", VIEW),
-        )
-        keymap.include(PLAIN)  # K, M-1 ... as they are
-    api.in_keystate(INSERT).include(TYPING)  # C-n completes
-    api.in_keystate(EMACS).group("C-x", CTL_X).bind(KeyBind("p", PROJECT))  # Emacs's C-x p project keys
+    # A Scope says where keys apply: NORMAL, a Buffer Type such as PYTHON, or with & where both
+    # hold (PYTHON & NORMAL) and with | in each (NORMAL | VISUAL).
+    keymap = api.in_scope(NORMAL | VISUAL).keymap
+    keymap.bind(
+        KeyBind("SPC", LEADER),
+        KeyBind("C-w", WINDOW),
+        KeyBind("]", NEXT),
+        KeyBind("[", PREVIOUS),
+        KeyBind("g", GOTO),
+        KeyBind("z", VIEW),
+    )
+    keymap.include(PLAIN)  # K, M-1 ... as they are
+    api.in_scope(INSERT).keymap.include(TYPING)  # C-n completes
+    api.in_scope(EMACS).keymap.group("C-x", CTL_X).bind(KeyBind("p", PROJECT))  # Emacs's C-x p project keys
     # In every state and Buffer, prompts aside: M-SPC is the leader too, C-h help, C-c this Buffer's actions.
     api.keymap.bind(KeyBind("M-SPC", LEADER), KeyBind("C-h", HELP), KeyBind("C-c", CTL_C))
     # api.keymap.bind(KeyBind("M-m", LEADER))  # a leader no terminal program wants, instead of M-SPC
@@ -162,8 +164,7 @@ def activate(api: UserApi) -> None:
     # A terminal sends every key to its program but M-x, C-v (paste), M-SPC (the leader) and C-\ (its
     # escape: C-\ C-v sends C-v, C-\ C-q any next key, C-\ C-n copy mode). C-h goes to the program, and
     # C-c too, but copies in copy mode (drag to select).
-    api.in_scope(TERMINAL_TYPE).in_keystate(TERMINAL).bind(KeyBind("M-SPC", LEADER),
-                                                           KeyBind("C-\\", TERMINAL_ESCAPE))
+    api.in_scope(TERMINAL & LIVE_INPUT).keymap.bind(KeyBind("M-SPC", LEADER), KeyBind("C-\\", TERMINAL_ESCAPE))
     api.in_group(LEADER).bind(
         KeyBind("f", FILE),
         KeyBind("b", BUFFER),

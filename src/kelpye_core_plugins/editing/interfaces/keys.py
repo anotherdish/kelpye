@@ -21,5 +21,5 @@ LINE_KEYS: tuple[KeyBind, ...] = (
     KeyBind("C-u", delete.with_args(unit=Unit.LINE_START)),
     *(KeyBind(k, undo) for k in ("C-/", "C-_")),
 )
-"""Readline's keys, for a Plugin's own typing Key State, such as the Python
+"""Readline's keys, for a Plugin's own typing Buffers, such as the Python
 Console's and the assistant's."""

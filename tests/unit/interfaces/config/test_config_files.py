@@ -103,7 +103,7 @@ async def test_nearest_keeps_every_ancestor_in_the_scope_path(tmp_path: Path) ->
     config_file(tmp_path / "ws" / "sub", '"t.always" = 2\n')
     async with core(only_nearest, attach=False) as (api, _):
         b = await api.buffers.open(file(tmp_path, "ws/sub/a.txt"))
-        dirs = [ref for ref in b.scope if isinstance(ref, DirectoryScope)]
+        dirs = [ref for ref in b.scope_path if isinstance(ref, DirectoryScope)]
         for d in (tmp_path / "ws" / "sub", tmp_path / "ws", tmp_path):
             assert directory(LOCAL, str(d)) in dirs
         api.in_scope(local(tmp_path / "ws")).values.set(OTHER, 5)

@@ -57,9 +57,9 @@ from kelpye.interfaces.ui.embed import (
 from kelpye.interfaces.runtime.events import Callback, Event, Subscription
 from kelpye.interfaces.runtime.provider import Asking, Handler, ProviderInfo, ProviderRef, Request
 from kelpye.interfaces.runtime.trace import Span, SpanValue
-from kelpye.interfaces.ui.keymap import KeyBindGroup, Keymap, KeyState
+from kelpye.interfaces.ui.keymap import KeyBindGroup, Keymap
 from kelpye.interfaces.ui.notification import Notifications
-from kelpye.interfaces.config.scope import At, BufferScope, Provenance, Scope, ViewScope
+from kelpye.interfaces.config.scope import AnyOf, At, BufferScope, Provenance, Scope, ViewScope
 from kelpye.interfaces.config.settings import ReadAt, Settings, SettingValues
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.ui.view import View
@@ -69,28 +69,25 @@ if TYPE_CHECKING:  # activity.py imports this module
 
 
 class Registrar(Protocol):
-    """A handle for contributing at one Scope, with automatic cleanup."""
+    """A handle for contributing at a Scope, or at each of an ``AnyOf``'s
+    Scopes, with automatic cleanup."""
 
     @property
     def owner(self) -> str: ...
 
     @property
-    def scope(self) -> Scope: ...
+    def scopes(self) -> tuple[Scope, ...]:
+        """Where it contributes: one Scope, or each alternative of an
+        ``AnyOf``. The members below call that ``scope``."""
+        ...
 
     @property
     def keymap(self) -> Keymap:
-        """This owner's stateless Keymap at ``scope``."""
-        ...
-
-    def in_keystate(self, state: KeyState) -> Keymap:
-        """This owner's Keymap at ``scope`` for the Key State ``state``
-        (see ``View.key_state``). Raises TypeError unless ``state`` is a
-        ``KeyState``.
-        """
+        """This owner's Keymap at ``scope``."""
         ...
 
     def in_group(self, group: KeyBindGroup) -> Keymap:
-        """This owner's Keymap for ``group`` at ``scope``: stateless,
+        """This owner's Keymap for ``group`` at ``scope``,
         reached wherever the group is placed, e.g.
         ``api.in_scope(PYTHON).in_group(LOCAL)`` for ``SPC m`` in Python Buffers.
         Looks it up and places nothing; ``Keymap.group`` places.
@@ -112,8 +109,9 @@ class Registrar(Protocol):
         ...
 
     def subscribe[E: Event](self, type: type[E], callback: Callback[E]) -> Subscription:
-        """Subscribe to Events whose ``scope`` contains ``self.scope``. At
-        GLOBAL Scope, that means every Event.
+        """Subscribe to Events on whose path (``Event.scope``) ``scope``
+        holds. At GLOBAL, that means every Event. At an ``AnyOf`` the
+        callback runs once for an Event, however many alternatives hold.
         """
         ...
 
@@ -138,8 +136,8 @@ class Registrar(Protocol):
         ...
 
     def view_decorator(self, fn: ViewDecorator, *, priority: int = 0) -> None:
-        """Call ``fn`` for the visible lines of every View whose Scope
-        contains ``self.scope``, each time a Frame is built (see
+        """Call ``fn`` for the visible lines of every View on whose path
+        ``scope`` holds, once, each time a Frame is built (see
         ``ViewDecorator``). An exception from ``fn`` is handled like one
         from an Event callback: logged against the owner, and the owner is
         dropped after ``events.max_failures`` in a row.
@@ -167,7 +165,7 @@ class Registrar(Protocol):
         ...
 
     def provide[T](self, interface: type[T], impl: T) -> None:
-        """Offer ``impl`` as the Service ``interface`` at ``self.scope``. An
+        """Offer ``impl`` as the Service ``interface`` at ``scope``. An
         Extension attached to a Buffer serves that Buffer; a Plugin at GLOBAL
         Scope serves everything without a closer provider.
 
@@ -182,7 +180,8 @@ class Registrar(Protocol):
         one it replaced is back (the same rule as commands).
 
         Raises TypeError if ``interface`` isn't an abstract class or
-        ``impl`` isn't an instance of it.
+        ``impl`` isn't an instance of it, and ValueError at a View Type:
+        what a caller holds would change under it with a key press.
         """
         ...
 
@@ -214,14 +213,15 @@ class Registrar(Protocol):
         ...
 
     def add_provider(self, name: str, *handlers: Handler[Any]) -> ProviderRef:
-        """Answer Requests at ``self.scope`` as the Provider ``name``, one
+        """Answer Requests at ``scope`` as the Provider ``name``, one
         Handler per Request type (see ``runtime/provider.py``). Withdrawn
         when this owner, Extension or Scope goes away; ``ProvidersChanged``
         is published on add and withdraw. Registering the same ``name`` at
         the same Scope again shadows the older Provider until it goes.
 
         Raises ValueError for a name that isn't a ``trace.LABEL``, no
-        handlers, or one Request type twice; TypeError for a Request type
+        handlers, one Request type twice, or a View Type or ``AnyOf`` as
+        ``scope``; TypeError for a Request type
         that isn't a frozen dataclass with a ``name``.
         """
         ...
@@ -274,18 +274,19 @@ class Registrar(Protocol):
         """
         ...
 
-    def in_scope(self, target: View | Buffer | Location | Scope) -> Registrar:
+    def in_scope(self, target: View | Buffer | Location | Scope | AnyOf) -> Registrar:
         """A Registrar for the same owner at another Scope, wider or
         narrower, e.g. to give a popup View its own Keymap, or at a Buffer
         Type for every Buffer of that type. It isn't a Keymap: go on with
-        ``.keymap``, ``.in_keystate(...)``, ``.in_group(...)`` or
+        ``.keymap``, ``.in_group(...)`` or
         ``.values``. A View or Buffer gives its own Scope, a Location the
         DIRECTORY Scope of that directory (``scope.directory``). A
-        Scope itself is accepted too, so a describe view can edit the one
-        it shows. What it registers goes away with the owner, or when the
+        Scope itself is accepted too, and ``&`` and ``|`` combine them:
+        ``api.in_scope(PYTHON & NORMAL)``. The new Scope replaces this
+        Registrar's; it isn't added to it. What it registers goes away with the owner, or when the
         Scope's target closes. It keeps the owner's Owner Label.
 
-        A Buffer Type needn't be registered yet: what is contributed at an
+        A Buffer Type or View Type needn't be registered yet: what is contributed at an
         unregistered type waits, applies once a Plugin registers it, and is
         listed meanwhile (``buffer-type-describe``), so config that names
         a disabled Plugin's type doesn't fail. A DIRECTORY Scope is always

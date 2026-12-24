@@ -251,7 +251,7 @@ class DiagnosticsController(ShownDiagnostics):
         mode = self._api.settings.get(DIAGNOSTIC_TEXT, buffer)
         layer = self._api.decoration_layer(buffer, LAYER)
         layer.replace(decorations(buffer.text, st.shown, mode), version=buffer.version)
-        self._api.emit(DiagnosticsShown(scope=buffer.scope, buffer=buffer.id))
+        self._api.emit(DiagnosticsShown(scope=buffer.scope_path, buffer=buffer.id))
 
     # --- events -------------------------------------------------------------------------
 

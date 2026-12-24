@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.agent_permissions import Policy
@@ -20,7 +21,7 @@ from kelpye.interfaces.runtime.agent_threads import AgentThreads, ThreadId, Thre
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.assistant.interfaces import TYPING, AssistantThreads
+from kelpye_core_plugins.assistant.interfaces import AssistantThreads
 from kelpye_core_plugins.assistant.interfaces.commands import assistant_new
 from tests import own_init
 from tests.unit.fakes.acp_agent import Script
@@ -90,7 +91,7 @@ class Env:
         """Focus the Thread's View, go to the end of its input and type ``text``."""
         v = self.view_of(id)
         client(self.api).layout.focus(v)
-        await self.d.press("C-e" if v.key_state == TYPING else "A")
+        await self.d.press("C-e" if LIVE_INPUT in v.types else "A")
         await self.d.type(text)
 
 

@@ -109,7 +109,7 @@ class GetState(AgentTool):
         "project, null or root, trusted and trust_root: the saved trust covering it; focus: the active View id, "
         "layout: main, the main area's tree of Containers and Views, and docks, each with region (left, right, "
         "bottom), size (its ui.dock.*.size Setting), shown and tree; floats, views with their region (main, a dock, "
-        "or null for a float), buffer, key_state, selections as 1-based [line, col] "
+        "or null for a float), buffer, view_types (what scheme takes its keys, such as normal or live-input), selections as 1-based [line, col] "
         "anchor/head, scroll and embed, the active prompt with label, candidates, selected and input unless "
         "secret, echo: the Echo Area text, pass_through), buffers (id, name, location, type: its Buffer Type, "
         "modified, read_only, lines, workspace: the Workspace whose tooling serves it, null or kind "
@@ -129,7 +129,7 @@ class GetScreen(AgentTool):
     name: ClassVar[str] = GET_SCREEN
     description: ClassVar[str] = (
         "Show what a Client displays, as text. Returns screen: one block per View in draw order (tiled Views, "
-        "bars, floats, then the Echo Area), each headed by its View id, buffer, geometry, focus and key state, "
+        "bars, floats, then the Echo Area), each headed by its View id, buffer, geometry, focus and View Types, "
         "its selections as 1-based line:col (anchor-head), then '<row> |text' per screen row, '>' marking the "
         "cursor's row and '=' the mode line. With embeds=true, also embeds: each placed Embed's text "
         "alternative, with Images and Screencasts attached as images after this JSON.")
@@ -150,7 +150,7 @@ class GetScreen(AgentTool):
             if v is not None:
                 # A Terminal's screen is drawn as the View's lines; its Buffer's Selections aren't shown.
                 terminal = v.embed is not None and isinstance(v.embed.content, Terminal)
-                infos[vf.view] = ViewInfo(v.buffer.id, v.buffer.name, v.key_state.name if v.key_state else None,
+                infos[vf.view] = ViewInfo(v.buffer.id, v.buffer.name, tuple(t.name for t in v.types),
                                           None if terminal else v.selections, (v.top_line, v.top_row))
         screen = render_screen(frame, infos)
         out: dict[str, Json] = {"client": client.client_id, "screen": screen}
@@ -335,7 +335,7 @@ class DescribeCommand(AgentTool):
         "of the args agent-command-run accepts for it), keys (on the active View), provenance (source: the Plugin "
         "that registered it; shadows: sources of the implementations it overrides; "
         "declared_at: file:line of an abstract Command's declaration, else null; defined_at: of the function that "
-        "runs), bound_at (each binding anywhere: keys as its Keymap holds them, group, state, scope, offered_by, "
+        "runs), bound_at (each binding anywhere: keys as its Keymap holds them, group, scope, offered_by, "
         "file and line), permission (its Agent "
         "Permission for you: policy, the agent.permissions key that decided it and the file that set that key) and "
         "unavailable (null, or why it can't run at the target View: rule applies-to or disabled, and provenance).")
@@ -356,7 +356,7 @@ class DescribeCommand(AgentTool):
             "provenance": {"source": p.source, "rule": p.rule, "file": p.file, "shadows": shadows,
                            "declared_at": spec.declared_at, "defined_at": spec.defined_at},
             "bound_at": [{"keys": format_keys(b.keys), "group": b.group.name if b.group else None,
-                          "state": b.state.name if b.state else None, "scope": str(b.scope),
+                          "scope": str(b.scope),
                           "offered_by": b.offered_by, "file": b.file, "line": b.line}
                          for b in ctx.api.keys.binds(spec.name)],
             "permission": permission_of(ctx.api, spec.name),

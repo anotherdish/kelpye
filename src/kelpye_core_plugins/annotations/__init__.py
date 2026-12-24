@@ -73,8 +73,9 @@ class AnnotationsPlugin(Plugin):
     })
 
     def activate(self, api: PluginApi) -> None:
-        from kelpye.interfaces.core_settings import INITIAL_KEY_STATE, REGION
+        from kelpye.interfaces.core_settings import INITIAL_VIEW_TYPES, REGION
         from kelpye.interfaces.ui.view import Region
+        from kelpye.interfaces.ui.view_type import INPUT
         from kelpye_core_plugins.annotations.implementations import commands, llm_context
         from kelpye_core_plugins.annotations.implementations.resolve import Resolver
         from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
@@ -90,7 +91,7 @@ class AnnotationsPlugin(Plugin):
         api.register_buffer_type(POPUP)
         api.register_activity(WALKTHROUGH)
         outline = api.in_scope(OUTLINE)
-        outline.values.set(INITIAL_KEY_STATE, NORMAL)  # j / k move as in any read-only Buffer
+        outline.values.update(INITIAL_VIEW_TYPES, {INPUT: NORMAL})  # j / k move as in any read-only Buffer
         outline.values.set(REGION, Region.RIGHT)
         store = AnnotationsStore(api, Resolver(api))
         walks = WalkthroughsService(api, store)

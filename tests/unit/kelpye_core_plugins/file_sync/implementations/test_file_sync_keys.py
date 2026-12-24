@@ -1,5 +1,5 @@
 """With evil enabled, keys bound at the review Buffer run file-sync's
-commands, in normal state as well as without a Key State.
+commands, in normal state as well as in no View Type.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.file_sync.interfaces import REVIEW_BUFFER
 from kelpye_core_plugins.file_sync.interfaces.commands import file_sync_hunk_accept
 from tests import own_init
-from tests.unit.interfaces.harness import async_test, core, edit, file
+from tests.unit.interfaces.harness import async_test, core, edit, file, within
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 
@@ -43,6 +43,6 @@ async def test_review_keys_win_over_evil(tmp_path: Path) -> None:
         Path(loc.path).write_text("one\ntheir two\n", encoding="utf-8")
         await until(lambda: any(f.buffer.name.startswith("*disk changes:") for f in client(api).layout.floats()))
         review = next(f for f in client(api).layout.floats() if f.buffer.name.startswith("*disk changes:"))
-        for state in (NORMAL, None):
-            got = api.keys.resolve(parse_keys("d"), review, state)
-            assert isinstance(got, Bound) and got.command == file_sync_hunk_accept.name, (state, got)
+        for types in ((NORMAL,), ()):
+            got = api.keys.resolve(parse_keys("d"), within(api, review, *types))
+            assert isinstance(got, Bound) and got.command == file_sync_hunk_accept.name, (types, got)

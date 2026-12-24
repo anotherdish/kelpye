@@ -54,7 +54,7 @@ def usage(u: Usage) -> str:
 
 def mode_line(assistant: Assistant) -> ModeLine:
     def draw(view: View) -> tuple[StyledRun, ...]:
-        state = f" <{view.key_state.name}>" if view.key_state else ""
+        state = "".join(f" <{t.label}>" for t in view.types if t.label)
         tv = assistant.of(view.buffer)
         if tv is None:
             return (StyledRun(f"{state} {view.buffer.name} "),)

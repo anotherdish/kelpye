@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from kelpye.interfaces.commands import command_execute
 from kelpye.interfaces.config.scope import Provenance, Scope
 from kelpye.interfaces.config.settings import Resolved, Setting
-from kelpye.interfaces.core_settings import FACE_OWNER_LABEL, FACE_VIEW_BORDER_AGENT, INITIAL_KEY_STATE
+from kelpye.interfaces.core_settings import FACE_OWNER_LABEL, FACE_VIEW_BORDER_AGENT, INITIAL_VIEW_TYPES
 from kelpye.interfaces.runtime.activity import Activities, Activity, RunInfo
 from kelpye.interfaces.runtime.command import Ask, CommandContext
 from kelpye.interfaces.runtime.declaration import implements
@@ -20,8 +20,11 @@ from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.keymap import (
     BindSite,
     Bound,
+    Candidate as BindingCandidate,
     Hidden,
+    KeymapInfo,
     KeySequence,
+    Lost,
     Prefix,
     format_keys,
     group_trail,
@@ -67,14 +70,12 @@ def origin(p: Provenance) -> str:
 
 
 def binding_origin(b: Bound | Hidden) -> str:
-    """Where a binding or tombstone came from: owner and file:line, Scope, Key State, Layer."""
+    """Where a binding or tombstone came from: owner and file:line, Scope, Layer."""
     parts = [who(b.owner or "?", b.file, b.line), scope_name(b.scope) if b.scope is not None else "transient keymap"]
     if isinstance(b, Bound) and b.group is not None:
         parts.append(f"{b.group.name} group")
     if isinstance(b, Bound) and b.offered_by is not None:
         parts.append(f"offered by {b.offered_by}")
-    if b.state is not None:
-        parts.append(f"{b.state.name} state")
     if isinstance(b, Bound) and b.via == "default":
         parts.append("keymap default")
     if b.layer is not None:
@@ -84,15 +85,14 @@ def binding_origin(b: Bound | Hidden) -> str:
 
 def bind_site(b: BindSite) -> str:
     """One line of ``KeyResolver.binds``: ``b in the next group — user (init.py:12), offered by bufferline``."""
-    place = f"the {b.group.name} group" if b.group is not None else (
-        f"{b.state.name} state" if b.state is not None else "every state")
-    return (f"{format_keys(b.keys)} in {place}, {scope_name(b.scope)} — {who(b.owner, b.file, b.line)}"
+    place = f"in the {b.group.name} group, " if b.group is not None else ""
+    return (f"{format_keys(b.keys)} {place}at {scope_name(b.scope)} — {who(b.owner, b.file, b.line)}"
             + (f", offered by {b.offered_by}" if b.offered_by is not None else ""))
 
 
 def describe_bound(bound: Bound) -> str:
     """What a binding runs, where it came from, then what the command says it
-    does, e.g. ``evil-delete() — evil, plugin layer, global scope, normal state: Delete …``."""
+    does, e.g. ``evil-delete() — evil, normal view, plugin layer: Delete …``."""
     args = ", ".join(f"{k}={v!r}" for k, v in bound.args)
     what = bound.label or bound.doc
     return f"{bound.command}({args}) — {binding_origin(bound)}" + (f": {what}" if what else "")
@@ -106,23 +106,32 @@ def run_line(run: RunInfo) -> str:
 
 def activity_clause(activities: Activities, bound: Bound) -> str:
     """``; active: walk#2, started by user`` for a binding at an Activity's Scope, else ``""``."""
-    if not isinstance(bound.scope, Activity):
+    activity = next((m for m in bound.scope.members if isinstance(m, Activity)), None) if bound.scope else None
+    if activity is None:
         return ""
-    runs = [r for r in activities.running() if r.activity == bound.scope]
+    runs = [r for r in activities.running() if r.activity == activity]
     return "; active: " + "; ".join(run_line(r) for r in runs) if runs else "; not running"
 
 
-def key_stack(found: Sequence[Bound | Hidden], runs: Bound | None) -> list[str]:
-    """``KeyResolver.bindings`` top first, each marked by what it does here."""
+def keymap_place(info: KeymapInfo, scope: Scope) -> str:
+    """Which of the Keymaps ``KeyResolver.keymaps(scope)`` lists ``info`` is:
+    its group, and what else must hold than ``scope``."""
+    more = " & ".join(str(m) for m in info.scope.members if m != scope)
+    return (f"{info.group.name} group" if info.group is not None else "own keys") + (f", in {more}" if more else "")
+
+
+def key_stack(found: Sequence[BindingCandidate], runs: Bound | None) -> list[str]:
+    """``KeyResolver.explain`` top first, each marked by what it does here, or why it doesn't."""
+    transient = runs is not None and runs.via == "transient"
     lines: list[str] = []
-    hidden = False
-    for b in found:
-        if isinstance(b, Hidden):
-            lines.append(f"  hides {format_keys(b.keys)} — {binding_origin(b)}")
-            hidden = True
+    for c in found:
+        if isinstance(c.binding, Hidden):
+            what = f"hides {format_keys(c.binding.keys)} — {binding_origin(c.binding)}"
+            lines.append(f"  {what}" if c.lost is None else f"  shadowed ({c.lost}): {what}")
             continue
-        mark = "runs" if b == runs and not lines else "hidden" if hidden else "shadowed"
-        lines.append(f"  {mark}: {describe_bound(b)}")
+        lost = "transient keymap" if transient and c.lost is None else c.lost
+        mark = "runs" if lost is None else "hidden" if lost is Lost.HIDDEN else f"shadowed ({lost})"
+        lines.append(f"  {mark}: {describe_bound(c.binding)}")
     return lines
 
 
@@ -199,7 +208,7 @@ def register(api: PluginApi) -> None:
         while True:
             key = await kb.read_key()
             keys = (*keys, key.chord)
-            r = api.keys.resolve(keys, ctx.view, ctx.view.key_state)
+            r = api.keys.resolve(keys, ctx.view)
             if not isinstance(r, Prefix) or len(keys) >= 8:
                 return format_keys(keys)
 
@@ -221,19 +230,21 @@ def register(api: PluginApi) -> None:
         if bound is None and len(seq) == 1 and seq[0].printable:
             bound = desc.default
         if bound is None:
-            r = api.keys.resolve(seq, ctx.view, ctx.view.key_state)
+            r = api.keys.resolve(seq, ctx.view)
             bound = r if isinstance(r, Bound) else None
         if bound is None:
             line = f"{keys} is undefined here"
         else:
             line = f"{keys} runs {describe_bound(bound)}{activity_clause(api.activities, bound)}"
         ctx.notify(line)
-        found = api.keys.bindings(seq, ctx.view, ctx.view.key_state)
+        found = api.keys.explain(seq, ctx.view)
         trail = [f"Reached: {group_trail(bound, seq)}"] if bound is not None and bound.path else []
         if len(found) < 2 and not trail:
             return line
         stack = ["", "Stack (top first):", *key_stack(found, bound)] if len(found) > 1 else []
-        body = "\n".join([line, *trail, *stack, ""])
+        types = ", ".join(t.name for t in ctx.view.types)
+        entered = [f"View types (last entered first): {types}"] if types else []
+        body = "\n".join([line, *entered, *trail, *stack, ""])
         show_help(ctx, body)
         return body
 
@@ -329,13 +340,12 @@ def register(api: PluginApi) -> None:
                 chosen = api.buffer_types.chosen(buffer)
                 why = origin(chosen) if chosen is not None else "nothing chose another type"
                 lines.append(f"{buffer.name} is {buffer.type.name}: {why}")
-            initial = api.settings.get(INITIAL_KEY_STATE, t)  # at the type: its lineage, then GLOBAL
-            lines += ["", f"Key State a View starts in: {initial.name if initial else 'none'}"]
+            initial = api.settings.get(INITIAL_VIEW_TYPES, t).values()  # at the type: its lineage, then GLOBAL
+            lines += ["", f"View types a View starts in: {', '.join(x.name for x in initial if x is not None) or 'none'}"]
         lines += ["", "Keys:"]
         infos = api.keys.keymaps(scope)
         for info in infos:
-            where = (f"{info.group.name} group" if info.group is not None
-                     else f"{info.state.name} state" if info.state is not None else "any state")
+            where = keymap_place(info, scope)
             lines.append(f"  {where}, bound by {info.owner}:")
             lines += [f"    {format_keys(kb.keys)}  {kb.target.command.name}"
                       + (f" {dict(kb.target.args)}" if kb.target.args else "")
@@ -369,8 +379,7 @@ def register(api: PluginApi) -> None:
             lines.append(f"  {activity.name} ({activity.label}), registered by "
                          f"{registered.source if registered else '?'}" + (f": {activity.doc}" if activity.doc else ""))
             for info in api.keys.keymaps(activity):
-                where = (f"{info.group.name} group" if info.group is not None
-                         else f"{info.state.name} state" if info.state is not None else "any state")
+                where = keymap_place(info, activity)
                 lines += [f"    {format_keys(kb.keys)}  {kb.target.command.name}  ({where}, {who(info.owner, file, None)})"
                           for kb, file in info.bindings]
         body = "\n".join([*lines, ""])

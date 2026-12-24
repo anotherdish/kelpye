@@ -21,7 +21,7 @@ from kelpye.implementations.core.edits import PendingGroup, current_edit_scope, 
 from kelpye.implementations.core.interfaces.storage import TextStorage
 from kelpye.implementations.core.owners import Owner, actor_name, running
 from kelpye.implementations.core.scopes import directories
-from kelpye.interfaces.config.scope import GLOBAL, BufferScope, Provenance, Scope, ScopePath
+from kelpye.interfaces.config.scope import GLOBAL, BufferScope, Provenance, ScopePath
 from kelpye.interfaces.hosts.host import ChangeKind, FileStat
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.hosts.workspace import Workspace, WorkspaceBinding
@@ -207,7 +207,7 @@ class BufferImpl:
         return self.owner_.name if self.owner_ is not None else None
 
     @property
-    def ref(self) -> Scope:
+    def scope(self) -> BufferScope:
         return BufferScope(self._id)
 
     @property
@@ -229,8 +229,8 @@ class BufferImpl:
         return self.core.buffer_types.get(self.type_.name) or self.type_
 
     @property
-    def scope(self) -> ScopePath:
-        return (self.ref, *directories(self.directory), *self.type.lineage, GLOBAL)
+    def scope_path(self) -> ScopePath:
+        return (self.scope, *directories(self.directory), *self.type.lineage, GLOBAL)
 
     def __repr__(self) -> str:
         return f"<Buffer {self._id} {self.name_!r}>"
@@ -446,7 +446,7 @@ class BufferImpl:
     def _publish_changed(self, batches: tuple[Batch, ...]) -> None:
         if self.closed:
             return
-        self.core.publish(BufferChanged(scope=self.scope, buffer=self._id, batches=batches, version=self._version))
+        self.core.publish(BufferChanged(scope=self.scope_path, buffer=self._id, batches=batches, version=self._version))
 
     def undo(self) -> bool:
         return self._step(back=True)

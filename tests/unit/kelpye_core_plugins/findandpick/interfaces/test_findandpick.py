@@ -29,17 +29,15 @@ from kelpye_core_plugins.findandpick.interfaces import (
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.keymap import Bound, parse_keys
-from tests.unit.interfaces.harness import async_test, core, edit, file, view
-from kelpye.interfaces.ui.keymap import ANY_STATE, KeyState
+from tests.unit.interfaces.harness import INSERT, NORMAL, async_test, core, edit, file, view, within
+from kelpye.interfaces.config.scope import GLOBAL
 
-INSERT = KeyState("insert")
-NORMAL = KeyState("normal")
 
 
 
 @dataclass(frozen=True)
 class FruitConfig(PickerConfig):
-    keys: KeyTable = keys_field({NORMAL: {"d d": "peel"}, ANY_STATE: {"C-o": "default"}})
+    keys: KeyTable = keys_field({NORMAL: {"d d": "peel"}, GLOBAL: {"C-o": "default"}})
 
 
 class FruitPicker(Picker[str]):
@@ -64,18 +62,18 @@ class FruitPlugin(Plugin):
 
 
 def test_check_keys_freezes_a_valid_table() -> None:
-    table = check_keys({ANY_STATE: {"TAB": "mark"}, NORMAL: {"d d": "kill"}})
-    assert table == {ANY_STATE: {"TAB": "mark"}, NORMAL: {"d d": "kill"}}
+    table = check_keys({GLOBAL: {"TAB": "mark"}, NORMAL: {"d d": "kill"}})
+    assert table == {GLOBAL: {"TAB": "mark"}, NORMAL: {"d d": "kill"}}
     with pytest.raises(TypeError):
         table[INSERT] = {}  # type: ignore[index]
     with pytest.raises(TypeError):
-        table[ANY_STATE]["C-x"] = "x"  # type: ignore[index]
+        table[GLOBAL]["C-x"] = "x"  # type: ignore[index]
 
 
 @pytest.mark.security
 @pytest.mark.parametrize("bad", [
     "TAB=mark",
-    {"normal": {"x": "a"}},  # a state by name, not by its KeyState value
+    {"normal": {"x": "a"}},  # a type by name, not by its value
     {"*": {"x": "a"}},
     {None: {"x": "a"}},
     {NORMAL: {"C-g": "a"}},
@@ -91,7 +89,7 @@ def test_check_keys_rejects_bad_tables(bad: object) -> None:
 
 
 def test_keys_field_gives_a_frozen_default_per_picker() -> None:
-    assert FruitConfig().keys == {NORMAL: {"d d": "peel"}, ANY_STATE: {"C-o": "default"}}
+    assert FruitConfig().keys == {NORMAL: {"d d": "peel"}, GLOBAL: {"C-o": "default"}}
     assert PickerConfig().keys == {}
 
 
@@ -124,16 +122,16 @@ async def test_attach_binds_keys_as_findandpick_action() -> None:
         v = view(api)
         attachment = api.attach(FruitPicker, v)
         assert isinstance(attachment.extension, FruitPicker)
-        dd = api.keys.resolve(parse_keys("d d"), v, NORMAL)
+        dd = api.keys.resolve(parse_keys("d d"), within(api, v, NORMAL))
         assert isinstance(dd, Bound) and (dd.command, dd.args) == ("findandpick--action", (("action", "peel"),))
         assert dd.owner == "fruit/findandpick-fruit"
-        for state in (None, INSERT, NORMAL):  # ANY_STATE is every state
-            bound = api.keys.resolve(parse_keys("C-o"), v, state)
+        for types in ((), (INSERT,), (NORMAL,)):  # GLOBAL is in any View Type
+            bound = api.keys.resolve(parse_keys("C-o"), within(api, v, *types))
             assert isinstance(bound, Bound) and bound.args == (("action", "default"),)
-        [d] = [c for c in api.keys.describe((), v, NORMAL) if c.chord == parse_keys("d")[0]]
+        [d] = [c for c in api.keys.describe((), v) if c.chord == parse_keys("d")[0]]
         assert d.group is None and d.under == 1  # a plain prefix
         attachment.close()
-        assert api.keys.resolve(parse_keys("C-o"), v, None) != bound
+        assert api.keys.resolve(parse_keys("C-o"), v) != bound
 
 
 # --- values and defaults ---------------------------------------------------------------

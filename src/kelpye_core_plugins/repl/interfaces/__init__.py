@@ -15,10 +15,9 @@ Console (``CONSOLE``, a Buffer the Plugin owns):
   drawn after an ``In [n]: `` prompt, ``n`` the number after the newest
   Evaluation's, and each further line after ``...: `` aligned under it,
   in the ``repl-prompt`` face. The prompt isn't Buffer text. The Console is a
-  ``REPL`` Buffer, and ``keys.initial_state`` at ``REPL`` is ``IPYTHON``,
-  the Console's own input scheme, shown in the mode line; no other Plugin
-  binds it, so evil's Keymaps don't apply there. ``CONSOLE_KEYS`` are offered for ``IPYTHON`` at
-  ``REPL``; keys bound with no Key State at GLOBAL (``M-x``, ``C-h``) still reach it, and
+  ``REPL`` Buffer, and ``ui.initial_view_types`` at ``REPL`` is ``LIVE_INPUT``,
+  so evil's Keymaps don't apply there. ``CONSOLE_KEYS`` are offered at
+  ``REPL & LIVE_INPUT``; keys bound at GLOBAL (``M-x``, ``C-h``) still reach it, and
   ``C-c C-k`` interrupts the running Evaluation. History recall replaces the region.
   ``repl-console-submit`` runs it with ``console=True`` when
   ``PythonShell.check`` says it is complete, else inserts a newline and
@@ -63,12 +62,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
-from kelpye.interfaces.ui.keymap import KeyState
 
 PLUGIN = "repl"
 CONSOLE = "*python*"
 REPL = BufferType("repl", "IPython", parent=SPECIAL, doc="The Python Console: a transcript and an input region.")
-IPYTHON = KeyState("ipython")
 
 
 @dataclass(frozen=True)
@@ -79,5 +76,5 @@ class ReplConfig:
 
 
 __all__ = [
-    "CONSOLE", "IPYTHON", "PLUGIN", "REPL", "ReplConfig",
+    "CONSOLE", "PLUGIN", "REPL", "ReplConfig",
 ]

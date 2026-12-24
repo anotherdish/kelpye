@@ -1,5 +1,5 @@
 """The terminal's LLM Context source (``llmcontext/interfaces``): a ``view``
-Provider at ``TERMINAL_TYPE``, so it shadows the generic one (and its
+Provider at ``TERMINAL``, so it shadows the generic one (and its
 selections) for terminals. It offers the live screen with the Host, the
 directory the shell reported and any running job, and the last command the
 shell reported with its exit code. All of it is what programs wrote, so

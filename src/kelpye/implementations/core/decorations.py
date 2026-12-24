@@ -32,8 +32,9 @@ from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import Owner, run_as
+from kelpye.implementations.core.scopes import holds
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import Scope
+from kelpye.interfaces.config.scope import AnyOf, Scope, alternatives
 from kelpye.interfaces.text.selection import map_position
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.decoration import (
@@ -223,7 +224,7 @@ class DecorationLayerImpl:
 @dataclass(eq=False, slots=True)
 class _Decorator:
     owner: Owner
-    scope: Scope
+    scopes: tuple[Scope, ...]  # any of them
     fn: ViewDecorator
     priority: int
     order: int = field(default_factory=lambda: next(_order))
@@ -285,9 +286,9 @@ class DecorationRegistry:
                 del self._layers[key]
                 self.core.invalidate()
 
-        untrack = self.core.scopes.own(owner, b.ref, release)
+        untrack = self.core.scopes.own(owner, b.scope, release)
         if view is not None:
-            self.core.scopes.own(None, view.ref, lambda: (untrack(), release()))
+            self.core.scopes.own(None, view.scope, lambda: (untrack(), release()))
         return layer
 
     def layers_for(self, view: ViewImpl) -> list[DecorationLayerImpl]:
@@ -315,8 +316,8 @@ class DecorationRegistry:
                 out.setdefault(d.line, []).append(Block(d.line, embed, d.rows, d.cols, embed.owner_.label))
         return out
 
-    def add_view_decorator(self, owner: Owner, scope: Scope, fn: ViewDecorator, priority: int) -> None:
-        d = _Decorator(owner, scope, fn, priority)
+    def add_view_decorator(self, owner: Owner, scope: Scope | AnyOf, fn: ViewDecorator, priority: int) -> None:
+        d = _Decorator(owner, alternatives(scope), fn, priority)
         self._decorators.append(d)
 
         def release() -> None:
@@ -350,9 +351,9 @@ class DecorationRegistry:
 
     def _decorate(self, view: ViewImpl, first: int, last: int) -> list[Source]:
         out: list[Source] = []
-        path = view.scope
+        path = view.scope_path
         for d in list(self._decorators):
-            if d.scope not in path:
+            if not any(holds(s, path) for s in d.scopes):
                 continue
             try:
                 with run_as(d.owner), self.core.tracer.span("view.decorate", owner=d.owner.name):

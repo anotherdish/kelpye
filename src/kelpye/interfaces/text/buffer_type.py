@@ -56,7 +56,7 @@ once, with the new Configuration in place, so a type that survives it
 doesn't change.
 
 When the type's name changes, Activation Rules are checked again, every
-View showing the Buffer takes ``keys.initial_state`` at its new path, and
+View showing the Buffer takes ``ui.initial_view_types`` at its new path, and
 then ``BufferTypeChanged`` is published.
 """
 
@@ -155,10 +155,10 @@ PROMPT = BufferType("prompt", "Prompt", doc="The one-line input of a Prompt.")
 
 CORE_TYPES: tuple[BufferType, ...] = (TEXT, SPECIAL, PROMPT)
 """Registered by the core before any Plugin activates; their names can't be
-registered again. The core sets ``keys.initial_state`` to None at
-``SPECIAL`` and ``PROMPT``, below every owner's value there, so Views of
-owned types start with no Key State, and a modal Plugin's state Keymaps
-(evil's) apply there only where a Plugin or config sets a state at the
+registered again. The core sets ``ui.initial_view_types`` to ``{INPUT: None}``
+at ``SPECIAL`` and ``PROMPT``, below every owner's value there, so Views of
+owned types start in no editing scheme, and a modal Plugin's Keymaps
+(evil's) apply there only where a Plugin or config sets one at the
 type (evil's ``INSERT`` at ``PROMPT``)."""
 
 

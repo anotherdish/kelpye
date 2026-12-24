@@ -18,9 +18,10 @@ from typing import Any
 
 import pytest
 
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.runtime.agent_permissions import Glob
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
-from kelpye_core_plugins.repl.interfaces import CONSOLE, IPYTHON, PLUGIN, REPL
+from kelpye_core_plugins.repl.interfaces import CONSOLE, PLUGIN, REPL
 from kelpye.interfaces.runtime.agent import AgentTool
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.runtime.python import EvaluationFinished, EvaluationStarted
@@ -147,18 +148,18 @@ async def test_the_console_is_a_plain_ipython_repl_with_evil_enabled(repl: type[
     async with core(own_init.activate) as (api, d):
         assert d is not None
         v = await open_console(api)
-        assert v.buffer.type == REPL and v.key_state == IPYTHON
+        assert v.buffer.type == REPL and LIVE_INPUT in v.types
         await d.type("jk = 1")  # evil's escape keys and normal state don't apply
-        assert v.key_state == IPYTHON
+        assert LIVE_INPUT in v.types
         assert str(v.buffer.text).endswith("jk = 1")
         await d.press("DEL")
         assert str(v.buffer.text).endswith("jk = ")
-        execute = api.keys.resolve(parse_keys("M-x"), v, v.key_state)  # stateless GLOBAL keys still reach it
+        execute = api.keys.resolve(parse_keys("M-x"), v)  # stateless GLOBAL keys still reach it
         assert isinstance(execute, Bound) and execute.command == "command-execute"
 
 
 def test_repl_offers_root_keys_only_at_the_console(repl: type[Plugin]) -> None:
-    assert all(o.scope == REPL for o in repl.keys if o.group is None)
+    assert all(REPL in o.scope.members for o in repl.keys if o.group is None)
 
 
 # --- the Console ------------------------------------------------------------------------------
@@ -447,7 +448,7 @@ async def test_eval_commands_evaluate_as_the_console_with_the_view(repl: type[Pl
         await api.commands.run(repl_commands.repl_buffer_eval)
         await until(lambda: bool(finished(api)))
         [started] = logged(api, EvaluationStarted)
-        assert started.event.scope == v.scope and started.source not in ("user", PLUGIN)
+        assert started.event.scope == v.scope_path and started.source not in ("user", PLUGIN)
         await open_console(api)
         await shows(api, r"Out\[1\]:\s*'t-code'")
 

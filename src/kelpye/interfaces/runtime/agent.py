@@ -94,7 +94,7 @@ Redaction:
   read, edit or submit a half-typed secret.
 - Keys the user typed are never exposed. The Event Feed leaves out
   ``KeyInput`` and ``KeyPending``, and holds ``CommandInvoked`` with
-  ``keys`` emptied.
+  ``keys`` emptied. ``key-history`` leaves typed text out of its Buffer.
 - The Event Feed also leaves out the session's own ``AgentToolCalled``,
   so a ``wait`` made inside a call isn't woken by that call.
 - ``Ask(secret=True)`` parameters are never accepted from an agent.

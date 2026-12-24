@@ -23,26 +23,25 @@ from kelpye.interfaces.ui.keymap import (
     Bound,
     KeyBind,
     KeyBindGroup,
-    KeyState,
     Prefix,
     Unbound,
     parse_keys,
 )
-from tests.unit.interfaces.harness import async_test, cmd, core, view
+from kelpye.interfaces.ui.view_type import ViewType
+from tests.unit.interfaces.harness import NORMAL, async_test, cmd, core, view, within
 from tests.unit.interfaces.ui.ui_helpers import at_view, client, recorder
 
 FILES = KeyBindGroup("files", "file")
 LEADER = KeyBindGroup("lead", "leader")
-NORMAL = KeyState("normal")
 CODE = BufferType("t-code", "Code", parent=TEXT)
 
 
-def resolve(api: Any, keys: str, at: object = None, state: KeyState | None = None) -> Any:
-    return api.keys.resolve(parse_keys(keys), at if at is not None else view(api), state)
+def resolve(api: Any, keys: str, at: object = None, type: ViewType | None = None) -> Any:
+    return api.keys.resolve(parse_keys(keys), within(api, at if at is not None else view(api), *([type] if type else [])))
 
 
-def command(api: Any, keys: str, at: object = None, state: KeyState | None = None) -> str | None:
-    got = resolve(api, keys, at, state)
+def command(api: Any, keys: str, at: object = None, type: ViewType | None = None) -> str | None:
+    got = resolve(api, keys, at, type)
     return got.command if isinstance(got, Bound) else None
 
 
@@ -69,11 +68,9 @@ def test_an_offer_checks_its_entries() -> None:
     with pytest.raises(TypeError):
         KeyOffer(FILES, KeyBind("x", LEADER))  # type: ignore[arg-type]
     with pytest.raises(ValueError):
-        KeyOffer(FILES, KeyBind("f", cmd("a")), state=NORMAL)
-    with pytest.raises(ValueError):
         KeyOffer(FILES, KeyDefault(cmd("text-insert")))
     with pytest.raises(ValueError):
-        KeyOffer(None, KeyDefault(cmd("t-input"), keys="all"))  # every key, but no Key State
+        KeyOffer(None, KeyDefault(cmd("t-input"), keys="all"))  # every key, but at no View Type
     with pytest.raises(ValueError):
         KeyOffer(None, KeyBind("f", cmd("a")), KeyBind("f", cmd("b")))
 
@@ -87,11 +84,11 @@ async def test_a_group_is_typed_wherever_it_is_placed() -> None:
         api.in_group(FILES).bind(KeyBind("f", cmd("find")))
         api.in_group(LEADER).bind(KeyBind("f", FILES))
         api.keymap.bind(KeyBind("M-SPC", LEADER), KeyBind("C-c f", FILES))
-        api.in_keystate(NORMAL).bind(KeyBind("SPC", LEADER))
-        assert isinstance(resolve(api, "SPC f", state=NORMAL), Prefix)
-        assert command(api, "SPC f f", state=NORMAL) == command(api, "M-SPC f f") == command(api, "C-c f f") == "find"
+        api.in_scope(NORMAL).keymap.bind(KeyBind("SPC", LEADER))
+        assert isinstance(resolve(api, "SPC f", type=NORMAL), Prefix)
+        assert command(api, "SPC f f", type=NORMAL) == command(api, "M-SPC f f") == command(api, "C-c f f") == "find"
         assert resolve(api, "SPC f f") == Unbound()  # SPC leads there only in NORMAL
-        got = resolve(api, "SPC f f", state=NORMAL)
+        got = resolve(api, "SPC f f", type=NORMAL)
         assert [(s.keys, s.group) for s in got.path] == [(parse_keys("SPC"), LEADER), (parse_keys("f"), FILES)]
         assert got.group == FILES
 
@@ -110,8 +107,8 @@ async def test_a_group_resolves_along_the_scope_it_is_reached_from() -> None:
 async def test_an_include_adds_a_group_at_the_root() -> None:
     async with core() as (api, _):
         api.in_group(FILES).bind(KeyBind("K", cmd("hover")))
-        api.in_keystate(NORMAL).include(FILES)
-        assert command(api, "K", state=NORMAL) == "hover"
+        api.in_scope(NORMAL).keymap.include(FILES)
+        assert command(api, "K", type=NORMAL) == "hover"
         assert command(api, "K") is None
 
 
@@ -158,22 +155,21 @@ async def test_describe_and_where_is_cross_groups() -> None:
 async def test_nesting_binds_into_the_group_not_the_path() -> None:
     async with core() as (api, _):
         api.in_group(LEADER).group("p", FILES).bind(KeyBind("f", cmd("find")))
-        api.in_keystate(NORMAL).group("SPC", LEADER)
+        api.in_scope(NORMAL).keymap.group("SPC", LEADER)
         api.keymap.bind(KeyBind("C-c", FILES))
-        assert command(api, "SPC p f", state=NORMAL) == command(api, "C-c f") == "find"
+        assert command(api, "SPC p f", type=NORMAL) == command(api, "C-c f") == "find"
 
 
 @async_test
-async def test_nesting_keeps_the_scope_but_not_the_key_state() -> None:
+async def test_nesting_keeps_the_scope() -> None:
     async with core() as (api, _):
-        scoped = api.in_scope(CODE)
-        nested = scoped.in_keystate(NORMAL).group("x", FILES)
+        scoped = api.in_scope(CODE & NORMAL)
+        nested = scoped.keymap.group("x", FILES)
         assert nested is scoped.in_group(FILES)
         nested.bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyBind("C-c", FILES))
-        assert command(api, "x f", CODE, NORMAL) == command(api, "C-c f", CODE) == "find"
-        assert resolve(api, "x f", CODE) == Unbound()  # x leads there only in NORMAL
-        assert command(api, "C-c f", TEXT) is None
+        assert command(api, "x f", CODE, NORMAL) == command(api, "C-c f", CODE, NORMAL) == "find"
+        assert command(api, "C-c f", CODE) is None and command(api, "C-c f", TEXT, NORMAL) is None
 
 
 @async_test
@@ -185,7 +181,7 @@ async def test_an_included_groups_keys_come_after_the_keymaps_own_and_earlier_in
             api.keymap.include(group)
         api.keymap.bind(KeyBind("a", cmd("own-a")))
         assert [command(api, k) for k in "abc"] == ["own-a", "lead-b", "files-c"]
-        [info] = [i for i in api.keys.keymaps(GLOBAL) if i.owner == "user" and i.group is None and i.state is None]
+        [info] = [i for i in api.keys.keymaps(GLOBAL) if i.owner == "user" and i.group is None]
         assert info.includes == (LEADER, FILES)
 
 

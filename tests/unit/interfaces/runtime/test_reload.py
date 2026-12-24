@@ -480,7 +480,7 @@ async def test_the_report_takes_focus_and_its_key_closes_it_with_evil_enabled() 
         [float_view] = [v for v in client.layout.floats() if v.buffer is report]  # toasts may float too
         assert client.view is float_view
         assert "evil" in api.core.plugins.enabled()
-        [close, *_] = api.keys.where_is(init_report_close, float_view, float_view.key_state)
+        [close, *_] = api.keys.where_is(init_report_close, float_view)
         await driver.press(format_keys(close))
         assert [v for v in client.layout.floats() if v.buffer is report] == []
         assert client.view in client.layout.views()  # back in the tree (the bufferline's bar never takes focus)

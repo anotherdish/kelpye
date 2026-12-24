@@ -298,7 +298,7 @@ class SyntaxHighlighting(Highlighting):
                     if d.doc.id in ids:
                         b = self._api.buffers.get(buffer)
                         if b is not None:
-                            self._api.emit(SyntaxParsed(scope=b.scope, buffer=buffer, grammar=d.grammar))
+                            self._api.emit(SyntaxParsed(scope=b.scope_path, buffer=buffer, grammar=d.grammar))
         finally:
             self._engine.close()
 

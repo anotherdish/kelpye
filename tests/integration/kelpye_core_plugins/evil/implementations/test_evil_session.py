@@ -21,7 +21,8 @@ from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye_core_plugins import EvilPlugin, WhichKeyPlugin
 from kelpye.interfaces.ui.prompt import USER
-from kelpye.interfaces.ui.keymap import KeyBind, KeyState
+from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.view_type import INPUT, ViewType
 from kelpye.interfaces.runtime.command import command
 from kelpye.interfaces.core_settings import WRAP
 from kelpye.interfaces.ui.view import View, Wrap
@@ -64,12 +65,12 @@ def head(v: View) -> tuple[int, int]:
 @async_test
 async def test_starts_in_normal_state_and_inserts() -> None:
     async with evil() as (api, d, v):
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
         await d.press("i")
         await d.type("hello")
         await d.press("ESC")
         assert body(v) == "hello"
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
         assert head(v) == (0, 4)
 
 
@@ -105,7 +106,7 @@ async def test_dot_repeats_inserted_text_after_completion_accept() -> None:
 
     def setup(api: UserApi) -> None:
         api.register_command(accept)
-        api.in_keystate(INSERT).bind(KeyBind("<f5>", accept))
+        api.in_scope(INSERT).keymap.bind(KeyBind("<f5>", accept))
 
     async with evil("foo\nfoo\nfoo", setup) as (_, d, v):
         await d.press("A")
@@ -132,14 +133,15 @@ async def test_undo_takes_back_the_whole_insert() -> None:
 
 
 @async_test
-async def test_evil_leaves_a_view_in_another_key_state_alone() -> None:
-    other = KeyState("other")
+async def test_evil_leaves_a_view_outside_its_types_alone() -> None:
+    other = ViewType("other", parent=INPUT)
     async with evil("x") as (api, d, v):
-        api.in_keystate(other).set_default(cmd("text-insert"))
-        v.set_key_state(other)
+        api.register_view_type(other)
+        api.in_scope(other).keymap.set_default(cmd("text-insert"))
+        v.enter(other)
         await d.type("ij")
         await d.press("<f20>")
-        assert v.key_state == other and body(v) == "ijx"
+        assert other in v.types and body(v) == "ijx"
 
 
 @async_test
@@ -199,7 +201,7 @@ async def test_jk_escapes_without_leaving_j() -> None:
         await d.press("i")
         await d.type("ab")
         await d.press("j k")
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
         assert body(v) == "ab"
         await d.press("u")
         assert body(v) == ""
@@ -214,7 +216,7 @@ async def test_jk_after_the_delay_inserts_both() -> None:
         await d.press("i j")
         await asyncio.sleep(0.1)
         await d.press("k")
-        assert v.key_state == INSERT
+        assert INSERT in v.types
         assert body(v) == "jk"
 
 
@@ -232,7 +234,7 @@ async def test_leader_write_file_prompts(tmp_path: Any = None) -> None:
         client = api.active_client()
         assert client is not None and client.prompt.active is not None
         await d.press("ESC")
-        assert client.prompt.active is not None and client.prompt.active.view.key_state == NORMAL
+        assert client.prompt.active is not None and NORMAL in client.prompt.active.view.types
         await d.press("ESC")
         assert client.prompt.active is None
 
@@ -310,7 +312,7 @@ def test_vim_keys(text: str, keys: str | None, typed: str | None, want: str) -> 
 async def test_insert_one_command_with_c_o() -> None:
     async with evil("abc") as (api, d, v):
         await d.press("A C-o 0")
-        assert v.key_state == INSERT
+        assert INSERT in v.types
         await d.type("X")
         await d.press("ESC")
         assert body(v) == "Xabc"
@@ -347,12 +349,12 @@ async def test_command_jump_pushes_evil_jump() -> None:
 async def test_emacs_state_types_and_moves() -> None:
     async with evil("") as (api, d, v):
         await d.press("C-z")
-        assert v.key_state == EMACS
+        assert EMACS in v.types
         await d.type("hello")
         await d.press("C-a C-d")
         assert body(v) == "ello"
         await d.press("C-z")
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
 
 
 @async_test
@@ -415,7 +417,7 @@ async def test_double_click_selects_a_word_in_visual_state() -> None:
         vf = d.view_frame(v.id)
         assert vf is not None
         await d.send(Mouse(MouseKind.PRESS, vf.area.top, vf.area.left + vf.gutter_width + 5, button=1, clicks=2))
-        assert v.key_state == VISUAL
+        assert VISUAL in v.types
         assert str(v.buffer.text.slice(v.selections.main.range)) == "bar"
 
 
@@ -524,15 +526,15 @@ def active(api: UserApi) -> Any:
 async def test_prompt_opens_in_insert_and_esc_leaves_for_normal() -> None:
     async with evil("abc") as (api, d, v):
         await d.press("M-x")
-        assert active(api).view.key_state == INSERT
+        assert INSERT in active(api).view.types
         await d.type("jk")  # evil.escape_keys don't apply in a prompt
         assert str(active(api).view.buffer.text) == "jk"
         await d.press("ESC")
-        assert active(api).view.key_state == NORMAL
+        assert NORMAL in active(api).view.types
         await d.press("q")
         client = api.active_client()
         assert client is not None and client.prompt.active is None
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
 
 
 @async_test
@@ -565,7 +567,7 @@ async def test_prompt_normal_state_edits_the_input_with_vim_keys() -> None:
         await d.press("ESC b d w")
         assert str(active(api).view.buffer.text) == "foo bar "
         await d.press("0 c w")
-        assert active(api).view.key_state == INSERT
+        assert INSERT in active(api).view.types
         await d.type("undo")
         await d.press("ESC A DEL DEL DEL DEL DEL")
         assert str(active(api).view.buffer.text) == "undo"
@@ -590,7 +592,7 @@ async def test_prompt_ignores_keys_that_reach_beyond_it() -> None:
             await d.press(keys)
             p = active(api)
             assert p.label == label, keys
-            assert p.view.key_state == NORMAL, keys
+            assert NORMAL in p.view.types, keys
             assert str(p.view.buffer.text) == "x", keys
         assert body(v) == "abc"
         await d.press("q")
@@ -637,7 +639,7 @@ async def test_secret_prompt_normal_state_keeps_input_out_of_registers() -> None
         await d.type("hunter2")
         await d.press("ESC")
         p = active(api)
-        assert p.secret and p.view.key_state == NORMAL
+        assert p.secret and NORMAL in p.view.types
         await d.press("y y x")
         await d.press("0 ~")  # change case would write masks back
         await d.press("g U i w")

@@ -18,6 +18,7 @@ from itertools import count
 from typing import TYPE_CHECKING, Any, cast
 
 from kelpye.implementations.core.owners import Owner
+from kelpye.implementations.core.scopes import ScopeTable, refuse_view_types
 from kelpye.interfaces.config.scope import Provenance, Scope, ScopePath
 from kelpye.interfaces.core_settings import (
     PROVIDERS_DISABLED,
@@ -60,7 +61,7 @@ class _Provider:
 class Providers:
     def __init__(self, core: Core) -> None:
         self.core = core
-        self._at: dict[Scope, list[_Provider]] = {}
+        self._at: ScopeTable[_Provider] = ScopeTable()
         self._live: dict[ProviderId, _Provider] = {}
         self._ids = count(1)
 
@@ -73,6 +74,7 @@ class Providers:
             raise ValueError(f"provider {name!r} has no handlers")
         if not self.core.scopes.is_open(scope):
             raise ValueError(f"{scope} isn't open")
+        refuse_view_types(scope, "a Provider")
         fns: dict[type[Request[Any]], _Fn] = {}
         for handler in handlers:
             if not isinstance(handler, Handler):
@@ -91,14 +93,11 @@ class Providers:
         def release() -> None:
             if self._live.pop(id, None) is None:
                 return
-            at = self._at[scope]
-            at.remove(entry)
-            if not at:
-                del self._at[scope]
+            self._at.remove(scope, entry)
             self.core.publish(ProvidersChanged(scope=path, provider=ref, added=False))
 
         self._live[id] = entry
-        self._at.setdefault(scope, []).append(entry)
+        self._at.add(scope, entry)
         self.core.publish(ProvidersChanged(scope=path, provider=ref, added=True))
         self.core.scopes.own(owner, scope, release)
         return ref
@@ -120,8 +119,8 @@ class Providers:
         excluded: list[ProviderInfo] = []
         winners: list[_Provider] = []
         named: dict[str, _Provider] = {}
-        for scope in path:
-            here = [p for p in self._at.get(scope, ()) if request in p.handlers]
+        for _, entries in self._at.along(path):
+            here = [p for p in entries if request in p.handlers]
             here.sort(key=lambda p: -p.ref.id)  # newest first: it shadows the rest of its name at this Scope
             asked: list[_Provider] = []
             for p in here:

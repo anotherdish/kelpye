@@ -1,8 +1,7 @@
-"""Keymaps and key resolution: the stack by Scope, Layer and Key State,
-each Keymap with a prefix index so ``resolve`` never scans every binding.
-Keymaps are stored per (Scope, Key State, KeyBindGroup): a group's are
-stateless, and the root ones (group None) are what lookups start from.
-The Keymaps at one such key are kept in stack order (Layer, then rank:
+"""Keymaps and key resolution: the stack by Scope and Layer, each
+Keymap with a prefix index so ``resolve`` never scans every binding.
+Keymaps are stored per KeyBindGroup and Scope; lookups start from the root
+ones (group None). The Keymaps at one Scope are kept in stack order (Layer, then rank:
 ``SettingsStore.rank``), fixed when a Keymap is made: an owner's Layer and
 Plugin rank never change while the owner lives.
 
@@ -13,15 +12,14 @@ later, or at a narrower Scope, applies wherever it is placed.
 
 from __future__ import annotations
 
-from bisect import insort
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import Owner, check_configuration_write
-from kelpye.implementations.core.scopes import path_of_at
-from kelpye.interfaces.config.scope import At, Layer, Scope, ScopePath
+from kelpye.implementations.core.scopes import ScopeTable
+from kelpye.interfaces.config.scope import AllOf, At, Layer, Scope, ScopePath
 from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs, bare
 from kelpye.interfaces.ui.keymap import (
     MAX_ARG_TEXT,
@@ -30,6 +28,7 @@ from kelpye.interfaces.ui.keymap import (
     BindingVia,
     BindSite,
     Bound,
+    Candidate,
     DefaultKeys,
     GroupStep,
     Hidden,
@@ -41,13 +40,14 @@ from kelpye.interfaces.ui.keymap import (
     KeymapInfo,
     KeyResolution,
     KeySequence,
-    KeyState,
+    Lost,
     Prefix,
     Unbound,
     format_keys,
     key_sequence,
 )
 from kelpye.interfaces.ui.notification import Level
+from kelpye.interfaces.ui.view_type import ViewType
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
@@ -61,13 +61,13 @@ type Site = tuple[str | None, int | None]
 
 
 def bound_to(lookup: CommandLookup, command: str, args: tuple[tuple[str, ArgValue], ...] = (), *, owner: str, via: BindingVia,
-             scope: Scope | None = None, state: KeyState | None = None, site: Site = (None, None),
+             scope: Scope | None = None, site: Site = (None, None),
              layer: Layer | None = None, path: tuple[GroupStep, ...] = (), offered_by: str | None = None) -> Bound:
     """A ``Bound`` for ``command``, with the label and the first doc line of
     the command registered under that name now."""
     spec = lookup(command)
     label, doc = (spec.label, spec.doc.partition("\n")[0][:MAX_ARG_TEXT]) if spec is not None else (None, "")
-    return Bound(command, args, label, doc, owner, scope, state, via, site[0], layer, site[1], path, offered_by)
+    return Bound(command, args, label, doc, owner, scope, via, site[0], layer, site[1], path, offered_by)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,8 +102,8 @@ type _Found = Bound | _AtGroup | Prefix | None
 
 
 class KeymapImpl:
-    """Implements ``Keymap``: one owner's bindings at one Scope, for one Key
-    State or one group.
+    """Implements ``Keymap``: one owner's bindings at one Scope, in the
+    root Keymap or one group's.
 
     ``_under[p]`` counts the bindings under each proper prefix ``p`` (``()``
     included), ones that lead to a group too, and ``_next[p]`` holds the
@@ -112,16 +112,15 @@ class KeymapImpl:
     ``hidden``.
     """
 
-    def __init__(self, registry: KeyRegistry, owner: Owner, scope: Scope, state: KeyState | None,
+    def __init__(self, registry: KeyRegistry, owner: Owner, scope: Scope,
                  group: KeyBindGroup | None, rank: tuple[int, ...]) -> None:
         self._registry = registry
         self.owner = owner
         self.scope = scope
-        self._state = state
         self.of_group = group
         """The group it binds into, None for a root Keymap."""
         self.rank = rank
-        """Its stack order among the Keymaps at its Scope, Key State and group (``SettingsStore.rank``)."""
+        """Its stack order among the Keymaps at its Scope and group (``SettingsStore.rank``)."""
         self.entries: dict[KeySequence, _Run | _Place] = {}
         self.includes: list[_Place] = []
         self.hidden: dict[KeySequence, Site] = {}
@@ -131,39 +130,15 @@ class KeymapImpl:
         self._under: dict[KeySequence, int] = {}
         self._next: dict[KeySequence, dict[KeyChord, None]] = {}  # in the order bound
 
-    @property
-    def state(self) -> KeyState | None:
-        return self._state
-
     def bind(self, *items: KeyEntry) -> None:
         check_configuration_write("bind keys")
         self.bind_offered(None, items)
 
     def bind_offered(self, offered_by: str | None, items: Sequence[KeyEntry]) -> None:
         """``bind``, recording whose ``KeyOffer`` each item came from (``UserApi.bind_keys``)."""
-        given: dict[KeySequence, KeyEntry] = {}
-        for item in items:
-            if not isinstance(item, KeyBind):
-                raise TypeError(f"bind takes KeyBinds, not {type(item).__name__}")
-            if given.get(item.keys, item) != item:
-                raise ValueError(f"{format_keys(item.keys)} is given twice in one bind")
-            given[item.keys] = item
-            if isinstance(item.target, KeyBindGroup):
-                self._check_placing(item.target)
-        # Check everything before changing anything.
-        new_prefixes = {seq[:i] for seq in given for i in range(1, len(seq))}
-        for seq in given:
-            for i in range(1, len(seq)):
-                p = seq[:i]
-                there = self.entries.get(p)
-                if isinstance(there, _Place):
-                    raise ValueError(f"{format_keys(p)} leads to the {there.group.name} group: bind "
-                                     f"{format_keys(seq[i:])} in that group instead of {format_keys(seq)} here")
-                if p in given or there is not None:
-                    raise ValueError(f"{format_keys(p)} is already bound, so it can't be a prefix")
-            if self._under.get(seq, 0) or seq in new_prefixes:
-                raise ValueError(f"{format_keys(seq)} is a prefix of a longer binding")
+        given = self.check_bind(items)
         site = self._registry.site(self.owner)
+        self._registry.changed()
         for seq, item in given.items():
             replaced = self.entries.get(seq)
             self.hidden.pop(seq, None)
@@ -178,22 +153,55 @@ class KeymapImpl:
             else:
                 self.entries[seq] = _Run(item, site, offered_by)
 
+    def check_bind(self, items: Sequence[KeyEntry]) -> dict[KeySequence, KeyEntry]:
+        """``items`` by keys; raises if ``bind`` can't take them, changing nothing."""
+        given: dict[KeySequence, KeyEntry] = {}
+        for item in items:
+            if not isinstance(item, KeyBind):
+                raise TypeError(f"bind takes KeyBinds, not {type(item).__name__}")
+            if given.get(item.keys, item) != item:
+                raise ValueError(f"{format_keys(item.keys)} is given twice in one bind")
+            given[item.keys] = item
+            if isinstance(item.target, KeyBindGroup):
+                self._check_placing(item.target)
+        new_prefixes = {seq[:i] for seq in given for i in range(1, len(seq))}
+        for seq in given:
+            for i in range(1, len(seq)):
+                p = seq[:i]
+                there = self.entries.get(p)
+                if isinstance(there, _Place):
+                    raise ValueError(f"{format_keys(p)} leads to the {there.group.name} group: bind "
+                                     f"{format_keys(seq[i:])} in that group instead of {format_keys(seq)} here")
+                if p in given or there is not None:
+                    raise ValueError(f"{format_keys(p)} is already bound, so it can't be a prefix")
+            if self._under.get(seq, 0) or seq in new_prefixes:
+                raise ValueError(f"{format_keys(seq)} is a prefix of a longer binding")
+        return given
+
     def group(self, keys: str | KeyChord | KeySequence, group: KeyBindGroup) -> KeymapImpl:
         check_configuration_write("place a group")
         if not isinstance(group, KeyBindGroup):
             raise TypeError(f"group takes a KeyBindGroup, not {type(group).__name__}")
         self.bind(KeyBind(keys, group))
-        return self._registry.keymap(self.owner, self.scope, None, group)
+        return self.placed_in(group)
+
+    def placed_in(self, group: KeyBindGroup) -> KeymapImpl:
+        """This owner's Keymap for ``group`` at the same Scope."""
+        return self._registry.keymap(self.owner, self.scope, group)
 
     def include(self, group: KeyBindGroup) -> None:
         check_configuration_write("include a group")
+        self.check_include(group)
+        self._registry.changed()
+        if all(p.group != group for p in self.includes):
+            self.includes.append(_Place((), group, self._registry.site(self.owner)))
+
+    def check_include(self, group: KeyBindGroup) -> None:
         if not isinstance(group, KeyBindGroup):
             raise TypeError(f"include takes a KeyBindGroup, not {type(group).__name__}")
         if self.of_group is not None:
             raise ValueError(f"a group can't include another: {group.name} in {self.of_group.name}")
         self._check_placing(group)
-        if all(p.group != group for p in self.includes):
-            self.includes.append(_Place((), group, self._registry.site(self.owner)))
 
     def _check_placing(self, group: KeyBindGroup) -> None:
         """Whether this Keymap may place ``group``: it is the user's own, and
@@ -208,21 +216,28 @@ class KeymapImpl:
     def unbind(self, keys: str | KeySequence) -> None:
         check_configuration_write("unbind keys")
         seq = key_sequence(keys)
+        self._registry.changed()
         self.hidden.pop(seq, None)
         self._remove(seq)
 
     def hide(self, *keys: str | KeySequence) -> None:
         check_configuration_write("hide keys")
+        seqs = self.check_hide(keys)
+        site = self._registry.site(self.owner)
+        self._registry.changed()
+        for seq in seqs:
+            self._remove(seq)
+            self.hidden[seq] = site
+
+    def check_hide(self, keys: Sequence[str | KeySequence]) -> list[KeySequence]:
+        """``keys`` as sequences; raises if ``hide`` can't take one, changing nothing."""
         seqs = [key_sequence(k) for k in keys]
-        for seq in seqs:  # all or none
+        for seq in seqs:
             if any(seq[:i] in self.entries for i in range(1, len(seq))):
                 raise ValueError(f"{format_keys(seq)} is under a binding of this Keymap, so it can't be hidden")
             if seq in self._under:
                 raise ValueError(f"{format_keys(seq)} is a prefix of a binding of this Keymap; unbind that first")
-        site = self._registry.site(self.owner)
-        for seq in seqs:
-            self._remove(seq)
-            self.hidden[seq] = site
+        return seqs
 
     def _remove(self, seq: KeySequence) -> None:
         if self.entries.pop(seq, None) is None:
@@ -244,15 +259,19 @@ class KeymapImpl:
 
     def set_default_offered(self, offered_by: str | None, command: NoArgs[Any] | None,
                             keys: DefaultKeys = "text") -> None:
+        self.check_default(keys)
+        self._registry.changed()
+        self.default = None if command is None else bare(command)
+        self.default_keys = "text" if command is None else keys
+        self.default_offered_by = None if command is None else offered_by
+
+    def check_default(self, keys: DefaultKeys) -> None:
         if self.of_group is not None:
             raise ValueError(f"a group has no default command ({self.of_group.name})")
         if keys not in ("text", "all"):
             raise ValueError(f"a default takes \"text\" or \"all\" keys, not {keys!r:.40}")
-        if keys == "all" and self._state is None:
-            raise ValueError("only a Keymap with a Key State can have a default taking every key")
-        self.default = None if command is None else bare(command)
-        self.default_keys = "text" if command is None else keys
-        self.default_offered_by = None if command is None else offered_by
+        if keys == "all" and not any(isinstance(m, ViewType) for m in self.scope.members):
+            raise ValueError("only a Keymap at a View Type can have a default taking every key")
 
     # --- for the resolver ----------------------------------------------------------
 
@@ -273,7 +292,7 @@ class KeymapImpl:
             return None
         call = entry.bind.target
         return bound_to(self._registry.lookup, call.command.name, call.args, owner=self.owner.name, via="keymap",
-                        scope=self.scope, state=self._state, site=entry.site, layer=self.owner.layer, path=path,
+                        scope=self.scope, site=entry.site, layer=self.owner.layer, path=path,
                         offered_by=entry.offered_by)
 
     def place_over(self, seq: KeySequence) -> _Place | None:
@@ -292,7 +311,7 @@ class KeymapImpl:
 
     def step(self, place: _Place, path: tuple[GroupStep, ...]) -> tuple[GroupStep, ...]:
         """``path`` with the step into ``place``, one of this Keymap's."""
-        return (*path, GroupStep(place.keys, place.group, self.owner.name, self.scope, self._state,
+        return (*path, GroupStep(place.keys, place.group, self.owner.name, self.scope,
                                  self.owner.layer, *place.site))
 
     def hides(self, seq: KeySequence) -> list[Hidden]:
@@ -303,7 +322,7 @@ class KeymapImpl:
 
     def tombstone(self, seq: KeySequence) -> Hidden:
         file, line = self.hidden[seq]
-        return Hidden(seq, self.owner.name, self.scope, self._state, self.owner.layer, file, line)
+        return Hidden(seq, self.owner.name, self.scope, self.owner.layer, file, line)
 
     def takes(self, chord: KeyChord) -> bool:
         """Whether this Keymap's default takes the single chord ``chord``."""
@@ -315,13 +334,13 @@ class KeymapImpl:
         if self.default is None:
             return None
         return bound_to(self._registry.lookup, self.default.name, owner=self.owner.name, via="default",
-                        scope=self.scope, state=self._state, layer=self.owner.layer,
+                        scope=self.scope, layer=self.owner.layer,
                         offered_by=self.default_offered_by)
 
     def info(self) -> KeymapInfo:
         runs = [e for e in self.entries.values() if isinstance(e, _Run)]
         return KeymapInfo(
-            self.owner.name, self._state, tuple((e.bind, e.site[0]) for e in runs),
+            self.owner.name, self.scope, tuple((e.bind, e.site[0]) for e in runs),
             placed=tuple(KeyBind(e.keys, e.group) for e in self.entries.values() if isinstance(e, _Place)),
             includes=tuple(p.group for p in self.includes),
             default=None if self.default is None else self.default.name, default_keys=self.default_keys,
@@ -329,7 +348,72 @@ class KeymapImpl:
             offered=tuple(e.offered_by for e in runs))
 
 
-type _MapKey = tuple[Scope, KeyState | None, KeyBindGroup | None]
+class EachKeymap:
+    """``Keymap`` at an ``AnyOf``: one owner's Keymap at each of its Scopes.
+    A change is checked in all of them before it is made in any."""
+
+    def __init__(self, maps: Sequence[KeymapImpl]) -> None:
+        self._maps = maps
+
+    def bind(self, *items: KeyEntry) -> None:
+        check_configuration_write("bind keys")
+        for km in self._maps:
+            km.check_bind(items)
+        for km in self._maps:
+            km.bind(*items)
+
+    def group(self, keys: str | KeyChord | KeySequence, group: KeyBindGroup) -> EachKeymap:
+        if not isinstance(group, KeyBindGroup):
+            raise TypeError(f"group takes a KeyBindGroup, not {type(group).__name__}")
+        self.bind(KeyBind(keys, group))
+        return EachKeymap([km.placed_in(group) for km in self._maps])
+
+    def include(self, group: KeyBindGroup) -> None:
+        check_configuration_write("include a group")
+        for km in self._maps:
+            km.check_include(group)
+        for km in self._maps:
+            km.include(group)
+
+    def unbind(self, keys: str | KeySequence) -> None:
+        for km in self._maps:
+            km.unbind(keys)
+
+    def hide(self, *keys: str | KeySequence) -> None:
+        check_configuration_write("hide keys")
+        for km in self._maps:
+            km.check_hide(keys)
+        for km in self._maps:
+            km.hide(*keys)
+
+    def set_default(self, command: NoArgs[Any] | None, *, keys: DefaultKeys = "text") -> None:
+        check_configuration_write("set a Keymap default")
+        for km in self._maps:
+            km.check_default(keys)
+        for km in self._maps:
+            km.set_default(command, keys=keys)
+
+
+type _Chain = tuple[KeymapImpl, ...]
+"""The Keymaps crossed to reach a binding: a root one, then one of each group."""
+
+
+def _why_lost(winner: _Chain, loser: _Chain, path: ScopePath) -> Lost:
+    """What put ``loser`` behind ``winner``: the first difference between
+    the Keymaps each was reached through."""
+    for w, x in zip(winner, loser):
+        if w.scope != x.scope:
+            ahead, behind = (sorted((m for m in km.scope.members if m not in other.scope.members), key=path.index)
+                             for km, other in ((w, x), (x, w)))
+            if (ahead and behind and isinstance(ahead[0], ViewType) and isinstance(behind[0], ViewType)
+                    and ahead[0].family != behind[0].family):
+                return Lost.EARLIER_FAMILY
+            return Lost.WIDER_SCOPE
+        if w.rank[0] != x.rank[0]:
+            return Lost.LOWER_LAYER
+        if w is not x:
+            break
+    return Lost.LOWER_RANK
 
 
 class KeyRegistry:
@@ -337,9 +421,16 @@ class KeyRegistry:
 
     def __init__(self, core: Core) -> None:
         self.core = core
-        self._maps: dict[_MapKey, list[KeymapImpl]] = {}  # each in stack order
-        self._by_owner: dict[tuple[int, Scope, KeyState | None, KeyBindGroup | None], KeymapImpl] = {}
-        self._kinds: dict[Scope, set[tuple[KeyState | None, KeyBindGroup | None]]] = {}  # what has Keymaps at each Scope
+        self._tables: dict[KeyBindGroup | None, ScopeTable[KeymapImpl]] = {}
+        self._by_owner: dict[tuple[int, Scope, KeyBindGroup | None], KeymapImpl] = {}
+        self.revision = 0
+        """Counts changes to any Keymap, so a kept answer can be told stale."""
+
+    def changed(self) -> None:
+        self.revision += 1
+
+    def _all(self) -> Iterator[KeymapImpl]:
+        return (km for table in self._tables.values() for scope in table.scopes() for km in table.at(scope))
 
     def lookup(self, name: str) -> CommandSpec | None:
         return self.core.commands.get(name)
@@ -347,69 +438,55 @@ class KeyRegistry:
     def site(self, owner: Owner) -> Site:
         return self.core.plugins.config_site(owner)
 
-    def keymap(self, owner: Owner, scope: Scope, state: KeyState | None = None,
-               group: KeyBindGroup | None = None) -> KeymapImpl:
-        """Get or create ``owner``'s Keymap at ``scope`` for ``state`` or
-        ``group``; removed with either."""
-        if state is not None and not isinstance(state, KeyState):
-            raise TypeError(f"a Key State is a KeyState value, not {type(state).__name__}")
+    def keymap(self, owner: Owner, scope: Scope, group: KeyBindGroup | None = None) -> KeymapImpl:
+        """Get or create ``owner``'s Keymap at ``scope``, the root one or
+        ``group``'s; removed with either."""
         if group is not None and not isinstance(group, KeyBindGroup):
             raise TypeError(f"a group is a KeyBindGroup, not {type(group).__name__}")
-        if state is not None and group is not None:
-            raise ValueError("a group's Keymap is stateless: a Key State limits where it is placed")
-        key = (id(owner), scope, state, group)
+        key = (id(owner), scope, group)
         existing = self._by_owner.get(key)
         if existing is not None and existing.owner is owner:
             return existing
-        km = KeymapImpl(self, owner, scope, state, group, self.core.settings.rank(owner))
-        map_key = (scope, state, group)
-        maps = self._maps.setdefault(map_key, [])
-        insort(maps, km, key=lambda m: m.rank)
-        self._by_owner[key] = km
-        self._kinds.setdefault(scope, set()).add((state, group))
+        km = KeymapImpl(self, owner, scope, group, self.core.settings.rank(owner))
+        table = self._tables.get(group)
+        if table is None:
+            table = self._tables[group] = ScopeTable(rank=lambda m: m.rank)
 
         def release() -> None:
-            if km in maps:
-                maps.remove(km)
-            if not maps and self._maps.get(map_key) is maps:
-                del self._maps[map_key]
-                kinds = self._kinds.get(scope)
-                if kinds is not None:
-                    kinds.discard((state, group))
-                    if not kinds:
-                        del self._kinds[scope]
+            self.changed()
+            table.remove(scope, km)
             if self._by_owner.get(key) is km:
                 del self._by_owner[key]
 
-        self.core.scopes.own(owner, scope, release)
+        self.core.scopes.own(owner, scope, release)  # raises for a closed target, before anything is kept
+        table.add(scope, km)
+        self._by_owner[key] = km
         return km
 
     def placed(self, km: KeymapImpl, place: _Place, replaced: _Run | _Place | None) -> None:
-        """Warn when a newly placed group shadows a binding at the same Scope
-        and Key State: its own Keymap's at the same keys, or another owner's
+        """Warn when a newly placed group shadows a binding at the same Scope:
+        its own Keymap's at the same keys, or another owner's
         at, under or over them."""
         seq = place.keys
         shadowed = [km.owner.name] if isinstance(replaced, _Run) else []
-        for other in self._maps.get((km.scope, km.state, km.of_group), ()):
+        for other in self._tables[km.of_group].at(km.scope):
             if other is km:
                 continue
             if any(seq[:i] in other.entries for i in range(1, len(seq) + 1)) or other.is_prefix(seq):
                 shadowed.append(other.owner.name)
         if shadowed:
-            where = f"{km.of_group.name} group" if km.of_group is not None else (
-                f"{km.state.name} state" if km.state is not None else "every state")
+            where = f"{km.of_group.name} group, " if km.of_group is not None else ""
             self.core.notifications.notify(
-                km.owner, f"{format_keys(seq)} → {place.group.name} ({where}, {km.scope}) shadows keys bound "
+                km.owner, f"{format_keys(seq)} → {place.group.name} ({where}{km.scope}) shadows keys bound "
                 f"by {', '.join(dict.fromkeys(shadowed))}", Level.WARNING)
 
     def _placements(self) -> dict[KeyBindGroup | None, dict[KeyBindGroup, None]]:
         """The groups each group's Keymaps place, at any Scope; under None,
         the root Keymaps'."""
         out: dict[KeyBindGroup | None, dict[KeyBindGroup, None]] = {}
-        for (_, _, group), maps in self._maps.items():
-            for km in maps:
-                for place in km.places():
-                    out.setdefault(group, {})[place.group] = None
+        for km in self._all():
+            for place in km.places():
+                out.setdefault(km.of_group, {})[place.group] = None
         return out
 
     def route(self, start: KeyBindGroup, end: KeyBindGroup) -> tuple[KeyBindGroup, ...] | None:
@@ -432,25 +509,20 @@ class KeyRegistry:
 
     # --- the stack ------------------------------------------------------------------
 
-    def _positions(self, path: ScopePath, state: KeyState | None, group: KeyBindGroup | None) -> Iterator[list[KeymapImpl]]:
+    def _positions(self, path: ScopePath, group: KeyBindGroup | None) -> Iterator[list[KeymapImpl]]:
         """The Keymaps of each stack position in rank (``KeyResolver``):
-        Scope by Scope, innermost first, then Layer by Layer, highest first;
-        within a Layer, the Keymaps for ``state``, then the stateless ones,
-        each a group of their own. A group's Keymaps are all stateless."""
-        states = (state, None) if state is not None and group is None else (None,)
-        for ref in path:
-            maps = [km for st in states for km in self._maps.get((ref, st, group), ())]
-            if not maps:
-                continue
-            maps.sort(key=lambda km: km.rank[0])  # stable: keeps state before stateless, then rank
-            for _, ranked in groupby(maps, key=lambda km: (km.rank[0], km.state is None)):
-                yield list(ranked)
+        Scope by Scope, narrowest first, then Layer by Layer, highest first."""
+        table = self._tables.get(group)
+        if table is not None:
+            for _, maps in table.along(path):
+                for _, ranked in groupby(maps, key=lambda km: km.rank[0]):
+                    yield list(ranked)
 
-    def _find(self, seq: KeySequence, path: ScopePath, state: KeyState | None, group: KeyBindGroup | None,
+    def _find(self, seq: KeySequence, path: ScopePath, group: KeyBindGroup | None,
               steps: tuple[GroupStep, ...], trace: bool) -> _Found:
         """What decides ``seq`` among the root Keymaps (``group`` None)
         or one group's, crossing into those they place; None for nothing (Unbound)."""
-        for maps in self._positions(path, state, group):
+        for maps in self._positions(path, group):
             hidden_at = len(maps)  # a tombstone stops the Keymaps ranked after it, defaults included
             for i, km in enumerate(maps):
                 bound = km.bound(seq, steps)
@@ -483,43 +555,43 @@ class KeyRegistry:
     def _cross(self, km: KeymapImpl, place: _Place, rest: KeySequence, path: ScopePath,
                steps: tuple[GroupStep, ...], trace: bool) -> _Found:
         if not trace:
-            return self._find(rest, path, None, place.group, km.step(place, steps), False)
+            return self._find(rest, path, place.group, km.step(place, steps), False)
         with self.core.tracer.span("key.group", owner="core", **{"kelpye.key.group": place.group.name}):
-            return self._find(rest, path, None, place.group, km.step(place, steps), True)
+            return self._find(rest, path, place.group, km.step(place, steps), True)
 
-    def resolve(self, seq: KeySequence, at: At, state: KeyState | None = None) -> KeyResolution:
-        found = self._find(tuple(seq), path_of_at(at), state, None, (), True)
+    def resolve(self, seq: KeySequence, at: At) -> KeyResolution:
+        found = self._find(tuple(seq), self.core.scopes.path_of(at), None, (), True)
         if isinstance(found, Bound):
             return found
         return Unbound() if found is None else Prefix()
 
-    def default(self, at: At, state: KeyState | None = None) -> Bound | None:
-        for maps in self._positions(path_of_at(at), state, None):
+    def default(self, at: At) -> Bound | None:
+        for maps in self._positions(self.core.scopes.path_of(at), None):
             for km in maps:
                 d = km.default_bound()
                 if d is not None:
                     return d
         return None
 
-    def _candidates(self, seq: KeySequence, path: ScopePath, state: KeyState | None, group: KeyBindGroup | None,
+    def _candidates(self, seq: KeySequence, path: ScopePath, group: KeyBindGroup | None,
                     out: dict[KeyChord, None]) -> None:
         """Every chord some Keymap reached from ``seq`` could take next, in
         stack order; ``resolve`` decides which of them stand."""
-        for maps in self._positions(path, state, group):
+        for maps in self._positions(path, group):
             for km in maps:
                 out.update(km.after(seq))
                 over = km.place_over(seq)
                 if over is not None:
-                    self._candidates(seq[len(over.keys):], path, None, over.group, out)
+                    self._candidates(seq[len(over.keys):], path, over.group, out)
                 for inc in km.includes:
-                    self._candidates(seq, path, None, inc.group, out)
+                    self._candidates(seq, path, inc.group, out)
 
-    def describe(self, prefix: KeySequence, at: At, state: KeyState | None = None) -> Sequence[KeyChoice]:
+    def describe(self, prefix: KeySequence, at: At) -> Sequence[KeyChoice]:
         prefix = tuple(prefix)
-        path = path_of_at(at)
+        path = self.core.scopes.path_of(at)
         if len(prefix) >= MAX_SEQUENCE:  # nothing longer can be typed
             return ()
-        if prefix and not isinstance(self._find(prefix, path, state, None, (), False), (Prefix, _AtGroup)):
+        if prefix and not isinstance(self._find(prefix, path, None, (), False), (Prefix, _AtGroup)):
             return ()
         available: dict[str, bool] = {}
 
@@ -533,10 +605,10 @@ class KeyRegistry:
             if len(seq) >= MAX_SEQUENCE:
                 return 0
             nexts: dict[KeyChord, None] = {}
-            self._candidates(seq, path, state, None, nexts)
+            self._candidates(seq, path, None, nexts)
             n = 0
             for chord in nexts:
-                found = self._find((*seq, chord), path, state, None, (), False)
+                found = self._find((*seq, chord), path, None, (), False)
                 if isinstance(found, Bound):
                     if found.via != "default" and can(found.command):
                         n += 1
@@ -545,11 +617,11 @@ class KeyRegistry:
             return n
 
         chords: dict[KeyChord, None] = {}
-        self._candidates(prefix, path, state, None, chords)
+        self._candidates(prefix, path, None, chords)
         out: list[KeyChoice] = []
         for chord in chords:
             seq = (*prefix, chord)
-            found = self._find(seq, path, state, None, (), False)
+            found = self._find(seq, path, None, (), False)
             if isinstance(found, Bound):
                 if found.via != "default" and can(found.command):  # a default isn't a key to list
                     out.append(KeyChoice(chord, found))
@@ -557,93 +629,108 @@ class KeyRegistry:
                 out.append(KeyChoice(chord, None, n, found.group if isinstance(found, _AtGroup) else None))
         return tuple(out)
 
-    def where_is(self, command: str | CommandRef[..., Any], at: At, state: KeyState | None = None) -> Sequence[KeySequence]:
+    def where_is(self, command: str | CommandRef[..., Any], at: At) -> Sequence[KeySequence]:
         name = command if isinstance(command, str) else command.name
-        path = path_of_at(at)
+        path = self.core.scopes.path_of(at)
         found: dict[KeySequence, None] = {}
         walked: set[tuple[KeyBindGroup | None, KeySequence]] = set()
 
-        def walk(prefix: KeySequence, st: KeyState | None, group: KeyBindGroup | None) -> None:
+        def walk(prefix: KeySequence, group: KeyBindGroup | None) -> None:
             if (group, prefix) in walked:
                 return
             walked.add((group, prefix))
-            for maps in self._positions(path, st, group):
+            for maps in self._positions(path, group):
                 for km in maps:
                     for seq, entry in km.entries.items():
                         keys = (*prefix, *seq)
                         if len(keys) > MAX_SEQUENCE:
                             continue
                         if isinstance(entry, _Place):
-                            walk(keys, None, entry.group)
+                            walk(keys, entry.group)
                         elif entry.bind.target.command.name == name:
                             found[keys] = None
                     for inc in km.includes:
-                        walk(prefix, None, inc.group)
+                        walk(prefix, inc.group)
 
-        walk((), state, None)
+        walk((), None)
         out: list[KeySequence] = []
         for seq in found:
-            r = self._find(seq, path, state, None, (), False)
+            r = self._find(seq, path, None, (), False)
             if isinstance(r, Bound) and r.command == name and all(
-                    isinstance(self._find(seq[:i], path, state, None, (), False), (Prefix, _AtGroup))
+                    isinstance(self._find(seq[:i], path, None, (), False), (Prefix, _AtGroup))
                     for i in range(1, len(seq))):
                 out.append(seq)
         return out
 
     def keymaps(self, scope: Scope) -> Sequence[KeymapInfo]:
+        groups = [None, *sorted((g for g in self._tables if g is not None), key=lambda g: g.name)]
+        joint = {s: None for table in self._tables.values() for s in table.scopes()
+                 if isinstance(s, AllOf) and s != scope and scope in s.all}
+        return [km.info() for s in (scope, *sorted(joint, key=lambda s: s.key)) for g in groups if g in self._tables
+                for km in self._tables[g].at(s) if not km.empty]
 
-        def order(kind: tuple[KeyState | None, KeyBindGroup | None]) -> tuple[int, str]:
-            state, group = kind
-            if group is not None:
-                return (2, group.name)
-            return (0, "") if state is None else (1, state.name)
+    def explain(self, seq: KeySequence, at: At) -> Sequence[Candidate]:
+        return self.explain_path(tuple(seq), self.core.scopes.path_of(at))
 
-        return [km.info() for kind in sorted(self._kinds.get(scope, ()), key=order)
-                for km in self._maps.get((scope, *kind), ()) if not km.empty]
+    def explain_path(self, seq: KeySequence, path: ScopePath) -> tuple[Candidate, ...]:
+        won = self._find(seq, path, None, (), False)
+        found: list[tuple[Bound | Hidden, _Chain, bool]] = []  # in the order ``_find`` checks them; hidden or not
 
-    def bindings(self, seq: KeySequence, at: At, state: KeyState | None = None) -> Sequence[Bound | Hidden]:
-        seq = tuple(seq)
-        path = path_of_at(at)
-        out: list[Bound | Hidden] = []
-
-        def collect(rest: KeySequence, st: KeyState | None, group: KeyBindGroup | None,
-                    steps: tuple[GroupStep, ...]) -> None:
-            for maps in self._positions(path, st, group):
+        def collect(rest: KeySequence, group: KeyBindGroup | None, chain: _Chain, steps: tuple[GroupStep, ...],
+                    hidden: bool) -> None:
+            for maps in self._positions(path, group):
+                defaults = []
                 for km in maps:
+                    here = (*chain, km)
                     if (b := km.bound(rest, steps)) is not None:
-                        out.append(b)
-                    out.extend(km.hides(rest))
+                        found.append((b, here, hidden))
+                    for h in km.hides(rest):
+                        found.append((h, here, hidden))
+                        hidden = True
+                    if group is None and len(seq) == 1 and not hidden and km.takes(seq[0]):
+                        defaults.append((km.default_bound(), here))
                     over = km.place_over(rest)
                     if over is not None and len(over.keys) < len(rest):
-                        collect(rest[len(over.keys):], None, over.group, km.step(over, steps))
+                        collect(rest[len(over.keys):], over.group, here, km.step(over, steps), hidden)
                     for inc in km.includes:
-                        collect(rest, None, inc.group, km.step(inc, steps))
+                        collect(rest, inc.group, here, km.step(inc, steps), hidden)
+                found.extend((d, here, False) for d, here in defaults if d is not None and d == won)
 
-        collect(seq, state, None, ())
-        return out
+        collect(seq, None, (), (), False)
+        winner = next((i for i, (b, _, hidden) in enumerate(found) if b == won and not hidden), None)
+        out = []
+        for i, (binding, chain, hidden) in enumerate(found):
+            lost: Lost | None = None
+            if hidden:
+                lost = Lost.HIDDEN
+            elif winner is not None and i > winner:
+                lost = _why_lost(found[winner][1], chain, path)
+            elif winner != i and not isinstance(binding, Hidden):
+                lost = Lost.PREFIX
+            out.append(Candidate(binding, lost))
+        return tuple(out)
 
     def binds(self, command: str | CommandRef[..., Any]) -> Sequence[BindSite]:
         name = command if isinstance(command, str) else command.name
-        return [BindSite(seq, km.owner.name, km.scope, km.state, km.of_group, e.offered_by, *e.site)
-                for maps in self._maps.values() for km in maps for seq, e in km.entries.items()
+        return [BindSite(seq, km.owner.name, km.scope, km.of_group, e.offered_by, *e.site)
+                for km in self._all() for seq, e in km.entries.items()
                 if isinstance(e, _Run) and e.bind.target.command.name == name]
 
     def unregistered(self) -> list[str]:
         """A line for each binding whose Command no enabled Plugin provides."""
         out = []
-        for maps in self._maps.values():
-            for km in maps:
-                for seq, e in km.entries.items():
-                    if isinstance(e, _Run) and self.core.commands.find(command := e.bind.target.command) is None:
-                        at = f" ({e.site[0]}:{e.site[1]})" if e.site[0] else ""
-                        out.append(f"{format_keys(seq)}{at} runs {command.name}, which no enabled Plugin provides, "
-                                   f"declared at {command.defined_at}")
+        for km in self._all():
+            for seq, e in km.entries.items():
+                if isinstance(e, _Run) and self.core.commands.find(command := e.bind.target.command) is None:
+                    at = f" ({e.site[0]}:{e.site[1]})" if e.site[0] else ""
+                    out.append(f"{format_keys(seq)}{at} runs {command.name}, which no enabled Plugin provides, "
+                               f"declared at {command.defined_at}")
         return out
 
     def unplaced(self) -> list[KeyBindGroup]:
         """Groups something binds into that no root Keymap leads to, by name:
         their keys can't be typed."""
-        bound = {km.of_group for maps in self._maps.values() for km in maps if km.of_group is not None and km.entries}
+        bound = {km.of_group for km in self._all() if km.of_group is not None and km.entries}
         placements = self._placements()
         reached: set[KeyBindGroup] = set()
         todo = list(placements.get(None, ()))

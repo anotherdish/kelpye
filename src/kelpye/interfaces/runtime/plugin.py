@@ -33,10 +33,10 @@ from kelpye.interfaces.ui.keymap import (
     KeyBindGroup,
     KeyResolver,
     KeySequence,
-    KeyState,
 )
+from kelpye.interfaces.ui.view_type import ViewType, ViewTypes
 from kelpye.interfaces.hosts.location import HostId
-from kelpye.interfaces.config.scope import GLOBAL, Provenance, Scope
+from kelpye.interfaces.config.scope import GLOBAL, AnyOf, Provenance, Scope, alternatives
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.workspace import Workspaces
 from kelpye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
@@ -69,35 +69,32 @@ class KeyDefault:
 class KeyOffer:
     """Keys a Plugin offers (``Plugin.keys``) for ``UserApi.bind_keys``:
     ``entries`` bound into ``group``, or with ``group`` None into the
-    root Keymap for ``state`` (None: stateless), at ``scope`` (None:
-    GLOBAL). E.g. ``KeyOffer(FILE, KeyBind("s", buffer_save))``,
+    root Keymap, at ``scope``. E.g. ``KeyOffer(FILE, KeyBind("s", buffer_save))``,
     ``KeyOffer(NEXT, KeyBind("q", ...), scope=RESULTS)``,
-    ``KeyOffer(None, KeyBind("RET", ...), scope=REVIEW, state=NORMAL)``.
-    Root offers are for the Plugin's own Buffer Types, Key States and
+    ``KeyOffer(None, KeyBind("RET", ...), scope=REVIEW & NORMAL)``.
+    Root offers are for the Plugin's own Buffer Types, View Types and
     Activities; groups are ``init.py``'s to place.
 
     Raises TypeError for an entry that isn't a ``KeyBind`` or
-    ``KeyDefault`` (or that leads to a group) or a wrong ``scope``; ValueError
-    for a ``state`` or ``KeyDefault`` with a group, a ``KeyDefault``
-    taking ``"all"`` keys with no ``state``, more than one ``KeyDefault``, or
+    ``KeyDefault`` (or that leads to a group), or a ``scope`` of anything but
+    those and GLOBAL; ValueError for a ``KeyDefault`` with a group, one
+    taking ``"all"`` keys with no View Type in ``scope``, more than one ``KeyDefault``, or
     the same keys twice.
     """
 
     group: KeyBindGroup | None
     entries: tuple[KeyBind | KeyDefault, ...]
-    scope: BufferType | Activity | None = None
-    state: KeyState | None = None
+    scope: Scope | AnyOf = GLOBAL
 
     def __init__(self, group: KeyBindGroup | None, *entries: KeyBind | KeyDefault,
-                 scope: BufferType | Activity | None = None, state: KeyState | None = None) -> None:
+                 scope: Scope | AnyOf = GLOBAL) -> None:
         if group is not None and not isinstance(group, KeyBindGroup):
             raise TypeError(f"an offer's group is a KeyBindGroup or None, not {type(group).__name__}")
-        if scope is not None and not isinstance(scope, (BufferType, Activity)):
-            raise TypeError(f"an offer's scope is a BufferType or Activity, not {type(scope).__name__}")
-        if state is not None and not isinstance(state, KeyState):
-            raise TypeError(f"an offer's state is a KeyState, not {type(state).__name__}")
-        if group is not None and state is not None:
-            raise ValueError("a group is stateless: a Key State limits where it is placed")
+        scopes = alternatives(scope)
+        for s in scopes:
+            members = s.members if isinstance(s, Scope) else (s,)
+            if s != GLOBAL and not all(isinstance(m, (BufferType, Activity, ViewType)) for m in members):
+                raise TypeError(f"an offer's scope is made of BufferTypes, Activities and ViewTypes, not {s!r:.60}")
         seen: set[KeySequence] = set()
         defaults = 0
         for e in entries:
@@ -106,8 +103,8 @@ class KeyOffer:
             if isinstance(e, KeyDefault):
                 if group is not None:
                     raise ValueError("a group has no default")
-                if e.keys == "all" and state is None:
-                    raise ValueError("a default taking every key needs a Key State")
+                if e.keys == "all" and not all(any(isinstance(m, ViewType) for m in s.members) for s in scopes):
+                    raise ValueError("a default taking every key needs a View Type in its scope")
                 defaults += 1
             elif isinstance(e, KeyBind):
                 if e.keys in seen:
@@ -120,12 +117,11 @@ class KeyOffer:
         object.__setattr__(self, "group", group)
         object.__setattr__(self, "entries", tuple(entries))
         object.__setattr__(self, "scope", scope)
-        object.__setattr__(self, "state", state)
 
     @property
-    def scope_ref(self) -> Scope:
-        """The Scope its Keymap is at: GLOBAL for None."""
-        return self.scope if self.scope is not None else GLOBAL
+    def scopes(self) -> tuple[Scope, ...]:
+        """The Scopes it is bound at: each alternative of an ``AnyOf``."""
+        return alternatives(self.scope)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +135,6 @@ class KeyConflict:
     keys: KeySequence
     group: KeyBindGroup | None
     scope: Scope
-    state: KeyState | None
     kept: str
     dropped: str
 
@@ -221,6 +216,24 @@ class PluginApi(Registrar, Protocol):
 
     @property
     def buffer_types(self) -> BufferTypes: ...
+
+    def register_view_type(self, type: ViewType) -> None:
+        """Register ``type``, owned by this Plugin (``ui/view_type.py``), so
+        Views can be in it. Contributions waiting at it apply from then on.
+        The same Plugin registering the name again replaces the value: its
+        label, doc and parent, within its family.
+
+        When the Plugin goes away, Views leave the type and take
+        ``ui.initial_view_types`` for its family. Through a Reload they stay
+        in a type that is registered again by its end.
+
+        Raises ValueError if ``type.parent`` isn't registered, if another
+        Plugin or the core registered the name, or to change its family.
+        """
+        ...
+
+    @property
+    def view_types(self) -> ViewTypes: ...
 
     def register_activity(self, activity: Activity) -> None:
         """Register ``activity``, owned by this Plugin (``runtime/activity.py``).
@@ -432,8 +445,8 @@ class UserApi(PluginApi, Protocol):
     def bind_keys(self, *plugins: type[Plugin]) -> Sequence[KeyConflict]:
         """Bind what the core (``core_defaults.CORE_KEYS``) and each of
         ``plugins`` offer (``Plugin.keys``) in this api's own Keymaps: each
-        offer into its group's Keymap, or its root Keymap for its
-        ``state``, at its ``scope``. ``Bound.offered_by`` names who
+        offer into its group's Keymap, or its root Keymap, at each of its
+        ``scopes``. ``Bound.offered_by`` names who
         offered each binding, and its file and line are this call's.
 
         Two offers of the same keys in the same Keymap, or of keys one
@@ -540,8 +553,8 @@ class Plugin(ABC):
     itself, so the user's file says what is bound and allowed:
 
     - ``keys``: ``KeyOffer`` values: bindings into Key Bind Groups (``FILE``,
-      ``NEXT``, its own), and root bindings for its own Buffer Types, Key
-      States and Activities. ``UserApi.bind_keys`` binds them; where a
+      ``NEXT``, its own), and root bindings for its own Buffer Types, View
+      Types and Activities. ``UserApi.bind_keys`` binds them; where a
       group is reached from (``SPC f``) is ``init.py``'s to say.
     - ``agent_permissions``: Agent Permission rules for its own commands and
       Agent Tools, merged with ``api.values.update(AGENT_PERMISSIONS, ...)``.

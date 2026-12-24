@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from kelpye.interfaces.ui.view_type import INPUT, LIVE_INPUT, ViewType
 from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.ui.style import HEX_COLOUR, Style
@@ -66,16 +67,16 @@ def test_cursor_shape_rejects_unknown(shape: Any) -> None:
         validate(cs.CURSOR_SHAPE, shape)
 
 
-def test_cursor_shape_by_state_maps_key_states_to_shapes() -> None:
-    assert validate(cs.CURSOR_SHAPE_BY_STATE, {"insert": "bar", "replace": "underline"}) == {
-        "insert": "bar", "replace": "underline"}
-    assert cs.CURSOR_SHAPE_BY_STATE.default == {}
+def test_initial_view_types_maps_a_family_to_a_type_in_it() -> None:
+    assert validate(cs.INITIAL_VIEW_TYPES, {INPUT: LIVE_INPUT}) == {INPUT: LIVE_INPUT}
+    assert validate(cs.INITIAL_VIEW_TYPES, {INPUT: None}) == {INPUT: None}
 
 
-@pytest.mark.parametrize("bad", [{"insert": "blob"}, {"": "bar"}, ["insert"], {"x" * 40: "bar"}])
-def test_cursor_shape_by_state_rejects_bad_tables(bad: Any) -> None:
+@pytest.mark.parametrize("bad", [{INPUT: "live-input"}, {"input": LIVE_INPUT}, {LIVE_INPUT: LIVE_INPUT},
+                                 {ViewType("other"): LIVE_INPUT}, [INPUT]])
+def test_initial_view_types_rejects_bad_tables(bad: Any) -> None:
     with pytest.raises(ValueError):
-        validate(cs.CURSOR_SHAPE_BY_STATE, bad)
+        validate(cs.INITIAL_VIEW_TYPES, bad)
 
 
 def test_the_text_input_command_setting_is_gone() -> None:
@@ -137,12 +138,11 @@ def test_only_owner_marking_faces_are_read_globally() -> None:
 
 
 VIEW_READ = {
-    s.name for s in (cs.CURSOR_SHAPE, cs.CURSOR_SHAPE_BY_STATE, cs.VIEW_TITLE, cs.MODE_LINE, cs.INITIAL_KEY_STATE,
-                     cs.PROMPT_RANK, cs.SHOW_MODE_LINE, cs.FOCUSABLE, cs.DEDICATED, cs.COMMANDS_DISABLED,
+    s.name for s in (cs.CURSOR_SHAPE, cs.VIEW_TITLE, cs.MODE_LINE, cs.PROMPT_RANK, cs.SHOW_MODE_LINE, cs.FOCUSABLE, cs.DEDICATED, cs.COMMANDS_DISABLED,
                      cs.VIEW_PADDING, cs.VIEW_BORDER, cs.VIEW_RADIUS, cs.VIEW_CHROME, cs.VISIT_PLACEMENT, cs.PALETTE,
                      cs.WRAP, *FACES)
 } - {f.name for f in GLOBAL_FACES}
-BUFFER_READ = {s.name for s in (cs.TAB_WIDTH, cs.INDENT_FUNCTION, cs.PROVIDERS_ORDER, cs.PROVIDERS_DISABLED,
+BUFFER_READ = {s.name for s in (cs.INITIAL_VIEW_TYPES, cs.TAB_WIDTH, cs.INDENT_FUNCTION, cs.PROVIDERS_ORDER, cs.PROVIDERS_DISABLED,
                                 cs.PROVIDERS_TIMEOUT, cs.REGION)}
 DIRECTORY_READ = {cs.TYPE_FILES.name}  # read at a file's directory, before its type is known
 

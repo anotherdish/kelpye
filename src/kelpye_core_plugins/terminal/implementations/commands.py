@@ -8,9 +8,10 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.hosts.location import LOCAL, HostId, host_id
 from kelpye_core_plugins.editing.interfaces import Editing
-from kelpye_core_plugins.terminal.interfaces import OPEN_FILE_IN, TERMINAL
+from kelpye_core_plugins.terminal.interfaces import OPEN_FILE_IN
 from kelpye.interfaces.runtime.command import CommandContext, Invocation, MouseRegion
 from kelpye.interfaces.runtime.events import EventRecord, ViewClosed
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -148,7 +149,7 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
             ctx.set_clipboard(text)
         if s.state == "ended":  # no program to go back to
             view.select(SelectionSet.cursor(view.selections.main.head))
-        elif view.key_state != TERMINAL:
+        elif LIVE_INPUT not in view.types:
             s.leave_copy(view)
 
     @implements(declared.terminal_copy_mode)
@@ -181,7 +182,7 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
         at: tuple[int, int] | Position
         if row is not None and col is not None:
             at = (row, col)
-        elif m is not None and view.key_state == TERMINAL:
+        elif m is not None and LIVE_INPUT in view.types:
             if m.region is not MouseRegion.TEXT:
                 raise ValueError("no link here")
             at = (m.row, m.col)
@@ -189,7 +190,7 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
             if m.pos is None:
                 raise ValueError("no link here")
             at = m.pos
-        elif view.buffer is s.buffer and view.key_state != TERMINAL:
+        elif view.buffer is s.buffer and LIVE_INPUT not in view.types:
             at = view.selections.main.head
         else:
             raise ValueError("give row and col: there is no point outside copy mode")
@@ -255,7 +256,7 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
             return
         click, button, suffix, wheel = found.groups()
         view, pos = m.view, m.pos
-        if view.key_state == TERMINAL:
+        if LIVE_INPUT in view.types:
             if button == "1" and suffix != "-drag":
                 pressed.pop(view.id, None)
             if s.alive and s.engine is not None and m.region is MouseRegion.TEXT:

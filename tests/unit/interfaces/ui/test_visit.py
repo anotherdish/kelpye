@@ -211,7 +211,7 @@ async def test_closing_the_visit_leaves_the_buffer_open_and_unbinds_its_keys(tmp
         view = api.active_client().view  # type: ignore[union-attr]
         bound = api.keys.resolve(parse_keys("C-c C-c"), view)
         assert isinstance(bound, Bound) and bound.command == visit_done.name
-        assert bound.owner == "core:visit-wait" and bound.scope == b.ref  # type: ignore[attr-defined]
+        assert bound.owner == "core:visit-wait" and bound.scope == b.scope
         await visiting.close()
         await eventually(lambda: not api.visit_waiting(b))  # over the wire, once the core sees it closed
         assert not b.closed

@@ -25,7 +25,7 @@ from kelpye.interfaces.commands import (
     config_reload,
     init_report_close,
     kelpye_exit,
-    keys_recent,
+    key_history,
     keys_show,
     notification_acknowledge,
     notification_open,
@@ -69,7 +69,7 @@ PREVIOUS = KeyBindGroup("previous", "previous", "Go to the previous one: buffer,
 GOTO = KeyBindGroup("goto", "go to", "vim's g keys: definitions, motions, case operators.")
 VIEW = KeyBindGroup("view", "scroll", "vim's z keys: where the View scrolls to.")
 TYPING = KeyBindGroup("typing", "typing", "Keys while typing text, such as C-n for completion: init.py includes it in "
-                  "a typing Key State.")
+                  "a typing View Type.")
 PROJECT = KeyBindGroup("project", "project", "Workspaces: open, list, select as Current, trust, describe.")
 PLAIN = KeyBindGroup("plain", "plain", "Single keys with no prefix, such as K (hover) and M-1 (first tab).")
 
@@ -78,7 +78,7 @@ CORE_KEYS: tuple[KeyOffer, ...] = (
     KeyOffer(QUIT, KeyBind("q", kelpye_exit)),
     KeyOffer(FILE, KeyBind("p", config_open)),
     KeyOffer(HELP, KeyBind("p", plugins_show), KeyBind("P", providers_describe), KeyBind("e", notifications_show),
-             KeyBind("r", config_reload), KeyBind("m", keys_show), KeyBind("l", keys_recent)),
+             KeyBind("r", config_reload), KeyBind("m", keys_show), KeyBind("l", key_history)),
     KeyOffer(TOGGLE, KeyBind("w", view_wrap_toggle)),
     KeyOffer(PROJECT, KeyBind("o", workspace_open), KeyBind("s", workspace_select), KeyBind(".", workspace_current_from_buffer),
              KeyBind("t", workspace_trust), KeyBind("T", workspace_untrust), KeyBind("i", workspaces_show),

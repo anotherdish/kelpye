@@ -1,4 +1,4 @@
-"""Typing in an assistant Buffer and browsing it (``TYPING``, ``assistant-browse``)."""
+"""Typing in an assistant Buffer and browsing it (``LIVE_INPUT``, ``assistant-browse``)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from kelpye.interfaces.runtime.agent_threads import ThreadId, UserMessage
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.assistant.interfaces import TYPING
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from tests.unit.fakes.acp_agent import Say, Script
@@ -45,7 +45,7 @@ def draft(e: Env, id: ThreadId) -> str:
 @async_test
 async def test_you_type_at_once_and_ret_sends(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path) as (e, id, v):
-        assert v.key_state == TYPING
+        assert LIVE_INPUT in v.types
         await e.d.type("quit it")
         await e.d.press("C-j")
         await e.d.type("two")
@@ -55,7 +55,7 @@ async def test_you_type_at_once_and_ret_sends(monkeypatch: pytest.MonkeyPatch, t
         await e.d.press("RET")
         await until(lambda: any(isinstance(x.body, UserMessage) and x.body.text == "quit it\ntwo\nthree"
                                 for x in e.assistant.view(id).entries.values()))  # type: ignore[attr-defined]
-        assert draft(e, id) == "" and v.key_state == TYPING
+        assert draft(e, id) == "" and LIVE_INPUT in v.types
 
 
 @async_test
@@ -78,17 +78,17 @@ async def test_esc_browses_and_nothing_there_changes_the_draft(monkeypatch: pyte
     async with thread(monkeypatch, tmp_path, "one") as (e, id, v):
         await e.d.type("keep me")
         await e.d.press("ESC")
-        assert v.key_state == NORMAL
+        assert NORMAL in v.types
         text = e.text(id)
         for keys in ("x", "d d", "D", "c w", "r z", "~", "J", "p", "u", "g u u", "V d", "v c", "g i", "g g d G"):
             await e.d.press(keys)
             assert e.text(id) == text, keys
-            assert v.key_state in (NORMAL, TYPING), keys
-            if v.key_state == TYPING:
+            assert (NORMAL in v.types) != (LIVE_INPUT in v.types), keys
+            if LIVE_INPUT in v.types:
                 await e.d.press("ESC")
         await e.d.press("g g y y")
         await e.d.press("i")
-        assert v.key_state == TYPING
+        assert LIVE_INPUT in v.types
         await e.d.type("!")
         assert draft(e, id) == "keep me!"
 

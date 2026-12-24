@@ -62,7 +62,7 @@ class WhichKeyPlugin(Plugin):
         from kelpye.interfaces.runtime.events import (
             CommandInvoked,
             KeyPending,
-            KeyStateChanged,
+            ViewTypesChanged,
             ViewClosed,
             ViewFocused,
         )
@@ -118,5 +118,5 @@ class WhichKeyPlugin(Plugin):
             close()
 
         api.subscribe(KeyPending, on_pending)
-        for event in (CommandInvoked, ViewFocused, KeyStateChanged, ViewClosed):
+        for event in (CommandInvoked, ViewFocused, ViewTypesChanged, ViewClosed):
             api.subscribe(event, on_other)

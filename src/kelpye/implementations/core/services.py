@@ -1,4 +1,4 @@
-"""Service stacks per (interface class, Scope) (WP1, runtime kernel).
+"""Service stacks per interface class and Scope.
 
 At one Scope the newest provider wins; when it goes away the one it replaced
 is back. Lookup walks a Scope path, most specific first.
@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import Owner
+from kelpye.implementations.core.scopes import ScopeTable, refuse_view_types
 from kelpye.interfaces.config.scope import Provenance, Scope, ScopePath
 from kelpye.interfaces.runtime.service import ServiceUnavailable
 
@@ -27,27 +28,27 @@ class _Provider:
 class Services:
     def __init__(self, core: Core) -> None:
         self.core = core
-        self._stacks: dict[tuple[type, Scope], list[_Provider]] = {}
+        self._stacks: dict[type, ScopeTable[_Provider]] = {}
 
     def provide(self, interface: type, impl: Any, owner: Owner, scope: Scope) -> None:
         """Push a provider. Checks on ``interface`` and ``impl`` are the Registrar's."""
+        refuse_view_types(scope, "a Service")
         entry = _Provider(impl, owner, scope)
-        stack = self._stacks.setdefault((interface, scope), [])
-        stack.append(entry)
+        table = self._stacks.get(interface) or ScopeTable()
 
         def release() -> None:
-            stack.remove(entry)
-            if not stack:
-                self._stacks.pop((interface, scope), None)
+            table.remove(scope, entry)
+            if not any(table.scopes()) and self._stacks.get(interface) is table:
+                del self._stacks[interface]  # a Reload drops the class
 
-        self.core.scopes.own(owner, scope, release)
+        self.core.scopes.own(owner, scope, release)  # raises for a closed target, before anything is kept
+        self._stacks[interface] = table
+        table.add(scope, entry)
 
     def _find(self, interface: type, path: ScopePath) -> _Provider | None:
-        for ref in path:
-            stack = self._stacks.get((interface, ref))
-            if stack:
-                return stack[-1]
-        return None
+        table = self._stacks.get(interface)
+        found = table.along(path) if table is not None else ()
+        return found[0][1][-1] if found else None
 
     def get(self, interface: type, path: ScopePath) -> Any:
         found = self._find(interface, path)

@@ -24,8 +24,9 @@ import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
+from kelpye.interfaces.config.scope import GLOBAL, At, Scope
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent import AgentAttached, AgentTool, ToolContext
@@ -55,6 +56,7 @@ from kelpye.interfaces.ui.client import (
 )
 from kelpye.interfaces.ui.keymap import ArgValue, Key, KeyBind, parse_keys
 from kelpye.interfaces.ui.view import View, ViewId
+from kelpye.interfaces.ui.view_type import INPUT, ViewType
 
 HELLO = Hello(
     protocol_version=PROTOCOL_VERSION,
@@ -311,6 +313,36 @@ def view(api: PluginApi) -> View:
     client = api.active_client()
     assert client is not None, "no Client attached"
     return client.view
+
+
+MODAL = ViewType("t-modal", parent=INPUT)
+NORMAL = ViewType("normal", "normal", parent=MODAL)
+INSERT = ViewType("insert", "insert", parent=MODAL)
+"""An editing scheme's View Types, for tests that enable none."""
+
+
+def register_types(api: PluginApi, *types: ViewType) -> None:
+    """Register what isn't yet of ``types`` (default: this module's) and their parents."""
+    for type in types or (NORMAL, INSERT):
+        for t in reversed(type.lineage):
+            if api.view_types.get(t.name) is None:
+                api.register_view_type(t)
+
+
+def within(api: PluginApi, at: At, *types: ViewType) -> At:
+    """``at`` in exactly ``types``: a View changes its own, anything else is narrowed by them."""
+    if at is not None and hasattr(at, "types"):
+        v = cast("View", at)
+        register_types(api, *types)
+        for t in v.types:
+            if all(t.family != wanted.family for wanted in types):
+                v.leave(t)
+        v.enter(*types)
+        return v
+    scope = at if isinstance(at, Scope) else getattr(at, "scope", GLOBAL)
+    for t in types:
+        scope &= t
+    return scope
 
 
 def edit(buffer: Buffer, at: Position, text: str) -> None:

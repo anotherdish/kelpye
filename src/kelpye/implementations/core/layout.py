@@ -180,13 +180,13 @@ class LayoutImpl:
     def _new_view(self, buffer: BufferImpl, *, silent: bool = False, **kw: Any) -> ViewImpl:
         opener = running()
         view = ViewImpl(self.core, self.client, buffer, opener=opener, **kw)
-        self.core.scopes.open(view.ref, lambda: view.scope)
+        self.core.scopes.open(view.scope, lambda: view.scope_path)
         if opener is not None and not kw.get("prompt"):
             view.untrack_opener = opener.track(lambda: self._owner_gone(view))
         if not view.is_prompt:
             self.core.buffers.touch(buffer)
         if not silent:
-            self.core.publish(ViewCreated(scope=view.scope, view=view.id))
+            self.core.publish(ViewCreated(scope=view.scope_path, view=view.id))
         self.core.extensions.reconcile(view)
         return view
 
@@ -454,7 +454,7 @@ class LayoutImpl:
             keyboard = getattr(self.client, "keyboard", None)  # None while the Client is being built
             if keyboard is not None:
                 keyboard.focus_changed(view)
-            self.core.publish(ViewFocused(scope=view.scope, view=view.id))
+            self.core.publish(ViewFocused(scope=view.scope_path, view=view.id))
         self.client.focused(view.buffer)
         self._set_zoom(hiding, False, view)
         self.core.invalidate()
@@ -583,7 +583,7 @@ class LayoutImpl:
         for n in changed:
             n.zoomed = value
         if changed:
-            self.core.publish(ZoomChanged(scope=view.scope, view=view.id, zoomed=value))
+            self.core.publish(ZoomChanged(scope=view.scope_path, view=view.id, zoomed=value))
             self.core.invalidate()
 
     def zoomed_for(self, view: ViewImpl) -> bool:
@@ -756,8 +756,8 @@ class LayoutImpl:
         self.client.keyboard.view_closing(view)
         view.untrack_opener()
         view.detach_buffer()
-        self.core.scopes.close(view.ref)
-        self.core.publish(ViewClosed(scope=view.scope, view=view.id))
+        self.core.scopes.close(view.scope)
+        self.core.publish(ViewClosed(scope=view.scope_path, view=view.id))
         if was_active and self._leaf:
             self._set_active(self._history_view())
         self.core.invalidate()
@@ -817,13 +817,13 @@ class LayoutImpl:
         for v in [*self._floats, *self._leaf]:
             v.untrack_opener()
             v.detach_buffer()
-            self.core.scopes.close(v.ref)
-            self.core.publish(ViewClosed(scope=v.scope, view=v.id))
+            self.core.scopes.close(v.scope)
+            self.core.publish(ViewClosed(scope=v.scope_path, view=v.id))
         self._floats.clear()
         self._leaf.clear()
         if self.prompt_view is not None:
             self.prompt_view.detach_buffer()
-            self.core.scopes.close(self.prompt_view.ref)
+            self.core.scopes.close(self.prompt_view.scope)
 
 
 def _check_axis(name: str, size: Extent | None, maximum: int | None) -> None:

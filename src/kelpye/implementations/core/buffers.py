@@ -93,11 +93,11 @@ class Buffers:
         self._rebind(buffer, None, adopt)  # before BufferCreated: its subscribers read it
         self._buffers[buffer.id] = buffer
         self._mru.append(buffer)
-        self.core.scopes.open(buffer.ref, lambda: buffer.scope)
+        self.core.scopes.open(buffer.scope, lambda: buffer.scope_path)
         if buffer.owner_ is not None:
             buffer.untrack_owner = buffer.owner_.track(lambda: self._close(buffer))
         if not buffer.closed and not silent:
-            self.core.publish(BufferCreated(scope=buffer.scope, buffer=buffer.id))
+            self.core.publish(BufferCreated(scope=buffer.scope_path, buffer=buffer.id))
             self.core.extensions.reconcile(buffer)
         return buffer
 
@@ -114,7 +114,7 @@ class Buffers:
                        listed=listed, read_only=read_only, type=t, directory=directory)
         if t != TEXT:  # TEXT is the fallback: a created Buffer saved under a file name takes that file's type
             b.type_explicit = True
-            b.type_provenance = Provenance(actor_name(), b.ref)
+            b.type_provenance = Provenance(actor_name(), b.scope)
         return self._add(b)
 
     def create_unowned(
@@ -135,7 +135,7 @@ class Buffers:
         b = BufferImpl(self.core, self._new_id(), self._unique(name), owner=None, text=text, listed=listed,
                        read_only=read_only, masked=masked, history=history, type=type)
         b.type_explicit = type != TEXT
-        b.type_provenance = Provenance("core", b.ref) if b.type_explicit else None
+        b.type_provenance = Provenance("core", b.scope) if b.type_explicit else None
         return self._add(b, silent=silent)
 
     async def open(self, location: Location, *, type: BufferType | None = None,
@@ -192,7 +192,7 @@ class Buffers:
         b = BufferImpl(self.core, self._new_id(), self._unique(location.path.name or "/"), owner=None, text=text,
                        location=location, read_only=read_only, codec=codec, disk_stat=stat)
         if type is not None:  # before Activation Rules, so the chosen type's Extensions never attach
-            b.type_, b.type_explicit, b.type_provenance = type, True, Provenance(actor_name(), b.ref)
+            b.type_, b.type_explicit, b.type_provenance = type, True, Provenance(actor_name(), b.scope)
         else:
             b.type_, b.type_provenance = self.core.buffer_types.choose(b)
         if data is not None:
@@ -248,7 +248,7 @@ class Buffers:
         b.mark_saved()
         if to is not None and to != previous_location:
             self._moved(b, previous_location, previous, adopt)
-        self.core.publish(BufferSaved(scope=b.scope, buffer=b.id, location=target))
+        self.core.publish(BufferSaved(scope=b.scope_path, buffer=b.id, location=target))
 
     async def move(self, source: Location, target: Location, *, overwrite: bool = False) -> None:
         if target.host != source.host:
@@ -400,7 +400,7 @@ class Buffers:
                     self.core.extensions.refresh(view)
             else:
                 self.core.extensions.reconcile(b)
-            self.core.publish(BufferMoved(scope=b.scope, buffer=b.id, location=b.location,
+            self.core.publish(BufferMoved(scope=b.scope_path, buffer=b.id, location=b.location,
                                           previous_location=previous_location, directory=b.directory,
                                           previous_directory=previous_directory))
             if rebound is not None:
@@ -440,7 +440,7 @@ class Buffers:
         if binding == current:
             return None
         b.binding_ = binding
-        return BufferWorkspaceChanged(scope=b.scope, buffer=b.id, binding=binding, previous=current)
+        return BufferWorkspaceChanged(scope=b.scope_path, buffer=b.id, binding=binding, previous=current)
 
     def _announce(self, b: BufferImpl, changed: BufferWorkspaceChanged | None) -> None:
         """Activation Rules again for a changed binding, then the Event."""
@@ -467,11 +467,11 @@ class Buffers:
             return
         t = self.core.buffer_types.given(type)
         b.type_explicit = True
-        self.retype(b, t, Provenance(actor_name(), b.ref))
+        self.retype(b, t, Provenance(actor_name(), b.scope))
 
     def retype(self, b: BufferImpl, type: BufferType, provenance: Provenance | None) -> None:
         """Give ``b`` the registered ``type``. If its name changes: Activation
-        Rules, then each View's Key State, then ``BufferTypeChanged``."""
+        Rules, then each View's initial View Types, then ``BufferTypeChanged``."""
         previous = b.type
         b.type_, b.type_provenance = type, provenance
         if previous == type:
@@ -483,8 +483,8 @@ class Buffers:
                 self.core.extensions.reconcile(view)
             for view in views:
                 if not view.is_prompt:
-                    view.take_initial_state()
-            self.core.publish(BufferTypeChanged(scope=b.scope, buffer=b.id, type=b.type, previous=previous,
+                    view.take_initial_types()
+            self.core.publish(BufferTypeChanged(scope=b.scope_path, buffer=b.id, type=b.type, previous=previous,
                                                 provenance=provenance))
 
     # --- watching -------------------------------------------------------------------
@@ -508,7 +508,7 @@ class Buffers:
                 return
             b.disk_changed_ = kind
             self.core.invalidate()
-            self.core.publish(FileChangedOnDisk(scope=b.scope, buffer=b.id, change=FsChange(location.path, kind)),
+            self.core.publish(FileChangedOnDisk(scope=b.scope_path, buffer=b.id, change=FsChange(location.path, kind)),
                               source="core")
 
         async def run() -> None:
@@ -647,9 +647,9 @@ class Buffers:
         b.untrack_owner()
         self._guards.pop(b.id, None)
         b.stop_watching()
-        self.core.scopes.close(b.ref)
+        self.core.scopes.close(b.scope)
         if not silent:
-            self.core.publish(BufferClosed(scope=b.scope, buffer=b.id))
+            self.core.publish(BufferClosed(scope=b.scope_path, buffer=b.id))
 
     def _impl(self, buffer: Buffer) -> BufferImpl:
         b = self._buffers.get(buffer.id)

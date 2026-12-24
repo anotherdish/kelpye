@@ -1,4 +1,4 @@
-"""Views (WP5, clients and interaction).
+"""Views.
 
 Scrolling counts rows: a line's text rows (``geometry.layout_line``) and
 then the rows its EmbedBlocks reserve (``geometry.walk``), so ``top_row``
@@ -14,15 +14,15 @@ from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.edits import current_edit_scope
-from kelpye.implementations.core.owners import Owner
+from kelpye.implementations.core.owners import Owner, actor
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import Scope, ScopePath, ViewScope
-from kelpye.interfaces.runtime.events import KeyStateChanged, SelectionChanged, ViewSwitched
+from kelpye.interfaces.config.scope import ScopePath, ViewScope
+from kelpye.interfaces.runtime.events import SelectionChanged, ViewSwitched, ViewTypesChanged
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
 from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.text.undo import Batch
-from kelpye.interfaces.ui.keymap import KeyState
+from kelpye.interfaces.ui.view_type import ViewType
 from kelpye.interfaces.ui.view import Anchor, AtPosition, Extent, ViewDedicated, ViewId, Wrap
 
 if TYPE_CHECKING:
@@ -104,7 +104,9 @@ class ViewImpl:
         self.laid: tuple[Wrap, int] | None = None  # the ``ui.wrap`` and text width the latest Frame laid lines out at
         self.focused_at = 0  # when it was last made active, on a clock shared by all Clients (0: never)
         self._unlisten = buffer.add_listener(self._edited)
-        self._key_state: KeyState | None = None if prompt else self._initial_state()
+        self._types: tuple[ViewType, ...] = ()
+        if not prompt:
+            self._types = self._with_initial()
 
     # --- identity ------------------------------------------------------------------
 
@@ -113,7 +115,7 @@ class ViewImpl:
         return self._id
 
     @property
-    def ref(self) -> Scope:
+    def scope(self) -> ViewScope:
         return ViewScope(self._id)
 
     @property
@@ -121,9 +123,9 @@ class ViewImpl:
         return self._buffer
 
     @property
-    def scope(self) -> ScopePath:
-        *buffer, last = self._buffer.scope  # last: GLOBAL
-        return (self.ref, *buffer, *self.core.activities.scopes(), last)
+    def scope_path(self) -> ScopePath:
+        *buffer, last = self._buffer.scope_path  # last: GLOBAL
+        return (self.scope, *buffer, *self.core.activities.scopes(), *(s for t in self._types for s in t.lineage), last)
 
     @property
     def prompt(self) -> bool:
@@ -143,7 +145,7 @@ class ViewImpl:
         if clamped == self._selections:
             return
         self._selections = clamped
-        self.core.publish(SelectionChanged(scope=self.scope, view=self._id, selections=clamped))
+        self.core.publish(SelectionChanged(scope=self.scope_path, view=self._id, selections=clamped))
 
     def set_selections_silently(self, s: SelectionSet) -> None:
         """Set Selections without ``SelectionChanged`` (undo, edits)."""
@@ -373,8 +375,8 @@ class ViewImpl:
             self.core.buffers.touch(buffer)
         self.core.extensions.reconcile(self)
         if not self.is_prompt:
-            self.take_initial_state()
-            self.core.publish(ViewSwitched(scope=self.scope, view=self.id, previous=previous.id, buffer=buffer.id))
+            self.take_initial_types()
+            self.core.publish(ViewSwitched(scope=self.scope_path, view=self.id, previous=previous.id, buffer=buffer.id))
             self.client.layout.recheck_focus()
             if self.client.layout.active is self:
                 self.client.focused(buffer)
@@ -397,30 +399,87 @@ class ViewImpl:
         self._embed = embed
         self.core.invalidate()
 
-    # --- Key State ---------------------------------------------------------------------
+    # --- View Types ----------------------------------------------------------------
 
     @property
-    def key_state(self) -> KeyState | None:
-        return self._key_state
+    def types(self) -> tuple[ViewType, ...]:
+        return self._types
 
-    def _initial_state(self) -> KeyState | None:
-        return self.core.settings.get(core_settings.INITIAL_KEY_STATE, self)
+    def active(self, type: ViewType) -> ViewType | None:
+        return next((t for t in self._types if t.is_a(type)), None)
 
-    def take_initial_state(self) -> None:
-        """Set the Key State to ``keys.initial_state`` at this View's path."""
-        self.set_key_state(self._initial_state())
+    def enter(self, *types: ViewType) -> None:
+        self._check_not_secret()
+        given = [self.core.view_types.given(t) for t in types]
+        families = [t.family for t in given]
+        if len(set(families)) != len(families):
+            raise ValueError(f"a View is in one type of a family: {', '.join(t.name for t in given)}")
+        now = self._types
+        for t in reversed(given):  # the first one given goes first
+            now = _in_family(now, t.family, t)
+        self.set_types(now)
 
-    def set_key_state(self, state: KeyState | None) -> None:
-        if state is not None and not isinstance(state, KeyState):
-            raise TypeError(f"a Key State is a KeyState value, not {type(state).__name__}")
-        if state == self._key_state or self.closed:
+    def leave(self, type: ViewType) -> None:
+        self._check_not_secret()
+        t = self.active(self.core.view_types.given(type))
+        if t is not None:
+            self.set_types(_in_family(self._types, t.family, None))
+
+    def _check_not_secret(self) -> None:
+        """Redaction (runtime/agent.py): the types decide where the user's next
+        keys go, so an Agent Session can't change them where a secret is typed."""
+        a = actor()
+        if self.is_prompt and a is not None and a.agent_session and self.client.secret_active:
+            raise PermissionError("an Agent Session can't change a secret prompt's View Types")
+
+    def _initial(self) -> dict[ViewType, ViewType | None]:
+        """``ui.initial_view_types`` here, with None for a type that isn't registered."""
+        return {family: t and self.core.view_types.get(t.name)
+                for family, t in self.core.settings.get(core_settings.INITIAL_VIEW_TYPES, self).items()}
+
+    def _with_initial(self) -> tuple[ViewType, ...]:
+        now = self._types
+        for family, t in reversed(self._initial().items()):  # the narrowest Scope's go first
+            now = _in_family(now, family, t)
+        return now
+
+    def take_initial_types(self) -> None:
+        self.set_types(self._with_initial())
+        self.core.view_types.took_initial(self)
+
+    def refresh_types(self) -> None:
+        """The registered types changed (``ViewTypesImpl.refresh``)."""
+        out: list[ViewType] = []
+        for t in self._types:
+            now = self.core.view_types.get(t.name) or self._initial().get(t.family)
+            if now is not None and all(now.family != x.family for x in out):
+                out.append(now)
+        self.set_types(tuple(out))
+
+    def set_types(self, types: tuple[ViewType, ...]) -> None:
+        """Be in exactly ``types``, registered ones."""
+        if self.closed:
             return
-        previous, self._key_state = self._key_state, state
-        self.client.keyboard.key_state_changed(self)
-        self.core.publish(KeyStateChanged(scope=self.scope, view=self._id, state=state, previous=previous))
+        previous, self._types = self._types, types
+        if types == previous:  # by name; a label may have changed
+            return
+        self.client.keyboard.types_changed(self)
+        self.core.publish(ViewTypesChanged(scope=self.scope_path, view=self._id, types=types,
+                                           entered=tuple(t for t in types if t not in previous),
+                                           left=tuple(t for t in previous if t not in types)))
+        if not self.is_prompt:
+            self.client.layout.recheck_focus()  # ui.focusable may differ here
+        self.core.invalidate()
 
     def detach_buffer(self) -> None:
         """Stop following the Buffer (the View closed)."""
         self._unlisten()
         self._unlisten_anchor()
         self.closed = True
+
+
+def _in_family(types: tuple[ViewType, ...], family: ViewType, type: ViewType | None) -> tuple[ViewType, ...]:
+    """``types`` with ``type`` as the one of ``family``: in its place, or first if there was none."""
+    if all(t.family != family for t in types):
+        return (type, *types) if type is not None else types
+    return tuple(t for t in (type if x.family == family else x for x in types) if t is not None)

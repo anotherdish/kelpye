@@ -16,7 +16,7 @@ from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
 from kelpye.interfaces.runtime.events import Callback, Event, EventId, EventLog, Subscription
-from kelpye.interfaces.config.scope import Scope
+from kelpye.interfaces.config.scope import AnyOf, Scope
 
 
 class EventBus(EventLog, Protocol):
@@ -50,7 +50,7 @@ class EventBus(EventLog, Protocol):
         ...
 
     def subscribe[E: Event](
-        self, type: type[E], callback: Callback[E], *, owner: Any, within: Scope
+        self, type: type[E], callback: Callback[E], *, owner: Any, within: Scope | AnyOf
     ) -> Subscription:
         """``owner`` is hashable and its ``str()`` is the owner's name;
         failures are counted per ``owner``. Deliver Events of ``type`` and its subclasses whose ``scope``

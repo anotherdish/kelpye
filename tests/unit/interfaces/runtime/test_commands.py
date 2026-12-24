@@ -12,6 +12,7 @@ from typing import Annotated, Any, ClassVar
 
 import pytest
 
+from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.runtime.command import (
     Ask,
     CommandContext,
@@ -32,10 +33,8 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.prompt import PromptCancelled
 from kelpye.interfaces.ui.view import View
-from tests.unit.interfaces.harness import async_test, cmd, core, edit, editing, logged, register, view
-from kelpye.interfaces.ui.keymap import KeyState
+from tests.unit.interfaces.harness import NORMAL, async_test, cmd, core, edit, editing, logged, register, view, within
 
-NORMAL = KeyState("normal")
 
 ORIGIN = Position(0, 0)
 
@@ -554,21 +553,21 @@ async def test_ctx_keys_text_and_binding_provenance() -> None:
 
         t_look = register(api, look, "t-look")
         api.keymap.bind(KeyBind("C-c l", cmd("t-look", mode="x")))
-        api.in_keystate(NORMAL).bind(KeyBind("l", t_look))
+        api.in_scope(NORMAL).keymap.bind(KeyBind("l", t_look))
 
     async with core(setup) as (api, d):
         assert d is not None
         from kelpye.interfaces.ui.keymap import parse_keys
 
         await d.press("C-c l")
-        view(api).set_key_state(NORMAL)
+        within(api, view(api), NORMAL)
         await d.press("l")
         assert seen == [(parse_keys("C-c l"), "l"), (parse_keys("l"), "l")]
         first, second = [r.event for r in logged(api, CommandInvoked) if r.event.command == "t-look"]
         assert first.keys == parse_keys("C-c l") and first.binding is not None
-        assert (first.binding.owner, first.binding.state, first.binding.via) == ("user", None, "keymap")
+        assert (first.binding.owner, first.binding.scope, first.binding.via) == ("user", GLOBAL, "keymap")
         assert first.binding.args == (("mode", "x"),)
-        assert second.binding is not None and second.binding.state == NORMAL
+        assert second.binding is not None and second.binding.scope == NORMAL
 
 @async_test
 async def test_source_is_the_acting_child() -> None:
