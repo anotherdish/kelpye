@@ -6,68 +6,113 @@ came from (CONTEXT.md).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import IntEnum
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal, final
 
 from kelpye.interfaces.hosts.location import HostId, Location
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.activity import Activity
-    from kelpye.interfaces.text.buffer import Buffer
+    from kelpye.interfaces.text.buffer import Buffer, BufferId
     from kelpye.interfaces.text.buffer_type import BufferType
-    from kelpye.interfaces.ui.view import View
+    from kelpye.interfaces.ui.view import View, ViewId
 
 
-class ScopeKind(IntEnum):
-    """Scope levels. Lower values are more specific and win a lookup.
+_SEALED = frozenset({
+    (__name__, "ViewScope"), (__name__, "BufferScope"), (__name__, "DirectoryScope"), (__name__, "GlobalScope"),
+    ("kelpye.interfaces.text.buffer_type", "BufferType"), ("kelpye.interfaces.runtime.activity", "Activity"),
+})
 
-    Order: view > buffer > directory > buffer type > activity > global. A
-    directory's config beats a Buffer Type's defaults, a type's keys beat a
-    running Activity's, and an Activity's beat global ones.
+
+class Scope:
+    """One concrete Scope: a frozen value of one of the classes in
+    ``_SEALED``, one for each kind of Scope. A Buffer Type or an Activity is
+    itself a Scope. Subclassing it anywhere else raises TypeError.
+
+    On a path (``ScopePath``) the order is view > buffer > directory >
+    buffer type > activity > global: a directory's config beats a Buffer
+    Type's defaults, a type's keys beat a running Activity's, and an
+    Activity's beat global ones.
+
+    ``kind`` and ``key`` name it on the wire and in traces, ``str`` in
+    displays; code tells Scopes apart by class and value.
     """
 
-    VIEW = 0
-    BUFFER = 1
-    DIRECTORY = 2
-    BUFFER_TYPE = 3
-    ACTIVITY = 4
-    GLOBAL = 5
+    __slots__ = ()
+    kind: ClassVar[str]
+
+    def __init_subclass__(cls) -> None:  # runs twice for a slots dataclass, which is built again
+        if (cls.__module__, cls.__qualname__) not in _SEALED:
+            raise TypeError(f"{cls.__qualname__} can't be a kind of Scope: the kinds are fixed")
+
+    @property
+    def key(self) -> str:
+        """Which one of its kind; ``""`` for GLOBAL."""
+        raise NotImplementedError
+
+    def __str__(self) -> str:
+        return f"{self.kind} scope"
 
 
+@final
 @dataclass(frozen=True, slots=True)
-class ScopeRef:
-    """One concrete Scope. What ``key`` holds for each kind:
+class ViewScope(Scope):
+    kind: ClassVar[str] = "view"
+    id: ViewId
 
-    - VIEW: the ViewId.
-    - BUFFER: the BufferId.
-    - DIRECTORY: the directory's ``Location.uri()`` (build it with ``directory``).
-    - BUFFER_TYPE: the Buffer Type's name (``BufferType.scope``).
-    - ACTIVITY: the Activity's name (``Activity.scope``).
-    - GLOBAL: ``""``.
-
-    ``key`` is ``""`` exactly for GLOBAL (ValueError otherwise).
-    """
-
-    kind: ScopeKind
-    key: str = ""
-
-    def __post_init__(self) -> None:
-        if (self.key == "") != (self.kind is ScopeKind.GLOBAL):
-            raise ValueError(f"invalid key {self.key!r} for a {self.kind.name} scope")
+    @property
+    def key(self) -> str:
+        return self.id
 
 
-GLOBAL = ScopeRef(ScopeKind.GLOBAL)
+@final
+@dataclass(frozen=True, slots=True)
+class BufferScope(Scope):
+    kind: ClassVar[str] = "buffer"
+    id: BufferId
+
+    @property
+    def key(self) -> str:
+        return self.id
 
 
-def directory(host: HostId, path: str | PurePosixPath = "/") -> ScopeRef:
+@final
+@dataclass(frozen=True, slots=True)
+class DirectoryScope(Scope):
+    """A directory on a Host, and everything under it (see ``directory``)."""
+
+    kind: ClassVar[str] = "directory"
+    location: Location
+
+    @property
+    def key(self) -> str:
+        return self.location.uri()
+
+    def __str__(self) -> str:
+        return f"directory {self.key}"
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class GlobalScope(Scope):
+    kind: ClassVar[str] = "global"
+
+    @property
+    def key(self) -> str:
+        return ""
+
+
+GLOBAL = GlobalScope()
+
+
+def directory(host: HostId, path: str | PurePosixPath = "/") -> DirectoryScope:
     """The DIRECTORY Scope of ``path`` on ``host``; ``directory(host)`` is the
     Host's root. Raises ValueError for a relative or unnormalized path.
     """
-    return ScopeRef(ScopeKind.DIRECTORY, Location(host, PurePosixPath(path)).uri())
+    return DirectoryScope(Location(host, PurePosixPath(path)))
 
 
-type ScopePath = tuple[ScopeRef, ...]
+type ScopePath = tuple[Scope, ...]
 """Scopes from most to least specific, always ending with ``GLOBAL``.
 
 DIRECTORY repeats for the directory and every ancestor, innermost first,
@@ -146,7 +191,7 @@ class Provenance:
     """
 
     source: str
-    scope: ScopeRef | None
+    scope: Scope | None
     rule: str | None = None
     file: str | None = None
     layer: Layer | None = None

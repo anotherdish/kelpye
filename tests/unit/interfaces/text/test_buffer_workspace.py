@@ -12,7 +12,7 @@ from typing import ClassVar, cast
 
 import pytest
 
-from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.config.scope import BufferScope
 from kelpye.interfaces.hosts.host import Host, HostUnavailable
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.workspace import TrustSource, Workspace, WorkspaceBinding, WorkspaceReasonKind
@@ -358,7 +358,7 @@ class Bound(Extension):
 def with_bound(api: UserApi) -> None:
     Bound.seen = []
     api.register_extension(Bound)
-    api.add_rule(ActivationRule("t-bound", Bound, ScopeKind.BUFFER,
+    api.add_rule(ActivationRule("t-bound", Bound, BufferScope,
                                 lambda t: cast(Buffer, t).workspace_binding is not None))
 
 

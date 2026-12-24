@@ -5,7 +5,7 @@ The delivery rules are documented in ``kelpye.interfaces.runtime.events``.
 An implementation is constructed with what it can't learn from Events:
 ``max_depth`` and ``max_failures`` (from ``events.max_depth`` and
 ``events.max_failures``), ``log_size`` (the ring buffer's capacity), and
-``path_of``, a ``Callable[[ScopeRef], ScopePath]`` giving a Scope's current
+``path_of``, a ``Callable[[Scope], ScopePath]`` giving a Scope's current
 path, which ``subscribe`` matching needs.
 """
 
@@ -16,7 +16,7 @@ from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
 from kelpye.interfaces.runtime.events import Callback, Event, EventId, EventLog, Subscription
-from kelpye.interfaces.config.scope import ScopeRef
+from kelpye.interfaces.config.scope import Scope
 
 
 class EventBus(EventLog, Protocol):
@@ -50,7 +50,7 @@ class EventBus(EventLog, Protocol):
         ...
 
     def subscribe[E: Event](
-        self, type: type[E], callback: Callback[E], *, owner: Any, within: ScopeRef
+        self, type: type[E], callback: Callback[E], *, owner: Any, within: Scope
     ) -> Subscription:
         """``owner`` is hashable and its ``str()`` is the owner's name;
         failures are counted per ``owner``. Deliver Events of ``type`` and its subclasses whose ``scope``

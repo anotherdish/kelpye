@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from kelpye.interfaces.config.scope import GLOBAL, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, ViewScope
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.runtime.events import CommandInvoked, KeyPending
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -205,7 +205,7 @@ async def test_bound_carries_owner_scope_state_and_via():
         at_view(api, v).keymap.bind(KeyBind("C-c a", cmd("cmd-a")))
         b = resolve(api, "C-c a")
         assert (b.command, b.owner, b.scope, b.state, b.via) == (
-            "cmd-a", api.owner, ScopeRef(ScopeKind.VIEW, v.id), None, "keymap")
+            "cmd-a", api.owner, ViewScope(v.id), None, "keymap")
         api.in_keystate(NORMAL).set_default(cmd("ignore"))
         b = resolve(api, "x", state=NORMAL)
         assert (b.command, b.owner, b.scope, b.state, b.via) == ("ignore", api.owner, GLOBAL, NORMAL, "default")

@@ -102,7 +102,7 @@ class Location:
         unreserved characters and ``/`` is percent-encoded as UTF-8 with
         upper-case hex.
 
-        Equal Locations give the same string, since ``ScopeRef`` keys use it,
+        Equal Locations give the same string, since displays and the wire name directories by it,
         and ``Location.parse(loc.uri()) == loc`` always holds.
         """
         path = quote(str(self.path), safe="/")

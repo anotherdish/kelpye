@@ -100,7 +100,7 @@ async def test_at_is_same_owner_at_another_scope() -> None:
         r = api.in_scope(b)
         assert r.owner == "user"
         assert r.scope == b.scope[0]
-        assert api.in_scope(b.scope[0]).scope == b.scope[0]  # a ScopeRef names the same Scope
+        assert api.in_scope(b.scope[0]).scope == b.scope[0]  # a Scope names itself
 
 
 @async_test

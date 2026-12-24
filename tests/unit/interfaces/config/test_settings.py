@@ -10,7 +10,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import GLOBAL, ScopeKind, directory
+from kelpye.interfaces.config.scope import GLOBAL, ViewScope, directory
 from kelpye.interfaces.config.settings import ReadAt, Setting
 from kelpye.interfaces.core_settings import FONT_SIZE
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
@@ -90,7 +90,7 @@ async def test_most_specific_scope_wins() -> None:
         assert api.settings.get(SIZE, b) == 3
         assert api.settings.get(SIZE, v) == 4
         scope = api.settings.resolve(SIZE, v).provenance.scope
-        assert scope is not None and scope.kind is ScopeKind.VIEW
+        assert scope is not None and isinstance(scope, ViewScope)
 
 
 @async_test
@@ -269,10 +269,10 @@ async def test_get_at_buffer_type_reads_its_lineage_then_global() -> None:
         assert api.settings.get(SIZE, MARKDOWN) == 2
         api.in_scope(TEXT).values.set(SIZE, 3)
         r = api.settings.resolve(SIZE, MARKDOWN)
-        assert (r.value, r.provenance.scope) == (3, TEXT.scope)
+        assert (r.value, r.provenance.scope) == (3, TEXT)
         api.in_scope(MARKDOWN).values.set(PER_BUFFER, 4)
         r = api.settings.resolve(PER_BUFFER, MARKDOWN)
-        assert (r.value, r.provenance.scope) == (4, MARKDOWN.scope)
+        assert (r.value, r.provenance.scope) == (4, MARKDOWN)
 
 
 @async_test
@@ -321,7 +321,7 @@ async def test_set_buffer_setting_at_buffer_type_allowed() -> None:
         b = view(api).buffer
         api.in_scope(b.type).values.set(PER_BUFFER, 4)
         r = api.settings.resolve(PER_BUFFER, b)
-        assert (r.value, r.provenance.scope) == (4, b.type.scope)
+        assert (r.value, r.provenance.scope) == (4, b.type)
 
 
 @async_test

@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import GLOBAL, ScopeKind
+from kelpye.interfaces.config.scope import GLOBAL, BufferScope, DirectoryScope, GlobalScope
 from kelpye.interfaces.config.settings import ConfigurationRefused, Setting
 from kelpye.interfaces.core_settings import INITIAL_KEY_STATE, TYPE_FILES
 from kelpye.interfaces.hosts.workspace import TrustSource
@@ -20,7 +20,7 @@ from kelpye.interfaces.runtime.events import BufferChanged, BufferTypeChanged
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer
-from kelpye.interfaces.text.buffer_type import CORE_TYPES, PROMPT, SPECIAL, TEXT, BufferType
+from kelpye.interfaces.text.buffer_type import CORE_TYPES, SPECIAL, TEXT, BufferType
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, KeyState, parse_keys
 from tests.unit.interfaces.harness import async_test, cmd, core, edit, file, logged, workspace
@@ -204,17 +204,17 @@ async def test_the_registering_plugin_and_its_sub_owners_create_its_owned_type()
 async def test_the_path_holds_the_type_lineage_between_buffer_and_global() -> None:
     async with core(with_types(PYTHON, DJANGO), attach=False) as (api, _):
         b = api.buffers.create("a", type=DJANGO)
-        kinds = [r.kind for r in b.scope]
-        assert b.scope[0].kind == ScopeKind.BUFFER and GLOBAL in b.scope
-        assert [r for r in b.scope if r.kind == ScopeKind.BUFFER_TYPE] == [DJANGO.scope, PYTHON.scope, TEXT.scope]
-        assert kinds.index(ScopeKind.BUFFER_TYPE) < kinds.index(ScopeKind.GLOBAL)
+        kinds = [type(r) for r in b.scope]
+        assert isinstance(b.scope[0], BufferScope) and GLOBAL in b.scope
+        assert [r for r in b.scope if isinstance(r, BufferType)] == [DJANGO, PYTHON, TEXT]
+        assert kinds.index(BufferType) < kinds.index(GlobalScope)
 
 
 @async_test
 async def test_a_view_path_holds_its_buffers_type() -> None:
     async with core(with_types(PYTHON)) as (api, _):
         v = client(api).layout.open(api.buffers.create("a", type=PYTHON))
-        assert PYTHON.scope in v.scope
+        assert PYTHON in v.scope
 
 
 # --- choosing a file Buffer's type --------------------------------------------------------
@@ -307,7 +307,7 @@ async def test_only_a_trusted_workspace_sets_type_files(tmp_path: Path) -> None:
         await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
         assert b.type == MARKDOWN
         chosen = api.buffer_types.chosen(b)
-        assert chosen is not None and chosen.scope.kind == ScopeKind.DIRECTORY
+        assert chosen is not None and isinstance(chosen.scope, DirectoryScope)
 
 
 @async_test
@@ -472,7 +472,7 @@ async def test_a_type_change_is_published_once_with_why() -> None:
         api.buffers.set_type(b, PYTHON)
         changes = [r.event for r in logged(api, BufferTypeChanged) if r.event.buffer == b.id]
         assert [(e.previous, e.type) for e in changes] == [(TEXT, PYTHON)]
-        assert PYTHON.scope in changes[0].scope and changes[0].provenance is not None
+        assert PYTHON in changes[0].scope and changes[0].provenance is not None
 
 
 @async_test
@@ -499,14 +499,6 @@ async def test_a_buffer_given_a_type_keeps_it_when_the_types_plugin_goes_away() 
 
 
 # --- contributing at a type -------------------------------------------------------------------
-
-
-@async_test
-async def test_a_type_scope_ref_is_refused_wherever_a_scope_is_taken() -> None:
-    async with core(with_types(PYTHON), attach=False) as (api, _):
-        api.declare_setting(NOTE)
-        with pytest.raises(ValueError):
-            api.in_scope(PYTHON.scope)
 
 
 @async_test

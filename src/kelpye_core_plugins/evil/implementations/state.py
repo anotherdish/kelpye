@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 from kelpye_core_plugins.editing.interfaces.commands import text_insert
 from kelpye_core_plugins.evil.implementations import motions as m
 from kelpye_core_plugins.evil.implementations.registers import Registers, clipboard_text
-from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.config.scope import ViewScope
 from kelpye.interfaces.config.settings import Setting
 from kelpye_core_plugins.editing.interfaces import Editing
 from kelpye_core_plugins.evil.interfaces import EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL, RegisterValue
@@ -491,6 +491,6 @@ class Spot:
 
 def view_of_scope(api: PluginApi, scope: Any) -> View | None:
     for ref in scope:
-        if ref.kind is ScopeKind.VIEW:
-            return api.view(ViewId(ref.key))
+        if isinstance(ref, ViewScope):
+            return api.view(ref.id)
     return None

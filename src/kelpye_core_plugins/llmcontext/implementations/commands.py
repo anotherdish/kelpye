@@ -18,7 +18,7 @@ SOURCES_BUFFER = "*llm-context-sources*"
 
 
 def _where(p: Provenance) -> str:
-    at = f" at {p.scope.kind.name.lower()}{':' + p.scope.key if p.scope.key else ''}" if p.scope is not None else ""
+    at = f" at {p.scope.kind}{':' + p.scope.key if p.scope.key else ''}" if p.scope is not None else ""
     return p.source + at + (f" ({p.file})" if p.file else "")
 
 

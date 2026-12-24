@@ -20,7 +20,7 @@ from kelpye.implementations.core.faces import FacesImpl
 from kelpye.implementations.core.notifications import NotificationsView
 from kelpye.implementations.core.owners import Owner, acting
 from kelpye.implementations.core.scopes import path_of_at, provider_path
-from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopePath, ScopeRef, directory
+from kelpye.interfaces.config.scope import At, BufferScope, Provenance, Scope, ScopePath, ViewScope, directory
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.config.settings import Setting, Settings, SettingValues
 from kelpye.interfaces.runtime import agent as _agent
@@ -82,7 +82,7 @@ def check_emittable(event: Event) -> None:
 class RegistrarImpl:
     """``Registrar`` for ``owner`` at ``scope``."""
 
-    def __init__(self, core: Core, owner: Owner, scope: ScopeRef) -> None:
+    def __init__(self, core: Core, owner: Owner, scope: Scope) -> None:
         self._core = core
         self._owner = owner
         self._scope = scope
@@ -92,7 +92,7 @@ class RegistrarImpl:
         return self._owner.name
 
     @property
-    def scope(self) -> ScopeRef:
+    def scope(self) -> Scope:
         return self._scope
 
     @property
@@ -177,20 +177,15 @@ class RegistrarImpl:
     def request_types(self, name: str | None = None) -> Sequence[type[Request[Any]]]:
         return self._core.providers.request_types(name)
 
-    def in_scope(self, target: View | Buffer | Location | BufferType | Activity | ScopeRef) -> RegistrarImpl:
-        if isinstance(target, (BufferType, Activity)):
-            return RegistrarImpl(self._core, self._owner, target.scope)  # registered or running or not: it waits
+    def in_scope(self, target: View | Buffer | Location | Scope) -> RegistrarImpl:
         if isinstance(target, Location):
             return RegistrarImpl(self._core, self._owner, directory(target.host, target.path))
-        if isinstance(target, ScopeRef):
-            scope = target
-            if scope.kind in (ScopeKind.BUFFER_TYPE, ScopeKind.ACTIVITY):
-                raise ValueError(f"name a {scope.kind.name} by its value: "
-                                 f"in_scope(T), not in_scope(ScopeRef({scope.kind.name}, ...))")
+        if isinstance(target, Scope):
+            scope = target  # a Buffer Type or Activity needn't be registered or running: what is there waits
         else:
             path = getattr(target, "scope", None)
-            if not isinstance(path, tuple) or not path or path[0].kind not in (ScopeKind.VIEW, ScopeKind.BUFFER):
-                raise TypeError(f"in_scope takes a View, Buffer, Location, BufferType, Activity or ScopeRef, not "
+            if not isinstance(path, tuple) or not path or not isinstance(path[0], (ViewScope, BufferScope)):
+                raise TypeError(f"in_scope takes a View, Buffer, Location or Scope, not "
                                 f"{type(target).__name__}")
             scope = path[0]
         if not self._core.scopes.is_open(scope):
@@ -401,7 +396,7 @@ class PluginApiImpl(RegistrarImpl):
         client = self._core.clients.client_of(view.id)
         return client.context if client is not None else None
 
-    def extensions(self, at: ScopeTarget) -> Sequence[tuple[str, ScopeRef, Provenance]]:
+    def extensions(self, at: ScopeTarget) -> Sequence[tuple[str, Scope, Provenance]]:
         return self._core.extensions.attached(at)
 
     def extension_types(self, base: type[Any]) -> Sequence[type[Any]]:

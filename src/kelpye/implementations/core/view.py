@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from kelpye.implementations.core.edits import current_edit_scope
 from kelpye.implementations.core.owners import Owner
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import ScopeKind, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import Scope, ScopePath, ViewScope
 from kelpye.interfaces.runtime.events import KeyStateChanged, SelectionChanged, ViewSwitched
 from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
@@ -113,8 +113,8 @@ class ViewImpl:
         return self._id
 
     @property
-    def ref(self) -> ScopeRef:
-        return ScopeRef(ScopeKind.VIEW, self._id)
+    def ref(self) -> Scope:
+        return ViewScope(self._id)
 
     @property
     def buffer(self) -> BufferImpl:

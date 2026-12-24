@@ -14,7 +14,7 @@ import pytest
 from kelpye.implementations.core.core import Core, start_core
 from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.commands import view_wrap_toggle
-from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import ViewScope
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied
 from kelpye.interfaces.runtime.command import Unattended
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -230,7 +230,7 @@ async def test_toggle_view_wrap_cycles_off_word_char_at_the_view() -> None:
         got = [await api.commands.run(view_wrap_toggle, view=v) for _ in range(4)]
         assert got == ["word", "char", "off", "word"]
         r = api.settings.resolve(cs.WRAP, v)
-        assert (r.value, r.provenance.source, r.provenance.scope) == (Wrap.WORD, "user", ScopeRef(ScopeKind.VIEW, v.id))
+        assert (r.value, r.provenance.source, r.provenance.scope) == (Wrap.WORD, "user", ViewScope(v.id))
         assert api.settings.get(cs.WRAP) is Wrap.OFF  # only this View
 
 

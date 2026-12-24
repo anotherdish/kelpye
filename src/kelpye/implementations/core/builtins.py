@@ -63,7 +63,7 @@ from kelpye.implementations.core.owners import Owner, actor, session_of
 from kelpye.implementations.core.scopes import provider_path
 from kelpye.implementations.core.settings import validate
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import Provenance, ViewScope
 from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYS
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
@@ -95,7 +95,7 @@ _SAVE, _DISCARD, _CANCEL = "save", "discard", "cancel"
 
 
 def _where(p: Provenance) -> str:
-    at = f" at {p.scope.kind.name.lower()}{':' + p.scope.key if p.scope.key else ''}" if p.scope is not None else " (default)"
+    at = f" at {p.scope.kind}{':' + p.scope.key if p.scope.key else ''}" if p.scope is not None else " (default)"
     return p.source + at + (f" ({p.file}:{p.line})" if p.file else "")
 
 
@@ -285,7 +285,7 @@ def register(core: Core) -> None:
     def set_view_chrome(ctx: CommandContext, padding_columns: int | None, padding_rows: int | None,
                         border: int | None, radius: int | None, clear: bool) -> None:
         view, writer = view_writer(ctx, declared.view_chrome_set.name)
-        at = ScopeRef(ScopeKind.VIEW, view.id)
+        at = ViewScope(view.id)
         settings = core.settings
         padding = None
         if padding_columns is not None or padding_rows is not None:
@@ -312,7 +312,7 @@ def register(core: Core) -> None:
             new = order[(order.index(core.settings.get(core_settings.WRAP, view)) + 1) % len(order)]
         else:
             new = Wrap(mode)
-        core.settings.set_value(writer, core_settings.WRAP, new, ScopeRef(ScopeKind.VIEW, view.id))
+        core.settings.set_value(writer, core_settings.WRAP, new, ViewScope(view.id))
         return new.value
 
     def view_writer(ctx: CommandContext, name: str) -> tuple[ViewImpl, Owner]:

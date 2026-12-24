@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import ViewScope
 from kelpye.interfaces.runtime.events import KeyStateChanged, SelectionChanged, ViewCreated, ViewFocused
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
@@ -64,7 +64,7 @@ async def test_tree_view_is_not_a_prompt_view():
 async def test_scope_is_the_view_then_its_buffers_scope():
     async with core() as (api, _):
         v = view(api)
-        assert v.scope == (ScopeRef(ScopeKind.VIEW, v.id), *v.buffer.scope)
+        assert v.scope == (ViewScope(v.id), *v.buffer.scope)
 
 
 @async_test

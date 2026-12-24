@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 from kelpye.implementations.core.owners import Owner, run_as
 from kelpye.implementations.core.registrar import RegistrarImpl
 from kelpye.implementations.core.settings import READS
-from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Provenance, ScopeKind, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, BufferScope, Provenance, Scope, ScopePath, ViewScope
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime import agent as runtime_agent
 from kelpye.interfaces.runtime.events import EventId, ExtensionAttached, ExtensionDetached
@@ -63,7 +63,7 @@ class _Rule:
 class _Instance:
     cls: _Class
     target: Any
-    ref: ScopeRef
+    ref: Scope
     owner: Owner
     config: Any
     rule: str
@@ -78,7 +78,7 @@ class _Attachment:
     """Implements ``Attachment``: a handle on an explicitly attached instance
     that outlives rebuilds."""
 
-    def __init__(self, manager: ExtensionManager, key: tuple[str, ScopeRef]) -> None:
+    def __init__(self, manager: ExtensionManager, key: tuple[str, Scope]) -> None:
         self._manager = manager
         self._key = key
         self.closed = False
@@ -101,10 +101,10 @@ class _Attachment:
             self._manager._detach(self._key)
 
 
-def target_ref(target: ScopeTarget) -> ScopeRef:
+def target_ref(target: ScopeTarget) -> Scope:
     """The VIEW or BUFFER Scope of a View or Buffer."""
     scope = getattr(target, "scope", None)
-    if not isinstance(scope, tuple) or not scope or scope[0].kind not in (ScopeKind.VIEW, ScopeKind.BUFFER):
+    if not isinstance(scope, tuple) or not scope or not isinstance(scope[0], (ViewScope, BufferScope)):
         raise TypeError(f"Extensions attach to a View or Buffer, not {type(target).__name__}")
     return scope[0]
 
@@ -115,8 +115,8 @@ class ExtensionManager:
         self._classes: dict[str, _Class] = {}
         self._rules: list[_Rule] = []
         self._rule_seq = 0
-        self._instances: dict[tuple[str, ScopeRef], _Instance] = {}
-        self._targets: dict[ScopeRef, Any] = {}
+        self._instances: dict[tuple[str, Scope], _Instance] = {}
+        self._targets: dict[Scope, Any] = {}
 
     # --- registration -----------------------------------------------------------
 
@@ -291,7 +291,7 @@ class ExtensionManager:
         for name, entry in list(self._classes.items()):
             key = (name, ref)
             explicit = key in self._instances and self._instances[key].attachment is not None
-            rule = None if explicit else self._matching_rule(entry, target, ref.kind)
+            rule = None if explicit else self._matching_rule(entry, target, ref)
             present = key in self._instances
             path = self.core.scopes.path_of(ref)
             enabled = self.core.settings.get_path(entry.enabled, path)
@@ -306,9 +306,9 @@ class ExtensionManager:
             elif not want and present:
                 self._detach(key)
 
-    def _matching_rule(self, entry: _Class, target: Any, kind: ScopeKind) -> _Rule | None:
+    def _matching_rule(self, entry: _Class, target: Any, ref: Scope) -> _Rule | None:
         for r in self._rules:
-            if r.rule.extension is not entry.cls or r.rule.scope is not kind:
+            if r.rule.extension is not entry.cls or r.rule.scope is not type(ref):
                 continue
             try:
                 with run_as(r.owner):
@@ -322,7 +322,7 @@ class ExtensionManager:
         values = {f: self.core.settings.get_path(s, path) for f, s in entry.settings.items()}
         return entry.cls.Config(**values)
 
-    def _attach(self, entry: _Class, target: Any, ref: ScopeRef, rule: str,
+    def _attach(self, entry: _Class, target: Any, ref: Scope, rule: str,
                 attachment: _Attachment | None = None) -> None:
         name = entry.cls.name
         owner = entry.owner.instance(f"{entry.owner.plugin}/{name}")
@@ -344,12 +344,12 @@ class ExtensionManager:
         inst.extension = instance
         self.core.publish(ExtensionAttached(scope=self.core.scopes.path_of(ref), extension=name, at=ref))
 
-    def _detach(self, key: tuple[str, ScopeRef]) -> None:
+    def _detach(self, key: tuple[str, Scope]) -> None:
         inst = self._instances.get(key)
         if inst is not None:
             inst.owner.close()
 
-    def _gone(self, key: tuple[str, ScopeRef], inst: _Instance) -> None:
+    def _gone(self, key: tuple[str, Scope], inst: _Instance) -> None:
         """The instance's owner closed: detached, target closed or Plugin unloaded."""
         if self._instances.get(key) is inst:
             del self._instances[key]
@@ -359,23 +359,23 @@ class ExtensionManager:
             inst.attached = False
             self.core.publish(ExtensionDetached(scope=self.core.scopes.path_of(inst.ref), extension=key[0], at=inst.ref))
 
-    def _forget(self, ref: ScopeRef) -> None:
+    def _forget(self, ref: Scope) -> None:
         self._targets.pop(ref, None)
         for key in [k for k in self._instances if k[1] == ref]:
             self._detach(key)
 
     # --- questions and rebuilds -----------------------------------------------------
 
-    def attached(self, at: ScopeTarget) -> list[tuple[str, ScopeRef, Provenance]]:
+    def attached(self, at: ScopeTarget) -> list[tuple[str, Scope, Provenance]]:
         """``PluginApi.extensions``: on ``at`` and, for a View, on its Buffer."""
         ref = target_ref(at)
         refs = {ref}
-        if ref.kind is ScopeKind.VIEW:
+        if isinstance(ref, ViewScope):
             refs.add(target_ref(at.buffer))  # type: ignore[union-attr]
         return [(name, ref, Provenance(inst.cls.owner.name, ref, inst.rule))
                 for (name, ref), inst in self._instances.items() if ref in refs]
 
-    def setting_changed(self, setting: Setting[Any], at: ScopeRef, cause: EventId) -> None:
+    def setting_changed(self, setting: Setting[Any], at: Scope, cause: EventId) -> None:
         """Rebuild instances under ``at`` whose Config changed. The caller
         runs this inside ``bus.handling(cause)``.
         """
@@ -398,7 +398,7 @@ class ExtensionManager:
             if key[1] == ref:
                 self._rebuild_if_changed(key, inst)
 
-    def _rebuild_if_changed(self, key: tuple[str, ScopeRef], inst: _Instance) -> None:
+    def _rebuild_if_changed(self, key: tuple[str, Scope], inst: _Instance) -> None:
         if self._instances.get(key) is not inst:
             return
         config = self._config(inst.cls, self.core.scopes.path_of(inst.ref))

@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import GLOBAL, ScopeKind
+from kelpye.interfaces.config.scope import GLOBAL, DirectoryScope, GlobalScope
 from kelpye.interfaces.config.settings import ConfigurationRefused, Setting
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, COMMANDS_DISABLED
 from kelpye.interfaces.hosts.workspace import TrustSource
@@ -286,7 +286,7 @@ async def test_a_trusted_workspace_cannot_re_enable_a_command_the_user_disabled(
         assert b.containing_workspace is not None
         await api.workspaces.trust(b.containing_workspace.root, TrustSource.COMMAND)
         r = api.settings.resolve(COMMANDS_DISABLED, b)
-        assert [e.provenance.scope.kind for e in r.stack if e.provenance.scope] == [ScopeKind.DIRECTORY, ScopeKind.GLOBAL]
+        assert [type(e.provenance.scope) for e in r.stack if e.provenance.scope] == [DirectoryScope, GlobalScope]
         assert "t-mark" in r.value
 
 

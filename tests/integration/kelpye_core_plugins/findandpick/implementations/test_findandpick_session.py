@@ -215,7 +215,7 @@ async def test_an_export_is_a_results_run_whose_keys_go_with_its_buffer(tmp_path
         [run] = api.activities.running(RESULTS)
         bound = api.keys.resolve(parse_keys("] q"), view, NORMAL)
         assert isinstance(bound, Bound) and bound.command == "findandpick-result-next"
-        assert bound.scope == RESULTS.scope
+        assert bound.scope == RESULTS
         assert api.service(Results, at=view).buffer is export
         assert api.commands.unavailable("findandpick-result-next", view) is None
         api.buffers.close(export)

@@ -47,12 +47,11 @@ from dataclasses import dataclass, field
 from enum import Enum, IntFlag
 from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
-from kelpye.interfaces.config.scope import At, Layer, ScopeRef
+from kelpye.interfaces.config.scope import At, Layer, Scope
 from kelpye.interfaces.runtime.declaration import CommandCall, CommandRef, NoArgs, Runnable, as_call
 from kelpye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
-    from kelpye.interfaces.text.buffer_type import BufferType
     from kelpye.interfaces.ui.embed import EmbedInstance
 
 
@@ -524,7 +523,7 @@ class GroupStep:
     keys: KeySequence
     group: KeyBindGroup
     owner: str
-    scope: ScopeRef
+    scope: Scope
     state: KeyState | None
     layer: Layer
     file: str | None = None
@@ -553,7 +552,7 @@ class Bound:
     label: str | None = None
     doc: str = ""
     owner: str = ""  # the owner of the Keymap or Transient Keymap
-    scope: ScopeRef | None = None  # None for a Transient Keymap
+    scope: Scope | None = None  # None for a Transient Keymap
     state: KeyState | None = None  # the Keymap's Key State, None if stateless
     via: BindingVia = "keymap"
     file: str | None = None
@@ -576,7 +575,7 @@ class Hidden:
 
     keys: KeySequence
     owner: str
-    scope: ScopeRef
+    scope: Scope
     state: KeyState | None
     layer: Layer
     file: str | None = None
@@ -619,7 +618,7 @@ class BindSite:
 
     keys: KeySequence
     owner: str
-    scope: ScopeRef
+    scope: Scope
     state: KeyState | None
     group: KeyBindGroup | None
     offered_by: str | None = None
@@ -732,7 +731,7 @@ class KeyResolver(Protocol):
         keys that run it at a View."""
         ...
 
-    def keymaps(self, scope: ScopeRef | BufferType) -> Sequence[KeymapInfo]:
+    def keymaps(self, scope: Scope) -> Sequence[KeymapInfo]:
         """Every Keymap at the one Scope ``scope`` that binds, includes,
         defaults or hides anything: root ones for every Key State
         (stateless first, then each state's by name), then each group's

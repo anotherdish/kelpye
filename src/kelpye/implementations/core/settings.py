@@ -24,11 +24,22 @@ from kelpye.implementations.core.geometry import owners_of
 from kelpye.implementations.core.owners import STACK_ORDER, Owner, check_configuration_write, config_file, running
 from kelpye.interfaces import core_settings
 from kelpye.implementations.core.scopes import path_of_at, provider_path
-from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import (
+    GLOBAL,
+    At,
+    BufferScope,
+    DirectoryScope,
+    GlobalScope,
+    Provenance,
+    Scope,
+    ScopePath,
+    ViewScope,
+)
 from kelpye.interfaces.config.settings import ReadAt, Resolved, Setting
+from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.runtime.events import SettingChanged
+from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.chrome import AGENT_SETTINGS
-from kelpye.interfaces.ui.view import ViewId
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
@@ -37,11 +48,11 @@ log = logging.getLogger("kelpye.settings")
 
 _seq = count()
 
-READS: dict[ReadAt, frozenset[ScopeKind]] = {
-    "global": frozenset({ScopeKind.GLOBAL}),
-    "directory": frozenset({ScopeKind.DIRECTORY, ScopeKind.GLOBAL}),
-    "buffer": frozenset({ScopeKind.BUFFER, ScopeKind.DIRECTORY, ScopeKind.BUFFER_TYPE, ScopeKind.GLOBAL}),
-    "view": frozenset(ScopeKind) - {ScopeKind.ACTIVITY},
+READS: dict[ReadAt, frozenset[type[Scope]]] = {
+    "global": frozenset({GlobalScope}),
+    "directory": frozenset({DirectoryScope, GlobalScope}),
+    "buffer": frozenset({BufferScope, DirectoryScope, BufferType, GlobalScope}),
+    "view": frozenset({ViewScope, BufferScope, DirectoryScope, BufferType, GlobalScope}),
 }
 """The Scope kinds each ``ReadAt`` reads, and so the only ones it may be set at.
 None reads an Activity's Scope (runtime/activity.py)."""
@@ -93,8 +104,8 @@ class SettingsStore:
     def __init__(self, core: Core) -> None:
         self.core = core
         self._declared: dict[str, _Declared] = {}
-        self._values: dict[tuple[str, ScopeRef], list[_Entry]] = {}
-        self._config: dict[tuple[str, ScopeRef], list[_ConfigEntry]] = {}
+        self._values: dict[tuple[str, Scope], list[_Entry]] = {}
+        self._config: dict[tuple[str, Scope], list[_ConfigEntry]] = {}
 
     # --- declarations ----------------------------------------------------------
 
@@ -114,7 +125,7 @@ class SettingsStore:
                 del self._declared[setting.name]
 
         if owner is not None:
-            self.core.scopes.own(owner, ScopeRef(ScopeKind.GLOBAL), release)
+            self.core.scopes.own(owner, GLOBAL, release)
 
     def declared(self) -> list[Setting[Any]]:
         return [d.setting for d in self._declared.values()]
@@ -153,7 +164,7 @@ class SettingsStore:
         stack: list[Resolved[T]] = []
         ignored: list[Resolved[T]] = []
         for ref in path:
-            if ref.kind in reads:
+            if type(ref) in reads:
                 stack.extend(self._stack_at(decl, ref, ignored))
             else:
                 ignored.extend(_resolved(v, self._config_provenance(c, ref)) for c, v in self._config_values(decl.setting, ref))
@@ -202,7 +213,7 @@ class SettingsStore:
         return Provenance(decl.owner.name if decl.owner is not None else "core", None, layer="default")
 
     @staticmethod
-    def _config_provenance(c: _ConfigEntry, ref: ScopeRef) -> Provenance:
+    def _config_provenance(c: _ConfigEntry, ref: Scope) -> Provenance:
         return Provenance(c.source, ref, layer="workspace")
 
     def setter(self, setting: Setting[Any], at: At) -> Owner | None:
@@ -218,7 +229,7 @@ class SettingsStore:
                 return e.owner
         return None
 
-    def _config_values(self, setting: Setting[Any], ref: ScopeRef) -> list[tuple[_ConfigEntry, Any]]:
+    def _config_values(self, setting: Setting[Any], ref: Scope) -> list[tuple[_ConfigEntry, Any]]:
         """The config values set at ``ref`` that pass validation."""
         out = []
         for c in self._config.get((setting.name, ref), []):
@@ -228,7 +239,7 @@ class SettingsStore:
                 log.warning("ignored invalid value for %s in %s", setting.name, c.source)
         return out
 
-    def _stack_at(self, decl: _Declared, ref: ScopeRef, ignored: list[Resolved[Any]]) -> list[Resolved[Any]]:
+    def _stack_at(self, decl: _Declared, ref: Scope, ignored: list[Resolved[Any]]) -> list[Resolved[Any]]:
         """The values set at ``ref`` in stack order: by Layer, then rank
         (``Layer``). Config values that don't count go to ``ignored``."""
         setting = decl.setting
@@ -247,14 +258,14 @@ class SettingsStore:
         ranked.sort(key=lambda x: x[0])
         return [r for _, r in ranked]
 
-    def _config_applies(self, decl: _Declared, ref: ScopeRef, value: Any, *, trusted: bool | None = None) -> bool:
+    def _config_applies(self, decl: _Declared, ref: Scope, value: Any, *, trusted: bool | None = None) -> bool:
         """Whether a config value at ``ref`` counts. ``trusted`` overrides
         the Workspace's current trust.
         """
         setting = decl.setting
         if setting.code_only or setting.user_only:
             return False
-        if ref.kind is not ScopeKind.DIRECTORY:
+        if not isinstance(ref, DirectoryScope):
             return True
         if setting.read_at == "global":
             return False
@@ -264,7 +275,7 @@ class SettingsStore:
             return False
         return self.core.workspaces.trusted_directory(ref) if trusted is None else trusted
 
-    def config_report(self, at: ScopeRef, raw: Mapping[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...], int]:
+    def config_report(self, at: Scope, raw: Mapping[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...], int]:
         """``ConfigFileLoaded``'s ``pending``, ``ignored`` and ``unknown``
         for a file setting ``raw`` at the DIRECTORY Scope ``at``."""
         pending: list[str] = []
@@ -288,10 +299,10 @@ class SettingsStore:
 
     # --- writing ---------------------------------------------------------------------
 
-    def values_for(self, owner: Owner, scope: ScopeRef) -> SettingValuesImpl:
+    def values_for(self, owner: Owner, scope: Scope) -> SettingValuesImpl:
         return SettingValuesImpl(self, owner, scope)
 
-    def set_value(self, owner: Owner, setting: Setting[Any], value: Any, at: ScopeRef) -> None:
+    def set_value(self, owner: Owner, setting: Setting[Any], value: Any, at: Scope) -> None:
         setting = self._check_write(owner, setting, "set a Setting", at)
         value = validate(setting, value)
         here = self._here(owner, at)
@@ -300,7 +311,7 @@ class SettingsStore:
         keys = dict.fromkeys(value, here) if setting.merge else None
         self._put(_Entry(owner, value, here, self.rank(owner), keys, cleared=cleared), setting, at)
 
-    def update_value(self, owner: Owner, setting: Setting[Any], value: Any, at: ScopeRef) -> None:
+    def update_value(self, owner: Owner, setting: Setting[Any], value: Any, at: Scope) -> None:
         """``SettingValues.update``: ``value``'s keys over this owner's own
         value at ``at`` (else an empty Mapping)."""
         setting = self._check_write(owner, setting, "update a Setting", at)
@@ -319,7 +330,7 @@ class SettingsStore:
         cleared = mine.cleared if mine is not None else None
         self._put(_Entry(owner, merged, here, self.rank(owner), keys, removed, cleared), setting, at)
 
-    def remove_value(self, owner: Owner, setting: Setting[Any], keys: tuple[Any, ...], at: ScopeRef) -> None:
+    def remove_value(self, owner: Owner, setting: Setting[Any], keys: tuple[Any, ...], at: Scope) -> None:
         """``SettingValues.remove``: tombstones for ``keys`` in this owner's value."""
         setting = self._check_merge(owner, setting, "remove from a Setting", at)
         mine = self._mine(owner, setting, at)
@@ -336,22 +347,22 @@ class SettingsStore:
         self._put(_Entry(owner, value, here, self.rank(owner), {k: old.get(k, here) for k in value}, removed, cleared),
                   setting, at)
 
-    def clear_value(self, owner: Owner, setting: Setting[Any], at: ScopeRef) -> None:
+    def clear_value(self, owner: Owner, setting: Setting[Any], at: Scope) -> None:
         """``SettingValues.clear``: hide everything below this owner's value."""
         setting = self._check_merge(owner, setting, "clear a Setting", at)
         here = self._here(owner, at)
         self._put(_Entry(owner, _empty(setting), here, self.rank(owner), {}, cleared=here), setting, at)
 
-    def _check_merge(self, owner: Owner, setting: Setting[Any], what: str, at: ScopeRef) -> Setting[Any]:
+    def _check_merge(self, owner: Owner, setting: Setting[Any], what: str, at: Scope) -> Setting[Any]:
         setting = self._check_write(owner, setting, what, at)
         if not setting.merge:
             raise TypeError(f"{setting.name} doesn't merge, so it has no keys to hide; use set or unset")
         return setting
 
-    def _mine(self, owner: Owner, setting: Setting[Any], at: ScopeRef) -> _Entry | None:
+    def _mine(self, owner: Owner, setting: Setting[Any], at: Scope) -> _Entry | None:
         return next((e for e in self._values.get((setting.name, at), []) if e.owner is owner), None)
 
-    def _here(self, owner: Owner, at: ScopeRef) -> Provenance:
+    def _here(self, owner: Owner, at: Scope) -> Provenance:
         """The Provenance of a write by ``owner`` at ``at`` now."""
         file, line = self.core.plugins.config_site(owner)
         return Provenance(owner.name, at, file=file, layer=owner.layer, line=line)
@@ -361,33 +372,33 @@ class SettingsStore:
         then its Plugin's rank, then its place among that Plugin's owners."""
         return (STACK_ORDER[owner.layer], *self.core.plugins.rank(owner.plugin), *owner.rank_key)
 
-    def _check_write(self, owner: Owner, setting: Setting[Any], what: str, at: ScopeRef) -> Setting[Any]:
+    def _check_write(self, owner: Owner, setting: Setting[Any], what: str, at: Scope) -> Setting[Any]:
         check_configuration_write(what, lambda session: self._agent_may_write(session, owner, setting, at))
         self._check_own_config(owner, setting)
         decl = self._declaration(setting)
         setting = decl.setting
-        if at.kind is ScopeKind.ACTIVITY:
-            raise ValueError(f"{setting.name}: Settings aren't set at an Activity's Scope ({at.key})")
-        if at.kind not in READS[setting.read_at]:
+        if isinstance(at, Activity):
+            raise ValueError(f"{setting.name}: Settings aren't set at an Activity's Scope ({at.name})")
+        if type(at) not in READS[setting.read_at]:
             declarer = decl.owner.name if decl.owner is not None else "core"
             raise ValueError(f"{setting.name} (declared by {declarer}) has read_at={setting.read_at!r}, "
-                             f"so it is never read at a {at.kind.name} Scope")
+                             f"so it is never read at a {at.kind} Scope")
         if setting.user_only and not _users_config_code(owner):
             raise PermissionError(f"{setting.name} is set only by the user's init.py")
         return setting
 
-    def _agent_may_write(self, session: Owner, owner: Owner, setting: Setting[Any], at: ScopeRef) -> bool:
+    def _agent_may_write(self, session: Owner, owner: Owner, setting: Setting[Any], at: Scope) -> bool:
         """The agent exception (ui/chrome.py): ``session`` may write, as
         itself or a descendant, a Setting of ``AGENT_SETTINGS`` at the Scope
         of a View one of whose sub-owners is ``session`` or a descendant."""
-        if not owner.within(session) or at.kind is not ScopeKind.VIEW:
+        if not owner.within(session) or not isinstance(at, ViewScope):
             return False
         if all(setting.name != s.name for s in AGENT_SETTINGS):
             return False
-        view = self.core.clients.view(ViewId(at.key))
+        view = self.core.clients.view(at.id)
         return view is not None and any(o.within(session) for o in owners_of(view))
 
-    def _put(self, entry: _Entry, setting: Setting[Any], at: ScopeRef) -> None:
+    def _put(self, entry: _Entry, setting: Setting[Any], at: Scope) -> None:
         """Store ``entry`` in place of its owner's previous one."""
         if not self.core.scopes.is_open(at):
             raise ValueError(f"{at} isn't open")
@@ -403,14 +414,14 @@ class SettingsStore:
 
             self.core.scopes.own(entry.owner, at, release)
 
-    def unset_value(self, owner: Owner, setting: Setting[Any], at: ScopeRef) -> None:
+    def unset_value(self, owner: Owner, setting: Setting[Any], at: Scope) -> None:
         setting = self._check_write(owner, setting, "unset a Setting", at)
         if not self.core.scopes.is_open(at):
             raise ValueError(f"{at} isn't open")
         with self._watch(setting, at):
             self._remove(owner, setting.name, at)
 
-    def _remove(self, owner: Owner, name: str, at: ScopeRef) -> None:
+    def _remove(self, owner: Owner, name: str, at: Scope) -> None:
         entries = self._values.get((name, at))
         if entries:
             entries[:] = [e for e in entries if e.owner is not owner]
@@ -420,7 +431,7 @@ class SettingsStore:
         if is_own is not None and is_own(owner, setting):
             raise ValueError(f"an Extension can't set its own Config Setting {setting.name}")
 
-    def set_config(self, source: str, at: ScopeRef, raw: dict[str, Any]) -> None:
+    def set_config(self, source: str, at: Scope, raw: dict[str, Any]) -> None:
         """Replace the values config file ``source`` sets at ``at``."""
         touched = {name for (name, ref), es in self._config.items() if ref == at for e in es if e.source == source}
         touched |= set(raw)
@@ -432,10 +443,10 @@ class SettingsStore:
             for name, value in raw.items():
                 self._config.setdefault((name, at), []).append(_ConfigEntry(source, value))
 
-    def config_names(self, at: ScopeRef) -> list[str]:
+    def config_names(self, at: Scope) -> list[str]:
         return [name for (name, ref), es in self._config.items() if ref == at and es]
 
-    def reresolving(self, at: ScopeRef) -> _Watch:
+    def reresolving(self, at: Scope) -> _Watch:
         """Around a change outside the store that affects config values at
         ``at`` (Workspace Trust): publishes ``SettingChanged`` for each
         config-set Setting whose value changed.
@@ -445,13 +456,13 @@ class SettingsStore:
 
     # --- change detection --------------------------------------------------------
 
-    def _watch(self, setting: Setting[Any], at: ScopeRef) -> _Watch:
+    def _watch(self, setting: Setting[Any], at: Scope) -> _Watch:
         return _Watch(self, [setting], at)
 
-    def _watch_many(self, settings: list[Setting[Any]], at: ScopeRef) -> _Watch:
+    def _watch_many(self, settings: list[Setting[Any]], at: Scope) -> _Watch:
         return _Watch(self, settings, at)
 
-    def _changed(self, setting: Setting[Any], at: ScopeRef) -> None:
+    def _changed(self, setting: Setting[Any], at: Scope) -> None:
         path = self.core.scopes.path_of(at)
         id = self.core.publish(SettingChanged(scope=path, setting=setting, at=at))
         if setting.name in (core_settings.EVENTS_MAX_DEPTH.name, core_settings.EVENTS_MAX_FAILURES.name):
@@ -472,7 +483,7 @@ class SettingsStore:
 class _Watch:
     """Compare the winners at ``at``'s path before and after a change."""
 
-    def __init__(self, store: SettingsStore, settings: list[Setting[Any]], at: ScopeRef) -> None:
+    def __init__(self, store: SettingsStore, settings: list[Setting[Any]], at: Scope) -> None:
         self.store, self.settings, self.at = store, settings, at
         self.before: list[Any] = []
 
@@ -533,7 +544,7 @@ def _differs(before: Any, after: Any) -> bool:
 class SettingValuesImpl:
     """Implements ``SettingValues`` for one owner at one Scope."""
 
-    def __init__(self, store: SettingsStore, owner: Owner, scope: ScopeRef) -> None:
+    def __init__(self, store: SettingsStore, owner: Owner, scope: Scope) -> None:
         self._store, self._owner, self._scope = store, owner, scope
 
     def set(self, setting: Setting[Any], value: Any) -> None:

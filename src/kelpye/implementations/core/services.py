@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import Owner
-from kelpye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import Provenance, Scope, ScopePath
 from kelpye.interfaces.runtime.service import ServiceUnavailable
 
 if TYPE_CHECKING:
@@ -21,15 +21,15 @@ if TYPE_CHECKING:
 class _Provider:
     impl: Any
     owner: Owner
-    scope: ScopeRef
+    scope: Scope
 
 
 class Services:
     def __init__(self, core: Core) -> None:
         self.core = core
-        self._stacks: dict[tuple[type, ScopeRef], list[_Provider]] = {}
+        self._stacks: dict[tuple[type, Scope], list[_Provider]] = {}
 
-    def provide(self, interface: type, impl: Any, owner: Owner, scope: ScopeRef) -> None:
+    def provide(self, interface: type, impl: Any, owner: Owner, scope: Scope) -> None:
         """Push a provider. Checks on ``interface`` and ``impl`` are the Registrar's."""
         entry = _Provider(impl, owner, scope)
         stack = self._stacks.setdefault((interface, scope), [])

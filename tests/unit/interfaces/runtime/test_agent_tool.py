@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import GLOBAL_PATH, ScopeKind
+from kelpye.interfaces.config.scope import GLOBAL_PATH, BufferScope
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.core_settings import TAB_WIDTH
 from kelpye.interfaces.runtime.agent import (
@@ -169,7 +169,7 @@ def test_register_extension_accepts_a_good_tool() -> None:
 async def test_an_activation_rule_for_an_agent_tool_raises_type_error() -> None:
     async with core(tooled, attach=False) as (api, _):
         with pytest.raises(TypeError):
-            api.add_rule(ActivationRule("t-rule", EchoTool, ScopeKind.BUFFER, lambda _: True))
+            api.add_rule(ActivationRule("t-rule", EchoTool, BufferScope, lambda _: True))
 
 
 @async_test

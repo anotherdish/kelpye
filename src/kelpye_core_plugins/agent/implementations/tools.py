@@ -94,7 +94,7 @@ def unavailable_json(api: PluginApi, name: str, at: View | None) -> Json:
     if why is None:
         return None
     p = why.provenance
-    scope: Json = None if p.scope is None else {"kind": p.scope.kind.name.lower(), "key": p.scope.key}
+    scope: Json = None if p.scope is None else {"kind": p.scope.kind, "key": p.scope.key}
     return {"rule": why.rule, "provenance": {"source": p.source, "rule": p.rule, "file": p.file, "scope": scope}}
 
 

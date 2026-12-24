@@ -369,7 +369,7 @@ class KeyboardImpl:
                 if bound is not None:
                     attrs["kelpye.key.owner"] = bound.owner
                     if bound.scope is not None:
-                        attrs["kelpye.key.scope"] = bound.scope.kind.name.lower()
+                        attrs["kelpye.key.scope"] = bound.scope.kind
                     if bound.state is not None:
                         attrs["kelpye.key.state"] = bound.state.name
                 for k, v in attrs.items():

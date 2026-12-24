@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from kelpye.implementations.core.owners import Owner, actor
 from kelpye.implementations.core.registrar import ChildRegistrarImpl
-from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, Provenance, Scope, ScopePath
 from kelpye.interfaces.runtime.activity import Activity, EndReason, RunInfo
 from kelpye.interfaces.runtime.events import ActivityEnded, ActivityStarted
 from kelpye.interfaces.runtime.trace import Label
@@ -40,7 +40,7 @@ class ActivityRunImpl(ChildRegistrarImpl):
     """``ActivityRun``."""
 
     def __init__(self, core: Core, owner: Owner, activity: Activity) -> None:
-        super().__init__(core, owner, activity.scope)
+        super().__init__(core, owner, activity)
         self.run: _Run | None = None  # set by ``ActivitiesImpl.begin``
 
     @property
@@ -77,7 +77,7 @@ class ActivitiesImpl:
 
     def provenance(self, activity: Activity) -> Provenance | None:
         r = self._registered.get(activity.name)
-        return Provenance(r.owner.name, r.activity.scope) if r is not None else None
+        return Provenance(r.owner.name, r.activity) if r is not None else None
 
     def end(self, run: str) -> None:
         found = next((r for r in self._runs if r.info.id == run), None)
@@ -92,7 +92,7 @@ class ActivitiesImpl:
         return self._scopes
 
     def is_running(self, activity: Activity) -> bool:
-        return activity.scope in self._scopes
+        return activity in self._scopes
 
     def register(self, activity: Activity, owner: Owner) -> None:
         """``PluginApi.register_activity``."""
@@ -129,7 +129,7 @@ class ActivitiesImpl:
         with self.core.tracer.span("activity.begin", owner=owner.name, activity=Label(activity.name)):
             child = owner.child(f"{activity.name}-{n}")
             registrar = ActivityRunImpl(self.core, child, activity)
-            scope = (activity.scope, GLOBAL)
+            scope = (activity, GLOBAL)
             info = RunInfo(activity, f"{activity.name}#{n}", child.name,
                            who.name if who is not None else "user", who.label if who is not None else None, None)
             run = _Run(registrar, info)
@@ -155,8 +155,8 @@ class ActivitiesImpl:
         return registrar
 
     def _changed(self) -> None:
-        seen: dict[ScopeRef, None] = {}
+        seen: dict[Scope, None] = {}
         for r in reversed(self._runs):
-            seen.setdefault(r.info.activity.scope, None)
+            seen.setdefault(r.info.activity, None)
         self._scopes = tuple(seen)
         self.core.invalidate()

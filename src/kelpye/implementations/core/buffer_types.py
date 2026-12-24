@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from kelpye.implementations.core.owners import Owner
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, Provenance
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.text.buffer_type import CORE_TYPES, PROMPT, SPECIAL, TEXT, BufferType
 
@@ -65,7 +65,7 @@ class BufferTypesImpl:
         """``keys.initial_state`` None at ``SPECIAL`` and ``PROMPT``, as the
         core: set first, so every owner's value there wins."""
         for t in (SPECIAL, PROMPT):
-            self.core.settings.values_for(self.core.owner, t.scope).set(core_settings.INITIAL_KEY_STATE, None)
+            self.core.settings.values_for(self.core.owner, t).set(core_settings.INITIAL_KEY_STATE, None)
 
     # --- BufferTypes ----------------------------------------------------------------
 
@@ -78,7 +78,7 @@ class BufferTypesImpl:
 
     def provenance(self, type: BufferType) -> Provenance | None:
         r = self._types.get(type.name)
-        return Provenance(r.source, r.type.scope) if r is not None else None
+        return Provenance(r.source, r.type) if r is not None else None
 
     def chosen(self, buffer: Buffer) -> Provenance | None:
         b = self.core.buffers.get(buffer.id)
@@ -89,10 +89,10 @@ class BufferTypesImpl:
 
     # --- for the core ---------------------------------------------------------------
 
-    def lineage(self, name: str) -> tuple[ScopeRef, ...]:
-        """The BUFFER_TYPE Scopes of the type ``name``, for ``ScopeTargets.path_of``."""
-        t = self.get(name)
-        return tuple(x.scope for x in t.lineage) if t is not None else (ScopeRef(ScopeKind.BUFFER_TYPE, name),)
+    def lineage(self, type: BufferType) -> tuple[BufferType, ...]:
+        """The registered lineage of ``type``, for ``ScopeTargets.path_of``; ``type`` alone if it isn't registered."""
+        t = self.get(type.name)
+        return t.lineage if t is not None else (type,)
 
     def given(self, type: BufferType, *, creator: Owner | None = None, creating: bool = False) -> BufferType:
         """The registered value of ``type``, given explicitly to a Buffer.

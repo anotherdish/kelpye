@@ -49,7 +49,7 @@ PLUGIN = '''
 from dataclasses import dataclass
 from typing import ClassVar
 
-from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.config.scope import BufferScope
 from kelpye.interfaces.runtime.command import command
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Registrar, ScopeTarget
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
@@ -80,7 +80,7 @@ class TPlugin(Plugin):
 
         api.register_command(version)
         api.register_extension(Ext)
-        api.add_rule(ActivationRule("tplug-x", Ext, ScopeKind.BUFFER, lambda b: b.name.startswith("x")))
+        api.add_rule(ActivationRule("tplug-x", Ext, BufferScope, lambda b: b.name.startswith("x")))
         api.buffers.create("*tplug*")
 '''
 

@@ -99,7 +99,7 @@ class Core:
         self.new_storage: Callable[..., TextStorage] = RopeStorage
         """Called as ``new_storage(text=...)``."""
         self.new_history: Callable[[], Any] = TreeHistory
-        self.scopes = ScopeTargets(lambda name: self.buffer_types.lineage(name))
+        self.scopes = ScopeTargets(lambda type: self.buffer_types.lineage(type))
         self.settings = SettingsStore(self)
         self.tracer = OtelTracer(
             max_spans=lambda: self.settings.get(core_settings.PROFILE_MAX_SPANS),

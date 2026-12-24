@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.config.scope import ScopeKind, directory
+from kelpye.interfaces.config.scope import DirectoryScope, GlobalScope, directory
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.core_settings import HOSTS, SCOPE_CONFIG_FILES, WORKSPACE_MARKERS
 from kelpye.interfaces.hosts.host import ChangeKind, FsChange, Host
@@ -103,7 +103,7 @@ async def test_nearest_keeps_every_ancestor_in_the_scope_path(tmp_path: Path) ->
     config_file(tmp_path / "ws" / "sub", '"t.always" = 2\n')
     async with core(only_nearest, attach=False) as (api, _):
         b = await api.buffers.open(file(tmp_path, "ws/sub/a.txt"))
-        dirs = [ref for ref in b.scope if ref.kind is ScopeKind.DIRECTORY]
+        dirs = [ref for ref in b.scope if isinstance(ref, DirectoryScope)]
         for d in (tmp_path / "ws" / "sub", tmp_path / "ws", tmp_path):
             assert directory(LOCAL, str(d)) in dirs
         api.in_scope(local(tmp_path / "ws")).values.set(OTHER, 5)
@@ -252,7 +252,7 @@ async def test_config_file_loaded_names_the_file_its_workspace_and_its_path(tmp_
         await api.buffers.open(file(tmp_path, "ws/d/a.txt"))
         [loaded] = loads(api, cfg)
         assert loaded.workspace is not None and loaded.workspace.root == local(root)
-        assert loaded.scope[0] == directory(LOCAL, str(d)) and loaded.scope[-1].kind is ScopeKind.GLOBAL
+        assert loaded.scope[0] == directory(LOCAL, str(d)) and isinstance(loaded.scope[-1], GlobalScope)
         assert (loaded.pending, loaded.ignored, loaded.unknown) == ((), (), 0)
 
 

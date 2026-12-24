@@ -18,7 +18,7 @@ from itertools import count
 from typing import TYPE_CHECKING, Any, cast
 
 from kelpye.implementations.core.owners import Owner
-from kelpye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import Provenance, Scope, ScopePath
 from kelpye.interfaces.core_settings import (
     PROVIDERS_DISABLED,
     PROVIDERS_LABELLED_EDITS,
@@ -53,20 +53,20 @@ type _Fn = Callable[[Any], Awaitable[Any]]
 class _Provider:
     ref: ProviderRef
     owner: Owner
-    scope: ScopeRef
+    scope: Scope
     handlers: dict[type[Request[Any]], _Fn]
 
 
 class Providers:
     def __init__(self, core: Core) -> None:
         self.core = core
-        self._at: dict[ScopeRef, list[_Provider]] = {}
+        self._at: dict[Scope, list[_Provider]] = {}
         self._live: dict[ProviderId, _Provider] = {}
         self._ids = count(1)
 
     # --- registering ---------------------------------------------------------
 
-    def add(self, owner: Owner, scope: ScopeRef, name: str, handlers: Sequence[Handler[Any]]) -> ProviderRef:
+    def add(self, owner: Owner, scope: Scope, name: str, handlers: Sequence[Handler[Any]]) -> ProviderRef:
         if not isinstance(name, str) or not LABEL.fullmatch(name):
             raise ValueError(f"bad provider name {name!r:.60}: expected {LABEL.pattern}")
         if not handlers:

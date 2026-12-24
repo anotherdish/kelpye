@@ -29,9 +29,9 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Protocol
+from typing import ClassVar, Protocol, final
 
-from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import Provenance, Scope
 from kelpye.interfaces.runtime.events import EventId
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.ui.keymap import MAX_LABEL, check_text
@@ -41,8 +41,9 @@ MAX_ACTIVITY_NAME = 32
 """Characters in an Activity's name."""
 
 
+@final
 @dataclass(frozen=True, slots=True)
-class Activity:
+class Activity(Scope):
     """An Activity. ``label`` is drawn in the mode line while it runs;
     ``doc`` is shown by ``activities-show``.
 
@@ -55,6 +56,7 @@ class Activity:
     than ``keymap.MAX_LABEL`` or has control characters.
     """
 
+    kind: ClassVar[str] = "activity"
     name: str
     label: str = field(compare=False)
     doc: str = field(default="", compare=False)
@@ -68,8 +70,11 @@ class Activity:
             raise ValueError(f"invalid Activity label {self.label!r:.40}: {e}") from None
 
     @property
-    def scope(self) -> ScopeRef:
-        return ScopeRef(ScopeKind.ACTIVITY, self.name)
+    def key(self) -> str:
+        return self.name
+
+    def __str__(self) -> str:
+        return f"activity {self.name}"
 
 
 class EndReason(StrEnum):

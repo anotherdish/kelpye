@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import ViewScope
 from kelpye.interfaces.runtime.command import ClientContext, CommandContext, command
 from kelpye.interfaces.runtime.extension import ChildRegistrar, Registrar
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -35,7 +35,7 @@ def agent(api: PluginApi, name: str = "agent", label: str = "Agent") -> ChildReg
 
 
 def at_view(registrar: Registrar, view: View) -> Registrar:
-    return registrar.in_scope(ScopeRef(ScopeKind.VIEW, view.id))
+    return registrar.in_scope(ViewScope(view.id))
 
 
 def recorder(api: PluginApi, name: str) -> list[CommandContext]:

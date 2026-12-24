@@ -14,7 +14,7 @@ import pytest
 
 from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.commands import view_chrome_set
-from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import Scope, ViewScope
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied
 from kelpye.interfaces.runtime.extension import ChildRegistrar
@@ -39,8 +39,8 @@ def opened_by(api: UserApi, s: ChildRegistrar, name: str = "a") -> View:
         return client(api).layout.open(api.buffers.create(name, text="x"), beside=view(api), focus=False)
 
 
-def at_view(v: View) -> ScopeRef:
-    return ScopeRef(ScopeKind.VIEW, v.id)
+def at_view(v: View) -> Scope:
+    return ViewScope(v.id)
 
 
 def test_agent_settings_are_padding_border_radius_and_wrap() -> None:

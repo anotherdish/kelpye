@@ -55,7 +55,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, NewType, Protocol
 
-from kelpye.interfaces.config.scope import Provenance, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import Provenance, Scope, ScopePath
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.host import FsChange
 from kelpye.interfaces.hosts.location import HostId, Location
@@ -503,13 +503,13 @@ class SettingChanged(Event):
     """
 
     setting: Setting[Any]
-    at: ScopeRef
+    at: Scope
 
 
 @dataclass(frozen=True, kw_only=True)
 class ExtensionEvent(Event):
     extension: str  # Extension.name
-    at: ScopeRef
+    at: Scope
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -535,7 +535,7 @@ class ProvidersChanged(Event):
 @dataclass(frozen=True, kw_only=True)
 class ActivityEvent(Event):
     """A run of an Activity (``runtime/activity.py``). ``scope`` is
-    ``(activity.scope, GLOBAL)``; ``run`` is the run's ``RunInfo.id``.
+    ``(activity, GLOBAL)``; ``run`` is the run's ``RunInfo.id``.
     """
 
     activity: Activity

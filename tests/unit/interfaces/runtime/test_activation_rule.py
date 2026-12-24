@@ -6,9 +6,10 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.config.scope import BufferScope, DirectoryScope, GlobalScope, ViewScope
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension
+from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.text.buffer_type import SPECIAL, TEXT, BufferType
 
 
@@ -28,20 +29,20 @@ def buf(path: str | None) -> Any:
     return FakeBuffer(Location(LOCAL, PP(path)) if path else None)
 
 
-@pytest.mark.parametrize("kind", [ScopeKind.DIRECTORY, ScopeKind.BUFFER_TYPE, ScopeKind.GLOBAL])
-def test_rejects_directory_buffer_type_and_global_targets(kind: ScopeKind) -> None:
+@pytest.mark.parametrize("kind", [DirectoryScope, BufferType, Activity, GlobalScope])
+def test_rejects_targets_other_than_views_and_buffers(kind: Any) -> None:
     with pytest.raises(ValueError):
         ActivationRule("r", Py, kind, lambda t: True)
 
 
-@pytest.mark.parametrize("kind", [ScopeKind.VIEW, ScopeKind.BUFFER])
-def test_accepts_view_and_buffer(kind: ScopeKind) -> None:
-    assert ActivationRule("r", Py, kind, lambda t: True).scope == kind
+@pytest.mark.parametrize("kind", [ViewScope, BufferScope])
+def test_accepts_view_and_buffer(kind: Any) -> None:
+    assert ActivationRule("r", Py, kind, lambda t: True).scope is kind
 
 
 def test_files_scope_is_buffer_and_fields_passed() -> None:
     rule = ActivationRule.files("python", Py, "*.py")
-    assert (rule.name, rule.extension, rule.scope) == ("python", Py, ScopeKind.BUFFER)
+    assert (rule.name, rule.extension, rule.scope) == ("python", Py, BufferScope)
 
 
 def test_files_matches_file_name_any_glob() -> None:
@@ -78,7 +79,7 @@ class TypedBuffer:
 
 
 def test_types_scope_is_buffer() -> None:
-    assert ActivationRule.types("lsp", Py, PYTHON).scope == ScopeKind.BUFFER
+    assert ActivationRule.types("lsp", Py, PYTHON).scope == BufferScope
 
 
 def test_types_matches_the_type_and_its_descendants() -> None:

@@ -59,13 +59,13 @@ from kelpye.interfaces.runtime.provider import Asking, Handler, ProviderInfo, Pr
 from kelpye.interfaces.runtime.trace import Span, SpanValue
 from kelpye.interfaces.ui.keymap import KeyBindGroup, Keymap, KeyState
 from kelpye.interfaces.ui.notification import Notifications
-from kelpye.interfaces.config.scope import At, Provenance, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import At, BufferScope, Provenance, Scope, ViewScope
 from kelpye.interfaces.config.settings import ReadAt, Settings, SettingValues
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.ui.view import View
 
 if TYPE_CHECKING:  # activity.py imports this module
-    from kelpye.interfaces.runtime.activity import Activity
+    pass
 
 
 class Registrar(Protocol):
@@ -75,7 +75,7 @@ class Registrar(Protocol):
     def owner(self) -> str: ...
 
     @property
-    def scope(self) -> ScopeRef: ...
+    def scope(self) -> Scope: ...
 
     @property
     def keymap(self) -> Keymap:
@@ -274,14 +274,14 @@ class Registrar(Protocol):
         """
         ...
 
-    def in_scope(self, target: View | Buffer | Location | BufferType | Activity | ScopeRef) -> Registrar:
+    def in_scope(self, target: View | Buffer | Location | Scope) -> Registrar:
         """A Registrar for the same owner at another Scope, wider or
         narrower, e.g. to give a popup View its own Keymap, or at a Buffer
         Type for every Buffer of that type. It isn't a Keymap: go on with
         ``.keymap``, ``.in_keystate(...)``, ``.in_group(...)`` or
         ``.values``. A View or Buffer gives its own Scope, a Location the
         DIRECTORY Scope of that directory (``scope.directory``). A
-        ``ScopeRef`` is accepted too, so a describe view can edit the Scope
+        Scope itself is accepted too, so a describe view can edit the one
         it shows. What it registers goes away with the owner, or when the
         Scope's target closes. It keeps the owner's Owner Label.
 
@@ -293,10 +293,8 @@ class Registrar(Protocol):
         so per-Host and per-directory values can be set ahead of time.
         An Activity's Scope is always open too: what is contributed there
         applies while a run of it is live (``runtime/activity.py``).
-        Raises ValueError for a View or Buffer (or its ``ScopeRef``) that
-        isn't open, and for a ``ScopeRef`` of kind BUFFER_TYPE or ACTIVITY:
-        name a type or Activity by its value, so find-references sees
-        every use.
+        Raises ValueError for a View or Buffer (or its Scope) that isn't
+        open.
         """
         ...
 
@@ -481,14 +479,14 @@ class ActivationRule:
     Buffer. A ``when`` that raises counts as False and is logged against
     the rule's Plugin.
 
-    ``scope`` must be VIEW or BUFFER; anything else raises ValueError when
+    ``scope`` must be ``ViewScope`` or ``BufferScope``; anything else raises ValueError when
     constructed. To act per directory or Host, match Buffers by their
     ``directory``.
     """
 
     name: str
     extension: type[Extension]
-    scope: ScopeKind
+    scope: type[ViewScope] | type[BufferScope]
     when: Callable[[ScopeTarget], bool]
 
     def __post_init__(self) -> None:
@@ -514,7 +512,7 @@ class ActivationRule:
                 fnmatch.fnmatchcase(location.path.name, glob) for glob in globs
             )
 
-        return cls(name, extension, ScopeKind.BUFFER, when)
+        return cls(name, extension, BufferScope, when)
 
     @classmethod
     def types(cls, name: str, extension: type[Extension], *types: BufferType) -> ActivationRule:
@@ -529,7 +527,7 @@ class ActivationRule:
             buffer_type = getattr(target, "type", None)
             return isinstance(buffer_type, BufferType) and any(buffer_type.is_a(t) for t in types)
 
-        return cls(name, extension, ScopeKind.BUFFER, when)
+        return cls(name, extension, BufferScope, when)
 
 
-_RULE_SCOPES = frozenset({ScopeKind.VIEW, ScopeKind.BUFFER})
+_RULE_SCOPES = frozenset({ViewScope, BufferScope})

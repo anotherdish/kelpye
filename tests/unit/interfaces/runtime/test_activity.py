@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.config.scope import GLOBAL, ScopeKind
+from kelpye.interfaces.config.scope import GLOBAL, Scope
 from kelpye.interfaces.config.settings import ConfigurationRefused, Setting
 from kelpye.interfaces.runtime.activity import Activity, ActivityRun, EndReason
 from kelpye.interfaces.runtime.command import UnavailableRule, command
@@ -20,6 +20,7 @@ from kelpye.interfaces.runtime.events import ActivityEnded, ActivityStarted, Com
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.text.buffer_type import PROMPT
+from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, KeyState, parse_keys
 from kelpye.interfaces.ui.prompt import PromptCancelled
 from tests.unit.interfaces.harness import async_test, cmd, core, editing, logged, register, view
@@ -88,7 +89,7 @@ class Walker:
 
 
 def activity_scopes(path: Any) -> list[str]:
-    return [r.key for r in path if r.kind is ScopeKind.ACTIVITY]
+    return [r.key for r in path if isinstance(r, Activity)]
 
 
 def runs_cmd(api: UserApi, keys: str, at: Any, state: KeyState | None = None) -> str | None:
@@ -108,7 +109,7 @@ def mode_line(api: UserApi, driver: Any) -> str:
 def test_an_activity_is_its_name_and_names_its_scope() -> None:
     assert Activity("walk", "Another label") == WALK
     assert hash(Activity("walk", "x")) == hash(WALK)
-    assert WALK.scope.kind is ScopeKind.ACTIVITY and WALK.scope.key == "walk"
+    assert isinstance(WALK, Scope)
 
 
 @pytest.mark.parametrize("name, label", [("Walk", "W"), ("a b", "W"), ("-a", "W"), ("a" * 33, "W"),
@@ -145,7 +146,7 @@ async def test_a_run_is_a_child_owner_at_the_activity_scope_with_info() -> None:
     w = Walker()
     async with core(w.setup(), attach=False) as (api, _):
         first, second = w.papi.begin(WALK), w.papi.begin(WALK)
-        assert first.scope == WALK.scope
+        assert first.scope == WALK
         assert first.info.id == "walk#1" and second.info.id == "walk#2"
         assert first.info.actor == "user" and first.info.owner == first.owner
         assert first.owner.startswith("walker:")
@@ -167,8 +168,8 @@ async def test_a_views_path_holds_running_activities_newest_first_before_global(
         v = view(api)
         assert activity_scopes(v.scope) == []
         walk = w.papi.begin(WALK)
-        assert v.scope[-2:] == (WALK.scope, GLOBAL)
-        assert v.scope[-3].kind is ScopeKind.BUFFER_TYPE
+        assert v.scope[-2:] == (WALK, GLOBAL)
+        assert isinstance(v.scope[-3], BufferType)
         other = w.papi.begin(OTHER)
         again = w.papi.begin(WALK)
         assert activity_scopes(v.scope) == ["walk", "other"]  # one Scope per Activity, its newest run's place

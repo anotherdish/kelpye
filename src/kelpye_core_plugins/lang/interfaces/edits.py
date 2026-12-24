@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
 
-from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.config.scope import DirectoryScope
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.provider import ProviderRef
 from kelpye.interfaces.text.buffer import Buffer
@@ -159,6 +159,6 @@ def provider_root(provider: ProviderRef, buffer: Buffer) -> Location:
     root, else ``buffer.directory``.
     """
     scope = provider.provenance.scope
-    if scope is not None and scope.kind is ScopeKind.DIRECTORY:
-        return Location.parse(scope.key)
+    if isinstance(scope, DirectoryScope):
+        return scope.location
     return buffer.containing_workspace.root if buffer.containing_workspace is not None else buffer.directory

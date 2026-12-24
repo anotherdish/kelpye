@@ -19,7 +19,17 @@ from itertools import count
 from typing import TYPE_CHECKING, cast
 
 from kelpye.implementations.core.owners import Owner
-from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, At, ScopeKind, ScopePath, ScopeRef, directory
+from kelpye.interfaces.config.scope import (
+    GLOBAL,
+    GLOBAL_PATH,
+    At,
+    BufferScope,
+    DirectoryScope,
+    Scope,
+    ScopePath,
+    ViewScope,
+    directory,
+)
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.text.buffer_type import BufferType
@@ -30,7 +40,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("kelpye.core")
 
-_ALWAYS_OPEN = frozenset({ScopeKind.DIRECTORY, ScopeKind.BUFFER_TYPE, ScopeKind.ACTIVITY, ScopeKind.GLOBAL})
+_HAS_TARGET = (ViewScope, BufferScope)
+"""The Scopes that close, with their View or Buffer."""
 
 
 @lru_cache(maxsize=4096)
@@ -47,9 +58,9 @@ def path_of_at(at: At) -> ScopePath:
     if isinstance(at, Location):
         return (*directories(at), GLOBAL)
     if isinstance(at, BufferType):
-        return (*(t.scope for t in at.lineage), GLOBAL)
+        return (*at.lineage, GLOBAL)
     if isinstance(at, Activity):
-        return (at.scope, GLOBAL)
+        return (at, GLOBAL)
     scope = getattr(at, "scope", None)
     if not isinstance(scope, tuple):
         raise TypeError(f"at takes a View, Buffer, Location, BufferType, Activity or None, not {type(at).__name__}")
@@ -64,10 +75,9 @@ def provider_path(at: At) -> ScopePath:
     adopted from it. Any other ``at``, or a Buffer whose ``via`` is its own
     directory, gives ``path_of_at(at)``."""
     path = path_of_at(at)
-    first = path[0].kind
-    if first not in (ScopeKind.VIEW, ScopeKind.BUFFER):
+    if not isinstance(path[0], _HAS_TARGET):
         return path
-    buffer = cast("View", at).buffer if first is ScopeKind.VIEW else cast("Buffer", at)
+    buffer = cast("View", at).buffer if isinstance(path[0], ViewScope) else cast("Buffer", at)
     binding = buffer.workspace_binding
     if binding is None:
         return path
@@ -75,28 +85,23 @@ def provider_path(at: At) -> ScopePath:
     via = tuple(d for d in directories(binding.via) if d not in on)
     if not via:
         return path
-    end = max(i for i, ref in enumerate(path) if ref.kind is ScopeKind.DIRECTORY) + 1
+    end = max(i for i, ref in enumerate(path) if isinstance(ref, DirectoryScope)) + 1
     return (*path[:end], *via, *path[end:])
 
 
-def location_of(ref: ScopeRef) -> Location:
-    """The directory a DIRECTORY Scope names."""
-    return Location.parse(ref.key)
-
-
 class ScopeTargets:
-    def __init__(self, type_lineage: Callable[[str], tuple[ScopeRef, ...]]) -> None:
-        self._type_lineage = type_lineage  # a Buffer Type's BUFFER_TYPE Scopes, by name
-        self._paths: dict[ScopeRef, Callable[[], ScopePath]] = {}
-        self._releases: dict[ScopeRef, dict[int, Callable[[], None]]] = {}
+    def __init__(self, type_lineage: Callable[[BufferType], tuple[BufferType, ...]]) -> None:
+        self._type_lineage = type_lineage  # the registered lineage of a Buffer Type
+        self._paths: dict[Scope, Callable[[], ScopePath]] = {}
+        self._releases: dict[Scope, dict[int, Callable[[], None]]] = {}
         self._seq = count()
 
-    def open(self, ref: ScopeRef, path: Callable[[], ScopePath]) -> None:
+    def open(self, ref: Scope, path: Callable[[], ScopePath]) -> None:
         """Register a target. ``path`` gives its current Scope path."""
         self._paths[ref] = path
         self._releases.setdefault(ref, {})
 
-    def close(self, ref: ScopeRef) -> None:
+    def close(self, ref: Scope) -> None:
         """Run every release tied to ``ref``, newest first. Idempotent."""
         self._paths.pop(ref, None)
         releases = self._releases.pop(ref, {})
@@ -107,24 +112,24 @@ class ScopeTargets:
             except Exception:  # noqa: BLE001 - one failed release must not stop cleanup
                 log.exception("cleanup for scope %s failed", ref)
 
-    def is_open(self, ref: ScopeRef) -> bool:
-        return ref.kind in _ALWAYS_OPEN or ref in self._paths
+    def is_open(self, ref: Scope) -> bool:
+        return not isinstance(ref, _HAS_TARGET) or ref in self._paths
 
-    def path_of(self, ref: ScopeRef) -> ScopePath:
+    def path_of(self, ref: Scope) -> ScopePath:
         """The Scope path from ``ref`` to GLOBAL."""
-        if ref.kind is ScopeKind.GLOBAL:
+        if ref == GLOBAL:
             return GLOBAL_PATH
-        if ref.kind is ScopeKind.BUFFER_TYPE:
-            return (*self._type_lineage(ref.key), GLOBAL)
-        if ref.kind is ScopeKind.DIRECTORY:
-            return (*directories(location_of(ref)), GLOBAL)
-        if ref.kind is ScopeKind.ACTIVITY:
+        if isinstance(ref, BufferType):
+            return (*self._type_lineage(ref), GLOBAL)
+        if isinstance(ref, DirectoryScope):
+            return (*directories(ref.location), GLOBAL)
+        if isinstance(ref, Activity):
             return (ref, GLOBAL)
         path = self._paths.get(ref)
         # A closed target keeps a minimal path, so late lookups can't fail.
         return path() if path is not None else (ref, GLOBAL)
 
-    def own(self, owner: Owner | None, scope: ScopeRef, release: Callable[[], object]) -> Callable[[], None]:
+    def own(self, owner: Owner | None, scope: Scope, release: Callable[[], object]) -> Callable[[], None]:
         """Tie ``release`` to ``owner`` and to ``scope``'s target. Returns
         ``untrack``, for something that went away by itself. Raises
         ValueError if ``scope`` names a target that isn't open.

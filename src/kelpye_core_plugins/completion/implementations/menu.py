@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar
 
-from kelpye.interfaces.config.scope import ScopeKind, ScopePath
+from kelpye.interfaces.config.scope import ScopePath, ViewScope
 from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.declaration import Runnable, implements
@@ -94,7 +94,7 @@ def after(start: Position, text: str) -> Position:
 
 def view_id(scope: ScopePath) -> ViewId | None:
     ref = scope[0]
-    return ViewId(ref.key) if ref.kind is ScopeKind.VIEW else None
+    return ref.id if isinstance(ref, ViewScope) else None
 
 
 class Mapper:
@@ -475,7 +475,8 @@ def register(api: PluginApi) -> Menus:
         def attach(self, registrar: Registrar, target: ScopeTarget) -> None:
             registrar.keymap.bind(*(KeyBind(key, _ACTIONS[action]) for key, action in self.config.keys.items()))
 
-            view = ViewId(registrar.scope.key)
+            assert isinstance(registrar.scope, ViewScope)
+            view = registrar.scope.id
 
             def on_key(r: EventRecord[KeyInput]) -> None:
                 if r.event.chord == C_G:

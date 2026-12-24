@@ -22,7 +22,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from kelpye.interfaces.config.scope import GLOBAL_PATH, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL_PATH, Scope
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.extension import ChildRegistrar, Registrar
 from kelpye.interfaces.runtime.provider import Handler, ProviderRef, Request
@@ -89,7 +89,7 @@ class FakeProvider:
     """One Provider, registered on construction and withdrawn by ``close``."""
 
     def __init__(self, api: Registrar, name: str, script: Mapping[type[Request[Any]], Reply[Any]], *,
-                 at: View | Buffer | Location | BufferType | ScopeRef | None = None,
+                 at: View | Buffer | Location | BufferType | Scope | None = None,
                  label: str | None = None) -> None:
         if not script:
             raise ValueError("a FakeProvider answers at least one Request type")

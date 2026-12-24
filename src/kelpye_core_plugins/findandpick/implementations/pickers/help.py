@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any, ClassVar
 
-from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import Provenance, Scope
 from kelpye_core_plugins.findandpick.interfaces import SOURCE, Entry, FindContext, Picker, Preview
 from kelpye.interfaces.ui.keymap import MAX_SEQUENCE, ArgValue, Bound, KeySequence, KeyState, format_keys, group_trail
 from kelpye.interfaces.ui.prompt import Answerer
@@ -26,19 +26,9 @@ def _summary(doc: str) -> str:
     return doc.strip().split("\n", 1)[0] if doc else ""
 
 
-def scope_name(ref: ScopeRef | None) -> str:
-    """``global scope``, ``python type`` for a Buffer Type's Scope,
-    ``directory /src`` for a directory's, ``activity results`` for an
-    Activity's, or ``default`` for a declared default."""
-    if ref is None:
-        return "default"
-    if ref.kind is ScopeKind.BUFFER_TYPE:
-        return f"{ref.key} type"
-    if ref.kind is ScopeKind.DIRECTORY:
-        return f"directory {ref.key}"
-    if ref.kind is ScopeKind.ACTIVITY:
-        return f"activity {ref.key}"
-    return f"{ref.kind.name.lower()} scope"
+def scope_name(scope: Scope | None) -> str:
+    """The Scope, or ``default`` for a declared default's."""
+    return "default" if scope is None else str(scope)
 
 
 def _who(owner: str, file: str | None, line: int | None) -> str:

@@ -8,14 +8,15 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Annotated, Any
 
 from kelpye.interfaces.commands import command_execute
-from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import Provenance, Scope
 from kelpye.interfaces.config.settings import Resolved, Setting
 from kelpye.interfaces.core_settings import FACE_OWNER_LABEL, FACE_VIEW_BORDER_AGENT, INITIAL_KEY_STATE
-from kelpye.interfaces.runtime.activity import Activities, RunInfo
+from kelpye.interfaces.runtime.activity import Activities, Activity, RunInfo
 from kelpye.interfaces.runtime.command import Ask, CommandContext
 from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.events import CommandInvoked
 from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.keymap import (
     BindSite,
     Bound,
@@ -40,22 +41,12 @@ def _summary(doc: str) -> str:
     return doc.strip().split("\n", 1)[0] if doc else ""
 
 
-def scope_name(ref: ScopeRef | None) -> str:
-    """``global scope``, ``python type`` for a Buffer Type's Scope,
-    ``directory /src`` for a directory's, ``activity results`` for an
-    Activity's, or ``default`` for a declared default."""
-    if ref is None:
-        return "default"
-    if ref.kind is ScopeKind.BUFFER_TYPE:
-        return f"{ref.key} type"
-    if ref.kind is ScopeKind.DIRECTORY:
-        return f"directory {ref.key}"
-    if ref.kind is ScopeKind.ACTIVITY:
-        return f"activity {ref.key}"
-    return f"{ref.kind.name.lower()} scope"
+def scope_name(scope: Scope | None) -> str:
+    """The Scope, or ``default`` for a declared default's."""
+    return "default" if scope is None else str(scope)
 
 
-def first_at(r: Resolved[Any], scopes: set[ScopeRef]) -> Resolved[Any] | None:
+def first_at(r: Resolved[Any], scopes: set[Scope]) -> Resolved[Any] | None:
     """The first of ``r`` and what it shadows set at one of ``scopes``."""
     return next((x for x in (r, *r.stack[1:]) if x.provenance.scope in scopes), None)
 
@@ -115,9 +106,9 @@ def run_line(run: RunInfo) -> str:
 
 def activity_clause(activities: Activities, bound: Bound) -> str:
     """``; active: walk#2, started by user`` for a binding at an Activity's Scope, else ``""``."""
-    if bound.scope is None or bound.scope.kind is not ScopeKind.ACTIVITY:
+    if not isinstance(bound.scope, Activity):
         return ""
-    runs = [r for r in activities.running() if r.activity.name == bound.scope.key]
+    runs = [r for r in activities.running() if r.activity == bound.scope]
     return "; active: " + "; ".join(run_line(r) for r in runs) if runs else "; not running"
 
 
@@ -322,7 +313,7 @@ def register(api: PluginApi) -> None:
         ctx: CommandContext, name: Annotated[str, Ask("Describe buffer type: ", using=choose_buffer_type)]
     ) -> str:
         t = api.buffer_types.get(name)
-        scope = t.scope if t is not None else ScopeRef(ScopeKind.BUFFER_TYPE, name)
+        scope = t if t is not None else BufferType(name, name)
         if t is None:
             lines = [f"{name}: not registered by any Plugin", "", "Waiting for it to be registered:"]
         else:
@@ -377,7 +368,7 @@ def register(api: PluginApi) -> None:
             registered = api.activities.provenance(activity)
             lines.append(f"  {activity.name} ({activity.label}), registered by "
                          f"{registered.source if registered else '?'}" + (f": {activity.doc}" if activity.doc else ""))
-            for info in api.keys.keymaps(activity.scope):
+            for info in api.keys.keymaps(activity):
                 where = (f"{info.group.name} group" if info.group is not None
                          else f"{info.state.name} state" if info.state is not None else "any state")
                 lines += [f"    {format_keys(kb.keys)}  {kb.target.command.name}  ({where}, {who(info.owner, file, None)})"

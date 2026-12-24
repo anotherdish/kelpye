@@ -24,7 +24,7 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import ViewScope
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, DEDICATED, FOCUSABLE, SHOW_MODE_LINE
 from kelpye.interfaces.ui.view import Region
 from kelpye_core_plugins.bufferline.interfaces import (
@@ -359,7 +359,7 @@ async def test_the_bar_is_unfocusable_and_dedicated_at_its_own_view() -> None:
         layout = client(api).layout
         for setting in (FOCUSABLE, DEDICATED):
             got = api.settings.resolve(setting, bar)
-            assert got.provenance.scope == ScopeRef(ScopeKind.VIEW, bar.id), setting.name
+            assert got.provenance.scope == ViewScope(bar.id), setting.name
         assert not api.settings.get(FOCUSABLE, bar) and api.settings.get(DEDICATED, bar)
         # only the mode line is set at the type, so other Views of it aren't locked
         assert api.settings.get(SHOW_MODE_LINE, BUFFERLINE) is False
@@ -768,7 +768,7 @@ async def test_toggle_hides_and_shows_this_clients_bar_without_changing_configur
             second = api.clients()[-1]
             await until(lambda: len(bars(first)) == 1 and len(bars(second)) == 1)
             def configuration() -> int:  # a bar's own View Scope values come and go with it
-                return sum(1 for r in logged(api, SettingChanged) if r.event.at.kind != ScopeKind.VIEW)
+                return sum(1 for r in logged(api, SettingChanged) if not isinstance(r.event.at, ViewScope))
 
             changed = configuration()
             await api.commands.run(bufferline_toggle, view=first.layout.active)

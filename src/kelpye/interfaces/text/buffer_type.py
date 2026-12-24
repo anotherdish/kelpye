@@ -1,6 +1,6 @@
 """Buffer Types: what a Buffer is, as a Scope (CONTEXT.md).
 
-A Buffer Type is a named Scope (``ScopeKind.BUFFER_TYPE``) in every path
+A Buffer Type is itself a Scope (``config/scope.py``), in every path
 of a Buffer of that type, and of every View showing it, between DIRECTORY
 and GLOBAL.
 Whatever a Registrar contributes at a Scope it can contribute at a type
@@ -65,9 +65,9 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, ClassVar, Protocol, final
 
-from kelpye.interfaces.config.scope import Provenance, ScopeKind, ScopeRef
+from kelpye.interfaces.config.scope import Provenance, Scope
 
 if TYPE_CHECKING:
     from kelpye.interfaces.hosts.location import Location
@@ -82,8 +82,9 @@ MAX_TYPE_LABEL = 32
 """Characters in a Buffer Type's label."""
 
 
+@final
 @dataclass(frozen=True, slots=True)
-class BufferType:
+class BufferType(Scope):
     """A Buffer Type. ``label`` is shown in the mode line; ``doc`` by
     ``buffer-type-describe``. ``parent``'s Scope follows this type's in
     every path, so what is bound or set for the parent applies here unless
@@ -100,6 +101,7 @@ class BufferType:
     ``MAX_TYPE_DEPTH`` or naming one type twice.
     """
 
+    kind: ClassVar[str] = "buffer_type"
     name: str
     label: str = field(compare=False)
     parent: BufferType | None = field(default=None, compare=False)
@@ -118,8 +120,11 @@ class BufferType:
             raise ValueError(f"{self.name!r} names one type twice in its lineage")
 
     @property
-    def scope(self) -> ScopeRef:
-        return ScopeRef(ScopeKind.BUFFER_TYPE, self.name)
+    def key(self) -> str:
+        return self.name
+
+    def __str__(self) -> str:
+        return f"{self.name} type"
 
     @property
     def lineage(self) -> tuple[BufferType, ...]:

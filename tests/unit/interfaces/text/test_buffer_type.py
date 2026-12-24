@@ -2,7 +2,6 @@
 
 import pytest
 
-from kelpye.interfaces.config.scope import ScopeKind, ScopeRef
 from kelpye.interfaces.text.buffer_type import (
     CORE_TYPES,
     MAX_TYPE_DEPTH,
@@ -33,10 +32,6 @@ def test_accepts_valid_names(name: str) -> None:
 def test_rejects_invalid_labels(label: str) -> None:
     with pytest.raises(ValueError):
         BufferType("t", label)
-
-
-def test_scope_is_a_type_scope_named_after_it() -> None:
-    assert PYTHON.scope == ScopeRef(ScopeKind.BUFFER_TYPE, "python")
 
 
 def test_lineage_is_the_type_then_its_ancestors() -> None:

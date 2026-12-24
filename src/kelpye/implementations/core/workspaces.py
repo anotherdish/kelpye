@@ -30,10 +30,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from kelpye.implementations.core.scopes import location_of
 from kelpye.implementations.core.trust_store import FILE, Records, TrustStore
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import ScopeRef, directory
+from kelpye.interfaces.config.scope import DirectoryScope, directory
 from kelpye.interfaces.hosts.host import FileKind, Host, HostError
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.programs import ResolvedProgram
@@ -302,9 +301,9 @@ class WorkspacesImpl:
                 return self._open.get(d) or Workspace(d)
         return None
 
-    def trusted_directory(self, ref: ScopeRef) -> bool:
+    def trusted_directory(self, ref: DirectoryScope) -> bool:
         """Whether the config file at the DIRECTORY Scope ``ref`` is trusted."""
-        return self.trust_of(location_of(ref)) is not None
+        return self.trust_of(ref.location) is not None
 
     async def trust(self, root: Location, source: TrustSource) -> TrustRecord:
         host = await self.core.hosts.get(root.host)

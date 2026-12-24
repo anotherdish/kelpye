@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import Owner, run_as
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import ScopeRef
+from kelpye.interfaces.config.scope import Scope
 from kelpye.interfaces.text.selection import map_position
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.decoration import (
@@ -223,7 +223,7 @@ class DecorationLayerImpl:
 @dataclass(eq=False, slots=True)
 class _Decorator:
     owner: Owner
-    scope: ScopeRef
+    scope: Scope
     fn: ViewDecorator
     priority: int
     order: int = field(default_factory=lambda: next(_order))
@@ -315,7 +315,7 @@ class DecorationRegistry:
                 out.setdefault(d.line, []).append(Block(d.line, embed, d.rows, d.cols, embed.owner_.label))
         return out
 
-    def add_view_decorator(self, owner: Owner, scope: ScopeRef, fn: ViewDecorator, priority: int) -> None:
+    def add_view_decorator(self, owner: Owner, scope: Scope, fn: ViewDecorator, priority: int) -> None:
         d = _Decorator(owner, scope, fn, priority)
         self._decorators.append(d)
 

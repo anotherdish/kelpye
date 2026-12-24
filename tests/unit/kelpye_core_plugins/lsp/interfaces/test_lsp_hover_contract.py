@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.config.scope import DirectoryScope
 from kelpye.interfaces.text.text import Position, Range
 from kelpye_core_plugins.lang.interfaces.requests import Definition, Doc, Hover, HoverDoc, Markup
 from tests.unit.fakes.lsp import (
@@ -47,7 +47,7 @@ async def test_hover_converted_in_server_units() -> None:
         ref = await provided(api, Hover, b)
         assert ref.name == SERVER and ref.label is None
         scope = ref.provenance.scope
-        assert scope is not None and scope.kind is ScopeKind.DIRECTORY and scope.key == ROOT.uri()
+        assert scope is not None and isinstance(scope, DirectoryScope) and scope.key == ROOT.uri()
         assert await ask(api, Hover(buffer=b, position=Position(0, 15))) == HoverDoc(
             Doc("**name**", Markup.MARKDOWN), Range(Position(0, 15), Position(0, 19)))
         assert len(server.messages("textDocument/hover")) == 1

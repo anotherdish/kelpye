@@ -50,14 +50,14 @@ from kelpye.implementations.core.reload import (
     survivors,
     weak_refs,
 )
-from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Scope
 from kelpye.interfaces.core_defaults import CORE_KEYS
 from kelpye.interfaces.runtime.events import EventId, EventRecord, KeyInput, LoadEnded
 from kelpye.interfaces.runtime.plugin import KeyConflict, KeyDefault, KeyOffer, Patch, Plugin, UserApi
 from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeyBindGroup, KeySequence, KeyState, format_keys
 from kelpye.interfaces.ui.notification import Level
 
-type _Target = tuple[ScopeRef, KeyState | None, KeyBindGroup | None]
+type _Target = tuple[Scope, KeyState | None, KeyBindGroup | None]
 from kelpye.interfaces.commands import init_report_close
 from kelpye.interfaces.ui.view import AtCenter
 

@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.interfaces.config.scope import ScopeKind
+from kelpye.interfaces.config.scope import BufferScope, ViewScope
 from kelpye.interfaces.config.settings import ReadAt, Setting
 from kelpye.interfaces.runtime.events import (
     ExtensionAttached,
@@ -71,7 +71,7 @@ def named(prefix: str) -> Callable[[ScopeTarget], bool]:
 
 
 def buffer_rule(ext: type[Extension], rule_name: str = "r", prefix: str = "x") -> ActivationRule:
-    return ActivationRule(rule_name, ext, ScopeKind.BUFFER, named(prefix))
+    return ActivationRule(rule_name, ext, BufferScope, named(prefix))
 
 
 def setting(api: PluginApi, name: str) -> Setting[Any]:
@@ -278,7 +278,7 @@ async def test_rule_with_raising_when_counts_as_false() -> None:
     def setup(api: UserApi) -> None:
         api.register_extension(ext)
         api.register_extension(good)
-        api.add_rule(ActivationRule("bad", ext, ScopeKind.BUFFER, boom))
+        api.add_rule(ActivationRule("bad", ext, BufferScope, boom))
         api.add_rule(buffer_rule(good))
 
     async with core(setup, attach=False) as (api, _):
@@ -305,7 +305,7 @@ async def test_view_rule_rechecked_when_view_shows_another_buffer() -> None:
         buffer = getattr(target, "buffer", None)
         return buffer is not None and buffer.name.startswith("x")
 
-    rule = ActivationRule("v", ext, ScopeKind.VIEW, shows_x)
+    rule = ActivationRule("v", ext, ViewScope, shows_x)
     async with core(setup_with(ext, rule)) as (api, _):
         v: View = view(api)
         assert calls == []

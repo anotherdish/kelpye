@@ -4,7 +4,7 @@ from contextlib import contextmanager
 
 from kelpye.implementations.core.implementations.bus.queued import QueuedEventBus
 from kelpye.implementations.core.implementations.trace.otel import OtelTracer
-from kelpye.interfaces.config.scope import ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import Scope, ScopePath
 from kelpye.interfaces.runtime.events import EventRecord
 from tests.unit.implementations.core.interfaces.bus_contract import (
     GLOBAL,
@@ -22,7 +22,7 @@ class TestQueuedEventBus(EventBusContract):
         max_depth: int = 32,
         max_failures: int = 5,
         log_size: int = 1000,
-        path_of: Callable[[ScopeRef], ScopePath] = PATHS.__getitem__,
+        path_of: Callable[[Scope], ScopePath] = PATHS.__getitem__,
     ) -> QueuedEventBus:
         return QueuedEventBus(max_depth=max_depth, max_failures=max_failures, log_size=log_size, path_of=path_of)
 

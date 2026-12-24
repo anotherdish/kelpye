@@ -12,18 +12,18 @@ from typing import Any
 import pytest
 
 from kelpye.implementations.core.interfaces.bus import EventBus
-from kelpye.interfaces.config.scope import GLOBAL as G, GLOBAL_PATH, ScopeKind, ScopePath, ScopeRef, directory
+from kelpye.interfaces.config.scope import GLOBAL as G, GLOBAL_PATH, BufferScope, Scope, ScopePath, ViewScope, directory
 from kelpye.interfaces.hosts.location import LOCAL
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.events import Event, EventId, EventRecord, SettingChanged
 
 security = pytest.mark.security
 
-V = ScopeRef(ScopeKind.VIEW, "v1")
-B = ScopeRef(ScopeKind.BUFFER, "b1")
-B2 = ScopeRef(ScopeKind.BUFFER, "b2")
+V = ViewScope("v1")
+B = BufferScope("b1")
+B2 = BufferScope("b2")
 W = directory(LOCAL, "/w")
-PATHS: dict[ScopeRef, ScopePath] = {
+PATHS: dict[Scope, ScopePath] = {
     V: (V, B, W, G),
     B: (B, W, G),
     B2: (B2, W, G),
@@ -70,7 +70,7 @@ class EventBusContract(ABC):
         max_depth: int = 32,
         max_failures: int = 5,
         log_size: int = 1000,
-        path_of: Callable[[ScopeRef], ScopePath] = PATHS.__getitem__,
+        path_of: Callable[[Scope], ScopePath] = PATHS.__getitem__,
     ) -> EventBus: ...
 
     # --- queueing and order ----------------------------------------------------

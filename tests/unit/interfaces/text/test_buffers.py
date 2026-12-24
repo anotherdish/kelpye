@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+from itertools import groupby
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar, cast
 
 import pytest
 
-from kelpye.interfaces.config.scope import ScopeKind, directory
+from kelpye.interfaces.config.scope import BufferScope, DirectoryScope, GlobalScope, directory
 from kelpye.interfaces.core_settings import FILES_MAX_SIZE
 from kelpye.interfaces.hosts.host import ChangeKind, FileTooLarge, WriteConflict
 from kelpye.interfaces.config.settings import Setting
@@ -230,13 +231,12 @@ async def test_scope_holds_the_directory_chain_innermost_first(tmp_path: Path) -
     loc = file(root, "src/a.py", "")
     async with core() as (api, _):
         b = await api.buffers.open(loc)
-        kinds = [ref.kind for ref in b.scope]
-        assert kinds[0] is ScopeKind.BUFFER and kinds[-1] is ScopeKind.GLOBAL
-        assert kinds == sorted(kinds)  # BUFFER, DIRECTORY..., BUFFER_TYPE..., GLOBAL
-        dirs = [ref for ref in b.scope if ref.kind is ScopeKind.DIRECTORY]
+        kinds = [kind for kind, _ in groupby(b.scope, key=type)]
+        assert kinds == [BufferScope, DirectoryScope, BufferType, GlobalScope]
+        dirs = [ref for ref in b.scope if isinstance(ref, DirectoryScope)]
         assert dirs[0] == directory(loc.host, loc.path.parent)
         assert dirs[-1] == directory(loc.host)  # the Host root is outermost
-        paths = [Location.parse(ref.key).path for ref in dirs]
+        paths = [ref.location.path for ref in dirs]
         assert all(outer in inner.parents for inner, outer in zip(paths, paths[1:]))
         assert b.containing_workspace is not None
         assert path_of(b.containing_workspace.root) == root
@@ -256,7 +256,7 @@ async def test_created_buffer_directory_defaults_to_local_host_home() -> None:
         home = (await api.host(LOCAL)).home
         b = api.buffers.create("b")
         assert b.directory == Location(LOCAL, home)
-        dirs = [ref for ref in b.scope if ref.kind is ScopeKind.DIRECTORY]
+        dirs = [ref for ref in b.scope if isinstance(ref, DirectoryScope)]
         assert dirs[0] == directory(LOCAL, home) and dirs[-1] == directory(LOCAL)
 
 
@@ -268,7 +268,7 @@ async def test_created_buffer_takes_given_directory(tmp_path: Path) -> None:
         await api.workspaces.open(at)
         b = api.buffers.create("b", directory=at)
         assert b.directory == at
-        assert next(ref for ref in b.scope if ref.kind is ScopeKind.DIRECTORY) == directory(LOCAL, str(root))
+        assert next(ref for ref in b.scope if isinstance(ref, DirectoryScope)) == directory(LOCAL, str(root))
         assert b.containing_workspace is not None and path_of(b.containing_workspace.root) == root
 
 
@@ -284,7 +284,7 @@ async def test_create_doesnt_discover_a_workspace(tmp_path: Path) -> None:
 async def test_scope_has_every_ancestor_directory_to_the_host_root() -> None:
     async with core() as (api, _):
         b = api.buffers.create("b", directory=Location(LOCAL, PurePosixPath("/a/b")))
-        dirs = [ref for ref in b.scope if ref.kind is ScopeKind.DIRECTORY]
+        dirs = [ref for ref in b.scope if isinstance(ref, DirectoryScope)]
         assert dirs == [directory(LOCAL, "/a/b"), directory(LOCAL, "/a"), directory(LOCAL)]
 
 
@@ -364,7 +364,7 @@ def with_dir_ext(api: UserApi) -> None:
     DirExt.built = []
     api.register_extension(DirExt)
     api.add_rule(ActivationRule(
-        "t-in-sub", DirExt, ScopeKind.BUFFER,
+        "t-in-sub", DirExt, BufferScope,
         lambda t: cast(Buffer, t).directory.path.name == "t-sub",  # BUFFER rules get Buffers
     ))
 

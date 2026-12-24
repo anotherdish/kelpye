@@ -21,9 +21,8 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import Owner, check_configuration_write
 from kelpye.implementations.core.scopes import path_of_at
-from kelpye.interfaces.config.scope import At, Layer, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import At, Layer, Scope, ScopePath
 from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs, bare
-from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.keymap import (
     MAX_ARG_TEXT,
     MAX_SEQUENCE,
@@ -62,7 +61,7 @@ type Site = tuple[str | None, int | None]
 
 
 def bound_to(lookup: CommandLookup, command: str, args: tuple[tuple[str, ArgValue], ...] = (), *, owner: str, via: BindingVia,
-             scope: ScopeRef | None = None, state: KeyState | None = None, site: Site = (None, None),
+             scope: Scope | None = None, state: KeyState | None = None, site: Site = (None, None),
              layer: Layer | None = None, path: tuple[GroupStep, ...] = (), offered_by: str | None = None) -> Bound:
     """A ``Bound`` for ``command``, with the label and the first doc line of
     the command registered under that name now."""
@@ -113,7 +112,7 @@ class KeymapImpl:
     ``hidden``.
     """
 
-    def __init__(self, registry: KeyRegistry, owner: Owner, scope: ScopeRef, state: KeyState | None,
+    def __init__(self, registry: KeyRegistry, owner: Owner, scope: Scope, state: KeyState | None,
                  group: KeyBindGroup | None, rank: tuple[int, ...]) -> None:
         self._registry = registry
         self.owner = owner
@@ -330,7 +329,7 @@ class KeymapImpl:
             offered=tuple(e.offered_by for e in runs))
 
 
-type _MapKey = tuple[ScopeRef, KeyState | None, KeyBindGroup | None]
+type _MapKey = tuple[Scope, KeyState | None, KeyBindGroup | None]
 
 
 class KeyRegistry:
@@ -339,8 +338,8 @@ class KeyRegistry:
     def __init__(self, core: Core) -> None:
         self.core = core
         self._maps: dict[_MapKey, list[KeymapImpl]] = {}  # each in stack order
-        self._by_owner: dict[tuple[int, ScopeRef, KeyState | None, KeyBindGroup | None], KeymapImpl] = {}
-        self._kinds: dict[ScopeRef, set[tuple[KeyState | None, KeyBindGroup | None]]] = {}  # what has Keymaps at each Scope
+        self._by_owner: dict[tuple[int, Scope, KeyState | None, KeyBindGroup | None], KeymapImpl] = {}
+        self._kinds: dict[Scope, set[tuple[KeyState | None, KeyBindGroup | None]]] = {}  # what has Keymaps at each Scope
 
     def lookup(self, name: str) -> CommandSpec | None:
         return self.core.commands.get(name)
@@ -348,7 +347,7 @@ class KeyRegistry:
     def site(self, owner: Owner) -> Site:
         return self.core.plugins.config_site(owner)
 
-    def keymap(self, owner: Owner, scope: ScopeRef, state: KeyState | None = None,
+    def keymap(self, owner: Owner, scope: Scope, state: KeyState | None = None,
                group: KeyBindGroup | None = None) -> KeymapImpl:
         """Get or create ``owner``'s Keymap at ``scope`` for ``state`` or
         ``group``; removed with either."""
@@ -591,8 +590,7 @@ class KeyRegistry:
                 out.append(seq)
         return out
 
-    def keymaps(self, scope: ScopeRef | BufferType) -> Sequence[KeymapInfo]:
-        ref = scope.scope if isinstance(scope, BufferType) else scope
+    def keymaps(self, scope: Scope) -> Sequence[KeymapInfo]:
 
         def order(kind: tuple[KeyState | None, KeyBindGroup | None]) -> tuple[int, str]:
             state, group = kind
@@ -600,8 +598,8 @@ class KeyRegistry:
                 return (2, group.name)
             return (0, "") if state is None else (1, state.name)
 
-        return [km.info() for kind in sorted(self._kinds.get(ref, ()), key=order)
-                for km in self._maps.get((ref, *kind), ()) if not km.empty]
+        return [km.info() for kind in sorted(self._kinds.get(scope, ()), key=order)
+                for km in self._maps.get((scope, *kind), ()) if not km.empty]
 
     def bindings(self, seq: KeySequence, at: At, state: KeyState | None = None) -> Sequence[Bound | Hidden]:
         seq = tuple(seq)

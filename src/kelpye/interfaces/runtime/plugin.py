@@ -36,7 +36,7 @@ from kelpye.interfaces.ui.keymap import (
     KeyState,
 )
 from kelpye.interfaces.hosts.location import HostId
-from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, Provenance, Scope
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.workspace import Workspaces
 from kelpye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
@@ -123,9 +123,9 @@ class KeyOffer:
         object.__setattr__(self, "state", state)
 
     @property
-    def scope_ref(self) -> ScopeRef:
-        """``scope``'s ``ScopeRef``, where its Keymap is: GLOBAL for None."""
-        return self.scope.scope if self.scope is not None else GLOBAL
+    def scope_ref(self) -> Scope:
+        """The Scope its Keymap is at: GLOBAL for None."""
+        return self.scope if self.scope is not None else GLOBAL
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,7 +138,7 @@ class KeyConflict:
 
     keys: KeySequence
     group: KeyBindGroup | None
-    scope: ScopeRef
+    scope: Scope
     state: KeyState | None
     kept: str
     dropped: str
@@ -369,7 +369,7 @@ class PluginApi(Registrar, Protocol):
         """
         ...
 
-    def extensions(self, at: ScopeTarget) -> Sequence[tuple[str, ScopeRef, Provenance]]:
+    def extensions(self, at: ScopeTarget) -> Sequence[tuple[str, Scope, Provenance]]:
         """Extensions attached to ``at`` and, for a View, to its Buffer: (Extension.name, the Scope it's
         attached at, the rule that attached it, or ``"attached by {owner}"``).
         Used by describe and provenance views.

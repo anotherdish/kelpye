@@ -21,7 +21,7 @@ from kelpye.implementations.core.edits import PendingGroup, current_edit_scope, 
 from kelpye.implementations.core.interfaces.storage import TextStorage
 from kelpye.implementations.core.owners import Owner, actor_name, running
 from kelpye.implementations.core.scopes import directories
-from kelpye.interfaces.config.scope import GLOBAL, Provenance, ScopeKind, ScopePath, ScopeRef
+from kelpye.interfaces.config.scope import GLOBAL, BufferScope, Provenance, Scope, ScopePath
 from kelpye.interfaces.hosts.host import ChangeKind, FileStat
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.hosts.workspace import Workspace, WorkspaceBinding
@@ -207,8 +207,8 @@ class BufferImpl:
         return self.owner_.name if self.owner_ is not None else None
 
     @property
-    def ref(self) -> ScopeRef:
-        return ScopeRef(ScopeKind.BUFFER, self._id)
+    def ref(self) -> Scope:
+        return BufferScope(self._id)
 
     @property
     def containing_workspace(self) -> Workspace | None:
@@ -230,7 +230,7 @@ class BufferImpl:
 
     @property
     def scope(self) -> ScopePath:
-        return (self.ref, *directories(self.directory), *(t.scope for t in self.type.lineage), GLOBAL)
+        return (self.ref, *directories(self.directory), *self.type.lineage, GLOBAL)
 
     def __repr__(self) -> str:
         return f"<Buffer {self._id} {self.name_!r}>"
