@@ -101,6 +101,7 @@ class EditingPlugin(Plugin):
                  KeyBind("=", view_balance),
                  *(KeyBind(f"d {k.upper()}", dock_toggle.with_args(region=r)) for k, r in _DOCKS.items()),
                  *(KeyBind(f"d {k}", dock_focus.with_args(region=r)) for k, r in _DOCKS.items()),
+                 KeyBind("d d", dock_toggle),
                  KeyBind("d m", view_region_move)),
         KeyOffer(HELP, KeyBind("f", command_describe),
                  KeyBind("v", setting_describe), KeyBind("F", face_describe), KeyBind("A", activities_show)),

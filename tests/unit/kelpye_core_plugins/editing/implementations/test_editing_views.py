@@ -6,6 +6,7 @@ unavailable; ``scroll``, ``page-scroll`` and ``recenter`` count rows.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -22,7 +23,7 @@ from kelpye_core_plugins.editing.implementations.help import HELP
 from kelpye_core_plugins.editing.interfaces import CannotMove, CannotResize
 from tests.unit.implementations.core.presentation_helpers import client as client_with_embeds, png
 from tests.unit.interfaces.harness import async_test, core, view
-from tests.unit.interfaces.ui.ui_helpers import client
+from tests.unit.interfaces.ui.ui_helpers import client, until
 
 
 def setup(api: UserApi) -> None:
@@ -198,6 +199,30 @@ async def test_dock_toggle_hides_and_shows_a_dock_and_fails_for_none() -> None:
         assert [d.shown for d in layout.docks()] == [True]
         with pytest.raises(CannotMove):
             await api.commands.run("dock-toggle", view=v, region="left")
+
+
+@async_test
+async def test_dock_toggle_without_a_region_hides_the_focused_dock() -> None:
+    async with core(setup) as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.open(api.buffers.create("l"), region=Region.LEFT, focus=False)
+        panel = layout.open(api.buffers.create("r"), region=Region.RIGHT)
+        await api.commands.run("dock-toggle", view=panel)
+        assert {d.region: d.shown for d in layout.docks()} == {Region.LEFT: True, Region.RIGHT: False}
+        assert layout.active is v and not panel.closed
+
+
+@async_test
+async def test_dock_toggle_without_a_region_asks_which_outside_a_dock() -> None:
+    async with core(setup) as (api, _):
+        layout, v = client(api).layout, view(api)
+        layout.open(api.buffers.create("p"), region=Region.LEFT, focus=False)
+        run = asyncio.ensure_future(api.commands.run("dock-toggle", view=v))
+        await until(lambda: client(api).prompt.active is not None)
+        assert layout.docks()[0].shown
+        client(api).prompt.accept()  # the first dock offered: left
+        await run
+        assert not layout.docks()[0].shown
 
 
 @async_test

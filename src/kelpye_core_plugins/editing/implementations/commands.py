@@ -132,6 +132,10 @@ def register(api: PluginApi, service: EditingService) -> None:
     async def choose_dock(ctx: CommandContext, label: str) -> Region:
         return await choose_region(ctx, label, DOCKS)
 
+    async def focused_dock_or_choose(ctx: CommandContext, label: str) -> Region:
+        region = ctx.layout.region_of(ctx.view)
+        return region if region in DOCKS else await choose_dock(ctx, label)
+
     def show_in(ctx: CommandContext, view: View, buffer: Buffer) -> None:
         """Show ``buffer`` in ``view``; from a dock, a Buffer of another
         Region goes where ``Layout.show_buffer`` puts it (MAIN's
@@ -554,7 +558,8 @@ def register(api: PluginApi, service: EditingService) -> None:
         ctx.layout.move_to_region(ctx.view, Region(region))
 
     @implements(declared.dock_toggle)
-    def toggle_dock(ctx: CommandContext, region: Annotated[Region, Ask("Toggle dock: ", using=choose_dock)]) -> None:
+    def toggle_dock(ctx: CommandContext,
+                    region: Annotated[Region, Ask("Toggle dock: ", using=focused_dock_or_choose)]) -> None:
         region = Region(region)
         dock = next((d for d in ctx.layout.docks() if d.region is region), None)
         if dock is None:

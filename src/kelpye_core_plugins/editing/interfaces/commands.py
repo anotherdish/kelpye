@@ -232,7 +232,8 @@ def view_region_move(region: Region = ASKED) -> None:
 
 @abstract_command("dock-toggle", label="toggle dock")
 def dock_toggle(region: Region = ASKED) -> None:
-    """Hide the dock at ``region`` (left, right or bottom), or show it again."""
+    """Hide the dock at ``region`` (left, right or bottom), or show it again. Without ``region``,
+    hide the dock holding this View; outside a dock, ask which."""
 
 
 @abstract_command("dock-focus", label="focus dock")
