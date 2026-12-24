@@ -187,7 +187,7 @@ async def test_activity_keys_beat_global_keys_lose_to_buffer_type_keys_and_wait_
     def bind(api: UserApi) -> None:
         t_global = register(api, lambda: None, "t-global")
         t_walk = register(api, lambda: None, "t-walk")
-        api.state_keymap(NORMAL).bind(KeyBind("x", t_global))
+        api.in_keystate(NORMAL).bind(KeyBind("x", t_global))
         api.at(WALK).keymap.bind(KeyBind("x", t_walk))  # before WALK is registered: it waits
         api.at(PROMPT).keymap.set_default(cmd("t-insert"))
 
@@ -263,7 +263,7 @@ async def test_a_command_during_an_activity_is_unavailable_until_a_run_is_live()
             pass
 
         api.register_command(step)
-        api.state_keymap(NORMAL).bind(KeyBind("s", step))
+        api.in_keystate(NORMAL).bind(KeyBind("s", step))
 
     async with core(w.setup(setup)) as (api, _):
         v = view(api)

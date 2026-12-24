@@ -82,7 +82,7 @@ class Registrar(Protocol):
         """This owner's stateless Keymap at ``scope``."""
         ...
 
-    def state_keymap(self, state: KeyState) -> Keymap:
+    def in_keystate(self, state: KeyState) -> Keymap:
         """This owner's Keymap at ``scope`` for the Key State ``state``
         (see ``View.key_state``). Raises TypeError unless ``state`` is a
         ``KeyState``.

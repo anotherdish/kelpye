@@ -128,7 +128,7 @@ def bind_keys(at: Registrar, keys: KeyTable, command: AbstractCommand[..., None]
 
     run = command or findandpick__action
     for state, table in keys.items():
-        keymap = at.keymap if state is ANY_STATE else at.state_keymap(state)
+        keymap = at.keymap if state is ANY_STATE else at.in_keystate(state)
         keymap.bind(*(KeyBind(spec, run.with_args(action=action)) for spec, action in table.items()))
 
 

@@ -710,7 +710,7 @@ async def test_describe_merges_transients_state_and_the_pending_prefix():
     async with core() as (api, d):
         api.keymap.bind(KeyBind("C-c a", cmd("c-a")))
         api.keymap.set_default(cmd("insert"))
-        api.state_keymap(NORMAL).bind(KeyBind("j", cmd("down")))
+        api.in_keystate(NORMAL).bind(KeyBind("j", cmd("down")))
         kb = client(api).keyboard
         v = view(api)
         v.set_key_state(NORMAL)

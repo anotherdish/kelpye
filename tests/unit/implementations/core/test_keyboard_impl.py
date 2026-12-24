@@ -28,7 +28,7 @@ async def test_each_layer_and_result_is_recorded() -> None:
         t_noop = register(api, lambda: None, "t-noop")
         api.keymap.bind(KeyBind("C-c a", t_noop))
         api.keymap.set_default(t_noop)
-        api.state_keymap(KeyState("normal")).bind(KeyBind("j", t_noop))
+        api.in_keystate(KeyState("normal")).bind(KeyBind("j", t_noop))
         api.profile.start()
         await d.press("C-c a")
         await d.press("x")

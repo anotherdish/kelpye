@@ -21,7 +21,7 @@ ESCAPE = KeyBindGroup("escape", "terminal")
 async def test_an_all_default_takes_control_meta_and_named_keys():
     async with core() as (api, d):
         runs = recorder(api, "t-input")
-        api.state_keymap(TERM).set_default(cmd("t-input"), keys="all")
+        api.in_keystate(TERM).set_default(cmd("t-input"), keys="all")
         view(api).set_key_state(TERM)
         await d.press("C-x M-x <f5> RET <up> TAB a")
         assert [r.key and r.key.chord for r in runs] == [parse_keys(k)[0] for k in
@@ -32,7 +32,7 @@ async def test_an_all_default_takes_control_meta_and_named_keys():
 async def test_an_all_default_takes_committed_text():
     async with core() as (api, d):
         runs = recorder(api, "t-input")
-        api.state_keymap(TERM).set_default(cmd("t-input"), keys="all")
+        api.in_keystate(TERM).set_default(cmd("t-input"), keys="all")
         view(api).set_key_state(TERM)
         await d.send(TextInput("日本"))
         assert [r.text for r in runs] == ["日本"]
@@ -42,7 +42,7 @@ async def test_an_all_default_takes_committed_text():
 async def test_a_text_default_still_takes_only_printable_keys():
     async with core() as (api, d):
         runs = recorder(api, "t-input")
-        api.state_keymap(TERM).set_default(cmd("t-input"))
+        api.in_keystate(TERM).set_default(cmd("t-input"))
         view(api).set_key_state(TERM)
         await d.press("C-x a")
         assert [r.text for r in runs] == ["a"]
@@ -55,7 +55,7 @@ async def test_explicit_bindings_and_mounts_win_over_an_all_default():
     async with core() as (api, d):
         runs = recorder(api, "t-input")
         normal = recorder(api, "t-normal")
-        km = api.state_keymap(TERM)
+        km = api.in_keystate(TERM)
         km.set_default(cmd("t-input"), keys="all")
         api.group(ESCAPE).bind(KeyBind("C-n", cmd("t-normal")))
         km.bind(KeyBind("C-\\", ESCAPE))
@@ -72,7 +72,7 @@ async def test_explicit_bindings_and_mounts_win_over_an_all_default():
 async def test_c_g_never_reaches_an_all_default():
     async with core() as (api, d):
         runs = recorder(api, "t-input")
-        api.state_keymap(TERM).set_default(cmd("t-input"), keys="all")
+        api.in_keystate(TERM).set_default(cmd("t-input"), keys="all")
         view(api).set_key_state(TERM)
         await d.press("C-g")
         assert runs == []
@@ -82,7 +82,7 @@ async def test_c_g_never_reaches_an_all_default():
 async def test_mouse_keys_never_reach_an_all_default():
     async with core() as (api, d):
         runs = recorder(api, "t-input")
-        api.state_keymap(TERM).set_default(cmd("t-input"), keys="all")
+        api.in_keystate(TERM).set_default(cmd("t-input"), keys="all")
         view(api).set_key_state(TERM)
         await d.send(Mouse(MouseKind.PRESS, 0, 0, button=1))
         assert runs == []
@@ -93,7 +93,7 @@ async def test_a_transient_keymap_goes_before_an_all_default():
     async with core() as (api, d):
         runs = recorder(api, "t-input")
         cap = recorder(api, "t-cap")
-        api.state_keymap(TERM).set_default(cmd("t-input"), keys="all")
+        api.in_keystate(TERM).set_default(cmd("t-input"), keys="all")
         view(api).set_key_state(TERM)
         client(api).keyboard.transient(KeyBind("C-a", cmd("t-cap")))
         await d.press("C-a")
@@ -110,14 +110,14 @@ async def test_an_all_default_shadows_later_layers_but_not_earlier_ones():
         view_x = recorder(api, "t-view-x")
         v = view(api)
         api.keymap.bind(KeyBind("M-x", cmd("t-execute")), KeyBind("C-c a", cmd("t-execute")))  # GLOBAL, a later layer
-        api.state_keymap(TERM).set_default(cmd("t-input"), keys="all")
+        api.in_keystate(TERM).set_default(cmd("t-input"), keys="all")
         at_view(api, v).keymap.bind(KeyBind("C-x", cmd("t-view-x")))  # VIEW, an earlier layer
         v.set_key_state(TERM)
         await d.press("C-x M-x C-c a")
         assert len(view_x) == 1 and execute == [] and [r.key and r.key.chord for r in runs] == [
             parse_keys(k)[0] for k in ("M-x", "C-c", "a")]
 
-        at_view(api, v).state_keymap(TERM).set_default(cmd("t-input"), keys="all")  # (VIEW, TERM): before VIEW
+        at_view(api, v).in_keystate(TERM).set_default(cmd("t-input"), keys="all")  # (VIEW, TERM): before VIEW
         await d.press("C-x")
         assert len(view_x) == 1 and runs[-1].key is not None and runs[-1].key.chord == parse_keys("C-x")[0]
 
@@ -127,7 +127,7 @@ async def test_describe_hides_what_an_all_default_shadows():
     async with core() as (api, _):
         v = view(api)
         api.keymap.bind(KeyBind("M-x", cmd("t-execute")), KeyBind("C-c a", cmd("t-execute")))
-        vk = at_view(api, v).state_keymap(TERM)
+        vk = at_view(api, v).in_keystate(TERM)
         vk.set_default(cmd("t-input"), keys="all")
         vk.bind(KeyBind("C-\\", ESCAPE))
         api.group(ESCAPE).bind(KeyBind("C-n", cmd("t-normal")))
@@ -142,7 +142,7 @@ async def test_describe_hides_what_an_all_default_shadows():
 @async_test
 async def test_keymap_info_reports_an_all_default():
     async with core() as (api, _):
-        api.state_keymap(TERM).set_default(cmd("t-input"), keys="all")
+        api.in_keystate(TERM).set_default(cmd("t-input"), keys="all")
         [info] = [i for i in api.keys.keymaps(GLOBAL) if i.state == TERM]
         assert (info.default, info.default_keys) == ("t-input", "all")
 

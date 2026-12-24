@@ -554,7 +554,7 @@ async def test_ctx_keys_text_and_binding_provenance() -> None:
 
         t_look = register(api, look, "t-look")
         api.keymap.bind(KeyBind("C-c l", cmd("t-look", mode="x")))
-        api.state_keymap(NORMAL).bind(KeyBind("l", t_look))
+        api.in_keystate(NORMAL).bind(KeyBind("l", t_look))
 
     async with core(setup) as (api, d):
         assert d is not None

@@ -424,10 +424,10 @@ async def test_a_narrower_scope_beats_a_higher_layer_for_keys() -> None:
 
 
 @async_test
-async def test_a_higher_layers_stateless_binding_beats_a_lower_layers_state_keymap() -> None:
+async def test_a_higher_layers_stateless_binding_beats_a_lower_layers_in_keystate_binding() -> None:
     def activate(api: PluginApi) -> None:
-        api.state_keymap(NORMAL).bind(KeyBind("x", cmd("t-plug-normal")))
-        api.state_keymap(NORMAL).set_default(cmd("t-plug-all"), keys="all")
+        api.in_keystate(NORMAL).bind(KeyBind("x", cmd("t-plug-normal")))
+        api.in_keystate(NORMAL).set_default(cmd("t-plug-all"), keys="all")
 
     async with core(lambda api: (api.enable(plugin("p", activate)), api.keymap.bind(KeyBind("C-c o", cmd("t-user"))),
                                  api.keymap.bind(KeyBind("x", cmd("t-user-x"))))) as (api, _):
@@ -470,7 +470,7 @@ async def test_hide_makes_other_owners_bindings_prefixes_and_defaults_unbound() 
 
 @async_test
 async def test_hide_hides_a_plugins_state_bindings() -> None:
-    p = plugin("p", lambda api: api.state_keymap(NORMAL).bind(KeyBind("SPC f F", cmd("t-plug"))))
+    p = plugin("p", lambda api: api.in_keystate(NORMAL).bind(KeyBind("SPC f F", cmd("t-plug"))))
     async with core(lambda api: (api.enable(p), api.keymap.hide("SPC f F")), attach=False) as (api, _):
         assert resolve_keys(api, "SPC f F", None, NORMAL) == Unbound()
         assert resolve_keys(api, "SPC f", None, NORMAL) == Prefix()

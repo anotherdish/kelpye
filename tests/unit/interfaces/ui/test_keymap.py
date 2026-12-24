@@ -134,9 +134,9 @@ async def test_more_specific_scope_wins():
 async def test_resolving_at_none_sees_global_keymaps_only():
     async with core() as (api, _):
         v = view(api)
-        api.state_keymap(NORMAL).bind(KeyBind("C-c a", cmd("global-cmd")))
-        at_view(api, v).state_keymap(NORMAL).bind(KeyBind("C-c a", cmd("view-cmd")))
-        api.at(v.buffer).state_keymap(NORMAL).bind(KeyBind("C-c b", cmd("buffer-cmd")))
+        api.in_keystate(NORMAL).bind(KeyBind("C-c a", cmd("global-cmd")))
+        at_view(api, v).in_keystate(NORMAL).bind(KeyBind("C-c a", cmd("view-cmd")))
+        api.at(v.buffer).in_keystate(NORMAL).bind(KeyBind("C-c b", cmd("buffer-cmd")))
         assert command_of(api.keys.resolve(parse_keys("C-c a"), None, NORMAL)) == "global-cmd"
         assert isinstance(api.keys.resolve(parse_keys("C-c b"), None, NORMAL), Unbound)
 
@@ -206,7 +206,7 @@ async def test_bound_carries_owner_scope_state_and_via():
         b = resolve(api, "C-c a")
         assert (b.command, b.owner, b.scope, b.state, b.via) == (
             "cmd-a", api.owner, ScopeRef(ScopeKind.VIEW, v.id), None, "keymap")
-        api.state_keymap(NORMAL).set_default(cmd("ignore"))
+        api.in_keystate(NORMAL).set_default(cmd("ignore"))
         b = resolve(api, "x", state=NORMAL)
         assert (b.command, b.owner, b.scope, b.state, b.via) == ("ignore", api.owner, GLOBAL, NORMAL, "default")
 
@@ -234,20 +234,20 @@ async def test_view_keymap_removed_when_view_closes():
 
 
 @async_test
-async def test_a_state_keymap_beats_a_stateless_one_at_the_same_scope():
+async def test_an_in_keystate_binding_beats_a_stateless_one_at_the_same_scope():
     async with core() as (api, _):
         api.keymap.bind(KeyBind("x", cmd("plain")))
-        api.state_keymap(NORMAL).bind(KeyBind("x", cmd("normal-x")))
+        api.in_keystate(NORMAL).bind(KeyBind("x", cmd("normal-x")))
         assert command_of(resolve(api, "x", state=NORMAL)) == "normal-x"
         assert command_of(resolve(api, "x", state=INSERT)) == "plain"
         assert command_of(resolve(api, "x")) == "plain"
 
 
 @async_test
-async def test_a_more_specific_scope_beats_a_state_keymap_at_a_less_specific_one():
+async def test_a_more_specific_scope_beats_an_in_keystate_binding_at_a_less_specific_one():
     async with core() as (api, _):
         v = view(api)
-        api.state_keymap(NORMAL).bind(KeyBind("x", cmd("normal-x")))
+        api.in_keystate(NORMAL).bind(KeyBind("x", cmd("normal-x")))
         at_view(api, v).keymap.bind(KeyBind("x", cmd("view-x")))
         assert command_of(resolve(api, "x", state=NORMAL)) == "view-x"
 
@@ -256,7 +256,7 @@ async def test_a_more_specific_scope_beats_a_state_keymap_at_a_less_specific_one
 async def test_a_state_default_beats_a_stateless_exact_binding_at_the_same_scope():
     async with core() as (api, _):
         api.keymap.bind(KeyBind("x", cmd("plain")))
-        api.state_keymap(NORMAL).set_default(cmd("undefined"))
+        api.in_keystate(NORMAL).set_default(cmd("undefined"))
         assert command_of(resolve(api, "x", state=NORMAL)) == "undefined"
 
 
@@ -273,10 +273,10 @@ async def test_exact_and_prefix_beat_a_newer_keymaps_default_in_one_level():
 
 
 @async_test
-async def test_a_state_keymap_takes_a_key_state_value():
+async def test_in_keystate_takes_a_key_state_value():
     async with core() as (api, _):
         with pytest.raises(TypeError):
-            api.state_keymap("normal")  # type: ignore[arg-type]
+            api.in_keystate("normal")  # type: ignore[arg-type]
 
 
 @async_test
@@ -285,7 +285,7 @@ async def test_default_for_committed_text_follows_the_layers():
         v = view(api)
         assert api.keys.default(v) is None
         api.keymap.set_default(cmd("user-insert"))
-        api.state_keymap(INSERT).set_default(cmd("state-insert"))
+        api.in_keystate(INSERT).set_default(cmd("state-insert"))
         assert api.keys.default(v).command == "user-insert"
         assert api.keys.default(v, INSERT).command == "state-insert"
         at_view(api, v).keymap.set_default(cmd("view-insert"))
@@ -454,7 +454,7 @@ async def test_describe_of_the_empty_prefix_honours_defaults_and_state():
         api.keymap.bind(KeyBind("x", cmd("user-x")))
         api.keymap.bind(KeyBind("C-x", cmd("user-c-x")))
         at_view(api, v).keymap.set_default(cmd("insert"))
-        api.state_keymap(NORMAL).bind(KeyBind("y", cmd("normal-y")))
+        api.in_keystate(NORMAL).bind(KeyBind("y", cmd("normal-y")))
         chords = {c.chord for c in api.keys.describe((), v)}
         assert chords == {parse_keys("C-x")[0]}  # the View's default takes x
         assert {c.chord for c in api.keys.describe((), v, NORMAL)} == {parse_keys("C-x")[0]}
@@ -467,7 +467,7 @@ async def test_where_is_honours_state_and_shadowing():
         api.keymap.bind(KeyBind("C-c a", cmd("target")))
         api.keymap.bind(KeyBind("C-c b", cmd("target")))
         at_view(api, v).keymap.bind(KeyBind("C-c b", cmd("else")))
-        api.state_keymap(NORMAL).bind(KeyBind("t", cmd("target")))
+        api.in_keystate(NORMAL).bind(KeyBind("t", cmd("target")))
         assert list(api.keys.where_is("target", v)) == [parse_keys("C-c a")]
         assert set(api.keys.where_is("target", v, NORMAL)) == {parse_keys("C-c a"), parse_keys("t")}
 
@@ -719,7 +719,7 @@ async def test_bindings_lists_the_winner_then_what_it_shadows():
 async def test_bindings_follow_the_key_state():
     async with core() as (api, _):
         api.keymap.bind(KeyBind("x", cmd("t-plain")))
-        api.state_keymap(NORMAL).bind(KeyBind("x", cmd("t-normal")))
+        api.in_keystate(NORMAL).bind(KeyBind("x", cmd("t-normal")))
         found = api.keys.bindings(parse_keys("x"), view(api), NORMAL)
         assert [b.command for b in found] == ["t-normal", "t-plain"] and found[0].state == NORMAL
         assert [b.command for b in api.keys.bindings(parse_keys("x"), view(api))] == ["t-plain"]
@@ -729,7 +729,7 @@ async def test_bindings_follow_the_key_state():
 async def test_bindings_first_entry_loses_to_an_earlier_levels_default():
     async with core() as (api, _):
         api.keymap.bind(KeyBind("x", cmd("t-plain")))
-        api.state_keymap(NORMAL).set_default(cmd("t-normal-default"))
+        api.in_keystate(NORMAL).set_default(cmd("t-normal-default"))
         assert command_of(resolve(api, "x", state=NORMAL)) == "t-normal-default"
         assert [b.command for b in api.keys.bindings(parse_keys("x"), view(api), NORMAL)] == ["t-plain"]
 
@@ -762,8 +762,8 @@ async def test_keymaps_lists_every_state_at_one_scope_stateless_first():
 
     async with core() as (api, _):
         insert = KeyState("insert")
-        api.state_keymap(NORMAL).bind(KeyBind("j", cmd("down")))
-        api.state_keymap(insert).set_default(cmd("text-insert"))
+        api.in_keystate(NORMAL).bind(KeyBind("j", cmd("down")))
+        api.in_keystate(insert).set_default(cmd("text-insert"))
         api.keymap.bind(KeyBind("M-x", cmd("execute")), KeyBind("C-c f", FILES), KeyBind("C-c g", cmd("find")))
         helper = api.child("helper")
         helper.keymap.bind(KeyBind("C-c h", cmd("help")))

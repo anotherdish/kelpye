@@ -530,23 +530,23 @@ async def test_layers_are_buffer_then_type_then_parent_then_user() -> None:
 
 
 @async_test
-async def test_a_state_keymap_at_a_type_beats_the_users_for_that_state() -> None:
+async def test_an_in_keystate_binding_at_a_type_beats_the_users_for_that_state() -> None:
     async with core(with_types(PYTHON), attach=False) as (api, _):
         b = api.buffers.create("a", type=PYTHON)
-        api.state_keymap(NORMAL).bind(KeyBind("x", cmd("t-user")))
-        api.at(PYTHON).state_keymap(NORMAL).bind(KeyBind("x", cmd("t-python")))
+        api.in_keystate(NORMAL).bind(KeyBind("x", cmd("t-user")))
+        api.at(PYTHON).in_keystate(NORMAL).bind(KeyBind("x", cmd("t-python")))
         assert resolve(api, "x", b, NORMAL) == "t-python"
 
 
 @async_test
-async def test_a_state_nobody_else_binds_keeps_their_state_keymaps_out() -> None:
+async def test_a_state_nobody_else_binds_keeps_their_in_keystate_bindings_out() -> None:
     """The repl's case: evil's normal-state keys at GLOBAL don't reach IPYTHON;
     stateless GLOBAL keys still do."""
     repl = Repl()
     async with core(repl.setup, attach=False) as (api, _):
-        api.state_keymap(NORMAL).bind(KeyBind("d", cmd("t-delete")))
+        api.in_keystate(NORMAL).bind(KeyBind("d", cmd("t-delete")))
         api.keymap.bind(KeyBind("M-x", cmd("t-execute")))
-        api.at(REPL).state_keymap(IPYTHON).bind(KeyBind("RET", cmd("t-submit")))
+        api.at(REPL).in_keystate(IPYTHON).bind(KeyBind("RET", cmd("t-submit")))
         assert repl.console is not None
         console = repl.console
         assert resolve(api, "d", console, IPYTHON) is None

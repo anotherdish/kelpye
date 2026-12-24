@@ -105,7 +105,7 @@ async def test_dot_repeats_inserted_text_after_completion_accept() -> None:
 
     def setup(api: UserApi) -> None:
         api.register_command(accept)
-        api.state_keymap(INSERT).bind(KeyBind("<f5>", accept))
+        api.in_keystate(INSERT).bind(KeyBind("<f5>", accept))
 
     async with evil("foo\nfoo\nfoo", setup) as (_, d, v):
         await d.press("A")
@@ -135,7 +135,7 @@ async def test_undo_takes_back_the_whole_insert() -> None:
 async def test_evil_leaves_a_view_in_another_key_state_alone() -> None:
     other = KeyState("other")
     async with evil("x") as (api, d, v):
-        api.state_keymap(other).set_default(cmd("text-insert"))
+        api.in_keystate(other).set_default(cmd("text-insert"))
         v.set_key_state(other)
         await d.type("ij")
         await d.press("<f20>")

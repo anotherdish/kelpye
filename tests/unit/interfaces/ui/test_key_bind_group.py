@@ -87,7 +87,7 @@ async def test_a_group_is_typed_wherever_it_is_placed() -> None:
         api.group(FILES).bind(KeyBind("f", cmd("find")))
         api.group(LEADER).bind(KeyBind("f", FILES))
         api.keymap.bind(KeyBind("M-SPC", LEADER), KeyBind("C-c f", FILES))
-        api.state_keymap(NORMAL).bind(KeyBind("SPC", LEADER))
+        api.in_keystate(NORMAL).bind(KeyBind("SPC", LEADER))
         assert isinstance(resolve(api, "SPC f", state=NORMAL), Prefix)
         assert command(api, "SPC f f", state=NORMAL) == command(api, "M-SPC f f") == command(api, "C-c f f") == "find"
         assert resolve(api, "SPC f f") == Unbound()  # SPC leads there only in NORMAL
@@ -110,7 +110,7 @@ async def test_a_group_resolves_along_the_scope_it_is_reached_from() -> None:
 async def test_an_include_adds_a_group_at_the_root() -> None:
     async with core() as (api, _):
         api.group(FILES).bind(KeyBind("K", cmd("hover")))
-        api.state_keymap(NORMAL).include(FILES)
+        api.in_keystate(NORMAL).include(FILES)
         assert command(api, "K", state=NORMAL) == "hover"
         assert command(api, "K") is None
 
@@ -158,7 +158,7 @@ async def test_describe_and_where_is_cross_groups() -> None:
 async def test_nesting_binds_into_the_group_not_the_path() -> None:
     async with core() as (api, _):
         api.group(LEADER).group("p", FILES).bind(KeyBind("f", cmd("find")))
-        api.state_keymap(NORMAL).group("SPC", LEADER)
+        api.in_keystate(NORMAL).group("SPC", LEADER)
         api.keymap.bind(KeyBind("C-c", FILES))
         assert command(api, "SPC p f", state=NORMAL) == command(api, "C-c f") == "find"
 
@@ -167,7 +167,7 @@ async def test_nesting_binds_into_the_group_not_the_path() -> None:
 async def test_nesting_keeps_the_scope_but_not_the_key_state() -> None:
     async with core() as (api, _):
         at = api.at(CODE)
-        nested = at.state_keymap(NORMAL).group("x", FILES)
+        nested = at.in_keystate(NORMAL).group("x", FILES)
         assert nested is at.group(FILES)
         nested.bind(KeyBind("f", cmd("find")))
         api.keymap.bind(KeyBind("C-c", FILES))

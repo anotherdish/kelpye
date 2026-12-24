@@ -245,7 +245,7 @@ def bind(api: UserApi, *offers: KeyOffer) -> None:
         if offer.group is not None:
             keymap = at.group(offer.group)
         else:
-            keymap = at.keymap if offer.state is None else at.state_keymap(offer.state)
+            keymap = at.keymap if offer.state is None else at.in_keystate(offer.state)
         for entry in offer.entries:
             if isinstance(entry, KeyDefault):
                 keymap.set_default(entry.command, keys=entry.keys)
@@ -281,13 +281,13 @@ def activate(api: UserApi) -> None:
     bind(api, *KEYS)
     bind_settings(api)
     for key_state in (NORMAL, VISUAL):
-        api.state_keymap(key_state).bind(
+        api.in_keystate(key_state).bind(
             KeyBind("SPC", core.LEADER), KeyBind("]", core.NEXT), KeyBind("[", core.PREVIOUS), KeyBind("g", core.GOTO))
-        api.state_keymap(key_state).include(core.PLAIN)
-    api.state_keymap(INSERT).include(core.TYPING)
+        api.in_keystate(key_state).include(core.PLAIN)
+    api.in_keystate(INSERT).include(core.TYPING)
     api.keymap.bind(KeyBind("C-h", core.HELP), KeyBind("C-c", core.CTL_C))
     api.at(PROMPT).keymap.hide("M--")  # a prompt takes typing
-    api.at(terminal.TERMINAL_TYPE).state_keymap(terminal.TERMINAL).bind(KeyBind("C-\\", terminal.TERMINAL_ESCAPE))
+    api.at(terminal.TERMINAL_TYPE).in_keystate(terminal.TERMINAL).bind(KeyBind("C-\\", terminal.TERMINAL_ESCAPE))
     api.group(core.LEADER).bind(
         KeyBind("f", core.FILE), KeyBind("b", core.BUFFER), KeyBind("h", core.HELP), KeyBind("o", core.OPEN),
         KeyBind("a", core.AGENTS))

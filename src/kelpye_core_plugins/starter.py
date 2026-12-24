@@ -143,7 +143,7 @@ def activate(api: UserApi) -> None:
     # keys (the Init Report lists each such conflict). Then where each group is reached from.
     api.bind_keys(*PLUGINS)
     for state in (NORMAL, VISUAL):
-        keymap = api.state_keymap(state)
+        keymap = api.in_keystate(state)
         keymap.bind(
             KeyBind("SPC", LEADER),
             KeyBind("C-w", WINDOW),
@@ -153,8 +153,8 @@ def activate(api: UserApi) -> None:
             KeyBind("z", VIEW),
         )
         keymap.include(PLAIN)  # K, M-1 ... as they are
-    api.state_keymap(INSERT).include(TYPING)  # C-n completes
-    api.state_keymap(EMACS).group("C-x", CTL_X).bind(KeyBind("p", PROJECT))  # Emacs's C-x p project keys
+    api.in_keystate(INSERT).include(TYPING)  # C-n completes
+    api.in_keystate(EMACS).group("C-x", CTL_X).bind(KeyBind("p", PROJECT))  # Emacs's C-x p project keys
     # In every state and Buffer, prompts aside: M-SPC is the leader too, C-h help, C-c this Buffer's actions.
     api.keymap.bind(KeyBind("M-SPC", LEADER), KeyBind("C-h", HELP), KeyBind("C-c", CTL_C))
     # api.keymap.bind(KeyBind("M-m", LEADER))  # a leader no terminal program wants, instead of M-SPC
@@ -162,8 +162,8 @@ def activate(api: UserApi) -> None:
     # A terminal sends every key to its program but M-x, C-v (paste), M-SPC (the leader) and C-\ (its
     # escape: C-\ C-v sends C-v, C-\ C-q any next key, C-\ C-n copy mode). C-h goes to the program, and
     # C-c too, but copies in copy mode (drag to select).
-    api.at(TERMINAL_TYPE).state_keymap(TERMINAL).bind(KeyBind("M-SPC", LEADER),
-                                                      KeyBind("C-\\", TERMINAL_ESCAPE))
+    api.at(TERMINAL_TYPE).in_keystate(TERMINAL).bind(KeyBind("M-SPC", LEADER),
+                                                     KeyBind("C-\\", TERMINAL_ESCAPE))
     api.group(LEADER).bind(
         KeyBind("f", FILE),
         KeyBind("b", BUFFER),

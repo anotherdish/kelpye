@@ -99,9 +99,9 @@ class RegistrarImpl:
     def keymap(self) -> Keymap:
         return self._core.keys.keymap(self._owner, self._scope)
 
-    def state_keymap(self, state: KeyState) -> Keymap:
+    def in_keystate(self, state: KeyState) -> Keymap:
         if not isinstance(state, KeyState):
-            raise TypeError(f"state_keymap takes a KeyState, not {type(state).__name__}")
+            raise TypeError(f"in_keystate takes a KeyState, not {type(state).__name__}")
         return self._core.keys.keymap(self._owner, self._scope, state)
 
     def group(self, group: KeyBindGroup) -> Keymap:
