@@ -5,7 +5,7 @@ follow-ups and ``annotations-ask`` fails with "no assistant is available".
 
 A follow-up is only ever text handed to the assistant: an annotation's
 ``follow_ups`` are shown and sent as questions, never run. Its ``about``
-asks the LLM Context for the annotation's anchored text and thread.
+asks the LLM Context for the annotation's anchored text and the note.
 """
 
 from __future__ import annotations

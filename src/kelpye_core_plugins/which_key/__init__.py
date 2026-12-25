@@ -11,7 +11,7 @@ import asyncio
 from typing import Any, ClassVar
 
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.core_settings import FOCUSABLE
+from kelpye.interfaces.core_settings import FOCUSABLE, WRAP
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi
 
 
@@ -68,7 +68,7 @@ class WhichKeyPlugin(Plugin):
         )
         from kelpye.interfaces.text.text import Position, Range, TextEdit
         from kelpye.interfaces.ui.style import Style
-        from kelpye.interfaces.ui.view import AtCorner, Corner
+        from kelpye.interfaces.ui.view import AtCorner, Corner, Wrap
 
         api.declare_setting(DELAY)
         api.declare_setting(MAX_HEIGHT)
@@ -101,6 +101,7 @@ class WhichKeyPlugin(Plugin):
             if b is None or api.buffers.get(b.id) is not b:
                 b = api.buffers.create("*which-key*", text=body, listed=False, read_only=True)
                 api.in_scope(b).values.set(FOCUSABLE, False)
+                api.in_scope(b).values.set(WRAP, Wrap.OFF)  # a grid sized to fit
                 state["buffer"] = b
             else:
                 t = b.text

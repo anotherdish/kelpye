@@ -24,7 +24,9 @@ from kelpye.interfaces.ui.view import (
     Mode,
     Side,
     ViewId,
+    Wrap,
 )
+from kelpye.interfaces.core_settings import WRAP
 from kelpye.interfaces.ui.client import Rect, Resize
 from tests.unit.interfaces.harness import async_test, core, edit, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt
@@ -799,14 +801,14 @@ async def test_fixed_size_is_clamped_to_the_screen():
 
 @async_test
 async def test_float_without_maximum_fits_content_up_to_the_screen():
-    async with core() as (api, d):
+    async with core(lambda api: api.values.set(WRAP, Wrap.OFF)) as (api, d):  # no wrap column
         f = client(api).layout.float(api.buffers.create("f", text="hello"), AtCorner(Corner.BOTTOM_RIGHT))
         assert await float_area(api, d, f) == Rect(22, 75, 5, 1)
 
 
 @async_test
 async def test_floating_again_replaces_the_sizes():
-    async with core() as (api, d):
+    async with core(lambda api: api.values.set(WRAP, Wrap.OFF)) as (api, d):  # no wrap column
         layout = client(api).layout
         buf = api.buffers.create("f", text="hello")
         layout.float(buf, AtCorner(Corner.TOP_LEFT), width=30, height=4)

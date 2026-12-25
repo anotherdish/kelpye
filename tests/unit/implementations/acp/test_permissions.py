@@ -7,7 +7,7 @@ import pytest
 from acp import schema
 
 from kelpye.implementations.acp.permissions import is_kelpye_tool, response
-from kelpye.interfaces.runtime.agent_threads import PermissionOutcome
+from kelpye.interfaces.runtime.agent_sessions import PermissionOutcome
 
 ALL = [schema.PermissionOption(option_id=k, name=k, kind=k)
        for k in ("allow_always", "allow_once", "reject_always", "reject_once")]

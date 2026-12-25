@@ -18,6 +18,7 @@ from pathlib import PurePosixPath
 
 from kelpye.interfaces.hosts.host import FileKind, HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.trace import Label
 from kelpye.interfaces.text.buffer import Buffer
@@ -98,8 +99,9 @@ class Resolver:
 
     # --- where ------------------------------------------------------------------------
 
-    async def where(self, selector: Selector, view: View | None) -> Where | Stale:
-        """The target of ``selector``, the policy checked; opens nothing."""
+    async def where(self, selector: Selector, view: View | None, also: Workspace | None = None) -> Where | Stale:
+        """The target of ``selector``, the policy checked; opens nothing. Files
+        lie in the Current Workspace, or in ``also``."""
         match selector:
             case TerminalCommandSelector(terminal=name):
                 b = self.api.buffers.named(name) if name is not None else view.buffer if view is not None else None
@@ -108,9 +110,9 @@ class Resolver:
                     return Stale(StaleReason.NOT_FOUND, f"{what}; name one with terminal")
                 return Where(buffer=b)
             case DirectorySelector(path=path):
-                return await self._location(path, view, directory=True)
+                return await self._location(path, view, also, directory=True)
             case FileSelector(path=path):
-                return await self._location(path, view)
+                return await self._location(path, view, also)
             case SymbolSelector() | QuoteSelector() | RangeSelector():
                 if selector.buffer is not None:
                     b = self.api.buffers.named(selector.buffer)
@@ -120,17 +122,21 @@ class Resolver:
                         return Stale(StaleReason.REFUSED, "a prompt's input can't be annotated")
                     return Where(buffer=b)
                 assert selector.path is not None
-                return await self._location(selector.path, view, symbols=isinstance(selector, SymbolSelector))
+                return await self._location(selector.path, view, also, symbols=isinstance(selector, SymbolSelector))
 
-    async def _location(self, text: str, view: View | None, *, directory: bool = False,
+    async def _location(self, text: str, view: View | None, also: Workspace | None, *, directory: bool = False,
                         symbols: bool = False) -> Where | Stale:
         path = PurePosixPath(text)
         if ".." in path.parts:
             return Stale(StaleReason.REFUSED, "paths may not contain '..'")
         workspace = current_of(self.api, view)
+        within = [w.root for w in (workspace, also) if w is not None]
         if path.is_absolute():
-            host = workspace.root.host if workspace is not None else view.buffer.directory.host if view else LOCAL
-            location = Location(host, path)
+            # A session's own files first: it runs on its Workspace's Host, wherever the Current one is.
+            hosts = dict.fromkeys(w.root.host for w in (also, workspace) if w is not None) \
+                or [view.buffer.directory.host if view else LOCAL]
+            named = [Location(h, path) for h in hosts]
+            location = next((n for n in named if any(n.is_within(r) for r in within)), named[-1])
         elif workspace is None:
             return Stale(StaleReason.REFUSED, "a relative path needs a Current Workspace, and there is none")
         else:
@@ -139,12 +145,14 @@ class Resolver:
             return Where(buffer=b)
         if not directory and self.api.settings.get(AGENT_FILES) is FileScope.OPEN_BUFFERS:
             return Stale(StaleReason.REFUSED, f"{text:.200} isn't open (annotations.agent_files is open-buffers)")
-        if workspace is None or not location.path.is_relative_to(workspace.root.path):
-            return Stale(StaleReason.REFUSED, f"{text:.200} is outside the Workspace")
+        roots = [r for r in within if location.is_within(r)]
+        if not roots:
+            return Stale(StaleReason.REFUSED, f"{text:.200} is outside the Workspace: the user can open it, or make "
+                                              "its Workspace their Current one")
         try:
             host = await self.api.host(location.host)
-            real, root = await host.realpath(location.path), await host.realpath(workspace.root.path)
-            if not real.is_relative_to(root):
+            real = await host.realpath(location.path)
+            if not any([real.is_relative_to(await host.realpath(r.path)) for r in roots]):
                 return Stale(StaleReason.REFUSED, f"{text:.200} leads outside the Workspace")
             kind = (await host.stat(real)).kind
         except FileNotFoundError:

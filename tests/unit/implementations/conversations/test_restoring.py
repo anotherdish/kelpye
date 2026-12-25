@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from kelpye.implementations.threads.checkpoints import SYMLINK, Blob, Side
-from kelpye.implementations.threads.restoring import Step, changes, steps_between
-from kelpye.interfaces.runtime.agent_threads import FileAction, Turn, TurnId
+from kelpye.implementations.conversations.checkpoints import SYMLINK, Blob, Side
+from kelpye.implementations.conversations.restoring import Step, changes, steps_between
+from kelpye.interfaces.runtime.agent_sessions import FileAction, Turn, TurnId
 
 
 def b(text: str, mode: str = "100644") -> Blob:

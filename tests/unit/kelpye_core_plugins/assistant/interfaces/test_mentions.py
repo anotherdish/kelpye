@@ -9,14 +9,14 @@ from typing import Any
 
 import pytest
 
-from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.agent_threads import ThreadId, UserMessage
+from kelpye.interfaces.runtime.agent_sessions import SessionId, UserMessage
 from kelpye.interfaces.runtime.content import Lines, Mention
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins.assistant.interfaces import MENTION
 from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask
 from kelpye_core_plugins.completion.interfaces import DELAY, POPUP
@@ -31,7 +31,7 @@ FILES = {"/ws/src": None, "/ws/src/app.py": b"one\ntwo\nthree\n", "/ws/src/util.
 
 
 @asynccontextmanager
-async def thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **kw: Any) -> AsyncIterator[tuple[Env, ThreadId, View]]:
+async def thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **kw: Any) -> AsyncIterator[tuple[Env, SessionId, View]]:
     def setup(api: UserApi) -> None:
         api.values.set(DELAY, 0.0)
 
@@ -49,14 +49,14 @@ def rows(e: Env) -> list[str]:
     return [] if p is None else [r.split("  ")[0].strip() for r in str(p.buffer.text).split("\n")]
 
 
-def draft(e: Env, id: ThreadId) -> str:
+def draft(e: Env, id: SessionId) -> str:
     return e.assistant.views[id].transcript.input_text()  # type: ignore[attr-defined]
 
 
-async def sent(e: Env, id: ThreadId) -> tuple[UserMessage, list[Any]]:
+async def sent(e: Env, id: SessionId) -> tuple[UserMessage, list[Any]]:
     """The last message, and the blocks its agent got."""
     def message() -> UserMessage | None:
-        got = e.threads.get(id)
+        got = e.sessions.read(id)
         assert got is not None
         found = [x.body for x in got.entries if isinstance(x.body, UserMessage)]
         return found[-1] if found else None
@@ -163,7 +163,7 @@ async def test_only_files_that_exist_are_mentions(monkeypatch: pytest.MonkeyPatc
 
 
 @async_test
-async def test_paths_follow_the_active_workspace_but_keep_the_file_they_named(
+async def test_paths_start_in_the_sessions_directory_whatever_is_current(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path) as (e, id, _v):
         await e.d.type("@src/app.py ")
@@ -173,7 +173,7 @@ async def test_paths_follow_the_active_workspace_but_keep_the_file_they_named(
         await e.d.type("@only.py ")
         await e.d.press("RET")
         message, _ = await sent(e, id)
-        assert [str(m.location.path) for m in message.mentions] == ["/ws/src/app.py", "/other/only.py"]
+        assert [str(m.location.path) for m in message.mentions] == ["/ws/src/app.py"]
 
 
 @async_test

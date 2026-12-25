@@ -1,17 +1,15 @@
 """The annotations Plugin's LLM Context sources (``llmcontext/interfaces``).
 
 - ``annotations``: the shown annotations in the View's visible lines; for a
-  question about one (``AnnotationAbout``), its anchored text and its thread.
+  question about one (``AnnotationAbout``), its anchored text and the note.
 - ``walkthrough``: the live Walkthrough's current step, added by each run.
 
 Notes are agent-written text, so each Item names its Origin as ``author``
-(only that session, or its Thread's session now, gets the text; others get
-the editor-built title) and its title says only who placed it and where.
+(only that session gets the text; others get the editor-built title) and its title says only who placed it and where.
 """
 
 from __future__ import annotations
 
-from kelpye.interfaces.runtime.agent_threads import ThreadId
 from kelpye.interfaces.runtime.content import Lines
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
@@ -19,7 +17,7 @@ from kelpye.interfaces.text.text import Position, Range
 from kelpye_core_plugins.agent.interfaces import READ_BUFFER
 from kelpye_core_plugins.annotations.interfaces import AGENT_LIST
 from kelpye_core_plugins.annotations.interfaces.follow_ups import AnnotationAbout
-from kelpye_core_plugins.annotations.interfaces.service import Annotations, Origin, Placed, Resolved, WalkthroughState
+from kelpye_core_plugins.annotations.interfaces.service import Annotations, Placed, Resolved, WalkthroughState
 from kelpye_core_plugins.llmcontext.interfaces.models import (
     LLMContextItem,
     LLMContextRequest,
@@ -59,12 +57,6 @@ def _note(p: Placed) -> str:
     return (f"# {a.label}\n\n" if a.label else "") + a.body + (f"\n\nSuggested follow-ups:{follow}" if follow else "")
 
 
-def _author(api: PluginApi, origin: Origin) -> str:
-    """The session that may read ``origin``'s notes: its Thread's open one, else the one that placed them."""
-    got = api.agent_threads.get(ThreadId(origin.thread)) if origin.thread is not None else None
-    return got.info.session if got is not None and got.info.session is not None else origin.owner
-
-
 def _item(api: PluginApi, p: Placed, reason: Reason, priority: Priority) -> LLMContextItem | None:
     found = _where(api, p)
     if found is None:
@@ -73,7 +65,7 @@ def _item(api: PluginApi, p: Placed, reason: Reason, priority: Priority) -> LLMC
     return LLMContextItem(
         reason=reason, priority=priority, title=title_of(f"annotation by {p.origin.label} at {where}"),
         target=target, permission=AGENT_LIST, text_origin=TextOrigin.AGENT, body=_note(p), mime="text/markdown",
-        author=_author(api, p.origin))
+        author=p.origin.key)
 
 
 def register(api: PluginApi, store: Annotations) -> None:
@@ -107,8 +99,8 @@ def _about(api: PluginApi, p: Placed) -> list[LLMContextItem]:
             reason=Reason.ANCHOR, priority=Priority.HIGH, title=title_of(f"annotated text at {where}"),
             target=target, permission=READ_BUFFER,
             text_origin=TextOrigin.FILE if b.location is not None else TextOrigin.PROGRAM, body=b.text.slice(r)))
-    thread = _item(api, p, Reason.THREAD, Priority.HIGH)
-    return [*out, *([thread] if thread is not None else [])]
+    note = _item(api, p, Reason.ABOUT, Priority.HIGH)
+    return [*out, *([note] if note is not None else [])]
 
 
 def walkthrough_step(api: PluginApi, state: WalkthroughState) -> Items:
@@ -126,4 +118,4 @@ def walkthrough_step(api: PluginApi, state: WalkthroughState) -> Items:
         reason=Reason.WALKTHROUGH, priority=Priority.NORMAL,
         title=title_of(f"walkthrough step {state.current} of {len(state.steps)} by {state.origin.label} at {where}"),
         target=target, permission=AGENT_LIST, text_origin=TextOrigin.AGENT, body=body, mime="text/markdown",
-        author=_author(api, state.origin)),)
+        author=state.origin.key),)

@@ -8,15 +8,17 @@ from kelpye.interfaces.runtime.declaration import abstract_command
 @abstract_command("terminal-new", label="terminal")
 def terminal_new(host: str | None = None, cwd: str | None = None) -> str:
     """Start a terminal running ``terminal.shell`` on ``host`` in ``cwd``
-    (default: ``Workspaces.working_root``, the Current Workspace's root,
-    else home), go to it and return its name."""
+    (default: as ``console.start`` says, this Buffer's Workspace, else the
+    Current one, else home), go to it and return its name."""
     ...
 
 
 @abstract_command("terminal-default", label="default terminal")
 def terminal_default() -> str:
-    """Go to the default terminal, starting it (or its ended shell) if
-    needed, and return its name. It opens in the main area, or in the
+    """Go to the default terminal of this Buffer's Workspace (as
+    ``console.start`` says), starting it (or its ended shell) there if
+    needed, and return its name. In a default terminal, stay in it. It takes
+    the place of another Workspace's, else opens in the main area, or in the
     bottom dock while the main area shows a file or other text."""
     ...
 

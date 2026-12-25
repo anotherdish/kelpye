@@ -1,4 +1,4 @@
-"""Going to another Turn of a Thread: its conversation, its files, or both."""
+"""Going to another Turn of a conversation: its conversation, its files, or both."""
 
 from __future__ import annotations
 
@@ -6,13 +6,13 @@ from collections import Counter
 from collections.abc import Sequence
 from enum import StrEnum
 
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.runtime.agent_sessions import (
     CantGoBack,
     FileAction,
     FileChange,
     FilePlan,
     Restored,
-    ThreadId,
+    SessionId,
     TurnId,
     clean_title,
 )
@@ -71,17 +71,17 @@ async def _choose(api: PluginApi, ctx: CommandContext, plan: FilePlan, *, conver
         shown = True
 
 
-async def go(api: PluginApi, assistant: Assistant, ctx: CommandContext, id: ThreadId, to: TurnId | None,
+async def go(api: PluginApi, assistant: Assistant, ctx: CommandContext, id: SessionId, to: TurnId | None,
              restore: Restore) -> Restore:
     """Go to after ``to``; returns what went. Raises ValueError saying why it can't."""
-    threads = api.agent_threads
+    sessions = api.agent_sessions
     if assistant.view(id).info.state in BUSY:
         raise ValueError("its turn is still running: cancel it first")
     plan: FilePlan | None = None
     try:
         if restore is not Restore.CONVERSATION:
             try:
-                plan = await threads.plan_files(id, to)
+                plan = await sessions.plan_files(id, to)
             except CantGoBack as e:
                 if restore is not Restore.ASK:
                     raise
@@ -93,11 +93,11 @@ async def go(api: PluginApi, assistant: Assistant, ctx: CommandContext, id: Thre
             elif not ctx.has_client:
                 raise ValueError(f"say what goes back, as restore: both, conversation or files ({counted(plan.changes)})")
             else:
-                restore = await _choose(api, ctx, plan, conversation=threads.can_go(id, to))
+                restore = await _choose(api, ctx, plan, conversation=sessions.can_go(id, to))
                 _close(api, _PLAN)
         if restore is not Restore.FILES:
-            threads.go(id, to)
-        done = await threads.restore_files(plan) if plan is not None and restore is not Restore.CONVERSATION else None
+            sessions.go(id, to)
+        done = await sessions.restore_files(plan) if plan is not None and restore is not Restore.CONVERSATION else None
     except CantGoBack as e:
         raise ValueError(str(e)) from None
     except KeyError:
@@ -107,9 +107,9 @@ async def go(api: PluginApi, assistant: Assistant, ctx: CommandContext, id: Thre
     return restore
 
 
-async def undo(api: PluginApi, assistant: Assistant, ctx: CommandContext, id: ThreadId) -> None:
+async def undo(api: PluginApi, assistant: Assistant, ctx: CommandContext, id: SessionId) -> None:
     try:
-        done = await api.agent_threads.restore_files(await api.agent_threads.plan_files(id, None, undo=True))
+        done = await api.agent_sessions.restore_files(await api.agent_sessions.plan_files(id, None, undo=True))
     except CantGoBack as e:
         raise ValueError(str(e)) from None
     await report(api, assistant, ctx, done)

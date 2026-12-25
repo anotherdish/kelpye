@@ -1,11 +1,11 @@
-"""``/`` commands: the agent's (``ThreadInfo.commands``) and kelpye's own
+"""``/`` commands: the agent's (``Conversation.commands``) and kelpye's own
 ``/clear``, recognised in a message and completed as they are typed."""
 
 from __future__ import annotations
 
 import re
 
-from kelpye.interfaces.runtime.agent_threads import ThreadCommand, ThreadInfo
+from kelpye.interfaces.runtime.agent_sessions import AgentCommand, AgentSessionInfo
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye_core_plugins.assistant.implementations.buffer import Assistant
@@ -13,25 +13,27 @@ from kelpye_core_plugins.assistant.implementations.mentions import typist
 from kelpye_core_plugins.assistant.interfaces import ASSISTANT
 from kelpye_core_plugins.lang.interfaces.requests import CompletionItem, CompletionList, Completions, ItemKind
 
-CLEAR = ThreadCommand("clear", "Start a new thread with this agent; this one is kept")
+CLEAR = AgentCommand("clear", "Start a new session with this agent; this one is kept")
 
 _NAME = re.compile(r"/([^\s/]+)(?=\s|$)")
 
 
-def offered(info: ThreadInfo) -> tuple[ThreadCommand, ...]:
-    """What may be typed in ``info``'s Thread."""
-    return info.commands if any(c.name == CLEAR.name for c in info.commands) else (*info.commands, CLEAR)
+def offered(info: AgentSessionInfo) -> tuple[AgentCommand, ...]:
+    """What may be typed in ``info``'s input."""
+    commands = info.need_conversation().commands
+    return commands if any(c.name == CLEAR.name for c in commands) else (*commands, CLEAR)
 
 
-def clears(text: str, info: ThreadInfo) -> bool:
+def clears(text: str, info: AgentSessionInfo) -> bool:
     """Whether ``text`` is kelpye's own ``/clear``."""
     return text.strip() == f"/{CLEAR.name}" and CLEAR in offered(info)
 
 
-def is_command(text: str, info: ThreadInfo) -> bool:
+def is_command(text: str, info: AgentSessionInfo) -> bool:
     """Whether ``text`` is a command for the agent. One that hasn't said what it offers may know any."""
     m = _NAME.match(text)
-    return m is not None and (not info.commands or any(c.name == m[1] for c in info.commands))
+    commands = info.need_conversation().commands
+    return m is not None and (not commands or any(c.name == m[1] for c in commands))
 
 
 def register(api: PluginApi, assistant: Assistant) -> None:

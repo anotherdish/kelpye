@@ -1,17 +1,21 @@
 """The ``agent-annotations-*`` Agent Tools. Their input schemas are the
 models' (``models.tool_schema``), and arguments are validated by the models
 after the core's own check. A session reaches only its own annotations and
-Walkthrough (a Thread's session: its Thread's, ``Origin.key``); everything it
+Walkthrough (``Origin.key``); everything it
 places is drawn under its Owner Label.
 """
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Sequence
 from pathlib import PurePosixPath
 from typing import Annotated, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from kelpye.interfaces.hosts.host import HostError
+from kelpye.interfaces.hosts.location import where
 from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
 from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
@@ -45,8 +49,8 @@ from kelpye_core_plugins.annotations.interfaces.service import (
 _SCHEMA = ("Selectors: symbol {symbol: 'Class.method', path|buffer} and quote {exact, prefix?, suffix?, path|buffer} "
            "stay anchored as the code changes, so prefer them; range {start_line, end_line?, start_col?, end_col?, "
            "path|buffer} (1-based) for anything else; file {path}; directory {path}; terminal-command {command: an "
-           "agent-terminal-history-get id, terminal?}. path is relative to the root of the Workspace of the target "
-           "View's Buffer (a terminal's follows its shell's directory). label is a short single-line title, "
+           "agent-terminal-history-get id, terminal?}. path is relative to the directory you work in, or "
+           "absolute, and lies in the user's Current Workspace, or the one they started you in from kelpye, or is open. label is a short single-line title, "
            "shown as the popup's heading and, in a Walkthrough, after the step's number: don't number it or "
            "repeat it in body. body is Markdown. follow_ups are questions the user may want to "
            "ask next (never commands). The full JSON Schema of a saved Walkthrough is "
@@ -74,10 +78,38 @@ def parse[M: BaseModel](model: type[M], args: JsonObject) -> M:
         raise ValueError(describe(e)) from None
 
 
-def _root(ctx: ToolContext) -> PurePosixPath | None:
-    """What paths agents see are relative to: the Current Workspace's root."""
-    workspace = ctx.client.workspace if ctx.client is not None else None
-    return workspace.root.path if workspace is not None else None
+def _root(ctx: ToolContext) -> PurePosixPath:
+    """What paths agents give and see are relative to: the directory the session works in."""
+    return ctx.session.directory.path
+
+
+async def anchored(ctx: ToolContext, items: Sequence[Annotation]) -> tuple[Annotation, ...]:
+    """``items`` with their relative paths, which start where the session works,
+    as the Annotations Service and a saved Walkthrough take them: relative to
+    the Current Workspace's root inside it, else absolute."""
+    directory = ctx.session.directory
+    current = ctx.client.workspace if ctx.client is not None else None
+    own = ctx.session.conversation is not None and ctx.api.workspaces.workspace_of(directory) is not None
+    here = own or current is not None and current.root.host == directory.host
+    roots: list[PurePosixPath] = []
+    if current is not None and current.root.host == directory.host:
+        roots.append(current.root.path)
+        with contextlib.suppress(OSError, HostError):  # a session's directory may be the real path of a linked root
+            roots.append(await (await ctx.api.host(directory.host)).realpath(current.root.path))
+
+    def one(a: Annotation) -> Annotation:
+        path = getattr(a.selector, "path", None)
+        if path is None or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts:
+            return a
+        if not here:
+            raise ValueError(f"{path:.200} is relative to {where(directory)}, and there is no Current Workspace on its "
+                             "Host: the user can choose one")
+        full = directory.path / path
+        root = next((r for r in roots if full.is_relative_to(r)), None)
+        written = str(full.relative_to(root)) if root is not None else str(full)
+        return a.model_copy(update={"selector": a.selector.model_copy(update={"path": written})})
+
+    return tuple(one(a) for a in items)
 
 
 def row(p: Placed, root: PurePosixPath | None) -> dict[str, Json]:
@@ -133,7 +165,7 @@ class AddTool(AgentTool):
     consequence: ClassVar[str] = "Draw notes on code in your editor"
 
     async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
-        items = parse(AddArgs, args).annotations
+        items = await anchored(ctx, parse(AddArgs, args).annotations)
         placed = await ctx.api.service(Annotations).add(Origin.of_tool_call(ctx), items, view=ctx.view)
         root = _root(ctx)
         return ToolResult.json({"annotations": [row(p, root) for p in placed]})
@@ -188,6 +220,7 @@ class WalkthroughTool(AgentTool):
 
     async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
         draft = parse(WalkthroughDraft, args)
+        draft = draft.model_copy(update={"steps": await anchored(ctx, draft.steps)})
         state = await ctx.api.service(Walkthroughs).start(Origin.of_tool_call(ctx), draft, client=ctx.client,
                                                           view=ctx.view)
         root = _root(ctx)

@@ -34,7 +34,7 @@ from kelpye.implementations.core.trust_store import FILE, Records, TrustStore
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import DirectoryScope, directory
 from kelpye.interfaces.hosts.host import FileKind, Host, HostError
-from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location, where
 from kelpye.interfaces.hosts.programs import ResolvedProgram
 from kelpye.interfaces.hosts.workspace import (
     MAX_SCAN_DIRS,
@@ -57,15 +57,12 @@ from kelpye.interfaces.ui.prompt import USER, Candidate, Prompt, PromptCancelled
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
+    from kelpye.interfaces.text.buffer import Buffer
 
 log = logging.getLogger("kelpye.workspaces")
 
 MAX_SETTINGS_BYTES = 1024 * 1024
 SETTINGS_FILE = (".kelpye", "settings.toml")
-
-
-def where(location: Location) -> str:
-    return str(location.path) if location.host == LOCAL else f"{location.host}:{location.path}"
 
 
 def _settings_file(dir: Location) -> Location:
@@ -270,8 +267,16 @@ class WorkspacesImpl:
     def all(self) -> Sequence[Workspace]:
         return list(self._open.values())
 
-    async def working_root(self, client: ClientContext | None,
-                           host: HostId | None = None) -> tuple[Location, WorkingRootReason]:
+    async def working_root(self, client: ClientContext | None, host: HostId | None = None, *,
+                           buffer: Buffer | None = None) -> tuple[Location, WorkingRootReason]:
+        if buffer is not None:
+            try:
+                await self.discover(buffer.directory)
+            except (HostError, OSError):
+                log.warning("couldn't look for the Workspace of %s", buffer.directory.uri(), exc_info=True)
+            binding = buffer.workspace_binding
+            if binding is not None and host in (None, binding.workspace.root.host):
+                return binding.workspace.root, WorkingRootReason.EFFECTIVE
         reason = WorkingRootReason.CURRENT
         fallback = client.view.buffer.directory.host if client is not None else LOCAL
         if client is None:
@@ -341,6 +346,8 @@ class WorkspacesImpl:
         if workspace is not None:
             choices.append(Candidate(f"trust {where(workspace.root)}", TrustChoice.TRUST))
         async with self._asking:
+            if self.trust_of(root) is not None:  # trusted in the question this waited for
+                return TrustChoice.START
             try:
                 answer = await prompt.choose(label, choices, answerer=USER)
             except PromptCancelled:

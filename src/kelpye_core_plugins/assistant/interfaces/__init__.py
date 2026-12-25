@@ -1,9 +1,9 @@
-"""The bundled ``assistant`` Plugin's contract: one Buffer per agent Thread
-(``runtime/agent_threads.py``), the Commands that start, prompt and manage
-Threads, and the ``AssistantThreads`` Service.
+"""The bundled ``assistant`` Plugin's contract: one Buffer per Agent Session
+with a conversation (``runtime/agent_sessions.py``), the Commands that start, prompt and
+manage them, and the ``AssistantSessions`` Service.
 
-An **Assistant Buffer** (``ASSISTANT``) is drawn from ``AgentThreads.watch``,
-so a Reload rebuilds it: a read-only transcript of the Thread's entries above
+An **Assistant Buffer** (``ASSISTANT``) is drawn from ``AgentSessions.watch``,
+so a Reload rebuilds it: a read-only transcript of the session's entries above
 an editable input region (``InputConsole``). Everything the agent sends is
 untrusted text in the transcript; who wrote what is drawn by the Plugin as
 Virtual Text and gutter marks, which no agent text can produce.
@@ -12,20 +12,20 @@ It is a ``CONSOLE``: you type in it or browse it as in any other
 (``console/interfaces``), with ``TYPING_KEYS`` and ``BROWSE_KEYS`` besides.
 
 A message, wherever it is asked from, may mention files (``@src/app.py``,
-``@"a b.md"``, ``@app.py#L10-20``), relative to the asking Client's Current
-Workspace. Those that exist are sent as links to their absolute paths, with
+``@"a b.md"``, ``@app.py#L10-20``), relative to the directory the session
+works in. Those that exist are sent as links to their absolute paths, with
 their text when the agent can't read it from disk; typing ``@`` in the input
 completes them, and RET on one in the transcript opens it.
 
 A message that is one of the agent's commands (``/compact``) is sent as it
-is, without an LLM Context; ``/clear`` starts a new Thread instead, unless
+is, without an LLM Context; ``/clear`` starts a new session instead, unless
 the agent has its own. Typing ``/`` first in the input completes them.
 
 A message sent while a turn runs waits below the transcript until the turn
-ends (``AgentThreads.submit``); ``<up>`` in an empty input takes the last
+ends (``AgentSessions.submit``); ``<up>`` in an empty input takes the last
 one back to edit it.
 
-A Thread's Turns are a tree. Going back to one (``assistant-rewind-pick``, ``assistant-turn-goto``)
+A session's Turns are a tree. Going back to one (``assistant-rewind-pick``, ``assistant-turn-goto``)
 drops nothing: the next message starts a branch there, and what followed
 stays one, to go forward to again. A **Branches Buffer** (``BRANCHES``)
 shows the tree, and each Turn's conversation unfolded. The files go too, if
@@ -33,13 +33,12 @@ the user wants: those the Turns in between changed are put back, with the
 user's own changes since merged in or, where they overlap, reviewed
 (file-sync's ``DiskReviews``). What was done is told in the transcript.
 
-The current Thread of a View is the Thread of the assistant (or Branches) Buffer it shows,
-else the most recently updated Thread whose working directory is the View's
-Workspace root (else its directory).
+The current session of a View is that of the assistant (or Branches) Buffer it shows,
+else the most recently updated one, with a conversation, that works where a new one
+from that View would start (``ConsoleStart``, ``console/interfaces``).
 
-Annotations a Thread's session places are its Thread's (``Origin.key``),
-and the Plugin provides ``FollowUps`` for them: a follow-up is asked in that
-Thread, resuming it if it ended.
+The Plugin provides ``FollowUps`` for the annotations a session places: one is
+asked in that session, resuming it if it was stopped.
 """
 
 from __future__ import annotations
@@ -49,7 +48,7 @@ from collections.abc import Sequence
 
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.core_settings import face
-from kelpye.interfaces.runtime.agent_threads import ThreadId
+from kelpye.interfaces.runtime.agent_sessions import SessionId
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import CONSOLE, SPECIAL, BufferType
 from kelpye.interfaces.ui.style import Style
@@ -59,34 +58,34 @@ from kelpye_core_plugins.llmcontext.interfaces.models import Entry, ItemRef
 PLUGIN = "assistant"
 
 ASSISTANT = BufferType("assistant", "Assistant", parent=CONSOLE,
-                       doc="An agent Thread: its transcript and an input region for the next prompt.")
+                       doc="An agent session: its transcript and an input region for the next prompt.")
 
 BRANCHES = BufferType("assistant-branches", "Assistant branches", parent=SPECIAL,
-                      doc="An agent Thread's Turns as a tree, one line each; RET continues from one.")
+                      doc="An agent session's Turns as a tree, one line each; RET continues from one.")
 
 
-class AssistantThreads(ABC):
-    """A Service at GLOBAL: which Thread a View's questions go to."""
-
-    @abstractmethod
-    async def current(self, view: View) -> ThreadId | None:
-        """The Thread of the assistant Buffer ``view`` shows, else the most
-        recently updated Thread, open or kept, whose cwd is where a new one
-        from ``view`` starts: ``Workspaces.working_root`` of its Client."""
+class AssistantSessions(ABC):
+    """A Service at GLOBAL: which session a View's questions go to."""
 
     @abstractmethod
-    def buffer_of(self, thread: ThreadId) -> Buffer | None:
-        """``thread``'s assistant Buffer, if it is open."""
+    async def current(self, view: View) -> SessionId | None:
+        """The session of the assistant Buffer ``view`` shows, else the most
+        recently updated one with a conversation, live or kept, that works
+        where a new one from ``view`` starts (``ConsoleStart.root``)."""
+
+    @abstractmethod
+    def buffer_of(self, session: SessionId) -> Buffer | None:
+        """``session``'s assistant Buffer, if it is open."""
 
     @abstractmethod
     async def context(self, view: View) -> Sequence[Entry]:
-        """What the input of ``view``'s current Thread would be sent with now,
-        what was left out included. Raises ValueError without a Thread, or
-        when it isn't open: its Agent Session's Permissions decide."""
+        """What the input of ``view``'s current session would be sent with now,
+        what was left out included, by the Permissions it holds: none while
+        it isn't live. Raises ValueError without one."""
 
     @abstractmethod
     async def leave_out(self, view: View, item: ItemRef, out: bool = True) -> None:
-        """Take ``item`` out of that Thread's next message, or put it back."""
+        """Take ``item`` out of that session's next message, or put it back."""
 
 
 # --- settings --------------------------------------------------------------------------
@@ -124,5 +123,5 @@ FACES = (
 __all__ = [
     "AGENT", "ASSISTANT", "BRANCHES", "DEFAULT_AGENT", "FACES", "FOLDED",
     "HERE", "MENTION", "PLUGIN", "PROMPT", "SETTINGS", "TOOL", "WAITING", "YOU",
-    "AssistantThreads",
+    "AssistantSessions",
 ]

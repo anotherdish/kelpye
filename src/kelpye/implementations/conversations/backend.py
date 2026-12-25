@@ -1,7 +1,7 @@
-"""The seam between Threads (``manager.py``) and what talks to an agent: the
+"""The seam between sessions (``manager.py``) and what talks to an agent: the
 ACP backend (``implementations/acp``) today. Private to the core.
 
-A ``BackendConnection`` is one running agent, shared by the Threads of one
+A ``BackendConnection`` is one running agent, shared by the sessions of one
 Agent Server on one Host; a ``BackendSession`` is one of its sessions. The
 backend reports what the agent sends through the session's ``BackendSink``
 in kelpye's terms; how updates fold into entries is the sink's (``model.py``).
@@ -15,17 +15,17 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Protocol
 
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.runtime.agent_sessions import (
+    AcpPage,
+    AgentCommand,
+    AgentOption,
     BridgeServer,
     EntryKind,
     ForkPoint,
     NoticeLevel,
     PermissionOutcome,
     PlanItem,
-    RemotePage,
     StopReason,
-    ThreadCommand,
-    ThreadOption,
     ToolContent,
     ToolKind,
     ToolLocation,
@@ -35,7 +35,7 @@ from kelpye.interfaces.runtime.agent_threads import (
 from kelpye.interfaces.runtime.content import Capabilities, Part
 
 MODE_OPTION = "mode"
-"""The ``ThreadOption`` id of an agent's session mode when it offers modes
+"""The ``AgentOption`` id of an agent's session mode when it offers modes
 rather than config options."""
 
 
@@ -66,8 +66,8 @@ class BackendSink(Protocol):
 
     def notice(self, level: NoticeLevel, text: str) -> None: ...
 
-    def info(self, *, title: str | None = None, options: Sequence[ThreadOption] | None = None,
-             commands: Sequence[ThreadCommand] | None = None, usage: Usage | None = None) -> None:
+    def info(self, *, title: str | None = None, options: Sequence[AgentOption] | None = None,
+             commands: Sequence[AgentCommand] | None = None, usage: Usage | None = None) -> None:
         """What changed of the session, whole; None: unchanged."""
         ...
 
@@ -135,7 +135,7 @@ class BackendConnection(ABC):
         """A new session continuing from ``at``. Raises LaunchRefused."""
 
     @abstractmethod
-    async def list(self, cwd: PurePosixPath, cursor: str | None) -> RemotePage: ...
+    async def list(self, cwd: PurePosixPath, cursor: str | None) -> AcpPage: ...
 
     @abstractmethod
     async def delete(self, acp_session: str) -> None: ...

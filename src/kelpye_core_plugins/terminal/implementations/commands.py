@@ -9,7 +9,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from kelpye.interfaces.ui.view_type import LIVE_INPUT
-from kelpye.interfaces.hosts.location import LOCAL, HostId, host_id
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location, host_id
+from kelpye_core_plugins.console.interfaces import ConsoleStart
 from kelpye_core_plugins.editing.interfaces import Editing
 from kelpye_core_plugins.terminal.interfaces import OPEN_FILE_IN
 from kelpye.interfaces.runtime.command import CommandContext, Invocation, MouseRegion
@@ -24,7 +25,7 @@ from kelpye.interfaces.ui.keymap import Key, Mod, parse_keys
 from kelpye.interfaces.ui.prompt import USER, PromptCancelled
 from kelpye.interfaces.ui.view import Direction, View, ViewId
 from kelpye_core_plugins.terminal.implementations import policy
-from kelpye_core_plugins.terminal.implementations.default_terminal import DefaultTerminal
+from kelpye_core_plugins.terminal.implementations.default_terminal import DefaultTerminals
 from kelpye_core_plugins.terminal.implementations.session import AGENT, Session
 from kelpye_core_plugins.terminal.implementations.links import resolve_link
 from kelpye_core_plugins.terminal.implementations.terminals import Terminals
@@ -43,7 +44,7 @@ _DRIVING = frozenset({declared.terminal_new.name, declared.terminal_default.name
                       declared.terminal__mouse.name})
 
 
-def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None:
+def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> None:
     browsers: dict[ViewId, tuple[Any, Embed[Browser]]] = {}
     pressed: dict[ViewId, tuple[int, int]] = {}  # the live screen's cell mouse-1 went down on
 
@@ -77,11 +78,11 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
     @implements(declared.terminal_new)
     async def terminal_new(ctx: CommandContext, host: str | None, cwd: str | None) -> str:
         view = ctx.view if ctx.has_client else None
-        root, _ = await api.workspaces.working_root(ctx if ctx.has_client else None,
-                                                    host_id(host) if host is not None else None)
-        start = await _cwd(api, root.host, cwd) if cwd is not None else root.path
+        start = await api.service(ConsoleStart).root(view, host_id(host) if host is not None else None)
+        if cwd is not None:
+            start = Location(start.host, await _cwd(api, start.host, cwd))
         size = (view.width, view.height) if view is not None and view.width > 0 and view.height > 0 else None
-        s = await terms.start(root.host, start, AGENT.get(), size)
+        s = await terms.start(start, AGENT.get(), size)
         if view is not None:
             terms.sync(ctx.layout.show_buffer(s.buffer, view=view))
         return s.buffer.name

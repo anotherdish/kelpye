@@ -46,11 +46,11 @@ async def python(api: PluginApi, output: str = "above") -> View:
 
 
 async def mouse(d: Driver, v: View, kind: MouseKind, at: Position) -> None:
-    """``at`` in a line whose text starts at its first cell."""
+    """``at`` in a line whose text starts at its first cell, right of the gutter."""
     await until(lambda: d.view_frame(v.id) is not None)
     vf = d.view_frame(v.id)
     assert vf is not None
-    await d.send(Mouse(kind, vf.area.top + at.line - v.top_line, vf.area.left + at.col, 1))
+    await d.send(Mouse(kind, vf.text.top + at.line - v.top_line, vf.text.left + vf.gutter_width + at.col, 1))
 
 
 @async_test

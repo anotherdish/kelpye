@@ -39,7 +39,7 @@ from kelpye.interfaces.core_defaults import (
     WINDOW,
 )
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, AGENT_SERVERS  # noqa: F401
-from kelpye.interfaces.runtime.agent_threads import AgentServer  # noqa: F401
+from kelpye.interfaces.runtime.agent_sessions import AgentServer  # noqa: F401
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.ui.keymap import KeyBind
@@ -83,7 +83,7 @@ from kelpye_core_plugins.assistant.interfaces import ASSISTANT  # noqa: F401
 PLUGINS = (
     EditingPlugin,      # editing commands; q closes Plugin-owned Buffers (image, review)
     EvilPlugin,         # vim's modal editing
-    ConsolePlugin,      # typing in and browsing terminals, the Python Console and assistant Threads
+    ConsolePlugin,      # typing in and browsing terminals, the Python Console and Agent Sessions
     WhichKeyPlugin,     # the next keys, after a pause in a sequence
     NotifyPlugin,       # notifications as toasts in a corner (SPC n)
     CompletionPlugin,   # a prompt's candidates under it
@@ -95,7 +95,7 @@ PLUGINS = (
     AnnotationsPlugin,  # agents' notes on code and guided walkthroughs (SPC a)
     LLMContextPlugin,   # what an assistant is sent with a question (llmcontext-show)
     FileSyncPlugin,     # files changed outside kelpye
-    AssistantPlugin,    # talk to the agents in agent.servers, one buffer per thread (SPC a)
+    AssistantPlugin,    # talk to the agents in agent.servers, one buffer per session (SPC a)
     ReplPlugin,         # the Python Console and eval commands
     ImagePlugin,        # image-show
     TerminalPlugin,     # terminals (SPC o t; SPC o T the default one)
@@ -135,7 +135,7 @@ def activate(api: UserApi) -> None:
     #     "copilot": AgentServer(("copilot", "--acp")),  # GitHub Copilot CLI
     # })
 
-    # Docks: assistant Threads and Walkthrough outlines open in the right dock, everything
+    # Docks: Agent Sessions and Walkthrough outlines open in the right dock, everything
     # else in the main area (ui.region at each Buffer Type); the default terminal (SPC o T) and
     # the Python Console (SPC o r) move to the bottom dock while the main area shows text. C-w d (SPC v d)
     # toggles, focuses and moves between them. Sizes are Cells, drawn at most 40% of the window.

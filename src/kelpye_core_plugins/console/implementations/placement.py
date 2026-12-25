@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from kelpye.interfaces.core_settings import FOCUSABLE
+from collections.abc import Collection
+
+from kelpye.interfaces.core_settings import DEDICATED, FOCUSABLE
 from kelpye.interfaces.runtime.events import EventRecord, ViewCreated, ViewSwitched
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
@@ -37,9 +39,18 @@ class Placement(ConsolePlacement):
         return [v for v in layout.views()
                 if layout.region_of(v) is Region.MAIN and self._api.settings.get(FOCUSABLE, v)]
 
-    def show(self, layout: Layout, buffer: Buffer) -> View:
+    def _replaceable(self, layout: Layout, buffers: Collection[Buffer]) -> View | None:
+        """The View showing one of ``buffers`` to show another in: the active one, else the first."""
+        ids = {b.id for b in buffers}
+        found = [v for v in layout.views() if v.buffer.id in ids and not self._api.settings.get(DEDICATED, v)]
+        return layout.active if layout.active in found else next(iter(found), None)
+
+    def show(self, layout: Layout, buffer: Buffer, *, instead_of: Collection[Buffer] = ()) -> View:
         self._placed = {b for b in self._placed if self._api.buffers.get(b) is not None} | {buffer.id}
         shown = [v for v in layout.views() if v.buffer is buffer]
+        if not shown and (replaced := self._replaceable(layout, instead_of)) is not None:
+            replaced.show(buffer)
+            shown = [replaced]
         main = self._main(layout)
         if shown:
             docked = all(layout.region_of(v) is Region.BOTTOM for v in shown)

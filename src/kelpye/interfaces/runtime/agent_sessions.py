@@ -1,38 +1,42 @@
-"""Agents kelpye launches itself (CONTEXT.md: Agent Server, Agent Session).
+"""Agent Sessions (CONTEXT.md): every agent working with kelpye, live or
+kept, behind ``PluginApi.agent_sessions``.
+
+One kelpye launched has a ``Conversation`` and is kept when it stops; one that
+attached from outside through the MCP Bridge has none, and is gone once it
+detaches. ``Live`` is what exists only while the session does: its owner, its
+label and its grants. A session that is stopped and resumed keeps its
+``SessionId`` and gets a new ``Live``, so no grant or token ever comes back.
 
 An Agent Server is a program the user names in ``agent.servers``
 (``core_settings.AGENT_SERVERS``, user-only: only ``init.py`` names programs
-that attach without asking). The core launches it for a Thread and hands it
+that attach without asking). The core launches it for a session and hands it
 kelpye's MCP Bridge (``bridge_server``) with a launch token, so the bridge
-binds to the launched Agent Session without the attach prompt:
+binds to that session without the attach prompt:
 
 - Launching is the approval. ``agent-attach`` set to ``deny`` refuses it;
   ``allow`` and ``prompt`` launch without asking. An Agent Session can't
   launch one (``LaunchRefusal.AGENT_ACTOR``).
-- The session is labelled ``agent:<server>#<n>`` from the configured name,
+- It is labelled ``agent:<server>#<n>`` from the configured name,
   never from what the agent reports about itself.
 - A token is 32 random bytes, replaced each time a process is started for
   the session. It grants no Agent Permission: it only replaces the attach
   prompt. Unknown or replaced tokens are refused without a prompt. On a
   local Host the bridge must descend from the session's process, where the
   platform can tell (``ui/agent.py`` ``Peer.ancestors``).
-- A launched session lives until it is closed (its Thread closes,
-  ``session-stop``, or the core exits). Its bridges' connections closing, or
-  its process exiting or being shut down when idle (``agent.idle_seconds``),
-  only unbind them; its grants, Owner Label and what it shows stay.
+- It is live from ``start``, ``resume`` or ``adopt`` until ``stop``,
+  ``session-stop`` or exit. Its bridges' connections closing, or its process
+  exiting or being shut down when idle (``agent.idle_seconds``), only unbind
+  them; its grants, Owner Label and what it shows stay.
 
-Threads (``AgentThreads``, ``PluginApi.agent_threads``): one ACP session
-with a launched agent and its conversation, hosted by the core so it
-survives a Reload. A frontend draws from ``watch``.
+Conversations are hosted by the core, so they survive a Reload. A frontend
+draws from ``watch``.
 
-- A Thread is open while it has an Agent Session: from ``start``,
-  ``resume`` or ``adopt`` until ``close``, ``session-stop`` or exit. Its
-  agent process is started on demand, shared per Agent Server and Host,
-  and may exit or be shut down when idle without closing the Thread; the
-  next prompt starts it again with a new launch token and reopens the ACP
-  session without replay. kelpye's own record (``agent.keep_threads``,
-  ``$XDG_STATE_HOME/kelpye/threads``) is the history; it never holds what
-  an LLM Context sent, only its id and titles.
+- The agent process is started on demand, shared per Agent Server and Host;
+  the next prompt starts it again with a new launch token and reopens the
+  agent's own (ACP) session without replay. kelpye's own record
+  (``agent.keep_sessions``, ``$XDG_STATE_HOME/kelpye/sessions``) is the
+  history; it never holds ``Live``, nor what an LLM Context sent, only its id
+  and titles.
 - Everything an agent sends is untrusted; titles are cleaned
   (``clean_title``) when a model is built.
 - The agent's own tools are asked about as the advisory ``acp-<kind>``
@@ -60,16 +64,16 @@ from typing import Any, ClassVar, NewType, Self
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.content import Capabilities, Mention, Part, TextPart
 from kelpye.interfaces.runtime.events import EventId
-from kelpye.interfaces.ui.agent import TOKEN_BYTES, TOKEN_ENV
+from kelpye.interfaces.ui.agent import TOKEN_BYTES, TOKEN_ENV, Peer
 
-ThreadId = NewType("ThreadId", str)
-"""One Thread: an ACP session and its conversation with a launched agent."""
+SessionId = NewType("SessionId", str)
+"""One Agent Session, for as long as kelpye knows it: minted by the core, kept across stops and restarts."""
 TurnId = NewType("TurnId", str)
-"""One prompt turn of a Thread."""
+"""One prompt turn of a conversation."""
 EntryId = NewType("EntryId", str)
-"""One entry of a Thread's conversation."""
+"""One entry of a conversation."""
 PromptId = NewType("PromptId", str)
-"""One message waiting in a Thread's queue."""
+"""One message waiting in a session's queue."""
 
 SERVER_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,31}")
 """An ``agent.servers`` key; it becomes the Owner Label ``agent:<name>#<n>``."""
@@ -108,13 +112,14 @@ class AgentServer:
 class LaunchRefusal(StrEnum):
     UNKNOWN_SERVER = "unknown-server"  # not in agent.servers
     NOT_FOUND = "not-found"  # its program isn't on the Host
-    UNTRUSTED_DECLINED = "untrusted-declined"  # its program is inside an untrusted Workspace; the user said don't
-    NO_CLIENT_TO_ASK = "no-client-to-ask"  # its program is inside an untrusted Workspace, with no Client to ask
+    UNTRUSTED_DECLINED = "untrusted-declined"  # it would run in, or from, an untrusted Workspace; the user said don't
+    NO_CLIENT_TO_ASK = "no-client-to-ask"  # the same, with no Client to ask
     ATTACH_DENIED = "attach-denied"  # agent.permissions denies agent-attach
     AGENT_ACTOR = "agent-actor"  # an Agent Session asked
     NO_SDK = "no-sdk"  # the ACP client library isn't installed
     TOO_MANY_SESSIONS = "too-many-sessions"  # ui_agent.MAX_SESSIONS
     AUTH_REQUIRED = "auth-required"  # the agent needs the user to log in first
+    STOPPED = "stopped"  # it was stopped while it started
     PROTOCOL = "protocol"  # the agent broke ACP or speaks an unsupported version
 
 
@@ -155,7 +160,7 @@ def bridge_server(socket: Path, token: bytes, name: str = "kelpye") -> BridgeSer
                         MappingProxyType({TOKEN_ENV: token.hex()}))
 
 
-# --- Threads ------------------------------------------------------------------------------
+# --- conversations --------------------------------------------------------------------------
 
 MAX_TITLE = 200
 """Characters of an agent-given title kept by ``clean_title``."""
@@ -179,13 +184,14 @@ class _Open(StrEnum):
         return cls.__members__.get("OTHER")
 
 
-class ThreadState(StrEnum):
+class SessionState(StrEnum):
     STARTING = "starting"  # its agent is being launched or its session reopened
     IDLE = "idle"
     RUNNING = "running"  # a turn is in progress
     NEEDS_YOU = "needs-you"  # a turn waits for the user to answer a Permission ask
-    ENDED = "ended"  # not open: no Agent Session (closed, stopped, or from an earlier run)
+    ENDED = "ended"  # not live: stopped, or from an earlier run
     FAILED = "failed"  # its launch was refused; a Notice says why
+    ATTACHED = "attached"  # from outside, so kelpye can't tell what it is doing
 
 
 class EntryKind(StrEnum):
@@ -356,7 +362,7 @@ class PermissionAsk:
 
 @dataclass(frozen=True, slots=True)
 class Notice:
-    """kelpye's own note about the Thread, or one the agent sent."""
+    """kelpye's own note about the session, or one the agent sent."""
 
     kind: ClassVar[EntryKind] = EntryKind.NOTICE
     level: NoticeLevel
@@ -397,10 +403,10 @@ TreeId = NewType("TreeId", str)
 
 @dataclass(frozen=True, slots=True)
 class FileCheckpoint:
-    """The files under a Thread's root when a Turn started and ended (None:
+    """The files under a session's root when a Turn started and ended (None:
     unknown). ``changed`` are the paths that differ, relative to that root:
     ``yours`` were also saved by someone else meanwhile, and if ``shared``,
-    another Thread worked there at the same time."""
+    another session worked there at the same time."""
 
     start: TreeId
     end: TreeId | None = None
@@ -413,8 +419,8 @@ class FileCheckpoint:
 class Turn:
     """One prompt and the agent's work on it. ``cause`` is the Event that
     submitted it; ``context`` the LLM Context id sent with it. ``parent`` is
-    the Turn it followed (None: the start), so a Thread's Turns are a tree;
-    it ran in the agent's session ``acp_session``, and another can continue
+    the Turn it followed (None: the start), so a conversation's Turns are a tree;
+    it ran in the agent's own session ``acp_session``, and another can continue
     from its end at ``fork``. It found the files as they were after
     ``files_from``, which differs from ``parent`` when only the conversation
     or only the files went back."""
@@ -457,7 +463,7 @@ class OptionChoice:
 
 
 @dataclass(frozen=True, slots=True)
-class ThreadOption:
+class AgentOption:
     """A setting the agent offers for its session, such as its mode or
     model. ``choices`` is empty for an on/off option."""
 
@@ -473,12 +479,12 @@ class ThreadOption:
 MAX_COMMANDS = 500
 """Commands kept of those an agent offers."""
 MAX_QUEUED = 32
-"""Messages waiting in one Thread's queue."""
+"""Messages waiting in one session's queue."""
 _COMMAND_NAME = re.compile(r"[^\s/\x00-\x1f\x7f][^\s\x00-\x1f\x7f]{0,127}")
 
 
 @dataclass(frozen=True, slots=True)
-class ThreadCommand:
+class AgentCommand:
     """A command the agent offers, sent as a message of its own: ``/name``
     and its input, which ``hint`` describes ("" when it takes none). Raises
     ValueError for a name that couldn't be typed as one."""
@@ -516,47 +522,93 @@ class Queued:
 
 
 @dataclass(frozen=True, slots=True)
-class ThreadInfo:
-    """A Thread as it stands. ``session`` is its Agent Session's owner and
-    ``label`` its Owner Label while open; ``acp_sessions`` are the agent's own
-    sessions behind it, one per branch. ``title`` is the agent's (cleaned).
+class Live:
+    """What a session has only while it is live. ``owner`` is the ``source`` of
+    everything it does; ``grants`` are the Permissions it holds
+    (``runtime/agent_permissions.py``). Never kept, and never the same twice."""
+
+    owner: str  # "core:agent-3"
+    label: str  # "agent:claude-code#3"
+    attached_at: float  # time.time()
+    peer: Peer | None = None  # of one from outside, as reported
+    grants: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class Conversation:
+    """How a launched session's conversation stands. ``acp_sessions`` are the
+    agent's own sessions behind it, one per branch.
     ``turns`` counts its turns, and the conversation stands after ``head``
     (None: at the start), the files after ``files_at``; ``capabilities`` say what a prompt may carry. ``commands`` and
     ``usage`` are as the agent last reported them; ``queue`` is in sending order."""
 
-    id: ThreadId
-    server: str
-    cwd: Location
-    state: ThreadState
-    created: float
-    updated: float
-    title: str | None = None
-    session: str | None = None
-    label: str | None = None
     acp_sessions: tuple[str, ...] = ()
     turns: int = 0
     head: TurnId | None = None
     files_at: TurnId | None = None
     can_undo_files: bool = False
-    options: tuple[ThreadOption, ...] = ()
+    options: tuple[AgentOption, ...] = ()
     capabilities: Capabilities = field(default_factory=Capabilities)
-    commands: tuple[ThreadCommand, ...] = ()
+    commands: tuple[AgentCommand, ...] = ()
     usage: Usage | None = None
     queue: tuple[Queued, ...] = ()
 
+
+@dataclass(frozen=True, slots=True)
+class AgentSessionInfo:
+    """An Agent Session as it stands. ``name`` is its ``agent.servers`` key with
+    a ``conversation``, else, like ``version``, self-reported. ``directory``
+    is where it works: relative paths it gives start there; it grants
+    nothing. ``title`` is the agent's (cleaned). Raises ValueError with
+    neither ``live`` nor ``conversation``."""
+
+    id: SessionId
+    name: str
+    directory: Location
+    state: SessionState
+    created: float
+    updated: float
+    title: str | None = None
+    version: str = ""
+    live: Live | None = None
+    conversation: Conversation | None = None
+
     def __post_init__(self) -> None:
+        if self.live is None and self.conversation is None:
+            raise ValueError("an Agent Session is live or has a conversation")
         if self.title is not None:
             object.__setattr__(self, "title", clean_title(self.title))
 
+    @property
+    def label(self) -> str:
+        """Its Owner Label, or without one, while not live, its name as one."""
+        return self.live.label if self.live is not None else f"agent:{self.name}"
+
+    def need_live(self) -> Live:
+        """``live``, or raise ValueError."""
+        if self.live is None:
+            raise ValueError(f"{self.label} isn't live")
+        return self.live
+
+    def need_conversation(self) -> Conversation:
+        """``conversation``, or raise NoConversation."""
+        if self.conversation is None:
+            raise NoConversation(f"{self.label} attached from outside: kelpye doesn't run its conversation")
+        return self.conversation
+
+
+class NoConversation(ValueError):
+    """The session attached from outside, so its conversation isn't kelpye's."""
+
 
 @dataclass(frozen=True, slots=True)
-class ThreadUpdate:
-    """A change to one Thread, numbered ``seq`` across every Thread.
+class SessionUpdate:
+    """A change to one session with a conversation, numbered ``seq`` across all.
     ``entries`` and ``turns`` are those added or changed (all of them in a
     snapshot), by id; ``removed`` means it is gone."""
 
     seq: int
-    info: ThreadInfo
+    info: AgentSessionInfo
     entries: tuple[Entry, ...] = ()
     turns: tuple[Turn, ...] = ()
     removed: bool = False
@@ -566,7 +618,9 @@ class ThreadUpdate:
 class Prompt:
     """What ``submit`` sends: ``parts`` go to the agent; ``text`` (the user's
     own words), its mentions, and the context's id and titles go in the transcript.
-    ``command``: it is one of the agent's commands, which only a turn of its own can run."""
+    ``command``: it is one of the agent's commands, which only a turn of its own can run.
+    ``built_for`` is the ``Live.owner`` whose grants let the
+    context in: ``submit`` gives it to no other. None: it holds none."""
 
     parts: tuple[Part, ...]
     text: str
@@ -574,6 +628,7 @@ class Prompt:
     context_titles: tuple[str, ...] = ()
     mentions: tuple[Mention, ...] = ()
     command: bool = False
+    built_for: str | None = None
 
     @classmethod
     def plain(cls, text: str) -> Self:
@@ -581,11 +636,11 @@ class Prompt:
 
 
 @dataclass(frozen=True, slots=True)
-class RemoteSession:
+class AcpSessionInfo:
     """A session the agent keeps (ACP ``session/list``); untrusted."""
 
     acp_session: str
-    cwd: str
+    directory: str
     title: str | None = None
     updated: str | None = None
 
@@ -595,8 +650,8 @@ class RemoteSession:
 
 
 @dataclass(frozen=True, slots=True)
-class RemotePage:
-    sessions: tuple[RemoteSession, ...]
+class AcpPage:
+    sessions: tuple[AcpSessionInfo, ...]
     cursor: str | None = None
 
 
@@ -625,7 +680,7 @@ class FilePlan:
     """What ``restore_files`` would do to take the files to after ``to``
     (None: before the first Turn), or, with ``undo``, to before the last restore."""
 
-    thread: ThreadId
+    session: SessionId
     to: TurnId | None
     undo: bool
     changes: tuple[FileChange, ...]
@@ -651,78 +706,130 @@ class QueueFull(RuntimeError):
     """``MAX_QUEUED`` messages already wait."""
 
 
-class AgentThreads(ABC):
-    """The core's Threads. Mutating methods but ``go`` and ``restore_files`` raise PermissionError when the
-    actor is, or acts for, an Agent Session, and KeyError for an unknown
-    Thread."""
+class SessionChanged(RuntimeError):
+    """What a Prompt was ``built_for`` is no longer live: build it again."""
+
+
+class AgentSessions(ABC):
+    """Every Agent Session. Methods that change one but ``go`` and
+    ``restore_files`` raise PermissionError when the actor is, or acts for, an
+    Agent Session, except that one may ``stop`` itself. Those about a
+    conversation raise NoConversation for a session without one, and all
+    raise KeyError for an unknown session.
+
+    ``start``, ``adopt`` and ``kept_by`` run the agent in ``directory``. When
+    that lies in an untrusted Workspace other than the active Client's Current
+    one, they ask there first (``Workspaces.ask_trust``); declined, or with no
+    Client to ask, they raise LaunchRefused and no session is made."""
 
     @abstractmethod
     def servers(self) -> Sequence[str]:
         """The ``agent.servers`` names, in configured order."""
 
     @abstractmethod
-    def threads(self) -> Sequence[ThreadInfo]:
-        """Open and kept Threads, most recently updated first."""
+    def live(self) -> Sequence[AgentSessionInfo]:
+        """The live ones, in the order they became so."""
 
     @abstractmethod
-    def get(self, id: ThreadId) -> ThreadUpdate | None:
-        """One Thread with all its entries and turns (``seq`` is the latest)."""
+    def all(self) -> Sequence[AgentSessionInfo]:
+        """The live and the kept, most recently updated first."""
 
     @abstractmethod
-    async def start(self, server: str, *, cwd: Location) -> ThreadInfo:
-        """A new Thread with ``server`` launched in ``cwd`` and a new ACP
-        session. Raises LaunchRefused; past ``UNKNOWN_SERVER`` the Thread
-        stays, ``FAILED``, with a Notice saying why."""
+    def get(self, id: SessionId) -> AgentSessionInfo | None: ...
 
     @abstractmethod
-    async def resume(self, id: ThreadId) -> ThreadInfo:
-        """Open an ``ENDED`` or ``FAILED`` Thread again: a new Agent Session,
-        and the agent reopens its session without replaying it (kelpye's
-        record is the history). Raises LaunchRefused."""
+    def of_source(self, source: str) -> AgentSessionInfo | None:
+        """The live session an Event's ``source`` is, or acts within."""
 
     @abstractmethod
-    async def submit(self, id: ThreadId, prompt: Prompt, *, cause: EventId | None, now: bool = False) -> TurnId | None:
+    def read(self, id: SessionId) -> SessionUpdate | None:
+        """One conversation with all its entries and turns (``seq`` is the
+        latest); None without one."""
+
+    @abstractmethod
+    def watch(self, since: int = 0) -> AsyncIterator[SessionUpdate]:
+        """A snapshot of each conversation changed after ``since``, then each
+        change, until the caller stops. Updates a slow reader hasn't taken
+        are merged per session, never dropped."""
+
+    @abstractmethod
+    async def start(self, server: str, *, directory: Location) -> AgentSessionInfo:
+        """A new session with ``server`` launched in ``directory`` and a new ACP
+        session. Raises LaunchRefused; past ``UNKNOWN_SERVER`` and the
+        question above the session stays, ``FAILED``, with a Notice saying why."""
+
+    @abstractmethod
+    async def adopt(self, server: str, acp_session: str, *, directory: Location) -> AgentSessionInfo:
+        """A new session continuing the agent's own ``acp_session``, its history
+        replayed into the entries. Raises LaunchRefused, and RuntimeError
+        when the agent can't load sessions."""
+
+    @abstractmethod
+    async def kept_by(self, server: str, *, directory: Location, cursor: str | None = None) -> AcpPage:
+        """One page of the sessions ``server`` itself keeps for ``directory``;
+        empty when it can't list them. Raises LaunchRefused."""
+
+    @abstractmethod
+    async def resume(self, id: SessionId) -> AgentSessionInfo:
+        """Make a stopped session live again, with a new ``Live``; the agent
+        reopens its own session without replaying it (kelpye's record is the
+        history). Nothing to do when it is live. Asks as ``start`` does only
+        where trust was revoked since it last started. Raises LaunchRefused."""
+
+    @abstractmethod
+    async def stop(self, id: SessionId) -> None:
+        """End its ``Live``. One with a conversation stays listed, ``ENDED``, and
+        its process stops if no other uses it. One from outside is
+        disconnected and gone; its process is its own."""
+
+    @abstractmethod
+    async def delete(self, id: SessionId) -> None:
+        """Stop it, forget it and its record, and delete the agent's own sessions
+        where the agent offers that."""
+
+    @abstractmethod
+    async def submit(self, id: SessionId, prompt: Prompt, *, cause: EventId | None, now: bool = False) -> TurnId | None:
         """Start a turn; the agent gets it once the files have a checkpoint.
-        ``TurnStarted`` is published with ``cause``. Resumes a Thread that isn't open first.
+        ``TurnStarted`` is published with ``cause``. Resumes a session that isn't live first.
 
         While a turn runs, ``prompt`` joins the queue (None is returned), or
         with ``now`` goes as ``send_now`` does. A turn that ends
         ``END_TURN`` sends the next one queued; after any other end the
         queue waits for ``send_now``, or for a later turn to end so. Messages
-        still queued when the Agent Session ends are given up, each named in
-        a Notice. Raises QueueFull, LaunchRefused."""
+        still queued when the session stops are given up, each named in
+        a Notice. Raises SessionChanged (``Prompt.built_for``), QueueFull, LaunchRefused."""
 
     @abstractmethod
-    async def send_now(self, id: ThreadId, queued: PromptId | None = None) -> None:
+    async def send_now(self, id: SessionId, queued: PromptId | None = None) -> None:
         """Send a queued message (default: the next) without waiting: into the
         running turn where the agent takes that, else once that turn is
         cancelled. Raises KeyError when it isn't queued, LaunchRefused."""
 
     @abstractmethod
-    def unqueue(self, id: ThreadId, queued: PromptId) -> Prompt | None:
+    def unqueue(self, id: SessionId, queued: PromptId) -> Prompt | None:
         """Take a message out of the queue; None when it has gone."""
 
     @abstractmethod
-    def cancel(self, id: ThreadId) -> bool:
+    def cancel(self, id: SessionId) -> bool:
         """Ask the agent to stop the running turn and answer its open asks
         ``CANCELLED``; False when no turn runs."""
 
     @abstractmethod
-    def can_go(self, id: ThreadId, turn: TurnId | None) -> bool:
+    def can_go(self, id: SessionId, turn: TurnId | None) -> bool:
         """Whether the conversation can continue after ``turn`` (None: from
         the start), as far as the agent has said."""
 
     @abstractmethod
-    def go(self, id: ThreadId, turn: TurnId | None) -> None:
+    def go(self, id: SessionId, turn: TurnId | None) -> None:
         """Make ``turn`` the head: the next message follows it, on a branch of
-        its own unless it ended one. Nothing is lost; the agent's session is
+        its own unless it ended one. Nothing is lost; the agent's own session is
         reopened or forked when that message is sent. The queue is kept, held.
 
         Allowed to an Agent Session: the Commands calling it have Permissions
         of their own. Raises CantGoBack, KeyError for an unknown Turn."""
 
     @abstractmethod
-    async def plan_files(self, id: ThreadId, turn: TurnId | None, *, undo: bool = False) -> FilePlan:
+    async def plan_files(self, id: SessionId, turn: TurnId | None, *, undo: bool = False) -> FilePlan:
         """What it would take for the files to be as after ``turn``: only
         paths changed by the Turns in between, and by nobody else. With
         ``undo``, as before the last restore. Raises CantGoBack when a turn
@@ -735,41 +842,14 @@ class AgentThreads(ABC):
         left and reported ``failed``. Allowed to an Agent Session as ``go`` is."""
 
     @abstractmethod
-    async def diff(self, id: ThreadId, turn: TurnId) -> str:
+    async def diff(self, id: SessionId, turn: TurnId) -> str:
         """What changed in the files during ``turn``, as a unified diff.
         Raises CantGoBack when it has no checkpoint."""
 
     @abstractmethod
-    async def close(self, id: ThreadId) -> None:
-        """End its Agent Session (``DetachReason.THREAD_CLOSED``) and stop its
-        process if no open Thread uses it. It stays listed, ``ENDED``."""
-
-    @abstractmethod
-    async def delete(self, id: ThreadId) -> None:
-        """Close it, forget it and its record, and delete the agent's sessions
-        where the agent offers that."""
-
-    @abstractmethod
-    async def set_option(self, id: ThreadId, option: str, value: str | bool) -> None:
-        """Set one of ``ThreadInfo.options``. Raises KeyError for an unknown
-        option, RuntimeError when the Thread isn't open."""
-
-    @abstractmethod
-    async def remote(self, server: str, *, cwd: Location, cursor: str | None = None) -> RemotePage:
-        """One page of the sessions ``server`` keeps for ``cwd``; empty when
-        it can't list them. Raises LaunchRefused."""
-
-    @abstractmethod
-    async def adopt(self, server: str, session: str, *, cwd: Location) -> ThreadInfo:
-        """A new Thread for the agent's session ``session``, its history
-        replayed into the entries. Raises LaunchRefused, and RuntimeError
-        when the agent can't load sessions."""
-
-    @abstractmethod
-    def watch(self, since: int = 0) -> AsyncIterator[ThreadUpdate]:
-        """A snapshot of each Thread changed after ``since``, then each
-        change, until the caller stops. Updates a slow reader hasn't taken
-        are merged per Thread, never dropped."""
+    async def set_option(self, id: SessionId, option: str, value: str | bool) -> None:
+        """Set one of ``Conversation.options``. Raises KeyError for an unknown
+        option, RuntimeError when the session isn't live."""
 
 
 __all__ = [
@@ -777,11 +857,17 @@ __all__ = [
     "MAX_QUEUED",
     "MAX_TITLE",
     "SERVER_NAME",
+    "AcpPage",
+    "AcpSessionInfo",
+    "AgentCommand",
     "AgentMessage",
+    "AgentOption",
     "AgentServer",
-    "AgentThreads",
+    "AgentSessionInfo",
+    "AgentSessions",
     "BridgeServer",
     "CantGoBack",
+    "Conversation",
     "Diff",
     "Entry",
     "EntryBody",
@@ -795,6 +881,8 @@ __all__ = [
     "ForkPoint",
     "LaunchRefusal",
     "LaunchRefused",
+    "Live",
+    "NoConversation",
     "Notice",
     "NoticeLevel",
     "OptionChoice",
@@ -807,17 +895,13 @@ __all__ = [
     "PromptId",
     "QueueFull",
     "Queued",
-    "RemotePage",
-    "RemoteSession",
     "Restored",
+    "SessionChanged",
+    "SessionId",
+    "SessionState",
+    "SessionUpdate",
     "StopReason",
     "Thought",
-    "ThreadCommand",
-    "ThreadId",
-    "ThreadInfo",
-    "ThreadOption",
-    "ThreadState",
-    "ThreadUpdate",
     "ToolCall",
     "ToolContent",
     "ToolKind",

@@ -13,8 +13,8 @@ from kelpye_core_plugins.assistant.interfaces.commands import (
     assistant_files_undo,
     assistant_new,
     assistant_rewind_pick,
+    assistant_sessions_pick,
     assistant_submit,
-    assistant_threads_pick,
     assistant_turn_diff,
     assistant_turn_goto,
     assistant_turns_list,
@@ -35,6 +35,6 @@ async def test_agents_may_list_threads_and_open_entries_and_are_asked_for_the_re
             return decide(name).policy
 
         assert dict(AssistantPlugin.agent_permissions) == dict.fromkeys(
-            (assistant_threads_pick, assistant_turns_list, assistant_turn_diff, assistant_entry_open), "allow")
-        assert (policy(assistant_threads_pick.name), policy(assistant_entry_open.name)) == ("allow", "allow")
+            (assistant_sessions_pick, assistant_turns_list, assistant_turn_diff, assistant_entry_open), "allow")
+        assert (policy(assistant_sessions_pick.name), policy(assistant_entry_open.name)) == ("allow", "allow")
         assert {policy(c) for c in (assistant_new.name, assistant_ask.name, assistant_explain_at_point.name, assistant_submit.name, assistant_cancel.name, assistant_delete.name, assistant_turn_goto.name, assistant_rewind_pick.name, assistant_files_undo.name)} == {"prompt"}

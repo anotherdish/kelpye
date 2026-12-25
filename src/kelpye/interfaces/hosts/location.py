@@ -126,6 +126,11 @@ class Location:
         return Location(self.host, self.path / name)
 
 
+def where(location: Location) -> str:
+    """``location`` as shown to the user: its path, after its Host's name when remote."""
+    return str(location.path) if location.host == LOCAL else f"{location.host}:{location.path}"
+
+
 def _absolute_path(text: str) -> PurePosixPath:
     """``text`` as a path, rejecting what ``PurePosixPath`` would silently
     normalize away (``.`` and empty components). Drops one trailing ``/``.

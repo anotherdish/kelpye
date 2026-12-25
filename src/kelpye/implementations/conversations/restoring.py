@@ -6,8 +6,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from kelpye.implementations.threads.checkpoints import SUBMODULE, SYMLINK, Side
-from kelpye.interfaces.runtime.agent_threads import FileAction, Turn, TurnId
+from kelpye.implementations.conversations.checkpoints import SUBMODULE, SYMLINK, Side
+from kelpye.interfaces.runtime.agent_sessions import FileAction, Turn, TurnId
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +80,7 @@ def _action(now: Side, base: Side, target: Side, yours: bool, unsure: bool) -> t
     if any(s is not None and s.mode in (SYMLINK, SUBMODULE) for s in (now, target)):
         return FileAction.LEAVE, "a link, not a file"
     if unsure:
-        return FileAction.LEAVE, "another Thread worked here at the same time, and the agent didn't report changing it"
+        return FileAction.LEAVE, "another session worked here at the same time, and the agent didn't report changing it"
     changed = now != base
     if not yours and not changed:
         return (FileAction.DELETE if target is None else FileAction.WRITE), ""

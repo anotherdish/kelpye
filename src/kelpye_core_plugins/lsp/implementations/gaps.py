@@ -9,7 +9,7 @@ from collections.abc import Mapping
 
 from kelpye.interfaces.commands import workspace_trust
 from kelpye.interfaces.hosts.host import HostUnavailable
-from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.hosts.location import Location, where
 from kelpye.interfaces.hosts.workspace import WorkspaceReasonKind, too_broad
 from kelpye.interfaces.hosts.workspace_tooling import ToolStatus, WorkspaceTooling
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -39,10 +39,6 @@ WHY: Mapping[NotStartedReason, str] = {
     NotStartedReason.LONE_CR: "the text holds a lone \\r, which servers read as a line break",
 }
 _ASK_AGAIN = (NotStartedReason.UNTRUSTED_DECLINED, NotStartedReason.NO_CLIENT_TO_ASK)
-
-
-def where(root: Location) -> str:
-    return str(root.path) if root.host == LOCAL else f"{root.host}:{root.path}"
 
 
 def served(buffer: Buffer, root: Location) -> str | None:

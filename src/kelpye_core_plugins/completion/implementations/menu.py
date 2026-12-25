@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar
 
 from kelpye.interfaces.config.scope import ScopePath, ViewScope
-from kelpye.interfaces.core_settings import FOCUSABLE
+from kelpye.interfaces.core_settings import FOCUSABLE, WRAP
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.declaration import Runnable, implements
 from kelpye.interfaces.runtime.events import (
@@ -40,7 +40,7 @@ from kelpye.interfaces.text.selection import Selection, SelectionSet, map_positi
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.keymap import C_G, Bound, KeyBind
 from kelpye.interfaces.ui.prompt import USER
-from kelpye.interfaces.ui.view import AtPosition, Beside, Side, View, ViewId
+from kelpye.interfaces.ui.view import AtPosition, Beside, Side, View, ViewId, Wrap
 from kelpye_core_plugins.completion.implementations.fuzzy import Query, match, parse
 from kelpye_core_plugins.completion.implementations.rows import paint, render
 from kelpye_core_plugins.completion.interfaces import (
@@ -302,6 +302,7 @@ class Menus:
         if menu.popup is None or self.api.buffers.get(menu.popup.id) is not menu.popup:
             menu.popup = self.api.buffers.create(POPUP, text="", listed=False, read_only=True)
             self.api.in_scope(menu.popup).values.set(FOCUSABLE, False)
+            self.api.in_scope(menu.popup).values.set(WRAP, Wrap.OFF)  # rows line up with the cursor
         matches = []
         mapped = Mapper(buffer)
         head = head or view.selections.main.head

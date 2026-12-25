@@ -1,20 +1,20 @@
-"""Folding a backend's updates into a Thread's entries (threads/model.py)."""
+"""Folding a backend's updates into a conversation's entries (conversations/model.py)."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from kelpye.implementations.threads.backend import ToolPatch
-from kelpye.implementations.threads.model import ThreadModel
+from kelpye.implementations.conversations.backend import ToolPatch
+from kelpye.implementations.conversations.model import ConversationModel
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.runtime.agent_sessions import (
     AgentMessage,
     EntryKind,
     Plan,
     PlanItem,
+    SessionId,
     StopReason,
     Thought,
-    ThreadId,
     ToolCall,
     ToolKind,
     ToolLocation,
@@ -25,15 +25,15 @@ from kelpye.interfaces.runtime.agent_threads import (
 from kelpye.interfaces.runtime.content import TextPart
 
 
-def model() -> tuple[ThreadModel, list[Any]]:
+def model() -> tuple[ConversationModel, list[Any]]:
     changes: list[Any] = []
-    m = ThreadModel(ThreadId("t000000000001"), "fake", Location.parse("/ws"), 0.0,
+    m = ConversationModel(SessionId("s000000000001"), "fake", Location.parse("/ws"), 0.0,
                     lambda _, entries, turns: changes.append((entries, turns)))
     m.begin(Turn(TurnId("u1"), 0.0))
     return m, changes
 
 
-def bodies(m: ThreadModel) -> list[Any]:
+def bodies(m: ConversationModel) -> list[Any]:
     return [e.body for e in m.entries.values()]
 
 

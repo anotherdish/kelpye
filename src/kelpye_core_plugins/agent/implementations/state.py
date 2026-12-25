@@ -144,11 +144,12 @@ def workspace_binding(w: WorkspaceBinding | None) -> Json:
 
 
 def session(s: AgentSessionInfo, own: bool) -> Json:
-    """``peer`` only for the calling session's own."""
-    out: dict[str, Json] = {"label": s.label, "name": s.name, "version": s.version, "attached_at": s.attached_at,
-                            "you": own}
-    if own and s.peer is not None:
-        p = s.peer
+    """``directory`` and ``peer`` only for the calling session's own."""
+    out: dict[str, Json] = {"label": s.label, "name": s.name, "version": s.version,
+                            "attached_at": s.need_live().attached_at, "you": own}
+    if own:
+        out["directory"] = safe_text(s.directory.uri())
+    if own and (p := s.need_live().peer) is not None:
         out["peer"] = {"pid": p.pid, "cwd": p.cwd, "parent_pid": p.parent_pid, "parent_command": list(p.parent_command)}
     return out
 
@@ -159,7 +160,7 @@ def state(api: PluginApi, me: AgentSessionInfo) -> dict[str, Json]:
     return {
         "clients": [client(api, c, c.client_id == active_id) for c in api.clients()],
         "buffers": [buffer(b) for b in api.buffers.all()],
-        "agent_sessions": [session(s, s.owner == me.owner) for s in api.agent_sessions()],
+        "agent_sessions": [session(s, s.id == me.id) for s in api.agent_sessions.live()],
     }
 
 

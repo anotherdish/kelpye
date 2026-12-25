@@ -1,4 +1,4 @@
-"""Agent Sessions (runtime/agent.py, ui/agent.py, runtime/agent_threads.py):
+"""Agent Sessions (runtime/agent.py, ui/agent.py, runtime/agent_sessions.py):
 attach, launch and bind, each session's channels, tool dispatch, Event
 Feed and Agent Log, and the core's Agent Permission asks.
 
@@ -6,8 +6,8 @@ A session is the core's sub-owner ``core:agent-<n>``, so it survives a
 Reload, and everything it creates closes with it. A session holds the
 owner, grants, Feed and log; a ``SessionChannel`` is one connection to it.
 A session attached by asking has one channel and ends with it; a launched
-session outlives its channels and ends only through ``AgentManager.close``,
-``session-stop`` or exit. A tool call runs in its
+session outlives its channels and ends only through ``AgentManager.close`` or exit.
+What is kept of one between lives is ``implementations/conversations``'. A tool call runs in its
 own task, in a fresh context, acting as the session: the Plugin that
 registered the tool can unload meanwhile without cancelling it, and the
 call's Events and Command runs carry the session as ``source`` and its
@@ -31,6 +31,7 @@ from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from itertools import count
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.agent_permissions import Answer, Use, shown_args, tool_consequence
@@ -39,7 +40,8 @@ from kelpye.implementations.core.registrar import PluginApiImpl
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.commands import config_reload
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Provenance
-from kelpye.interfaces.hosts.host import Host
+from kelpye.interfaces.hosts.host import FileKind, Host, HostError
+from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.hosts.programs import ResolvedProgram, resolve_program
 from kelpye.interfaces.hosts.workspace import TrustChoice, Workspace
 from kelpye.interfaces.runtime import agent as runtime_agent
@@ -47,7 +49,6 @@ from kelpye.interfaces.runtime.agent import (
     LOG_ENTRY_BYTES,
     AgentAttached,
     AgentDetached,
-    AgentSessionInfo,
     AgentTool,
     AgentToolCalled,
     DetachReason,
@@ -55,11 +56,14 @@ from kelpye.interfaces.runtime.agent import (
     ToolContext,
 )
 from kelpye.interfaces.runtime.agent_permissions import ATTACH, PermissionDenied, PermissionInfo, PermissionKind
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.runtime.agent_sessions import (
     AgentServer,
+    AgentSessionInfo,
     LaunchRefusal,
     LaunchRefused,
-    ThreadId,
+    Live,
+    SessionId,
+    SessionState,
     TurnId,
 )
 from kelpye.interfaces.runtime.events import (
@@ -128,7 +132,7 @@ class EventFeedImpl:
     that left.
     """
 
-    def __init__(self, core: Core, session: str) -> None:
+    def __init__(self, core: Core, session: SessionId) -> None:
         self._core = core
         self._session = session
         self._records: deque[EventRecord[Event]] = deque()
@@ -224,8 +228,9 @@ class AgentLog:
     while the session still calls tools. ``shown`` once ``session-log-show``
     showed it; a log never shown is closed when its session ends."""
 
-    def __init__(self, core: Core, label: str) -> None:
+    def __init__(self, core: Core, id: SessionId, label: str) -> None:
         self._core = core
+        self.id = id
         self.label = label
         self.shown = False
         self._buffer: BufferImpl | None = None
@@ -282,15 +287,15 @@ class AgentLog:
 _EXIT_MESSAGES = {
     DetachReason.STOPPED: "stopped by the user",
     DetachReason.EXIT: "kelpye exited",
-    DetachReason.THREAD_CLOSED: "the thread was closed",
+    DetachReason.LAUNCH_FAILED: "its agent couldn't be started",
 }
 
 
 class SessionChannel:
     """One connection to a session; implements ``AgentChannel``. Its calls
-    run as the session; closing it unbinds it (``AgentSession.unbind``)."""
+    run as the session; closing it unbinds it (``LiveSession.unbind``)."""
 
-    def __init__(self, session: AgentSession) -> None:
+    def __init__(self, session: LiveSession) -> None:
         self.session = session
         self.closed = False
         self.tasks: set[asyncio.Task[ToolResult]] = set()
@@ -345,24 +350,29 @@ class SessionChannel:
             self._updates.put_nowait(ToolsChanged(specs))
 
 
-class AgentSession:
-    """One Agent Session: its owner, info, Feed, log and channels.
+class LiveSession:
+    """An Agent Session while it is live: its owner, grants, Feed, log and channels.
     ``launched`` sessions outlive their channels; ``token`` and ``pid`` are
     the current launch token and the local process it was issued for.
-    ``turn`` is its Thread's running turn, which its tool calls carry."""
+    ``turn`` is its conversation's running turn, which its tool calls carry."""
 
-    def __init__(self, manager: AgentManager, owner: Owner, info: AgentSessionInfo, *, launched: bool) -> None:
+    def __init__(self, manager: AgentManager, owner: Owner, id: SessionId, name: str, version: str,
+                 directory: Location, live: Live, *, launched: bool) -> None:
         self.manager = manager
         self._core = manager.core
         self.owner = owner
-        self.info = info
+        self.id = id
+        self.name = name
+        self.version = version
+        self.directory = directory
+        self.live = live
         self.launched = launched
         self.token: bytes | None = None
         self.pid: int | None = None
         self.turn: TurnId | None = None
         self.channels: list[SessionChannel] = []
-        self.feed = EventFeedImpl(self._core, owner.name)
-        self.log = AgentLog(self._core, info.label)
+        self.feed = EventFeedImpl(self._core, id)
+        self.log = AgentLog(self._core, id, live.label)
         self.closed = False
         self._slots = asyncio.Semaphore(ui_agent.MAX_CALLS)
         self._pending = 0
@@ -370,7 +380,15 @@ class AgentSession:
 
     @property
     def label(self) -> str:
-        return self.info.label
+        return self.live.label
+
+    @property
+    def info(self) -> AgentSessionInfo:
+        """With its conversation, if kelpye runs one."""
+        kept = self._core.agent_sessions.conversing(self.id)
+        return kept if kept is not None else AgentSessionInfo(
+            self.id, self.name, self.directory, SessionState.ATTACHED, self.live.attached_at, self.live.attached_at,
+            version=self.version, live=self.live)
 
     # --- channels -----------------------------------------------------------------------
 
@@ -410,8 +428,8 @@ class AgentSession:
                 task.cancel()
         self.feed.close()
         self.owner.close()
-        self.manager.ended(self)
-        self._core.publish(AgentDetached(scope=GLOBAL_PATH, session=self.owner.name, reason=reason), source=self.owner.name)
+        self.manager.ended(self, reason)
+        self._core.publish(AgentDetached(scope=GLOBAL_PATH, session=self.id, reason=reason), source=self.owner.name)
         message = _EXIT_MESSAGES.get(reason)
         for channel in self.channels:
             channel.finish(Exit(message) if message is not None else None)
@@ -493,7 +511,7 @@ class AgentSession:
         with acting(self.owner):
             turn = self.turn
             cause = core.publish(AgentToolCalled(
-                scope=GLOBAL_PATH, session=self.owner.name, tool=tool,
+                scope=GLOBAL_PATH, session=self.id, tool=tool,
                 client=client.id if client is not None else None, view=view.id if view is not None else None,
                 turn=turn))
             ctx = ToolContext(PluginApiImpl(core, plugin, GLOBAL), self.info, cause or EventId(0), self.feed,
@@ -543,7 +561,7 @@ class AgentSession:
 class Launched:
     """A launched session and its first launch token."""
 
-    session: AgentSession
+    session: LiveSession
     token: bytes
 
 
@@ -557,7 +575,7 @@ class AgentManager:
 
     def __init__(self, core: Core) -> None:
         self.core = core
-        self.sessions: list[AgentSession] = []  # attach order
+        self.sessions: list[LiveSession] = []  # attach order
         self._numbers = count(1)
         self._attaching = False
         self._asks: dict[object, ClientState] = {}  # open asks, withdrawn by a Reload
@@ -623,17 +641,34 @@ class AgentManager:
                 span.set_core("kelpye.agent.answer", "none")
         if len(self.sessions) >= ui_agent.MAX_SESSIONS:
             raise AgentRefused(f"{ui_agent.MAX_SESSIONS} Agent Sessions are already attached")
-        channel = self._start(hello.name, hello.version, peer, launched=False).open_channel()
+        directory = await self._directory_of(peer)
+        channel = self._start(SessionId("s" + secrets.token_hex(6)), hello.name, hello.version, peer, directory,
+                              launched=False).open_channel()
         if d.policy == "allow":  # the core's, so the agent can't acknowledge it; one key, so attaching again can't flood
             self.core.notifications.notify(
                 self.core.owner, f"{channel.label} attached without asking ({ATTACH.name} is allow)",
                 Level.INFO, key=ATTACH.name, ack=Ack.TIMED)
         return channel
 
-    # --- launch and bind (runtime/agent_threads.py) ------------------------------------
+    # --- launch and bind (runtime/agent_sessions.py) ------------------------------------
 
-    def launch_session(self, server: str, thread: ThreadId, *, actor: Owner | None) -> Launched:
-        """Start a launched session for ``thread`` from ``agent.servers[server]``,
+    async def _directory_of(self, peer: Peer | None) -> Location:
+        """Where one from outside works: the directory it was started in, else the
+        working root. ``Peer.cwd`` is what its process chose, so it says where
+        paths start and bounds nothing."""
+        if peer is not None and peer.cwd is not None:
+            try:
+                directory = Location(LOCAL, PurePosixPath(peer.cwd))
+                host = await self.core.hosts.get(LOCAL)
+                if (await host.stat(directory.path)).kind is FileKind.DIRECTORY:
+                    return directory
+            except (ValueError, OSError, HostError):  # gone, or not a path
+                pass
+        root, _ = await self.core.workspaces.working_root(None)
+        return root
+
+    def launch_session(self, server: str, id: SessionId, directory: Location, *, actor: Owner | None) -> Launched:
+        """Make session ``id`` live, to run ``agent.servers[server]`` in ``directory``,
         labelled with ``server``. Launching is the approval: only ``deny`` of
         ``agent-attach`` refuses. Raises LaunchRefused."""
         with self.core.tracer.span("agent.launch", owner="core", event=None,
@@ -654,12 +689,12 @@ class AgentManager:
                 span.set_core("kelpye.agent.outcome", e.reason.value)
                 raise
             span.set_core("kelpye.agent.outcome", "launched")
-        session = self._start(server, "", None, launched=True, server=server, thread=thread)
+        session = self._start(id, server, "", None, directory, launched=True)
         session.token = secrets.token_bytes(ui_agent.TOKEN_BYTES)
-        session.log.note(f"launched from agent.servers[{server!r}] for thread {thread}")
+        session.log.note(f"launched from agent.servers[{server!r}] for session {id}")
         return Launched(session, session.token)
 
-    def set_process(self, session: AgentSession, pid: int | None) -> bytes:
+    def set_process(self, session: LiveSession, pid: int | None) -> bytes:
         """A new process was started for ``session``: its local ``pid``, or
         None when there is none on this machine. Returns a new token; the
         old one stops working."""
@@ -675,7 +710,7 @@ class AgentManager:
         session holding it, without asking. Raises AgentRefused for an
         unknown or replaced token, a peer not descended from the session's
         local process, or ``MAX_CHANNELS_PER_SESSION``."""
-        found: AgentSession | None = None
+        found: LiveSession | None = None
         for s in self.sessions:  # compare against every token, in constant time each
             if s.token is not None and hmac.compare_digest(s.token, token):
                 found = s
@@ -699,7 +734,7 @@ class AgentManager:
         return found.open_channel()
 
     @staticmethod
-    def _descends(session: AgentSession, peer: Peer | None) -> str | None:
+    def _descends(session: LiveSession, peer: Peer | None) -> str | None:
         """How ``peer`` passes the ancestry check for ``session``, or None if it fails."""
         if session.pid is None:
             return "no local agent process to check against; accepted by token alone"
@@ -711,17 +746,17 @@ class AgentManager:
             return f"descends from the agent process {session.pid}"
         return None
 
-    def close(self, session: AgentSession, reason: DetachReason) -> None:
-        """End ``session``, e.g. when its Thread closes (``THREAD_CLOSED``)."""
+    def close(self, session: LiveSession, reason: DetachReason) -> None:
+        """End ``session``."""
         session.end(reason)
 
-    async def resolve_server(self, server: str, host: Host,
-                             workspace: Workspace | None) -> tuple[ResolvedProgram, AgentServer]:
+    async def resolve_server(self, server: str, host: Host, workspace: Workspace | None, *,
+                             ask: bool = False) -> tuple[ResolvedProgram, AgentServer]:
         """The program to start ``agent.servers[server]`` on ``host`` for
         ``workspace``, resolved as ``hosts/programs.py`` does (``PATH``
         inside an untrusted ``workspace`` skipped), and its entry. A program
-        still inside the untrusted Workspace starts only once the user agrees
-        on the active Client (``Workspaces.ask_trust``). Raises LaunchRefused:
+        still inside the untrusted Workspace, or with ``ask`` any at all for one,
+        starts only once the user agrees on the active Client (``Workspaces.ask_trust``). Raises LaunchRefused:
         UNKNOWN_SERVER, NOT_FOUND, UNTRUSTED_DECLINED or NO_CLIENT_TO_ASK."""
         entry = self.core.settings.get(core_settings.AGENT_SERVERS).get(server)
         if entry is None:
@@ -731,15 +766,16 @@ class AgentManager:
         found = await resolve_program(host, entry.argv, entry.env, untrusted)
         if found is None:
             raise LaunchRefused(LaunchRefusal.NOT_FOUND, entry.argv[0])
-        if found.inside and workspace is not None:
+        if workspace is not None and (found.inside or ask and untrusted is not None):
             client = self.core.clients.active()
             choice = None if client is None else await self.core.workspaces.ask_trust(
                 client.prompt, f"the agent server {server}", workspace.root, found, workspace)
-            inside = f"{found.real} is inside the untrusted Workspace {workspace.root.path}"
+            why = (f"{found.real} is inside the untrusted Workspace {workspace.root.path}" if found.inside
+                   else f"it would run in the untrusted Workspace {workspace.root.path}")
             if choice is None:
-                raise LaunchRefused(LaunchRefusal.NO_CLIENT_TO_ASK, inside)
+                raise LaunchRefused(LaunchRefusal.NO_CLIENT_TO_ASK, why)
             if choice is TrustChoice.DONT:
-                raise LaunchRefused(LaunchRefusal.UNTRUSTED_DECLINED, inside)
+                raise LaunchRefused(LaunchRefusal.UNTRUSTED_DECLINED, why)
         return found, entry
 
     async def _ask_attach(self, hello: AgentHello, peer: Peer | None) -> bool:
@@ -846,29 +882,36 @@ class AgentManager:
     def grants_changed(self, root: Owner) -> None:
         session = self._session(root)
         if session is not None:
-            session.info = replace(session.info, grants=self.core.agent_permissions.held(root))
+            session.live = replace(session.live, grants=self.core.agent_permissions.held(root))
+            self.core.agent_sessions.live_changed(session)
 
-    def _session(self, root: Owner) -> AgentSession | None:
+    def id_of(self, root: Owner) -> SessionId:
+        """The session ``root`` is the owner of; for a sub-owner standing in for one, its name."""
+        session = self._session(root)
+        return session.id if session is not None else SessionId(root.name)
+
+    def _session(self, root: Owner) -> LiveSession | None:
         return next((s for s in self.sessions if s.owner is root), None)
 
     # --- sessions ---------------------------------------------------------------------
 
-    def _start(self, name: str, version: str, peer: Peer | None, *, launched: bool, server: str | None = None,
-               thread: ThreadId | None = None) -> AgentSession:
+    def _start(self, id: SessionId, name: str, version: str, peer: Peer | None, directory: Location, *,
+               launched: bool) -> LiveSession:
         n = next(self._numbers)
         label = f"agent:{name}#{n}"
         owner = self.core.owner.child(f"agent-{n}", label, agent_session=True)
-        info = AgentSessionInfo(owner.name, label, name, version, peer, time.time(), thread=thread, server=server)
-        session = AgentSession(self, owner, info, launched=launched)
+        session = LiveSession(self, owner, id, name, version, directory, Live(owner.name, label, time.time(), peer),
+                              launched=launched)
         self.sessions.append(session)
         self._logs = [*self.logs(), session.log]
         session.log.open()
-        self.core.publish(AgentAttached(scope=GLOBAL_PATH, session=owner.name, label=label), source=owner.name)
+        self.core.publish(AgentAttached(scope=GLOBAL_PATH, session=id, label=label), source=owner.name)
         return session
 
-    def ended(self, session: AgentSession) -> None:
+    def ended(self, session: LiveSession, reason: DetachReason) -> None:
         if session in self.sessions:
             self.sessions.remove(session)
+        self.core.agent_sessions.session_ended(session, reason)
         for client in self.core.clients.all():
             client.prompt.ended(session.owner)
         session.log.discard()
@@ -889,7 +932,7 @@ class AgentManager:
 
     # --- sessions, for commands --------------------------------------------------------
 
-    def session_of(self, owner: Owner | None) -> AgentSession | None:
+    def session_of(self, owner: Owner | None) -> LiveSession | None:
         """The session ``owner`` is, or acts within."""
         return next((s for s in self.sessions if owner is not None and owner.within(s.owner)), None)
 

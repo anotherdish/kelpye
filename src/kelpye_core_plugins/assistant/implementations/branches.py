@@ -1,4 +1,4 @@
-"""A Thread's Turns as a tree: ``rows`` lays them out, ``Branches`` keeps
+"""A session's Turns as a tree: ``rows`` lays them out, ``Branches`` keeps
 the Buffer showing them (``assistant/interfaces``: ``BRANCHES``)."""
 
 from __future__ import annotations
@@ -8,7 +8,7 @@ from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 
-from kelpye.interfaces.runtime.agent_threads import Entry, StopReason, Turn, TurnId, UserMessage, clean_title, path_to
+from kelpye.interfaces.runtime.agent_sessions import Entry, StopReason, Turn, TurnId, UserMessage, clean_title, path_to
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.selection import SelectionSet
@@ -109,7 +109,7 @@ def rows(turns: Mapping[TurnId, Turn], entries: Collection[Entry], head: TurnId 
 
 
 class Branches:
-    """The Buffer of one Thread's tree, while open. ``draw`` gives its rows."""
+    """The Buffer of one session's tree, while open. ``draw`` gives its rows."""
 
     def __init__(self, api: PluginApi, name: str, draw: Callable[[Collection[TurnId]], list[Row]]) -> None:
         self.api = api

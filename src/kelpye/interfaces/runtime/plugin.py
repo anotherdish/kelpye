@@ -43,9 +43,8 @@ from kelpye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
 from kelpye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
-    from kelpye.interfaces.runtime.agent import AgentSessionInfo
     from kelpye.interfaces.runtime.agent_permissions import AgentPermissions, PermissionKey, Policy
-    from kelpye.interfaces.runtime.agent_threads import AgentThreads
+    from kelpye.interfaces.runtime.agent_sessions import AgentSessions
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
 
@@ -310,10 +309,6 @@ class PluginApi(Registrar, Protocol):
         """Every attached Client, in attach order."""
         ...
 
-    def agent_sessions(self) -> Sequence[AgentSessionInfo]:
-        """Every attached Agent Session, in attach order."""
-        ...
-
     @property
     def agent_permissions(self) -> AgentPermissions:
         """Every Agent Permission and its configured policy (``runtime/agent_permissions.py``)."""
@@ -348,8 +343,8 @@ class PluginApi(Registrar, Protocol):
         ...
 
     @property
-    def agent_threads(self) -> AgentThreads:
-        """The core's Threads with launched agents (``runtime/agent_threads.py``)."""
+    def agent_sessions(self) -> AgentSessions:
+        """Every Agent Session, live or kept (``runtime/agent_sessions.py``)."""
         ...
 
     async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:

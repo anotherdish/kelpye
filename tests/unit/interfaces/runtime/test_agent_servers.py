@@ -1,4 +1,4 @@
-"""Agent Servers and their Settings (runtime/agent_threads.py, core_settings):
+"""Agent Servers and their Settings (runtime/agent_sessions.py, core_settings):
 only init.py names programs that attach without asking, and environment
 values are never shown."""
 
@@ -12,10 +12,10 @@ from typing import Any, ClassVar
 import pytest
 
 from kelpye.interfaces.config.settings import ConfigurationRefused
-from kelpye.interfaces.core_settings import AGENT_IDLE_SECONDS, AGENT_KEEP_THREADS, AGENT_SERVERS
+from kelpye.interfaces.core_settings import AGENT_IDLE_SECONDS, AGENT_KEEP_SESSIONS, AGENT_SERVERS
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import TrustSource
-from kelpye.interfaces.runtime.agent_threads import AgentServer, bridge_server
+from kelpye.interfaces.runtime.agent_sessions import AgentServer, bridge_server
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.agent import TOKEN_BYTES, TOKEN_ENV
 from kelpye_core_plugins import EditingPlugin
@@ -27,7 +27,7 @@ SERVERS = {"claude": AgentServer(("claude-acp", "--x"), {"API_KEY": SECRET})}
 
 def test_the_settings_are_global_and_servers_only_init_py_sets() -> None:
     assert AGENT_SERVERS.user_only and AGENT_SERVERS.read_at == "global" and dict(AGENT_SERVERS.default) == {}
-    assert (AGENT_KEEP_THREADS.default, AGENT_KEEP_THREADS.read_at) == (True, "global")
+    assert (AGENT_KEEP_SESSIONS.default, AGENT_KEEP_SESSIONS.read_at) == (True, "global")
     assert (AGENT_IDLE_SECONDS.default, AGENT_IDLE_SECONDS.read_at) == (300, "global")
 
 

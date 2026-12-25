@@ -87,8 +87,7 @@ async def test_attaching_publishes_agent_attached_with_the_session_as_source() -
         channel = await agent(api, d)
         await until(lambda: any(r.event.label == channel.label for r in logged(api, AgentAttached)))
         [rec] = [r for r in logged(api, AgentAttached) if r.event.label == channel.label]
-        assert rec.source == rec.event.session
-        assert re.fullmatch(r"core:agent-\d+", rec.event.session)
+        assert re.fullmatch(r"core:agent-\d+", rec.source) and re.fullmatch(r"s[0-9a-f]{12}", rec.event.session)
 
 
 @async_test

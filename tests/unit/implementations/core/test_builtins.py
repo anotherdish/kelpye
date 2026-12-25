@@ -228,10 +228,10 @@ async def test_toggle_view_wrap_cycles_off_word_char_at_the_view() -> None:
     async with core() as (api, _):
         v = view(api)
         got = [await api.commands.run(view_wrap_toggle, view=v) for _ in range(4)]
-        assert got == ["word", "char", "off", "word"]
+        assert got == ["char", "off", "word", "char"]
         r = api.settings.resolve(cs.WRAP, v)
-        assert (r.value, r.provenance.source, r.provenance.scope) == (Wrap.WORD, "user", ViewScope(v.id))
-        assert api.settings.get(cs.WRAP) is Wrap.OFF  # only this View
+        assert (r.value, r.provenance.source, r.provenance.scope) == (Wrap.CHAR, "user", ViewScope(v.id))
+        assert api.settings.get(cs.WRAP) is Wrap.WORD  # only this View
 
 
 @async_test
@@ -253,12 +253,12 @@ async def test_toggle_view_wrap_by_a_session_writes_as_it_only_at_its_own_views(
         theirs = view(api)
         with s.acting():
             own = client(api).layout.open(api.buffers.create("a", text="x"), beside=theirs, focus=False)
-            await api.commands.run(view_wrap_toggle.with_args(mode="word"), view=own)
+            await api.commands.run(view_wrap_toggle.with_args(mode="char"), view=own)
             with pytest.raises(PermissionDenied):
                 await api.commands.run(view_wrap_toggle, view=theirs)
         r = api.settings.resolve(cs.WRAP, own)
-        assert (r.value, r.provenance.source) == (Wrap.WORD, s.owner)
-        assert api.settings.get(cs.WRAP, theirs) is Wrap.OFF
+        assert (r.value, r.provenance.source) == (Wrap.CHAR, s.owner)
+        assert api.settings.get(cs.WRAP, theirs) is Wrap.WORD
 
 
 @async_test

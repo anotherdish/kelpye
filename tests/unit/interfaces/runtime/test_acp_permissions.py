@@ -54,11 +54,11 @@ async def test_a_session_can_be_granted_an_acp_permission_and_revoked() -> None:
         channel = await agent(api, d)
         owner = await session_owner(api, channel)
         api.grant(owner, "acp-edit")
-        [info] = [s for s in api.agent_sessions() if s.owner == owner]
-        assert "acp-edit" in info.grants
+        [info] = [s for s in api.agent_sessions.live() if s.live.owner == owner]
+        assert "acp-edit" in info.live.grants
         api.revoke(owner, "acp-edit")
-        [info] = [s for s in api.agent_sessions() if s.owner == owner]
-        assert "acp-edit" not in info.grants
+        [info] = [s for s in api.agent_sessions.live() if s.live.owner == owner]
+        assert "acp-edit" not in info.live.grants
         await channel.close()
 
 

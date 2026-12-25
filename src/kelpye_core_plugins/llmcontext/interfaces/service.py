@@ -52,7 +52,7 @@ class LLMContextBuilder(ABC):
     @abstractmethod
     def recent(self, session: str | None = None) -> Sequence[LLMContext]:
         """Kept builds, newest first, at most ``MAX_KEPT``; only ``session``'s
-        (an ``AgentSessionInfo.owner``) if given."""
+        (a ``SessionId``) if given."""
 
 
 @dataclass(frozen=True, kw_only=True)

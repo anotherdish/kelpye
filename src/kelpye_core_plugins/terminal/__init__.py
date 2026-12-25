@@ -69,7 +69,7 @@ class TerminalPlugin(Plugin):
         from kelpye.interfaces.ui.style import StyledRun
         from kelpye.interfaces.ui.view import View
         from kelpye_core_plugins.terminal.implementations import commands, llm_context
-        from kelpye_core_plugins.terminal.implementations.default_terminal import DefaultTerminal
+        from kelpye_core_plugins.terminal.implementations.default_terminal import DefaultTerminals
         from kelpye_core_plugins.terminal.implementations.par_term import FACTORY
         from kelpye_core_plugins.terminal.implementations.terminals import Terminals
         from kelpye_core_plugins.terminal.implementations.tools import make_tools
@@ -78,7 +78,7 @@ class TerminalPlugin(Plugin):
             api.declare_setting(setting)
         api.register_buffer_type(TERMINAL)
         terms = Terminals(api, FACTORY)
-        default = DefaultTerminal(api, terms)
+        default = DefaultTerminals(api, terms)
 
         scoped = api.in_scope(TERMINAL)
         scoped.provide(Console, terms)
@@ -105,4 +105,4 @@ class TerminalPlugin(Plugin):
         api.subscribe(ViewSwitched, on_shown)  # from a View already in LIVE_INPUT, such as the Python Console's
         api.subscribe(ViewCreated, on_shown)  # one ConsolePlacement opened
         api.subscribe(BufferClosed, lambda r: terms.closed(r.event.buffer))
-        api.subscribe(AgentDetached, lambda r: terms.agent_gone(r.event.session))
+        api.subscribe(AgentDetached, lambda r: terms.agent_gone(r.source))

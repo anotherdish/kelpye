@@ -17,7 +17,7 @@ from kelpye.interfaces.ui.view_type import INPUT, ViewType
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
-from kelpye.interfaces.runtime.agent_threads import SERVER_NAME, AgentServer
+from kelpye.interfaces.runtime.agent_sessions import SERVER_NAME, AgentServer
 from kelpye.interfaces.runtime.provider import DisabledProvider
 from kelpye.interfaces.runtime.trace import LABEL
 from kelpye.interfaces.ui.view import PLACEMENTS, Placement, Region, View, Wrap
@@ -324,7 +324,7 @@ TAB_WIDTH: Setting[int] = Setting(
 )
 
 WRAP: Setting[Wrap] = Setting(
-    "ui.wrap", Wrap, Wrap.OFF,
+    "ui.wrap", Wrap, Wrap.WORD,
     "How a View breaks lines longer than its width into rows: off (scroll horizontally), word (after a space) "
     "or char (anywhere). The prompt View never wraps.",
     read_at="view", workspace="always", validate=Wrap,
@@ -547,13 +547,13 @@ def _agent_servers(value: Any) -> Mapping[str, AgentServer]:
 
 AGENT_SERVERS: Setting[Mapping[str, AgentServer]] = Setting(
     "agent.servers", Mapping, MappingProxyType({}),
-    "Agent Servers kelpye may launch (runtime/agent_threads.py): names, which label their sessions "
+    "Agent Servers kelpye may launch (runtime/agent_sessions.py): names, which label their sessions "
     "agent:<name>#<n>, mapped to AgentServer(argv, env). A launched agent attaches without asking, so only "
     "init.py sets it. Environment values are never shown.",
     read_at="global", user_only=True, validate=_agent_servers, merge=True,
 )
-AGENT_KEEP_THREADS: Setting[bool] = Setting(
-    "agent.keep_threads", bool, True, "Whether Threads with launched agents are kept to resume after kelpye restarts.",
+AGENT_KEEP_SESSIONS: Setting[bool] = Setting(
+    "agent.keep_sessions", bool, True, "Whether launched Agent Sessions are kept to resume after kelpye restarts.",
     read_at="global",
 )
 AGENT_CHECKPOINT_MB: Setting[int] = Setting(
@@ -565,7 +565,7 @@ AGENT_CHECKPOINT_MB: Setting[int] = Setting(
 AGENT_IDLE_SECONDS: Setting[int] = Setting(
     "agent.idle_seconds", int, 300,
     "Seconds a launched agent's process may sit idle before it is shut down, 0 for never. Only the process "
-    "stops: its Agent Session, its grants and its Thread stay, and the next prompt starts it again.",
+    "stops: its Agent Sessions stay live, grants included, and the next prompt starts it again.",
     read_at="global", validate=lambda v: _int_in(v, 0, 7 * 24 * 3600),
 )
 

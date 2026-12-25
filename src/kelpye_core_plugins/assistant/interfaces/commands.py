@@ -9,30 +9,30 @@ from kelpye_core_plugins.assistant.interfaces import ASSISTANT, BRANCHES
 from kelpye_core_plugins.findandpick.interfaces import DEFAULT_LIMIT
 
 
-@abstract_command("assistant-new", label="new assistant thread")
+@abstract_command("assistant-new", label="new agent session")
 def assistant_new(agent: str = "") -> str:
-    """Start a Thread with ``agent`` (an agent.servers name; default: assistant.default_agent, the only
-    one, else asks) in this View's Workspace, and show it (ui.region: the right dock by default). Returns its id."""
+    """Start an Agent Session with ``agent`` (an agent.servers name; default: assistant.default_agent, the only
+    one, else asks) where a Console starts (``console.start``: this Buffer's Workspace), and show it (ui.region: the right dock by default). Returns its id."""
     ...
 
 
 @abstract_command("assistant-ask", label="ask assistant")
-def assistant_ask(question: str = ASKED, thread: str = "") -> None:
-    """Ask the current Thread ``question``, sent with the LLM Context of this View; with no Thread here,
+def assistant_ask(question: str = ASKED, session: str = "") -> None:
+    """Ask the current session ``question``, sent with the LLM Context of this View; with none here,
     offers to start one."""
 
 
 @abstract_command("assistant-explain-at-point", label="explain at point")
 def assistant_explain_at_point() -> None:
-    """Ask the current Thread to explain the selection, else the word at point; its answer is placed as an
-    annotation there once the turn ends. With no Thread here, offers to start one."""
+    """Ask the current session to explain the selection, else the word at point; its answer is placed as an
+    annotation there once the turn ends. With none here, offers to start one."""
 
 
 @abstract_command("assistant-submit", applies_to=ASSISTANT, label="send")
 def assistant_submit() -> None:
-    """Send the input to this Buffer's Thread with the LLM Context of the View you came from. While a turn
+    """Send the input to this Buffer's session with the LLM Context of the View you came from. While a turn
     runs it is queued, and sent once the turn ends. With nothing typed, send the next message of a queue
-    held by a stopped turn, or resume the Thread if it ended."""
+    held by a stopped turn, or resume the session if it was stopped; a message resumes it too."""
 
 
 @abstract_command("assistant-submit-now", applies_to=ASSISTANT, label="send now")
@@ -44,7 +44,7 @@ def assistant_submit_now() -> None:
 @abstract_command("assistant-input-recall", applies_to=ASSISTANT, label="recall message")
 def assistant_input_recall(delta: int) -> None:
     """In the input, move a line up (``delta`` -1) or down (+1); past its first or last line, replace it
-    with an earlier or later message you sent in this Thread, your draft being the latest. With nothing
+    with an earlier or later message you sent in this session, your draft being the latest. With nothing
     typed, up first takes back the last message still queued."""
 
 
@@ -59,29 +59,19 @@ def assistant_entry_toggle() -> None:
 
 
 @abstract_command("assistant", label="open assistant")
-def assistant(thread: str = "") -> None:
-    """Show the current Thread's Buffer (``thread``: that one's); with no Thread here, offers to start one."""
+def assistant(session: str = "") -> None:
+    """Show the current session's Buffer (``session``: that one's); with none here, offers to start one."""
 
 
 @abstract_command("assistant-cancel", label="cancel turn")
-def assistant_cancel(thread: str = "") -> None:
-    """Stop the current Thread's running turn."""
-
-
-@abstract_command("assistant-stop", label="close thread")
-def assistant_stop(thread: str = "") -> None:
-    """End the current Thread's Agent Session; its Buffer stays, and resuming continues it."""
-
-
-@abstract_command("assistant-resume", label="resume thread")
-def assistant_resume(thread: str = "") -> None:
-    """Open an ended Thread again with a new Agent Session, and show it."""
+def assistant_cancel(session: str = "") -> None:
+    """Stop the current session's running turn."""
 
 
 @abstract_command("assistant-turn-goto", label="continue from turn",
                   consequence="Move the conversation to another point, and put files back as they were there")
 def assistant_turn_goto(turn: str = "", before: bool = False,
-                        restore: Literal["ask", "both", "conversation", "files"] = "ask", thread: str = "") -> None:
+                        restore: Literal["ask", "both", "conversation", "files"] = "ask", session: str = "") -> None:
     """Continue the conversation after ``turn`` (default: the one at point among the branches), or with
     ``before`` from before it, with its message back in the input. The next message follows there; what
     followed until now stays as a branch. ``restore`` says what goes: the ``conversation``, the ``files`` its
@@ -90,20 +80,20 @@ def assistant_turn_goto(turn: str = "", before: bool = False,
 
 @abstract_command("assistant-files-undo", label="undo restored files",
                   consequence="Put the files back as they were before the last restore")
-def assistant_files_undo(thread: str = "") -> None:
-    """Put the files back as they were before the current Thread's last restore; again, to redo it."""
+def assistant_files_undo(session: str = "") -> None:
+    """Put the files back as they were before the current session's last restore; again, to redo it."""
 
 
 @abstract_command("assistant-turn-diff", label="show turn's changes")
-def assistant_turn_diff(turn: str = "", thread: str = "") -> str:
+def assistant_turn_diff(turn: str = "", session: str = "") -> str:
     """Show what changed in the files during ``turn`` (default: the one at point among the branches), by
     whoever changed them, and return it as a unified diff."""
     ...
 
 
 @abstract_command("assistant-branches-show", label="assistant branches")
-def assistant_branches_show(thread: str = "") -> None:
-    """Show every branch of the current Thread as a tree of its Turns: RET continues from the one at
+def assistant_branches_show(session: str = "") -> None:
+    """Show every branch of the current conversation as a tree of its Turns: RET continues from the one at
     point, TAB shows its conversation."""
 
 
@@ -113,31 +103,32 @@ def assistant_turn_toggle() -> None:
 
 
 @abstract_command("assistant-turns-list", label="list turns")
-def assistant_turns_list(thread: str = "") -> list[dict[str, Any]]:
-    """Every Turn of the current Thread, on every branch, oldest first: its id, the ``parent`` it followed,
+def assistant_turns_list(session: str = "") -> list[dict[str, Any]]:
+    """Every Turn of the current conversation, on every branch, oldest first: its id, the ``parent`` it followed,
     what was asked and answered, the ``files`` that changed (null: no checkpoint), whether it is on the ``current`` branch and is its ``head``, and whether the
     conversation can continue after it."""
     ...
 
 
-@abstract_command("assistant-delete", label="delete thread")
-def assistant_delete(thread: str = "") -> None:
-    """After asking, close the current Thread and forget it: kelpye's record, its Buffer, and the agent's
+@abstract_command("assistant-delete", label="delete session")
+def assistant_delete(session: str = "") -> None:
+    """After asking, stop the current session and forget it: kelpye's record, its Buffer, and the agent's
     own session where the agent can delete it."""
 
 
-@abstract_command("assistant-option-set", label="set thread option")
-def assistant_option_set(option: str = "", value: str = "", thread: str = "") -> None:
-    """Set one of the options the agent offers for the current Thread, such as its mode; asks which and
+@abstract_command("assistant-option-set", label="set session option")
+def assistant_option_set(option: str = "", value: str = "", session: str = "") -> None:
+    """Set one of the options the agent offers for the current session, such as its mode; asks which and
     to what unless given (on/off options: ``true`` or ``false``)."""
 
 
-@abstract_command("assistant-threads-pick", label="assistant threads")
-def assistant_threads_pick(query: str = "", cwd: str = "", limit: int = DEFAULT_LIMIT) -> Any:
-    """Assistant threads: RET opens, rr resumes, cc closes, dd deletes.
-    The entry "more from an agent" lists its own sessions to adopt.
+@abstract_command("assistant-sessions-pick", label="agent sessions")
+def assistant_sessions_pick(query: str = "", cwd: str = "", limit: int = DEFAULT_LIMIT) -> Any:
+    """Agent Sessions, live and kept: RET opens one, or shows the Agent Log of one attached from outside;
+    cc stops, or disconnects that one, dd deletes, gl shows the log. The entry "more from an agent" lists
+    its own sessions to adopt, for ``cwd`` (default: where a new session would start).
 
-    The threads picker: see ``findandpick``."""
+    The sessions picker: see ``findandpick``."""
 
 
 @abstract_command("assistant-rewind-pick", label="rewind assistant")

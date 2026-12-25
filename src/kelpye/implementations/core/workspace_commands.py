@@ -34,11 +34,10 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Any
 
-from kelpye.implementations.core.workspaces import where
 from kelpye.interfaces import commands as declared
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.hosts.host import FileKind
-from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.location import Location, where
 from kelpye.interfaces.hosts.workspace import (
     TrustOffer,
     TrustRecord,

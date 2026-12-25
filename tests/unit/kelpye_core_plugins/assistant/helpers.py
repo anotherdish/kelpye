@@ -1,6 +1,6 @@
 """Shared setup for the assistant tests: ``own_init`` (which enables the
 assistant Plugin) on a core whose local Host launches ``ScriptedAgent``s
-(``threads_harness``), with ``/ws/m.py`` shown in the active View and
+(``sessions_harness``), with ``/ws/m.py`` shown in the active View and
 ``/ws`` the Current Workspace."""
 
 from __future__ import annotations
@@ -17,17 +17,17 @@ from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.runtime.agent_threads import AgentThreads, ThreadId, ThreadInfo, ThreadState
+from kelpye.interfaces.runtime.agent_sessions import AgentSessions, SessionId, AgentSessionInfo, SessionState
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.assistant.interfaces import AssistantThreads
+from kelpye_core_plugins.assistant.interfaces import AssistantSessions
 from kelpye_core_plugins.assistant.interfaces.commands import assistant_new
 from tests import own_init
 from tests.unit.fakes.acp_agent import Script
 from tests.unit.interfaces.harness import permissions as rules_of
 from tests.unit.interfaces.harness import Driver
-from tests.unit.interfaces.runtime.threads_harness import SERVER, Threads, threads_core
+from tests.unit.interfaces.runtime.sessions_harness import SERVER, Sessions, sessions_core
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 CODE = Location.parse("/ws/m.py")
@@ -36,7 +36,7 @@ CODE_TEXT = "def f(x):\n    return x\n"
 
 @dataclass
 class Env:
-    t: Threads
+    t: Sessions
     code: View  # the View questions are asked from
 
     @property
@@ -49,45 +49,45 @@ class Env:
         return self.t.driver
 
     @property
-    def threads(self) -> AgentThreads:
-        return self.api.agent_threads
+    def sessions(self) -> AgentSessions:
+        return self.api.agent_sessions
 
     @property
-    def assistant(self) -> AssistantThreads:
-        return self.api.service(AssistantThreads)
+    def assistant(self) -> AssistantSessions:
+        return self.api.service(AssistantSessions)
 
-    def info(self, id: ThreadId) -> ThreadInfo:
-        got = self.threads.get(id)
+    def info(self, id: SessionId) -> AgentSessionInfo:
+        got = self.sessions.read(id)
         assert got is not None
         return got.info
 
     async def run(self, name: str, view: View | None = None, **args: Any) -> Any:
         return await self.api.commands.run(name, view=view or client(self.api).layout.active, **args)
 
-    async def new(self, agent: str = SERVER) -> ThreadId:
+    async def new(self, agent: str = SERVER) -> SessionId:
         """``assistant-new`` from the code View; returns the Thread once idle."""
-        before = {i.id for i in self.threads.threads()}
+        before = {i.id for i in self.sessions.all()}
         await self.run(assistant_new.name, self.code, agent=agent)
-        [info] = [i for i in self.threads.threads() if i.id not in before]
-        await self.t.until_state(info.id, ThreadState.IDLE)
+        [info] = [i for i in self.sessions.all() if i.id not in before]
+        await self.t.until_state(info.id, SessionState.IDLE)
         return info.id
 
-    def buffer(self, id: ThreadId) -> Buffer:
+    def buffer(self, id: SessionId) -> Buffer:
         b = self.assistant.buffer_of(id)
         assert b is not None, "the Thread has no open Buffer"
         return b
 
-    def view_of(self, id: ThreadId) -> View:
+    def view_of(self, id: SessionId) -> View:
         b = self.buffer(id)
         return next(v for v in client(self.api).layout.views() if v.buffer.id == b.id)
 
-    def text(self, id: ThreadId) -> str:
+    def text(self, id: SessionId) -> str:
         return str(self.buffer(id).text)
 
-    async def shows(self, id: ThreadId, needle: str) -> None:
+    async def shows(self, id: SessionId, needle: str) -> None:
         await until(lambda: self.assistant.buffer_of(id) is not None and needle in self.text(id))
 
-    async def type_input(self, id: ThreadId, text: str) -> None:
+    async def type_input(self, id: SessionId, text: str) -> None:
         """Focus the Thread's View, go to the end of its input and type ``text``."""
         v = self.view_of(id)
         client(self.api).layout.focus(v)
@@ -100,13 +100,13 @@ async def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *scripts: Script,
               permissions: Mapping[str, Policy] | None = None,
               then: Callable[[UserApi], None] | None = None, disk: bool = False) -> AsyncIterator[Env]:
     def setup(api: UserApi) -> None:
-        api.keymap.set_default(None)  # threads_core's stand-in self-insert would beat evil's states
+        api.keymap.set_default(None)  # sessions_core's stand-in self-insert would beat evil's states
         own_init.activate(api)
         api.values.update(AGENT_PERMISSIONS, rules_of({"agent-attach": "allow", **(permissions or {})}))
         if then is not None:
             then(api)
 
-    async with threads_core(monkeypatch, tmp_path, *scripts, setup=setup, disk=disk) as t:
+    async with sessions_core(monkeypatch, tmp_path, *scripts, setup=setup, disk=disk) as t:
         code = CODE
         if disk:  # tmp_path/"ws" stands for /ws
             path = tmp_path / "ws" / "m.py"

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from kelpye.interfaces.core_settings import DEDICATED
 from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import CONSOLE, BufferType
@@ -161,3 +162,58 @@ async def test_the_python_console_is_placed_so() -> None:
         await until(lambda: regions(layout, console) == [Region.BOTTOM])
         await api.commands.run(repl)
         assert client(api).view.buffer is console and regions(layout, console) == [Region.BOTTOM]
+
+
+def swap(api: PluginApi, b: Buffer, *others: Buffer) -> View:
+    return api.service(ConsolePlacement).show(client(api).layout, b, instead_of=others)
+
+
+@pytest.mark.parametrize("region", [Region.BOTTOM, Region.LEFT])
+@async_test
+async def test_one_shown_instead_of_another_takes_its_place(region: Region) -> None:
+    made = Consoles()
+    async with core(made) as (api, _):
+        layout, main = client(api).layout, blank(api)
+        a, b, c = (made.made[n] for n in "abc")
+        main.show(api.buffers.create("t-text", text="t"))
+        v = show(api, a)
+        layout.move_to_region(v, region)
+        show(api, c)
+        layout.focus(main)
+        assert swap(api, b, a) is v and layout.active is v
+        assert (regions(layout, a), regions(layout, b)) == ([], [region])
+        assert regions(layout, c) == [Region.BOTTOM]  # not named, so left alone
+
+
+@async_test
+async def test_one_already_shown_is_only_focused() -> None:
+    made = Consoles()
+    async with core(made) as (api, _):
+        layout, main, a, b = client(api).layout, blank(api), made.made["a"], made.made["b"]
+        main.show(api.buffers.create("t-text", text="t"))
+        show(api, a)
+        v = show(api, b)
+        layout.focus(main)
+        assert swap(api, b, a) is v
+        assert regions(layout, a) == [Region.BOTTOM]
+
+
+@async_test
+async def test_one_taking_a_docked_ones_place_returns_to_a_blank_main_area() -> None:
+    made = Consoles()
+    async with core(made) as (api, _):
+        layout, main, a, b = client(api).layout, blank(api), made.made["a"], made.made["b"]
+        layout.open(a, region=Region.BOTTOM)
+        assert swap(api, b, a) is main
+        assert regions(layout, b) == [Region.MAIN] and not layout.docks()
+
+
+@async_test
+async def test_a_dedicated_view_isnt_taken() -> None:
+    made = Consoles()
+    async with core(made) as (api, _):
+        layout, main, a, b = client(api).layout, blank(api), made.made["a"], made.made["b"]
+        main.show(api.buffers.create("t-text", text="t"))
+        api.in_scope(show(api, a)).values.set(DEDICATED, True)
+        swap(api, b, a)
+        assert regions(layout, a) == regions(layout, b) == [Region.BOTTOM]

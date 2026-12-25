@@ -12,12 +12,18 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+from kelpye.implementations.conversations.checkpoints import (
+    MAX_UNTRACKED,
+    CheckpointFailed,
+    Checkpoints,
+    blob_id,
+    root_of,
+)
 from kelpye.implementations.core.hosts import LocalHost
-from kelpye.implementations.threads.checkpoints import MAX_UNTRACKED, CheckpointFailed, Checkpoints, blob_id, root_of
-from kelpye.interfaces.runtime.agent_threads import ThreadId, TreeId
+from kelpye.interfaces.runtime.agent_sessions import SessionId, TreeId
 from tests.unit.interfaces.harness import async_test, core
 
-T = ThreadId("t0123456789ab")
+T = SessionId("t0123456789ab")
 
 
 def git(dir: Path, *args: str) -> None:
@@ -142,7 +148,7 @@ async def test_merging_keeps_both_sides_unless_they_overlap(tmp_path: Path) -> N
 
 @async_test
 async def test_trimming_drops_the_oldest_first_and_dropping_a_thread_all_of_its(tmp_path: Path) -> None:
-    other = ThreadId("tffffffffffff")
+    other = SessionId("tffffffffffff")
     async with opened(tmp_path) as (root, store):
         trees = []
         for n in range(4):

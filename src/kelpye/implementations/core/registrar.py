@@ -53,8 +53,7 @@ if TYPE_CHECKING:
     from kelpye.interfaces.hosts.host import Host, HostFactory
     from kelpye.interfaces.hosts.location import HostId
     from kelpye.interfaces.hosts.workspace import Workspaces
-    from kelpye.interfaces.runtime.agent import AgentSessionInfo
-    from kelpye.interfaces.runtime.agent_threads import AgentThreads
+    from kelpye.interfaces.runtime.agent_sessions import AgentSessions
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
 
@@ -381,9 +380,6 @@ class PluginApiImpl(RegistrarImpl):
     def clients(self) -> Sequence[ClientContext]:
         return [c.context for c in self._core.clients.in_attach_order()]
 
-    def agent_sessions(self) -> Sequence[AgentSessionInfo]:
-        return [s.info for s in self._core.agents.sessions]
-
     @property
     def agent_permissions(self) -> AgentPermissionsImpl:
         return self._core.agent_permissions
@@ -399,8 +395,8 @@ class PluginApiImpl(RegistrarImpl):
         return self._core.python
 
     @property
-    def agent_threads(self) -> AgentThreads:
-        return self._core.agent_threads
+    def agent_sessions(self) -> AgentSessions:
+        return self._core.agent_sessions
 
     async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:
         return await self._core.embeds.snapshot(instance)

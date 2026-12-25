@@ -17,7 +17,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, cast
 
 from kelpye.interfaces.hosts.host import Host, HostError
-from kelpye.interfaces.runtime.agent_threads import LaunchRefusal, LaunchRefused
+from kelpye.interfaces.runtime.agent_sessions import LaunchRefusal, LaunchRefused
 
 if TYPE_CHECKING:
     from kelpye.implementations.acp.backend import AcpConnection

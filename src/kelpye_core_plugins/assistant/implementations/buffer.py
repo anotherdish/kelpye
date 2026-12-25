@@ -1,6 +1,6 @@
-"""Assistant Buffers: one ``ThreadView`` per Thread, drawn from
-``AgentThreads.watch``, so a Reload rebuilds them. The transcript follows the
-Thread from activation; its Buffer is made when it is first shown, and again
+"""Assistant Buffers: one ``SessionView`` per session, drawn from
+``AgentSessions.watch``, so a Reload rebuilds them. The transcript follows the
+session from activation; its Buffer is made when it is first shown, and again
 if it was closed.
 
 Each entry is a ``render.Block`` at a place in the transcript; an entry
@@ -8,7 +8,7 @@ that changes (a streamed message, a tool call's status) is drawn again in
 place, and the entry → lines map answers RET, TAB and provenance. Only the
 current branch is drawn: going to another replaces the lines past where they
 part. Closing a
-Buffer closes its Thread, after asking (``Buffers.guard_close``) while a
+Buffer closes its session, after asking (``Buffers.guard_close``) while a
 turn runs.
 """
 
@@ -20,14 +20,15 @@ from collections.abc import Collection, Sequence
 from pathlib import PurePosixPath
 
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.runtime.agent_sessions import (
+    Conversation,
     Entry,
     EntryId,
     Prompt,
-    ThreadId,
-    ThreadInfo,
-    ThreadState,
-    ThreadUpdate,
+    SessionId,
+    AgentSessionInfo,
+    SessionState,
+    SessionUpdate,
     Turn,
     TurnId,
     UserMessage,
@@ -46,22 +47,23 @@ from kelpye_core_plugins.assistant.implementations import render
 from kelpye_core_plugins.assistant.implementations.branches import Branches, Row, rows
 from kelpye_core_plugins.assistant.implementations.explain import Explains
 from kelpye_core_plugins.assistant.implementations.tokens import tokens
-from kelpye_core_plugins.assistant.interfaces import AGENT, ASSISTANT, MENTION, PROMPT, AssistantThreads
+from kelpye_core_plugins.assistant.interfaces import AGENT, ASSISTANT, MENTION, PROMPT, AssistantSessions
+from kelpye_core_plugins.console.interfaces import ConsoleStart
 from kelpye_core_plugins.llmcontext.interfaces.models import Entry as LLMContextEntry
 from kelpye_core_plugins.llmcontext.interfaces.models import ItemRef
 
 log = logging.getLogger(__name__)
 
-BUSY = (ThreadState.RUNNING, ThreadState.NEEDS_YOU)
+BUSY = (SessionState.RUNNING, SessionState.NEEDS_YOU)
 INPUT_PROMPT = "› "
 RECOGNISE_SECONDS = 0.15
 """After typing stops, how long until the draft's mentions are looked up."""
 
 
-class ThreadView:
-    """One Thread as drawn: the entries of its current branch in order, their Blocks, and its Buffer while open."""
+class SessionView:
+    """One session as drawn: the entries of its current branch in order, their Blocks, and its Buffer while open."""
 
-    def __init__(self, api: PluginApi, info: ThreadInfo) -> None:
+    def __init__(self, api: PluginApi, info: AgentSessionInfo) -> None:
         self.api = api
         self.info = info
         self.seq = 0
@@ -81,15 +83,19 @@ class ThreadView:
         self.lookup: asyncio.TimerHandle | None = None
         self.looked_up = ""  # the draft ``paths`` was last completed for
         self.without: set[ItemRef] = set()  # what the draft is sent without
-        self.name: str | None = None  # kept while the Thread is shown, so a resume keeps it
+        self.name: str | None = None  # kept while the session is shown, so a resume keeps it
 
     @property
-    def id(self) -> ThreadId:
+    def id(self) -> SessionId:
         return self.info.id
 
     @property
     def label(self) -> str:
-        return self.info.label or f"agent:{self.info.server}"
+        return self.info.label
+
+    @property
+    def conversation(self) -> Conversation:
+        return self.info.need_conversation()
 
     @property
     def buffer(self) -> Buffer | None:
@@ -98,10 +104,10 @@ class ThreadView:
 
     # --- the model --------------------------------------------------------------------------
 
-    def apply(self, update: ThreadUpdate) -> None:
+    def apply(self, update: SessionUpdate) -> None:
         if update.seq and update.seq < self.seq:
             return
-        moved = update.info.head != self.info.head
+        moved = update.info.need_conversation().head != self.conversation.head
         self.seq = update.seq
         self.info = update.info
         self.turns.update((t.id, t) for t in update.turns)
@@ -116,7 +122,7 @@ class ThreadView:
                 self._draw(e.id)
         if self.branches is not None:
             self.branches.redraw()
-        status = render.status(self.info, went_back=any(t.parent == self.info.head for t in self.turns.values()))
+        status = render.status(self.info, went_back=any(t.parent == self.conversation.head for t in self.turns.values()))
         if status != self.status:
             start = self._offset(len(self.order))
             old, self.status = self.status, status
@@ -128,7 +134,7 @@ class ThreadView:
 
     def _lay_out(self) -> None:
         """Draw the entries of the current branch from where they differ from those drawn."""
-        path = set(path_to(self.turns, self.info.head))
+        path = set(path_to(self.turns, self.conversation.head))
         order = [id for id, e in self.entries.items() if on_path(e, path)]
         same = next((n for n, (a, b) in enumerate(zip(self.order, order, strict=False)) if a != b),
                     min(len(self.order), len(order)))
@@ -187,8 +193,8 @@ class ThreadView:
         return self.branches
 
     def _rows(self, unfolded: Collection[TurnId]) -> list[Row]:
-        threads = self.api.agent_threads
-        return rows(self.turns, self.entries.values(), self.info.head, self.info.files_at, lambda turn: threads.can_go(self.id, turn),
+        sessions = self.api.agent_sessions
+        return rows(self.turns, self.entries.values(), self.conversation.head, self.conversation.files_at, lambda turn: sessions.can_go(self.id, turn),
                     unfolded, self.label)
 
     # --- the Buffer ---------------------------------------------------------------------------
@@ -199,10 +205,10 @@ class ThreadView:
             return b
         taken = {x.name for x in self.api.buffers.all(unlisted=True)}
         if self.name is None or self.name in taken:
-            self.name = free_name(self.info.server, taken)
+            self.name = free_name(self.info.name, taken)
         with self.api.span("assistant.build", entries=len(self.order)):
             b = self.api.buffers.create(self.name, type=ASSISTANT, text=self.text(), read_only=True,
-                                        directory=self.info.cwd)
+                                        directory=self.info.directory)
             self.layer = self.api.decoration_layer(b, "assistant")
             self.transcript = InputConsole(self.api, b)
             self.api.buffers.guard_close(b, self.close_reason)
@@ -219,8 +225,8 @@ class ThreadView:
         holds. Going back from an empty draft first takes the queue's last message out of it."""
         t = self.transcript
         assert t is not None
-        if delta < 0 and self.recalled == 0 and self.info.queue and not t.input_text():
-            prompt = self.api.agent_threads.unqueue(self.id, self.info.queue[-1].id)
+        if delta < 0 and self.recalled == 0 and self.conversation.queue and not t.input_text():
+            prompt = self.api.agent_sessions.unqueue(self.id, self.conversation.queue[-1].id)
             if prompt is not None:
                 self._know(prompt)
                 t.set_input(prompt.text, view)
@@ -293,23 +299,23 @@ def free_name(server: str, taken: set[str]) -> str:
     return name
 
 
-class Assistant(AssistantThreads):
-    """Every Thread's ThreadView, the explains awaiting their turns, and the ``AssistantThreads`` Service."""
+class Assistant(AssistantSessions):
+    """Every session's SessionView, the explains awaiting their turns, and the ``AssistantSessions`` Service."""
 
     def __init__(self, api: PluginApi) -> None:
         self.api = api
-        self.views: dict[ThreadId, ThreadView] = {}
+        self.views: dict[SessionId, SessionView] = {}
         self.explains = Explains(api)
 
     async def follow(self) -> None:
-        async for update in self.api.agent_threads.watch():
+        async for update in self.api.agent_sessions.watch():
             with self.api.span("assistant.update", entries=len(update.entries)):
                 try:
                     self.apply(update)
                 except Exception:
-                    log.exception("assistant: drawing thread %s failed", update.info.id)
+                    log.exception("assistant: drawing session %s failed", update.info.id)
 
-    def apply(self, update: ThreadUpdate) -> None:
+    def apply(self, update: SessionUpdate) -> None:
         id = update.info.id
         if update.removed:
             tv = self.views.pop(id, None)
@@ -320,48 +326,49 @@ class Assistant(AssistantThreads):
             return
         tv = self.views.get(id)
         if tv is None:
-            tv = self.views[id] = ThreadView(self.api, update.info)
+            tv = self.views[id] = SessionView(self.api, update.info)
         tv.apply(update)
 
-    def view(self, id: ThreadId) -> ThreadView:
-        """``id``'s ThreadView, brought up to date with ``AgentThreads.get`` if ``watch`` lags behind."""
-        got = self.api.agent_threads.get(id)
+    def view(self, id: SessionId) -> SessionView:
+        """``id``'s SessionView, brought up to date with ``AgentSessions.get`` if ``watch`` lags behind."""
+        got = self.api.agent_sessions.read(id)
         if got is None:
-            raise ValueError(f"no thread {id!r:.40}")
+            raise ValueError(f"no session {id!r:.40} with a conversation here")
         tv = self.views.get(id)
         if tv is None:
-            tv = self.views[id] = ThreadView(self.api, got.info)
+            tv = self.views[id] = SessionView(self.api, got.info)
         if got.seq > tv.seq:
             tv.apply(got)
         return tv
 
-    def of(self, buffer: Buffer) -> ThreadView | None:
+    def of(self, buffer: Buffer) -> SessionView | None:
         return next((tv for tv in self.views.values() if (b := tv.buffer) is not None and b.id == buffer.id), None)
 
-    def branches_at(self, buffer: Buffer) -> tuple[ThreadView, Branches] | None:
-        """The Thread whose tree ``buffer`` shows."""
+    def branches_at(self, buffer: Buffer) -> tuple[SessionView, Branches] | None:
+        """The session whose tree ``buffer`` shows."""
         return next(((tv, tv.branches) for tv in self.views.values()
                      if tv.branches is not None and tv.branches.buffer.id == buffer.id), None)
 
-    # --- AssistantThreads -----------------------------------------------------------------
+    # --- AssistantSessions -----------------------------------------------------------------
 
-    async def current(self, view: View) -> ThreadId | None:
+    async def current(self, view: View) -> SessionId | None:
         tv = self.of(view.buffer)
         if tv is None and (tree := self.branches_at(view.buffer)) is not None:
             tv = tree[0]
         if tv is not None:
             return tv.id
-        root, _ = await self.api.workspaces.working_root(self.api.client_for(view))
-        return next((i.id for i in self.api.agent_threads.threads() if i.cwd == root), None)
+        root = await self.api.service(ConsoleStart).root(view)
+        return next((i.id for i in self.api.agent_sessions.all()
+                     if i.conversation is not None and i.directory == root), None)
 
-    def buffer_of(self, thread: ThreadId) -> Buffer | None:
-        tv = self.views.get(thread)
+    def buffer_of(self, session: SessionId) -> Buffer | None:
+        tv = self.views.get(session)
         return tv.buffer if tv is not None else None
 
-    async def _drafting(self, view: View) -> ThreadView:
+    async def _drafting(self, view: View) -> SessionView:
         id = await self.current(view)
         if id is None:
-            raise ValueError("no assistant Thread here")
+            raise ValueError("no Agent Session here")
         return self.view(id)
 
     async def context(self, view: View) -> Sequence[LLMContextEntry]:
@@ -385,16 +392,14 @@ class Assistant(AssistantThreads):
         tv.lookup = asyncio.get_running_loop().call_later(
             RECOGNISE_SECONDS, lambda: self.api.spawn_task(self._look_up(tv), name="assistant mentions"))
 
-    async def _look_up(self, tv: ThreadView) -> None:
-        from kelpye_core_plugins.assistant.implementations.mentions import resolve, root_of
+    async def _look_up(self, tv: SessionView) -> None:
+        from kelpye_core_plugins.assistant.implementations.mentions import resolve
 
         t = tv.transcript
         if t is None or not t.open:
             return
         draft = tv.looked_up = t.input_text()
-        view = next(iter(t.views()), None)
-        client = self.api.client_for(view) if view is not None else None
-        found = await resolve(self.api, draft, root_of(client, tv.info.cwd), tv.paths)
+        found = await resolve(self.api, draft, tv.info.directory, tv.paths)
         if tv.looked_up == draft:
             tv.paths.update((token.path, location) for token, location in found)
             tv.decorate()
@@ -411,14 +416,14 @@ class Assistant(AssistantThreads):
         return found if not found.buffer.type.is_a(ASSISTANT) else view
 
     def on_closed(self, record: EventRecord[BufferClosed]) -> None:
-        """Closing a Thread's Buffer closes the Thread."""
+        """Closing a session's Buffer closes the session."""
         tv = next((tv for tv in self.views.values()
                    if tv.transcript is not None and tv.transcript.buffer.id == record.event.buffer), None)
         if tv is None:
             return
         tv.transcript = tv.layer = None
-        if tv.info.state not in (ThreadState.ENDED, ThreadState.FAILED):
-            self.api.spawn_task(self.api.agent_threads.close(tv.id), name=f"assistant close {tv.id}")
+        if tv.info.state not in (SessionState.ENDED, SessionState.FAILED):
+            self.api.spawn_task(self.api.agent_sessions.stop(tv.id), name=f"assistant close {tv.id}")
 
     def decorate(self, view: View, first: int, last: int) -> list[Decoration]:
         """ViewDecorator: the input region's prompt and mentions."""
@@ -447,8 +452,8 @@ class Assistant(AssistantThreads):
         return tv.layer.query(Range(Position(0, 0), end_of(view.buffer.text)))
 
 
-def workspace_name(info: ThreadInfo) -> str:
-    return PurePosixPath(info.cwd.path).name or "/"
+def workspace_name(info: AgentSessionInfo) -> str:
+    return PurePosixPath(info.directory.path).name or "/"
 
 
-__all__ = ["BUSY", "Assistant", "ThreadView", "free_name", "workspace_name"]
+__all__ = ["BUSY", "Assistant", "SessionView", "free_name", "workspace_name"]

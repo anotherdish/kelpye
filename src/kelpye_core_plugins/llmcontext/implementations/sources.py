@@ -79,18 +79,21 @@ def register(api: PluginApi, trail: Trail) -> None:
         return client.workspace if client is not None else None
 
     async def workspace(request: LLMContextRequest) -> Items:
-        """The Current Workspace, and the asked-about Buffer's effective one when it differs."""
+        """Where the agent works, the Current Workspace where that differs, and the asked-about Buffer's."""
         ws = current(request)
         binding = request.view.buffer.workspace_binding
         lines: list[str] = []
+        where = request.directory
+        if where is not None and (ws is None or where != ws.root):
+            lines.append(f"you work in: {where.path}")
         if ws is not None:
             trusted = "yes" if api.workspaces.trust_of(ws.root) is not None else "no"
-            lines += [f"root: {ws.root.path}", f"host: {ws.root.host}", f"trusted: {trusted}"]
+            lines += [f"{'the user\'s current workspace' if lines else 'root'}: {ws.root.path}", f"host: {ws.root.host}", f"trusted: {trusted}"]
         if binding is not None and binding.workspace != ws:
             lines.append(f"this buffer's workspace: {binding.workspace.root.uri()} ({binding.kind.value})")
         if not lines:
             return None
-        root = ws.root if ws is not None else binding.workspace.root if binding is not None else None
+        root = where or (ws.root if ws is not None else binding.workspace.root if binding is not None else None)
         assert root is not None
         return (LLMContextItem(
             reason=Reason.WORKSPACE, priority=Priority.NORMAL, title=title_of(f"workspace {root.path.name}"),

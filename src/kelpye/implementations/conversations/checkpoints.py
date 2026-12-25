@@ -23,9 +23,9 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from kelpye.interfaces.hosts.host import FileKind, Host, HostError, Process
-from kelpye.interfaces.runtime.agent_threads import ThreadId, TreeId
+from kelpye.interfaces.runtime.agent_sessions import SessionId, TreeId
 
-log = logging.getLogger("kelpye.threads")
+log = logging.getLogger("kelpye.conversations")
 
 MAX_UNTRACKED = 2 * 1024 * 1024
 MAX_PATCH = 1024 * 1024
@@ -61,7 +61,7 @@ def blob_id(data: bytes) -> str:
 
 
 async def root_of(host: Host, cwd: PurePosixPath, state: PurePosixPath) -> PurePosixPath | None:
-    """What a Thread in ``cwd`` has checkpoints of: the repository ``cwd`` lies in, else ``cwd``.
+    """What a session in ``cwd`` has checkpoints of: the repository ``cwd`` lies in, else ``cwd``.
     None when that would hold the home directory or kelpye's own state."""
     cwd = await host.realpath(cwd)
     kept = [await host.realpath(p) for p in (host.home, state)]
@@ -156,11 +156,11 @@ class Checkpoints:
 
     # --- capturing ----------------------------------------------------------------------------
 
-    async def capture(self, thread: ThreadId, name: str) -> TreeId:
+    async def capture(self, session: SessionId, name: str) -> TreeId:
         """The files as they are now, kept until ``drop`` or ``trim``."""
         async with self._using():
             tree = await self._capture()
-            ref = f"{REFS}/{time.time_ns() // 1_000_000:013d}/{thread}/{name}"
+            ref = f"{REFS}/{time.time_ns() // 1_000_000:013d}/{session}/{name}"
             await self._run("update-ref", ref, tree)
             return tree
 
@@ -270,14 +270,14 @@ class Checkpoints:
 
     # --- keeping it small ---------------------------------------------------------------------
 
-    async def drop(self, thread: ThreadId) -> None:
-        """Forget ``thread``'s checkpoints."""
+    async def drop(self, session: SessionId) -> None:
+        """Forget ``session``'s checkpoints."""
         async with self._using():
-            await self._delete(r for r in await self._refs() if r.split("/")[3] == thread)
+            await self._delete(r for r in await self._refs() if r.split("/")[3] == session)
             await self._run("gc", "--quiet", "--prune=now")
 
-    async def trim(self, max_bytes: int, keep: Collection[ThreadId]) -> None:
-        """Drop the checkpoints of Threads not in ``keep``, a day after they
+    async def trim(self, max_bytes: int, keep: Collection[SessionId]) -> None:
+        """Drop the checkpoints of sessions not in ``keep``, a day after they
         were taken, then the oldest until the store is within ``max_bytes``."""
         async with self._using():
             refs = await self._refs()

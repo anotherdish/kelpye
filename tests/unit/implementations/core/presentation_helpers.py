@@ -6,6 +6,7 @@ and the Client contract.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import struct
 import zlib
 from collections.abc import AsyncIterator, Callable
@@ -23,7 +24,9 @@ from kelpye.interfaces.ui.client import (
     ViewFrame,
     WindowFocus,
 )
+from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.ui.embed import EmbedKind
+from kelpye.interfaces.ui.view import Wrap
 from tests.unit.interfaces.harness import HELLO, Driver, Setup, clients_core, core
 
 ALL_KINDS = frozenset(EmbedKind) - {EmbedKind.TERMINAL}  # the core draws Terminals
@@ -66,8 +69,16 @@ class Recorder(Driver):
 
 @asynccontextmanager
 async def client(setup: Setup | None = None, *, hello: Hello = HELLO_EMBEDS) -> AsyncIterator[tuple[UserApi, Recorder]]:
-    """A core with one recording Client that can draw every Embed kind."""
-    async with core(setup, attach=False) as (api, _):
+    """A core with one recording Client that can draw every Embed kind, its
+    lines unwrapped (``ui.wrap`` off) so cells match Buffer columns.
+    """
+
+    async def unwrapped(api: UserApi) -> None:
+        api.values.set(cs.WRAP, Wrap.OFF)
+        if setup is not None and inspect.isawaitable(result := setup(api)):
+            await result
+
+    async with core(unwrapped, attach=False) as (api, _):
         rec = Recorder(await clients_core(api).attach(hello))
         try:
             await rec.refresh()

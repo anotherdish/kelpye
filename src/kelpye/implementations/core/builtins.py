@@ -360,11 +360,12 @@ def register(core: Core) -> None:
         agents = core.agents
         own = agents.session_of(actor())
         if own is not None:
-            if session not in (None, own.label):
+            if session not in (None, own.label, own.id):
                 raise PermissionError(f"{own.label} may stop only itself")
             chosen = own
         else:
             choices = {s.label: s for s in agents.sessions}
+            session = next((s.label for s in agents.sessions if s.id == session), session)
             chosen = choices[await _choose(ctx, "Stop Agent Session: ", list(choices), session)]
         chosen.end(DetachReason.STOPPED)
         return chosen.label
@@ -372,6 +373,7 @@ def register(core: Core) -> None:
     @implements(declared.session_log_show)
     async def show_agent_log(ctx: CommandContext, session: str | None) -> None:
         logs = {g.label: g for g in core.agents.logs()}
+        session = next((g.label for g in reversed(logs.values()) if g.id == session), session)
         label = await _choose(ctx, "Agent Log: ", list(logs), session)
         ctx.view.show(logs[label].show())
 

@@ -1,4 +1,4 @@
-"""One Thread's state, and how a backend's updates fold into its entries:
+"""One session's state, and how a backend's updates fold into its entries:
 chunks of one message append to it, a tool call's reports patch it by its
 id, and a turn's plan is replaced whole.
 
@@ -13,29 +13,31 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import count
 
-from kelpye.implementations.threads.backend import ToolPatch
+from kelpye.implementations.conversations.backend import ToolPatch
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.runtime.agent_sessions import (
+    AgentCommand,
     AgentMessage,
+    AgentOption,
+    AgentSessionInfo,
+    Conversation,
     Entry,
     EntryBody,
     EntryId,
     EntryKind,
     FileCheckpoint,
     ForkPoint,
+    Live,
     Notice,
     NoticeLevel,
     Plan,
     PlanItem,
     Queued,
+    SessionId,
+    SessionState,
+    SessionUpdate,
     StopReason,
     Thought,
-    ThreadCommand,
-    ThreadId,
-    ThreadInfo,
-    ThreadOption,
-    ThreadState,
-    ThreadUpdate,
     ToolCall,
     ToolKind,
     ToolStatus,
@@ -51,7 +53,7 @@ _MESSAGES: dict[EntryKind, Callable[[str], EntryBody]] = {
     EntryKind.USER_MESSAGE: UserMessage, EntryKind.AGENT_MESSAGE: AgentMessage, EntryKind.THOUGHT: Thought}
 _UNFINISHED = frozenset({ToolStatus.PENDING, ToolStatus.IN_PROGRESS, ToolStatus.PAUSED})
 
-type Changed = Callable[[ThreadModel, Sequence[Entry], Sequence[Turn]], None]
+type Changed = Callable[[ConversationModel, Sequence[Entry], Sequence[Turn]], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +67,7 @@ class FilesUndo:
 
 @dataclass(frozen=True, slots=True)
 class Place:
-    """Where a Thread stands: its conversation after ``head``, where ``acp_session`` ends if one does, and
+    """Where a session stands: its conversation after ``head``, where ``acp_session`` ends if one does, and
     its files after ``files_at``."""
 
     head: TurnId | None = None
@@ -75,15 +77,15 @@ class Place:
     undo: FilesUndo | None = None
 
 
-class ThreadModel:
+class ConversationModel:
     """``changed`` is called with the entries and turns each change made or
     replaced, and with neither when only the info changed."""
 
-    def __init__(self, id: ThreadId, server: str, cwd: Location, created: float, changed: Changed, *,
+    def __init__(self, id: SessionId, server: str, directory: Location, created: float, changed: Changed, *,
                  acp_session: str | None = None, title: str | None = None) -> None:
         self.id = id
         self.server = server
-        self.cwd = cwd
+        self.directory = directory
         self.created = created
         self.updated = created
         self.tips: dict[str, TurnId | None] = {acp_session: None} if acp_session is not None else {}
@@ -92,12 +94,12 @@ class ThreadModel:
         self.files_at: TurnId | None = None
         self.undo: FilesUndo | None = None
         self.title = title
-        self.state = ThreadState.ENDED
-        self.session: str | None = None
-        self.label: str | None = None
-        self.options: tuple[ThreadOption, ...] = ()
+        self.state = SessionState.ENDED
+        self.live: Live | None = None
+        self.trusted = False  # whether its Workspace was, when it last became live
+        self.options: tuple[AgentOption, ...] = ()
         self.capabilities = Capabilities()
-        self.commands: tuple[ThreadCommand, ...] = ()
+        self.commands: tuple[AgentCommand, ...] = ()
         self.usage: Usage | None = None
         self.queue: tuple[Queued, ...] = ()
         self.entries: dict[EntryId, Entry] = {}
@@ -113,14 +115,15 @@ class ThreadModel:
 
     # --- reading ---------------------------------------------------------------------------
 
-    def info(self) -> ThreadInfo:
-        return ThreadInfo(self.id, self.server, self.cwd, self.state, self.created, self.updated, self.title,
-                          self.session, self.label, tuple(self.tips), len(self.turns), self.head,
-                          self.files_at, self.undo is not None, self.options,
-                          self.capabilities, self.commands, self.usage, self.queue)
+    def info(self) -> AgentSessionInfo:
+        return AgentSessionInfo(
+            self.id, self.server, self.directory, self.state, self.created, self.updated, self.title, live=self.live,
+            conversation=Conversation(tuple(self.tips), len(self.turns), self.head, self.files_at,
+                                      self.undo is not None, self.options, self.capabilities, self.commands,
+                                      self.usage, self.queue))
 
-    def snapshot(self, seq: int) -> ThreadUpdate:
-        return ThreadUpdate(seq, self.info(), tuple(self.entries.values()), tuple(self.turns.values()))
+    def snapshot(self, seq: int) -> SessionUpdate:
+        return SessionUpdate(seq, self.info(), tuple(self.entries.values()), tuple(self.turns.values()))
 
     # --- changing -----------------------------------------------------------------------------
 

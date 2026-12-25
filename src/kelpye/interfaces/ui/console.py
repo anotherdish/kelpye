@@ -6,7 +6,7 @@ View changes between them, a Service at its Buffer or Buffer Type.
 
 ``InputConsole`` is a Console made of a transcript, read-only text its owner
 draws (``text``), followed by an input region the user edits with ordinary
-Commands: the Python Console, an assistant's Thread.
+Commands: the Python Console, an Assistant Buffer.
 
 The Buffer is read-only with the input region as its editable tail
 (``Buffer.set_editable_from``), so only its owner changes the transcript,

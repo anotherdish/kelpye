@@ -1,11 +1,12 @@
-"""Kept Threads: ``$XDG_STATE_HOME/kelpye/threads/<thread>.jsonl``, one
-append-only file per Thread, readable only by the user.
+"""Kept Agent Sessions: ``$XDG_STATE_HOME/kelpye/sessions/<id>.jsonl``, one
+append-only file per session with a conversation, readable only by the user.
 
-Line 1 is ``{"v": 1, "type": "thread", "id", "server", "cwd",
+Line 1 is ``{"v": 1, "type": "agent-session", "id", "name", "directory",
 "created"}``; then ``entry`` records (the latest for an id wins), ``turn``
-records (likewise), ``title`` and ``head`` (where the Thread stands). A file stops growing at ``MAX_FILE_BYTES``. A torn or unreadable
-line is skipped. What an LLM Context sent is never in an entry, so never
-here.
+records (likewise), ``title``, ``trusted`` (whether its Workspace was when it
+last ran) and ``head`` (where the conversation stands). A file stops growing at
+``MAX_FILE_BYTES``. A torn or unreadable line is skipped. Nothing of
+``Live`` is here, nor what an LLM Context sent.
 """
 
 from __future__ import annotations
@@ -19,9 +20,9 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from kelpye.implementations.threads.model import FilesUndo, Place
+from kelpye.implementations.conversations.model import FilesUndo, Place
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.runtime.agent_sessions import (
     AgentMessage,
     Diff,
     Entry,
@@ -37,9 +38,9 @@ from kelpye.interfaces.runtime.agent_threads import (
     Plan,
     PlanItem,
     PlanPriority,
+    SessionId,
     StopReason,
     Thought,
-    ThreadId,
     ToolCall,
     ToolContent,
     ToolKind,
@@ -53,12 +54,12 @@ from kelpye.interfaces.runtime.agent_threads import (
 from kelpye.interfaces.runtime.content import Lines, Mention, TextPart
 from kelpye.interfaces.runtime.events import EventId
 
-log = logging.getLogger("kelpye.threads")
+log = logging.getLogger("kelpye.conversations")
 
 VERSION = 1
 MAX_FILE_BYTES = 16 * 1024 * 1024
 _TREE = re.compile(r"[0-9a-f]{40}")
-THREAD_ID = re.compile(r"t[0-9a-f]{12}")
+SESSION_ID = re.compile(r"s[0-9a-f]{12}")
 
 
 # --- records --------------------------------------------------------------------------------
@@ -224,12 +225,13 @@ def read_turn(r: Mapping[str, Any]) -> Turn:
 
 @dataclass
 class Stored:
-    """One Thread read back."""
+    """One session read back."""
 
-    id: ThreadId
+    id: SessionId
     server: str
-    cwd: Location
+    directory: Location
     created: float
+    trusted: bool = False
     tips: dict[str, TurnId | None] = field(default_factory=dict)
     place: Place = field(default_factory=Place)
     title: str | None = None
@@ -238,22 +240,23 @@ class Stored:
     size: int = 0
 
 
-def header(id: ThreadId, server: str, cwd: Location, created: float) -> dict[str, Any]:
-    return {"v": VERSION, "type": "thread", "id": id, "server": server, "cwd": cwd.uri(), "created": created}
+def header(id: SessionId, server: str, directory: Location, created: float) -> dict[str, Any]:
+    return {"v": VERSION, "type": "agent-session", "id": id, "name": server, "directory": directory.uri(),
+            "created": created}
 
 
-class ThreadStore:
-    """The directory of kept Threads: mode 0700, files 0600, never through a link."""
+class SessionStore:
+    """The directory of kept sessions: mode 0700, files 0600, never through a link."""
 
     def __init__(self, directory: Path) -> None:
         self.directory = directory
 
-    def path(self, id: ThreadId) -> Path:
-        if not THREAD_ID.fullmatch(id):
-            raise ValueError(f"not a thread id: {id!r:.40}")
+    def path(self, id: SessionId) -> Path:
+        if not SESSION_ID.fullmatch(id):
+            raise ValueError(f"not a session id: {id!r:.40}")
         return self.directory / f"{id}.jsonl"
 
-    def append(self, id: ThreadId, records: Iterable[Mapping[str, Any]], size: int) -> int | None:
+    def append(self, id: SessionId, records: Iterable[Mapping[str, Any]], size: int) -> int | None:
         """Append ``records`` to a file now ``size`` bytes long; its new size,
         or None, writing nothing, when that would pass ``MAX_FILE_BYTES``."""
         data = "".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n" for r in records).encode()
@@ -273,7 +276,7 @@ class ThreadStore:
             os.close(fd)
         return size + len(data)
 
-    def remove(self, id: ThreadId) -> None:
+    def remove(self, id: SessionId) -> None:
         try:
             os.unlink(self.path(id))
         except FileNotFoundError:
@@ -287,33 +290,31 @@ class ThreadStore:
         out = []
         for name in names:
             stem, _, ext = name.partition(".")
-            if ext != "jsonl" or not THREAD_ID.fullmatch(stem):
+            if ext != "jsonl" or not SESSION_ID.fullmatch(stem):
                 continue
             try:
-                stored = self._read(ThreadId(stem))
+                stored = self._read(SessionId(stem))
             except OSError:
-                log.warning("reading thread %s failed", stem, exc_info=True)
+                log.warning("reading session %s failed", stem, exc_info=True)
                 continue
             if stored is not None:
                 out.append(stored)
         return out
 
-    def _read(self, id: ThreadId) -> Stored | None:
+    def _read(self, id: SessionId) -> Stored | None:
         fd = os.open(self.path(id), os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
         with os.fdopen(fd, "rb") as f:
             data = f.read(MAX_FILE_BYTES + 1)
         stored: Stored | None = None
-        linear: str | None = None  # the one session of a record written before there were branches
         for line in data.split(b"\n"):
             if not line.strip():
                 continue
             try:
                 r = json.loads(line)
                 if stored is None:
-                    if r.get("v") != VERSION or r.get("type") != "thread" or r.get("id") != id:
+                    if r.get("v") != VERSION or r.get("type") != "agent-session" or r.get("id") != id:
                         return None
-                    stored = Stored(id, _str(r["server"]), Location.parse(_str(r["cwd"])), _num(r["created"]))
-                    linear = _opt_str(r.get("acp_session"))
+                    stored = Stored(id, _str(r["name"]), Location.parse(_str(r["directory"])), _num(r["created"]))
                     continue
                 match r.get("type"):
                     case "entry":
@@ -321,9 +322,6 @@ class ThreadStore:
                         stored.entries[entry.id] = entry
                     case "turn":
                         turn = read_turn(r)
-                        if "parent" not in r:  # written before Turns had one: each followed the last
-                            before = stored.turns.get(turn.id)
-                            turn = replace(turn, parent=before.parent if before else next(reversed(stored.turns), None))
                         if turn.id not in stored.turns:
                             stored.place = replace(stored.place, head=turn.id, files_at=turn.id, undo=None)
                             if turn.acp_session is not None:
@@ -331,8 +329,8 @@ class ThreadStore:
                         stored.turns[turn.id] = turn
                     case "title":
                         stored.title = _opt_str(r.get("title"))
-                    case "session":
-                        linear = _opt_str(r.get("acp_session"))
+                    case "trusted":
+                        stored.trusted = r.get("trusted") is True
                     case "head":
                         head, session = _read_turn_id(r.get("turn")), _opt_str(r.get("acp_session"))
                         stored.place = Place(head, session, _read_fork(r.get("root_fork")),
@@ -345,6 +343,4 @@ class ThreadStore:
                     return None
         if stored is not None:
             stored.size = len(data)
-            if linear is not None and not stored.tips:
-                stored.tips[linear] = stored.place.head
         return stored

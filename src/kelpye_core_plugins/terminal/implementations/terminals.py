@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Iterable
 from pathlib import PurePosixPath
 from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.hosts.host import Host, HostError
-from kelpye.interfaces.hosts.location import HostId
+from kelpye.interfaces.hosts.location import HostId, Location
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.interfaces import TERMINAL, CommandOutput, CommandSpan
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -83,30 +83,31 @@ class Terminals(Console):
                 return s
         raise ValueError(f"no terminal named {name!r}")
 
-    async def start(self, host: HostId, cwd: PurePosixPath | None, agent: str | None,
-                    size: tuple[int, int] | None = None, name: str | None = None) -> Session:
-        """A new terminal Buffer running the shell, for ``agent`` (an Agent
+    async def start(self, cwd: Location, agent: str | None, size: tuple[int, int] | None = None,
+                    name: str | None = None, *, default: bool = False) -> Session:
+        """A new terminal Buffer running the shell in ``cwd``, for ``agent`` (an Agent
         Session's label) or the user (None), named ``name`` (default: the
-        next free ``*terminal<n>*``). Runs as the Plugin, so the Buffer is
-        the Plugin's whoever asked."""
-        return await self.as_plugin(self._start(host, cwd, agent, size, name))
+        next free ``*terminal<n>*``); ``default``: the default terminal of ``cwd``.
+        Runs as the Plugin, so the Buffer is the Plugin's whoever asked."""
+        return await self.as_plugin(self._start(cwd, agent, size, name, default))
 
-    async def _start(self, host: HostId, cwd: PurePosixPath | None, agent: str | None,
-                     size: tuple[int, int] | None, name: str | None) -> Session:
-        b = self.api.buffers.create(name or self._free_name(), type=TERMINAL, read_only=True)
-        s = Session(self, b, host, agent, size or DEFAULT_SIZE)
+    async def _start(self, cwd: Location, agent: str | None, size: tuple[int, int] | None, name: str | None,
+                     default: bool) -> Session:
+        b = self.api.buffers.create(name or self._free_name(), type=TERMINAL, read_only=True, directory=cwd)
+        s = Session(self, b, cwd.host, agent, size or DEFAULT_SIZE, default_for=cwd if default else None)
         self.sessions[b.id] = s
         self.api.buffers.guard_close(b, s.close_reason)
         try:
-            await s.start(cwd)
+            await s.start(cwd.path)
         except BaseException:
             self.api.buffers.close(b)
             raise
         return s
 
-    async def restart(self, s: Session) -> None:
-        """Start a new shell in an ended terminal, its Views back from copy mode."""
-        await self.as_plugin(s.start(None))
+    async def restart(self, s: Session, cwd: PurePosixPath | None = None) -> None:
+        """Start a new shell in an ended terminal, in ``cwd`` (None: the last directory
+        the old one reported), its Views back from copy mode."""
+        await self.as_plugin(s.start(cwd))
         for v in list(s.views()):
             if NORMAL in v.types:
                 s.leave_copy(v)
@@ -193,8 +194,5 @@ class Terminals(Console):
 
     def agent(self, source: str | None) -> str | None:
         """The label of the Agent Session ``source`` acts for, else None."""
-        if source:
-            for info in self.api.agent_sessions():
-                if source == info.owner or source.startswith(info.owner + ":"):
-                    return info.label
-        return None
+        info = self.api.agent_sessions.of_source(source) if source else None
+        return info.label if info is not None else None

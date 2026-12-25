@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from kelpye.interfaces.core_settings import DEDICATED, FOCUSABLE
+from kelpye.interfaces.core_settings import DEDICATED, FOCUSABLE, WRAP
 from kelpye_core_plugins.bufferline.interfaces import AUTO_HIDE, BUFFERLINE, TabState
 from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.extension import ChildRegistrar
@@ -21,7 +21,7 @@ from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.decoration import Decoration, VirtualText
-from kelpye.interfaces.ui.view import Direction, Flex, Region, View, ViewId
+from kelpye.interfaces.ui.view import Direction, Flex, Region, View, ViewId, Wrap
 from kelpye_core_plugins.bufferline.implementations.strip import Drawn, Strip, TabCell, draw, tab_cells
 
 BAR_NAME = "*bufferline*"
@@ -136,6 +136,7 @@ class Bars:
             scoped = self._owner.in_scope(view)
             scoped.values.set(FOCUSABLE, False)
             scoped.values.set(DEDICATED, True)
+            scoped.values.set(WRAP, Wrap.OFF)  # one row of tabs, no wrap column
 
     def _bar_buffer(self) -> Buffer:
         b = self._buffer

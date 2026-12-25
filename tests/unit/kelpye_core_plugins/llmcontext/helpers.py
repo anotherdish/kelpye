@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Any
 
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
-from kelpye.interfaces.runtime.agent import AgentSessionInfo
+from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_permissions import Policy
+from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo, Live, SessionId, SessionState
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.view import View
@@ -32,12 +33,19 @@ from tests.unit.interfaces.harness import permissions as rules_of
 from tests.unit.interfaces.harness import Driver, core, file, view, workspace
 
 CODE = "def f(x):\n    return x\n\n\nclass A:\n    pass\n"
-SESSION = AgentSessionInfo("t-agent", "agent:t#1", "t", "1", None, 0.0)
-OTHER_SESSION = AgentSessionInfo("t-agent-2", "agent:u#2", "u", "1", None, 0.0)
+
+
+def _session(id: str, name: str, n: int) -> AgentSessionInfo:
+    return AgentSessionInfo(SessionId(id), name, Location.parse("/t-work"), SessionState.ATTACHED, 0.0, 0.0,
+                            version="1", live=Live(f"core:agent-{n}", f"agent:{name}#{n}", 0.0))
+
+
+SESSION = _session("t-agent", "t", 901)
+OTHER_SESSION = _session("t-agent-2", "u", 902)
 
 
 def granted(*permissions: str) -> AgentSessionInfo:
-    return replace(SESSION, grants=frozenset(permissions))
+    return replace(SESSION, live=replace(SESSION.need_live(), grants=frozenset(permissions)))
 
 
 @dataclass

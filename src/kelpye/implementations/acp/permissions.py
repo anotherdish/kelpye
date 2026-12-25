@@ -1,6 +1,6 @@
 """``session/request_permission``: the agent asks before it uses one of its
 own tools. kelpye decides through the sink (the ``acp-<kind>`` Permission,
-``threads/manager.py``) and answers with one of the agent's options:
+``conversations/manager.py``) and answers with one of the agent's options:
 ``allow_once`` to allow, ``reject_once`` to refuse. It never picks an
 ``*_always`` option, so the agent never remembers a decision kelpye can't
 see; with no matching option, or a cancelled turn, the answer is
@@ -22,8 +22,8 @@ from typing import Any
 from acp import schema
 
 from kelpye.implementations.acp.convert import tool_patch
-from kelpye.implementations.threads.backend import BackendSink
-from kelpye.interfaces.runtime.agent_threads import PermissionOutcome
+from kelpye.implementations.conversations.backend import BackendSink
+from kelpye.interfaces.runtime.agent_sessions import PermissionOutcome
 
 ALLOWING = frozenset({PermissionOutcome.POLICY_ALLOWED, PermissionOutcome.ALLOWED_ONCE,
                       PermissionOutcome.ALLOWED_SESSION, PermissionOutcome.HELD, PermissionOutcome.KELPYE_TOOL})

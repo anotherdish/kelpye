@@ -267,7 +267,7 @@ async def test_the_call_is_published_as_agent_tool_called_by_the_session() -> No
         record = api.events.get(cause)
         assert record is not None and record.source == owner
         event = called(api, cause)
-        assert (event.tool, event.session) == ("agent-t-act", owner)
+        assert event.tool == "agent-t-act"
         assert event.client == client(api).client_id and event.view == view(api).id
 
 

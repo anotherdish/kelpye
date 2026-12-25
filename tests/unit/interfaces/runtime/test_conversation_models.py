@@ -1,4 +1,4 @@
-"""Thread models (runtime/agent_threads.py): protocol enums are open, and
+"""Thread models (runtime/agent_sessions.py): protocol enums are open, and
 agent-given titles are cleaned when a model is built."""
 
 from __future__ import annotations
@@ -6,16 +6,16 @@ from __future__ import annotations
 import pytest
 
 from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.runtime.agent_sessions import (
     MAX_TITLE,
+    AcpSessionInfo,
+    AgentOption,
     NoticeLevel,
     OptionChoice,
     PermissionAsk,
     PlanPriority,
     Prompt,
-    RemoteSession,
     StopReason,
-    ThreadOption,
     ToolCall,
     ToolKind,
     ToolStatus,
@@ -42,7 +42,7 @@ def test_titles_lose_control_and_bidi_characters_and_are_cut() -> None:
     long = clean_title("x" * 1000)
     assert len(long) == MAX_TITLE and long.endswith("...")
     for made in (ToolCall("c", ToolKind.READ, "re\u202ead", ToolStatus.PENDING), PermissionAsk(None, "acp-read", "re\u202ead"),
-                 ThreadOption("m", "re\u202ead", "x"), OptionChoice("x", "re\u202ead"), RemoteSession("s", "/", "re\u202ead")):
+                 AgentOption("m", "re\u202ead", "x"), OptionChoice("x", "re\u202ead"), AcpSessionInfo("s", "/", "re\u202ead")):
         assert getattr(made, "title", None) == "read" or getattr(made, "name", None) == "read"
 
 

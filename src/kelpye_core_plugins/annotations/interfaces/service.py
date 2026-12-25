@@ -30,7 +30,8 @@ from kelpye.interfaces.text.text import Range
 from kelpye_core_plugins.annotations.interfaces.models import Annotation, Walkthrough, WalkthroughDraft
 
 if TYPE_CHECKING:
-    from kelpye.interfaces.runtime.agent import AgentSessionInfo, ToolContext
+    from kelpye.interfaces.runtime.agent import ToolContext
+    from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo, SessionId
     from kelpye.interfaces.runtime.command import ClientContext, CommandContext
     from kelpye.interfaces.ui.view import View
 
@@ -40,25 +41,24 @@ class Origin:
     """Who placed annotations: ``owner`` (an Agent Session's owner, or
     ``walkthrough:<name>`` for a replayed file), drawn under ``label``, its
     Owner Label. ``cause`` is the Event that placed them (a tool call's
-    ``AgentToolCalled``); ``thread`` and ``turn`` the Thread and Turn whose
-    session placed them."""
+    ``AgentToolCalled``), ``session`` the Agent Session, and ``turn`` its Turn then."""
 
     owner: str
     label: str
     cause: EventId | None = None
-    thread: str | None = None
+    session: SessionId | None = None
     turn: str | None = None
 
     @property
     def key(self) -> str:
         """What its annotations are grouped, listed, cleared and ended by:
-        its Thread, which outlives each of its Agent Sessions, else ``owner``."""
-        return self.thread or self.owner
+        its session, which keeps its id when it is stopped and resumed, else ``owner``."""
+        return self.session or self.owner
 
     @classmethod
     def of_session(cls, session: AgentSessionInfo, *, cause: EventId | None = None,
                    turn: str | None = None) -> Origin:
-        return cls(session.owner, session.label, cause, session.thread, turn)
+        return cls(session.need_live().owner, session.label, cause, session.id, turn)
 
     @classmethod
     def of_tool_call(cls, ctx: ToolContext) -> Origin:
@@ -122,7 +122,7 @@ class Placed:
 class OriginState:
     """The annotations of one ``Origin.key``, under the Origin that placed
     the newest: ``visible`` while drawn, ``ended`` once its Agent Session
-    (for a Thread's, the Thread) is gone."""
+    stopped."""
 
     origin: Origin
     count: int
@@ -146,7 +146,8 @@ class Annotations(ABC):
     async def add(self, origin: Origin, items: Sequence[Annotation], *, view: View | None = None,
                   partial: bool = False) -> tuple[Placed, ...]:
         """Resolve and draw ``items`` for ``origin``. Paths resolve against
-        ``view``'s Workspace on its Host, under ``annotations.agent_files``.
+        the Current Workspace of ``view``'s Client and must lie in it, or in the Workspace a session
+        kelpye launched works in, under ``annotations.agent_files``.
         All or nothing: raises Unresolvable naming every failure, unless
         ``partial``, which places failures as Stale. Raises ValueError past
         ``MAX_PER_SESSION``."""
@@ -176,7 +177,7 @@ class Annotations(ABC):
 
     @abstractmethod
     def end(self, key: str) -> None:
-        """``key``'s session (or Thread) is gone: hide its annotations, but
+        """``key``'s session stopped: hide its annotations, but
         keep them for ``set_visible`` (the newest ``MAX_ENDED`` ended)."""
 
 

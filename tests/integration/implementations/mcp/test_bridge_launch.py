@@ -1,5 +1,5 @@
 """A real ``python -m kelpye mcp`` process binding to a launched session with
-its launch token (runtime/agent_threads.py), over a real socket, so the
+its launch token (runtime/agent_sessions.py), over a real socket, so the
 peer's ancestry comes from the kernel and /proc.
 """
 
@@ -25,10 +25,11 @@ import mcp_types as types
 from mcp.client.session import ClientSession, IncomingMessage
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-from kelpye.implementations.core.agents import AgentManager, AgentSession
+from kelpye.implementations.core.agents import AgentManager, LiveSession
 from kelpye.interfaces.core_settings import AGENT_SERVERS
 from kelpye.interfaces.runtime.agent import AgentDetached
-from kelpye.interfaces.runtime.agent_threads import AgentServer, ThreadId, bridge_server
+from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.agent_sessions import AgentServer, SessionId, bridge_server
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.client import Core, start_core
 from kelpye.interfaces.ui.client import serve as serve_core
@@ -72,7 +73,7 @@ async def served() -> AsyncIterator[Served]:
         shutil.rmtree(directory, ignore_errors=True)
 
 
-def log_text(session: AgentSession) -> str:
+def log_text(session: LiveSession) -> str:
     buffer = session.log.buffer
     return str(buffer.text) if buffer is not None else ""
 
@@ -99,7 +100,7 @@ async def bridge(socket: Path, token: bytes, errlog: Path) -> AsyncIterator[tupl
 @async_test
 async def test_a_genuine_child_binds_with_its_token_and_calls_tools(tmp_path: Path) -> None:
     async with served() as s:
-        launched = s.agents.launch_session("claude", ThreadId("t"), actor=None)
+        launched = s.agents.launch_session("claude", SessionId("t"), Location.parse("/"), actor=None)
         token = s.agents.set_process(launched.session, os.getpid())  # the bridge is this process's child
         async with bridge(s.socket, token, tmp_path / "err") as (session, changed):
             await session.list_tools()
@@ -124,7 +125,7 @@ async def test_a_process_not_descended_from_the_agent_is_refused_despite_a_valid
     other = await asyncio.create_subprocess_exec("sleep", "30")  # stands in for the agent; the bridge is its sibling
     try:
         async with served() as s:
-            launched = s.agents.launch_session("claude", ThreadId("t"), actor=None)
+            launched = s.agents.launch_session("claude", SessionId("t"), Location.parse("/"), actor=None)
             token = s.agents.set_process(launched.session, other.pid)
             err = tmp_path / "err"
             with contextlib.suppress(Exception):  # the bridge ends under the client

@@ -1,4 +1,4 @@
-"""Threads' backend over the Agent Client Protocol (``agent-client-protocol``,
+"""Agent Sessions' backend over the Agent Client Protocol (``agent-client-protocol``,
 protocol v1): one agent process per ``AcpConnection``, its sessions routed
 to their sinks by session id.
 
@@ -22,17 +22,17 @@ from acp.client.connection import ClientSideConnection
 
 from kelpye.implementations.acp import convert, permissions
 from kelpye.implementations.acp.streams import Pipes
-from kelpye.implementations.threads.backend import MODE_OPTION, BackendConnection, BackendSession, BackendSink
+from kelpye.implementations.conversations.backend import MODE_OPTION, BackendConnection, BackendSession, BackendSink
 from kelpye.interfaces.hosts.host import Process
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.runtime.agent_sessions import (
+    AcpPage,
+    AgentOption,
     BridgeServer,
     ForkPoint,
     LaunchRefusal,
     LaunchRefused,
     NoticeLevel,
-    RemotePage,
     StopReason,
-    ThreadOption,
 )
 from kelpye.interfaces.runtime.content import Capabilities, Part
 
@@ -54,7 +54,7 @@ def describe(error: BaseException) -> str:
 @dataclass
 class _Route:
     sink: BackendSink
-    options: tuple[ThreadOption, ...] = ()
+    options: tuple[AgentOption, ...] = ()
     muted: bool = False  # a reopen dropping its replay
 
     def apply(self, update: Any) -> None:
@@ -247,11 +247,11 @@ class AcpConnection(BackendConnection):
                 raise self._refused(e, "branch its session") from None
             return self._route(forked.session_id, sink, forked.modes, forked.config_options)
 
-    async def list(self, cwd: PurePosixPath, cursor: str | None) -> RemotePage:
+    async def list(self, cwd: PurePosixPath, cursor: str | None) -> AcpPage:
         if not self.can_list:
-            return RemotePage(())
+            return AcpPage(())
         response = await self.conn.list_sessions(cwd=str(cwd), cursor=cursor)
-        return RemotePage(tuple(convert.remote(s) for s in response.sessions), response.next_cursor)
+        return AcpPage(tuple(convert.remote(s) for s in response.sessions), response.next_cursor)
 
     async def delete(self, acp_session: str) -> None:
         if self.can_delete:

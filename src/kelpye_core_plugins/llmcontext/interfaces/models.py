@@ -45,7 +45,7 @@ class Reason(StrEnum):
     SELECTION = "selection"
     MENTION = "mention"  # the user named it in the question
     ANCHOR = "anchor"
-    THREAD = "thread"
+    ABOUT = "about"
     OTHER = "other"
 
 
@@ -180,7 +180,7 @@ class About:
 class LLMContextItem:
     """One thing a source offers. ``permission`` is the Agent Permission that
     guards reading it (None: the user's own configuration, such as the
-    preamble). ``body`` None offers a link only. ``author`` is the owner of an
+    preamble). ``body`` None offers a link only. ``author`` is the id of the
     Agent Session that wrote the text, if one did. ``facts`` are short
     ``(name, value)`` pairs sent with the text.
 
@@ -208,7 +208,7 @@ class LLMContextItem:
 @dataclass(frozen=True, kw_only=True)
 class LLMContextRequest(Request[tuple[LLMContextItem, ...]]):
     """What a source offers for a question about ``view`` (and ``about``)
-    that names ``mentions``, for an agent on Host ``reader``.
+    that names ``mentions``, for an agent on Host ``reader`` working in ``directory``.
     Never asked for or of an Agent Session: only the builder asks it."""
 
     name: ClassVar[str] = "llm-context"
@@ -219,6 +219,7 @@ class LLMContextRequest(Request[tuple[LLMContextItem, ...]]):
     about: About | None = None
     mentions: tuple[Mention, ...] = ()
     reader: HostId = LOCAL
+    directory: Location | None = None
 
 
 @dataclass(frozen=True, slots=True)

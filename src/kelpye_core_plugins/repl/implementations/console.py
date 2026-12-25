@@ -121,8 +121,8 @@ class PythonConsole:
     def on_permission(self, record: EventRecord[AgentPermissionChanged]) -> None:
         """A note for each answer, grant or revoke of an ``agent-repl-*`` Permission."""
         ev = record.event
-        for s in self.api.agent_sessions():
-            self.labels[s.owner] = s.label
+        for s in self.api.agent_sessions.live():
+            self.labels[s.id] = s.label
         if not ev.permission.startswith(PYTHON_PERMISSIONS):
             return
         label = self.labels.get(ev.session, ev.session)

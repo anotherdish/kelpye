@@ -20,7 +20,7 @@ from kelpye.interfaces.ui.chrome import MIN_CONTRAST, SEPARATOR
 from kelpye.interfaces.ui.client import Bar, Frame, Mouse, MouseKind, Outline, Rect, ViewFrame
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.style import Style
-from kelpye.interfaces.ui.view import AtCorner, Corner, Direction, Flex, View, ViewId
+from kelpye.interfaces.ui.view import AtCorner, Corner, Direction, Flex, View, ViewId, Wrap
 from tests.unit.interfaces.harness import Driver, async_test, core, register, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, until
 
@@ -235,7 +235,7 @@ async def test_padding_shrinks_so_the_text_keeps_one_column_and_one_row():
 
 @async_test
 async def test_a_floating_views_content_sized_area_grows_by_twice_its_padding():
-    async with core() as (api, d):
+    async with core(lambda api: api.values.set(cs.WRAP, Wrap.OFF)) as (api, d):  # no wrap column
         assert d is not None
         f = client(api).layout.float(api.buffers.create("f", text="hello"), AtCorner(Corner.BOTTOM_RIGHT))
         before = await shown(d, f)

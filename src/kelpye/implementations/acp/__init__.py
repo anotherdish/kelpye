@@ -1,1 +1,1 @@
-"""Threads over the Agent Client Protocol (runtime/agent_threads.py). Needs the ``acp`` extra."""
+"""sessions over the Agent Client Protocol (runtime/agent_sessions.py). Needs the ``acp`` extra."""

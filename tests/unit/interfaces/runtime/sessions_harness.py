@@ -1,5 +1,5 @@
 """A core whose local Host launches ``ScriptedAgent``s (tests/unit/fakes/acp_agent.py)
-for ``AgentThreads`` contract tests. The agent's ``CallKelpye`` binds to its
+for ``AgentSessions`` contract tests. The agent's ``CallKelpye`` binds to its
 Agent Session with the launch token from its MCP Bridge entry, as the real
 bridge would, from a peer descending from the agent's process."""
 
@@ -17,14 +17,14 @@ from kelpye.implementations.core.hosts import LocalHost
 from kelpye.interfaces.core_settings import AGENT_IDLE_SECONDS, AGENT_PERMISSIONS, AGENT_SERVERS
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.runtime.agent_threads import AgentServer, AgentThreads, ThreadId, ThreadState
+from kelpye.interfaces.runtime.agent_sessions import AgentServer, AgentSessions, SessionId, SessionState
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import TOKEN_ENV, AgentHello, Peer, ToolResult
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION
 from tests.unit.fakes.acp_agent import AgentProcess, Script, ScriptedAgent
 from tests.unit.fakes.hosts import FakeHost
-from tests.unit.interfaces.harness import permissions as rules_of
 from tests.unit.interfaces.harness import Driver, allow_agents, core, tooled
+from tests.unit.interfaces.harness import permissions as rules_of
 from tests.unit.interfaces.ui.ui_helpers import until
 
 PROGRAM = "/usr/bin/fake-acp"
@@ -63,7 +63,7 @@ class DiskHost(LocalHost):
 
 
 @dataclass
-class Threads:
+class Sessions:
     api: UserApi
     driver: Driver | None
     host: FakeHost
@@ -79,8 +79,8 @@ class Threads:
         self.host.programs[program] = self.launch  # type: ignore[assignment]
 
     @property
-    def threads(self) -> AgentThreads:
-        return self.api.agent_threads
+    def sessions(self) -> AgentSessions:
+        return self.api.agent_sessions
 
     @property
     def agent(self) -> ScriptedAgent:
@@ -92,9 +92,9 @@ class Threads:
         assert process is not None
         return process
 
-    async def until_state(self, id: ThreadId, *states: ThreadState) -> None:
+    async def until_state(self, id: SessionId, *states: SessionState) -> None:
         def reached() -> bool:
-            got = self.threads.get(id)
+            got = self.sessions.read(id)
             return got is not None and got.info.state in states
 
         await until(reached)
@@ -115,11 +115,11 @@ def _bridge(api: UserApi, agent: ScriptedAgent) -> Callable[..., Any]:
 
 
 @asynccontextmanager
-async def threads_core(
+async def sessions_core(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *scripts: Script, attach: bool = True,
     permissions: Mapping[str, Policy] | None = None, idle: int = 300, host: HostId = LOCAL,
     setup: Callable[[UserApi], None] | None = None, disk: bool = False,
-) -> AsyncIterator[Threads]:
+) -> AsyncIterator[Sessions]:
     """Each launch plays the next of ``scripts`` (the last one repeats). With
     ``disk``, files and programs are real, and ``tmp_path/"home"`` is the home directory."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -137,7 +137,7 @@ async def threads_core(
     async with core(init, attach=attach) as (api, driver):
         tree = {"/": None, "/usr": None, "/usr/bin": None, PROGRAM: b"elf", "/ws": None}
         fake = NamedHost(host, tree)
-        t = Threads(api, driver, fake)
+        t = Sessions(api, driver, fake)
 
         def launch() -> AgentProcess:
             script = queue.pop(0) if len(queue) > 1 else queue[0]

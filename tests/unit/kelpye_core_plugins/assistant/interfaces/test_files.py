@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from kelpye.interfaces.runtime.agent_threads import Notice, ThreadId
+from kelpye.interfaces.runtime.agent_sessions import Notice, SessionId
 from kelpye_core_plugins.assistant.interfaces.commands import (
     assistant_branches_show,
     assistant_files_undo,
@@ -27,7 +27,7 @@ THREE = TWO.replace("def f(x)", "def three(x)")
 
 
 @asynccontextmanager
-async def worked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[tuple[Env, ThreadId, Path]]:
+async def worked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[tuple[Env, SessionId, Path]]:
     """A Thread whose first Turn wrote ``TWO`` to m.py, and whose second wrote ``THREE`` and ``new.py``."""
     m = tmp_path / "ws/m.py"
 
@@ -50,8 +50,8 @@ async def answer(e: Env, text: str) -> None:
     await e.d.press("RET")
 
 
-def notices(e: Env, id: ThreadId) -> list[str]:
-    got = e.threads.get(id)
+def notices(e: Env, id: SessionId) -> list[str]:
+    got = e.sessions.read(id)
     assert got is not None
     return [x.body.text for x in got.entries if isinstance(x.body, Notice)]
 
@@ -68,29 +68,29 @@ async def test_going_back_asks_what_goes_and_lists_the_files(monkeypatch: pytest
                                 for b in e.api.buffers.all(unlisted=True)))
         await answer(e, "conversation and")
         await until(lambda: not m.with_name("new.py").exists() and m.read_text() == TWO)
-        await until(lambda: e.info(id).head == "u1" and e.info(id).files_at == "u1")
+        await until(lambda: e.info(id).conversation.head == "u1" and e.info(id).conversation.files_at == "u1")
         await e.shows(id, "Files put back: 2")
         assert "second" not in e.text(id)
-        await e.run(assistant_files_undo.name, thread=id)
-        assert m.read_text() == THREE and m.with_name("new.py").exists() and e.info(id).head == "u1"
+        await e.run(assistant_files_undo.name, session=id)
+        assert m.read_text() == THREE and m.with_name("new.py").exists() and e.info(id).conversation.head == "u1"
         assert "the files are here" in str((await tree(e, id)).buffer.text)
 
 
 @async_test
 async def test_only_the_conversation_or_only_the_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with worked(monkeypatch, tmp_path) as (e, id, m):
-        await e.run(assistant_turn_goto.name, turn="u1", restore="conversation", thread=id)
-        assert m.read_text() == THREE and e.info(id).head == "u1"
-        await e.run(assistant_turn_goto.name, turn="u2", restore="conversation", thread=id)
-        await e.run(assistant_turn_goto.name, turn="u1", before=True, restore="files", thread=id)
-        assert m.read_text() == CODE_TEXT and e.info(id).head == "u2" and e.info(id).files_at is None
+        await e.run(assistant_turn_goto.name, turn="u1", restore="conversation", session=id)
+        assert m.read_text() == THREE and e.info(id).conversation.head == "u1"
+        await e.run(assistant_turn_goto.name, turn="u2", restore="conversation", session=id)
+        await e.run(assistant_turn_goto.name, turn="u1", before=True, restore="files", session=id)
+        assert m.read_text() == CODE_TEXT and e.info(id).conversation.head == "u2" and e.info(id).conversation.files_at is None
 
 
 @async_test
 async def test_your_overlapping_edit_is_reviewed_in_its_buffer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with worked(monkeypatch, tmp_path) as (e, id, m):
         m.write_text(THREE.replace("three", "mine"))
-        await e.run(assistant_turn_goto.name, turn="u1", restore="both", thread=id)
+        await e.run(assistant_turn_goto.name, turn="u1", restore="both", session=id)
 
         def review() -> str:
             return next((str(f.buffer.text) for f in client(e.api).layout.floats()
@@ -108,7 +108,7 @@ async def test_a_buffer_open_on_a_restored_file_keeps_your_unsaved_edits(monkeyp
         b = e.code.buffer
         await until(lambda: str(b.text) == THREE)
         edit(b, b.text.position_at(len(THREE)), "# mine\n")
-        await e.run(assistant_turn_goto.name, turn="u1", restore="both", thread=id)
+        await e.run(assistant_turn_goto.name, turn="u1", restore="both", session=id)
         await until(lambda: str(b.text) == TWO + "# mine\n")
         assert m.read_text() == TWO
 
@@ -116,10 +116,10 @@ async def test_a_buffer_open_on_a_restored_file_keeps_your_unsaved_edits(monkeyp
 @async_test
 async def test_a_turns_changes_are_shown_and_listed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with worked(monkeypatch, tmp_path) as (e, id, _):
-        text = await e.run(assistant_turn_diff.name, turn="u1", thread=id)
+        text = await e.run(assistant_turn_diff.name, turn="u1", session=id)
         assert "-    return x" in text and "+    return 2" in text and "new.py" not in text
-        assert [t["files"] for t in await e.run(assistant_turns_list.name, thread=id)] == [["m.py"], ["m.py", "new.py"]]
-        await e.run(assistant_branches_show.name, thread=id)
+        assert [t["files"] for t in await e.run(assistant_turns_list.name, session=id)] == [["m.py"], ["m.py", "new.py"]]
+        await e.run(assistant_branches_show.name, session=id)
         await e.d.press("d")
         await until(lambda: any(b.name == "*turn changes*" and "+new" in str(b.text)
                                 for b in e.api.buffers.all(unlisted=True)))

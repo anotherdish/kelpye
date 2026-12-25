@@ -65,11 +65,11 @@ Where a tree View sits: the main area (MAIN), freely tiled, or one of the Docks.
 _Avoid_: area, zone
 
 **Dock**:
-A fixed-size Region beside (LEFT, RIGHT) or under (BOTTOM) the main area, sized by its Setting and holding a flat list of Views, such as assistant Threads. It exists while it holds a View and can be hidden.
+A fixed-size Region beside (LEFT, RIGHT) or under (BOTTOM) the main area, sized by its Setting and holding a flat list of Views, such as Assistant Buffers. It exists while it holds a View and can be hidden.
 _Avoid_: sidebar, panel, drawer
 
 **Default terminal**:
-The one terminal every Client shares, reached by `terminal-default`. It sits in the main area until text is shown there, then gives way to the bottom Dock. Other terminals open in the main area.
+The terminal every Client shares for one Workspace (or for home, without one), named by its root and reached by `terminal-default` from any Buffer of that Workspace. It stays that Workspace's wherever its shell goes. Going to another Workspace's shows it in the same place, and the one replaced keeps running. It sits in the main area until text is shown there, then gives way to the bottom Dock. Other terminals open in the main area.
 _Avoid_: main terminal, terminal panel
 
 **Container**:
@@ -348,19 +348,15 @@ _Avoid_: session state, live layer
 ### Agents
 
 **Agent Session**:
-One connected LLM agent, from when the user approves its attach through the MCP Bridge until it is stopped or disconnects; or, for an agent kelpye launched from an Agent Server, from the launch until its Thread closes, it is stopped or kelpye exits: its bridges' connections and its process (restarted, or shut down when idle) come and go without ending it or its grants. The core owns it, so it survives a Reload. Its sub-owner carries an Owner Label, so everything it does or shows is attributed to it. It acts on the user's own Clients through Agent Tools and has none of its own. Each Command and Agent Tool it uses is checked against its Agent Permissions, and it never changes the running Configuration.
-_Avoid_: agent, bot, conversation
+One LLM agent working with kelpye, live or kept, in a directory. One kelpye launched from an Agent Server has a conversation: entries (messages, thoughts, tool calls, plans, Permission asks, notices) and Turns, kept under `$XDG_STATE_HOME/kelpye/sessions/` unless `agent.keep_sessions` is off. One that attached from outside through the MCP Bridge has none, and is gone once it is stopped or disconnects. While live it has an Owner Label, so everything it does or shows is attributed to it, and the Permissions the user let it hold. Stopping ends those for good: resuming keeps the session and its history, under a new label and holding nothing. Its bridges' connections and its process (restarted, or shut down when idle) come and go without ending it. The core owns it, so it survives a Reload. It acts on the user's own Clients through Agent Tools and has none of its own; each Command and Agent Tool it uses is checked against its Agent Permissions, and it never changes the running Configuration. Only the user starts, prompts, cancels or resumes one; an agent may stop only itself. A launched one works where the user started it (`console.start`, as a terminal does); starting in an untrusted Workspace that isn't the Current one asks first, and so does resuming where trust was revoked since. One from outside works in the directory its process was started in, else the Current Workspace. That directory is where its relative paths and its terminal start; it grants nothing.
+_Avoid_: thread, agent, bot, chat, conversation (what one may have)
 
 **Agent Server**:
 An agent program the user names in `init.py` (`agent.servers`) for kelpye to launch over ACP. Its sessions are labelled with that name, never with what the agent says about itself, and launching it is the approval to attach; `deny` of `agent-attach` still refuses it.
 _Avoid_: agent backend, provider
 
-**Thread**:
-One conversation with a launched agent in a working directory: its entries (messages, thoughts, tool calls, plans, Permission asks, notices) and Turns, kept by kelpye under `$XDG_STATE_HOME/kelpye/threads/` unless `agent.keep_threads` is off. While open it has one Agent Session; after kelpye restarts it reopens in a new one, continuing the agent's session where the agent can. Only the user starts, prompts, cancels or closes one.
-_Avoid_: chat, conversation, session
-
 **Assistant Buffer**:
-The `*assistant:<server>*` Buffer of one Thread, drawn by the `assistant` Plugin: a read-only transcript of its entries above an input region for the next prompt, which is sent with the LLM Context of the View you asked from. You type in the input as in a shell; ESC browses the whole Buffer with evil's keys, read-only. `assistant-explain-at-point` asks it about the selection or word at point and places the answer there as an Annotation. Who wrote each entry is drawn as Virtual Text and gutter marks, never as Buffer text. Closing it closes the Thread.
+The `*assistant:<server>*` Buffer of one Agent Session with a conversation, drawn by the `assistant` Plugin: a read-only transcript of its entries above an input region for the next prompt, which is sent with the LLM Context of the View you asked from. You type in the input as in a shell; ESC browses the whole Buffer with evil's keys, read-only. `assistant-explain-at-point` asks it about the selection or word at point and places the answer there as an Annotation. Who wrote each entry is drawn as Virtual Text and gutter marks, never as Buffer text. Closing it stops the session, which is kept.
 _Avoid_: chat buffer, chat window
 
 **Console**:
@@ -368,31 +364,31 @@ A Buffer you type into and browse, of a Buffer Type under `console`: a terminal,
 _Avoid_: shell, REPL, comint
 
 **Mention**:
-A file or directory named in a message to a Thread as `@path`, relative to the asking Client's Current Workspace, optionally with lines (`@app.py#L10-20`). It is one only if the path exists. The agent gets a link to its absolute path, and its text too when it can't read that from disk: unsaved edits, or a file on another Host.
+A file or directory named in a message to an Agent Session as `@path`, relative to the directory the session works in, optionally with lines (`@app.py#L10-20`). It is one only if the path exists. The agent gets a link to its absolute path, and its text too when it can't read that from disk: unsaved edits, or a file on another Host.
 _Avoid_: attachment, reference, file link
 
 **Queued Message**:
-A message sent to a Thread while a Turn runs. It waits, with the LLM Context it was asked with, until that Turn ends normally; a Turn stopped any other way holds the queue until the user sends the next one. "Send now" puts one into the running Turn where the agent takes that, else cancels the Turn first. None outlives its Agent Session: what wasn't sent is named in a notice.
+A message sent to an Agent Session while a Turn runs. It waits, with the LLM Context it was asked with, until that Turn ends normally; a Turn stopped any other way holds the queue until the user sends the next one. "Send now" puts one into the running Turn where the agent takes that, else cancels the Turn first. None outlives the session being live, whose Permissions chose its context: what wasn't sent is named in a notice.
 _Avoid_: pending prompt, steering message
 
 **Agent Command**:
-A `/name` the agent offers, such as `/compact`, sent as a message of its own without an LLM Context. `/clear` is kelpye's: it starts a new Thread. Not a Command.
+A `/name` the agent offers, such as `/compact`, sent as a message of its own without an LLM Context. `/clear` is kelpye's: it starts a new Agent Session. Not a Command.
 _Avoid_: slash command (in code), skill
 
 **Turn**:
-One prompt in a Thread and the agent's work answering it, until the agent stops, is cancelled or its process ends. A Thread runs one at a time; an Agent Tool called during it knows its Turn.
+One prompt in an Agent Session and the agent's work answering it, until the agent stops, is cancelled or its process ends. A session runs one at a time; an Agent Tool called during it knows its Turn.
 _Avoid_: exchange, request
 
 **Branch**:
-One path through a Thread's Turns, from the start to a Turn nothing follows. Going back to an earlier Turn and sending a message starts another; the old one is kept and can be gone forward to. The agent's own session is forked for it where the agent allows that. The files can go along, by their File Checkpoints, or stay.
+One path through a conversation's Turns, from the start to a Turn nothing follows. Going back to an earlier Turn and sending a message starts another; the old one is kept and can be gone forward to. The agent's own session is forked for it where the agent allows that. The files can go along, by their File Checkpoints, or stay.
 _Avoid_: fork, checkpoint
 
 **File Checkpoint**:
-The files of a Thread's directory (its repository, if it lies in one) as a Turn started and as it ended, kept in a Git store of kelpye's own until the Thread is deleted or `agent.checkpoint_mb` is reached. It holds what Git would not ignore, so not nested repositories, nor untracked files over 2 MiB; the home directory and above have none. Restoring puts back only paths the Turns in between changed: the user's changes since are merged in, or left to review where they overlap.
+The files of an Agent Session's directory (its repository, if it lies in one) as a Turn started and as it ended, kept in a Git store of kelpye's own until the session is deleted or `agent.checkpoint_mb` is reached. It holds what Git would not ignore, so not nested repositories, nor untracked files over 2 MiB; the home directory and above have none. Restoring puts back only paths the Turns in between changed: the user's changes since are merged in, or left to review where they overlap.
 _Avoid_: snapshot, backup
 
 **Agent Connection**:
-One running process of an Agent Server on one Host, shared by that server's Threads there and stopped when none uses it or it has been idle for `agent.idle_seconds`.
+One running process of an Agent Server on one Host, shared by that server's live Agent Sessions there and stopped when none uses it or it has been idle for `agent.idle_seconds`.
 _Avoid_: agent process, backend
 
 **Launch Token**:
@@ -412,11 +408,11 @@ What an Agent Session may use, named by the Command or Agent Tool it guards (and
 _Avoid_: scope, capability, privilege
 
 **Annotation**:
-A Markdown note an agent anchors to code, a file, a directory or a terminal command's output by a Selector, drawn under its Origin's Owner Label and shown in a popup when the cursor reaches it. It follows edits; when its text is gone it goes stale rather than moving somewhere wrong. Each agent's annotations can be hidden, and stay re-showable after its session ends; those made in a Thread belong to the Thread, so they outlast its agent process and sessions until it closes, and follow-ups about them are asked in it.
+A Markdown note an agent anchors to code, a file, a directory or a terminal command's output by a Selector, drawn under its Origin's Owner Label and shown in a popup when the cursor reaches it. It follows edits; when its text is gone it goes stale rather than moving somewhere wrong. They belong to the Agent Session, so they outlast its process. They can be hidden, and are when it stops, staying re-showable; follow-ups about them are asked in it, if it has a conversation.
 _Avoid_: comment, note, bookmark
 
 **Selector**:
-How an Annotation names what it is about: a symbol, a quoted piece of text, a line range, a file, a directory or a terminal command. Symbol and quote selectors are re-resolved as the text changes; paths are resolved inside the target View's Client's Current Workspace.
+How an Annotation names what it is about: a symbol, a quoted piece of text, a line range, a file, a directory or a terminal command. Symbol and quote selectors are re-resolved as the text changes; an agent's relative paths start in the directory it works in, and must lie in the target View's Client's Current Workspace, in the Workspace the user started its session in, or be open.
 _Avoid_: locator, query
 
 **Walkthrough**:
@@ -498,11 +494,11 @@ A project: a root directory on a Host, found by its markers (`workspace.markers`
 _Avoid_: folder, repo
 
 **Current Workspace**:
-The Workspace one Client is working in, chosen by the user: the root of new terminals, agent Threads and searches started without an explicit directory (else the Host's home), and where annotation paths resolve. The files, live-grep and grep-word pickers can switch between it and the Buffer's Effective Workspace, and start in the latter if the user sets `findandpick.search_start` so. It starts as the Workspace the Client's working directory lies in; while it has none, the first file focused in that Client lying in a Workspace fills it. Otherwise only an explicit choice changes it (selecting a Workspace; opening one, which also runs a file picker there; or taking a Buffer's Effective Workspace): opening files, navigating, Visits and a terminal's `cd` never do. Choosing an untrusted Workspace asks once whether to trust it; "not now" leaves each language server to ask. It grants nothing, so it may be untrusted. Without a Client, the most recently active Client's counts. The default mode line names it beside the focused Buffer's Effective Workspace when the two differ.
+The Workspace one Client is working in, chosen by the user: the root of searches started without an explicit directory, and of terminals and Agent Sessions started from a Buffer with no Effective Workspace (else the Host's home), and what bounds the files agents may annotate. The files, live-grep and grep-word pickers can switch between it and the Buffer's Effective Workspace, and start in the latter if the user sets `findandpick.search_start` so. It starts as the Workspace the Client's working directory lies in; while it has none, the first file focused in that Client lying in a Workspace fills it. Otherwise only an explicit choice changes it (selecting a Workspace; opening one, which also runs a file picker there; or taking a Buffer's Effective Workspace): opening files, navigating, Visits and a terminal's `cd` never do. Choosing an untrusted Workspace asks once whether to trust it; "not now" leaves each language server to ask. It grants nothing, so it may be untrusted. Without a Client, the most recently active Client's counts. The default mode line names it beside the focused Buffer's Effective Workspace when the two differ.
 _Avoid_: project root, cwd, active workspace
 
 **Effective Workspace**:
-The Workspace whose tooling, such as language servers, serves a Buffer, and why: chosen for it, the one it lies in (own), or, for a file lying in none, adopted from the Buffer it was navigated from or the Workspace it was opened from, on the same Host. Providers are found along the Buffer's own directories and then the Effective Workspace's, so a library file reached from a project is answered by the project's language server; so are the few Settings that choose tooling, such as `lsp.language_servers`. The files, live-grep and grep-word pickers can switch to its root, or start there (`findandpick.search_start`). It never decides trust or other Directory Config: those go by where the file lies, and a language server's trust by the root it runs at. Choosing one for a file whose own Workspace is untrusted takes the user's yes, never an agent's, since that tooling then reads the file; a choice outlives trust changes, and an untrusted Workspace's tooling still asks before it runs.
+The Workspace whose tooling, such as language servers, serves a Buffer, and why: chosen for it, the one it lies in (own), or, for a file lying in none, adopted from the Buffer it was navigated from or the Workspace it was opened from, on the same Host. Providers are found along the Buffer's own directories and then the Effective Workspace's, so a library file reached from a project is answered by the project's language server; so are the few Settings that choose tooling, such as `lsp.language_servers`. New terminals and Agent Sessions start at its root, unless the user sets `console.start` to `current`. The files, live-grep and grep-word pickers can switch to its root, or start there (`findandpick.search_start`). It never decides trust or other Directory Config: those go by where the file lies, and a language server's trust by the root it runs at. Choosing one for a file whose own Workspace is untrusted takes the user's yes, never an agent's, since that tooling then reads the file; a choice outlives trust changes, and an untrusted Workspace's tooling still asks before it runs.
 _Avoid_: buffer project, active workspace
 
 **Workspace Trust**:

@@ -412,7 +412,7 @@ def register(api: PluginApi, ev: EvilState) -> None:
 def _by_agent(api: PluginApi, writer: str) -> bool:
     """Whether ``writer`` is an Agent Session, attached or ended (its owner
     ``core:agent-<n>``, runtime/agent.py), or acts within one."""
-    if any(writer == s.owner or writer.startswith(s.owner + ":") for s in api.agent_sessions()):
+    if api.agent_sessions.of_source(writer) is not None:
         return True
     return re.fullmatch(r"core:agent-[0-9]+(:.*)?", writer) is not None
 

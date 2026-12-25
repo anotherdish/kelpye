@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.agent import AgentDetached
 from kelpye.interfaces.runtime.events import (
     BufferChanged,
@@ -164,7 +165,7 @@ class AnnotationsStore(Annotations):
     async def add(self, origin: Origin, items: Sequence[Annotation], *, view: View | None = None,
                   partial: bool = False) -> tuple[Placed, ...]:
         self.check_room(origin, len(items))
-        resolved = await self.resolve(items, view, partial=partial)
+        resolved = await self.resolve(origin, items, view, partial=partial)
         return self.place(origin, resolved)
 
     def check_room(self, origin: Origin, count: int) -> None:
@@ -172,15 +173,23 @@ class AnnotationsStore(Annotations):
         if (len(o.entries) if o is not None else 0) + count > MAX_PER_SESSION:
             raise ValueError(f"at most {MAX_PER_SESSION} annotations per session; clear some first")
 
-    async def resolve(self, items: Sequence[Annotation], view: View | None, *, partial: bool,
+    def _works_in(self, origin: Origin) -> Workspace | None:
+        """The Workspace the user started ``origin``'s session in; None for an agent from outside, which chose its own."""
+        info = self.api.agent_sessions.get(origin.session) if origin.session is not None else None
+        return self.api.workspaces.workspace_of(info.directory) if info is not None and info.conversation is not None \
+            else None
+
+    async def resolve(self, origin: Origin, items: Sequence[Annotation], view: View | None, *, partial: bool,
                       replay: bool = False) -> list[Item]:
         """Resolve every item, opening only what the policy allows. Raises
         Unresolvable unless ``partial``, closing the Buffers it opened."""
 
+        also = self._works_in(origin)
+
         async def where(a: Annotation) -> Where | Stale:
             if replay and isinstance(a.selector, TerminalCommandSelector):
                 return Stale(StaleReason.REPLAYED, "a replayed file's terminal commands are gone")
-            return await self.resolver.where(a.selector, view)
+            return await self.resolver.where(a.selector, view, also)
 
         wheres = await asyncio.gather(*(where(a) for a in items))
         opened: list[Buffer] = []
@@ -203,7 +212,7 @@ class AnnotationsStore(Annotations):
             self._origins += 1
             o = self.records[origin.key] = OriginRecord(origin, self._origins)
         elif o.ended:
-            o.ended, o.visible = False, True  # it is back: a resumed Thread, or a replayed file loaded again
+            o.ended, o.visible = False, True  # it is back: a resumed session, or a replayed file loaded again
             self._ended.remove(origin.key)
         o.origin = origin
         added: list[Entry] = []
@@ -304,10 +313,9 @@ class AnnotationsStore(Annotations):
             self._forget(oldest)
 
     def _detached(self, record: EventRecord[AgentDetached]) -> None:
-        """A session ended: so did its own Origin, and the Thread it was the
-        newest to place annotations for, since a Thread's session ends only
-        when the Thread closes. Its process exiting ends neither."""
-        for key in [k for k, o in self.records.items() if o.origin.owner == record.event.session]:
+        """A session stopped: so did its Origin, unless it was resumed since and
+        placed more as another owner. Its process exiting ends nothing."""
+        for key in [k for k, o in self.records.items() if o.origin.owner == record.source]:
             self.end(key)
 
     # --- drawing ------------------------------------------------------------------------

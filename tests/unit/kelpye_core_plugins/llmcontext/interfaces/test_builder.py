@@ -5,6 +5,7 @@ misses, disabling a source, and spans."""
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -65,18 +66,32 @@ async def test_view_workspace_and_question(tmp_path: Path) -> None:
         assert c.tokens <= c.budget and c.view == e.view.id and c.session == SESSION
 
 
+@pytest.mark.security
+@async_test
+async def test_a_directory_an_agent_chose_opens_no_buffer_in_it(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        (tmp_path / "home").mkdir()
+        home = local(tmp_path / "home")
+        b = e.api.buffers.create("*t-notes*", text="t-private", directory=home)
+        FakeProvider(e.api, "t-source", {LLMContextRequest: (
+            item("notes", buffer=b, permission=READ_BUFFER, body="t-private"),)})
+        c = await e.build(session=replace(granted(READ_BUFFER), directory=home))
+        [x] = [x for x in c.entries if x.provider == "t-source"]
+        assert x.inclusion is Inclusion.LINKED and "t-private" not in repr(c.parts)
+
+
 @async_test
 async def test_the_workspace_item_is_the_current_one_and_names_the_buffers_when_it_differs(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         def workspace_text(c: Any) -> str:
-            return "\n".join(p.text for p in c.parts if isinstance(p, TextPart) and "root:" in p.text)
+            return "\n".join(p.text for p in c.parts if isinstance(p, TextPart) and "you work in:" in p.text)
 
-        assert f"root: {e.root}" in (here := workspace_text(await e.build())) and "this buffer's" not in here
+        assert f"the user's current workspace: {e.root}" in (here := workspace_text(await e.build())) and "this buffer's" not in here
         other = tmp_path / "other"
         (other / ".git").mkdir(parents=True)
         e.view.show(await e.api.buffers.open(file(other, "o.py", "x = 1\n")))  # never moves the Current one
         there = workspace_text(await e.build())
-        assert f"root: {e.root}" in there and f"this buffer's workspace: {local(other).uri()} (own)" in there
+        assert f"the user's current workspace: {e.root}" in there and f"this buffer's workspace: {local(other).uri()} (own)" in there
 
 
 @async_test
@@ -208,7 +223,7 @@ async def test_keep_get_and_recent(tmp_path: Path) -> None:
         assert (a.id, b.id, c.id) == ("c1", "c2", "c3")
         assert e.builder.get("c2") == b and e.builder.get("c99") is None
         assert [x.id for x in e.builder.recent()] == ["c3", "c2", "c1"]
-        assert [x.id for x in e.builder.recent(SESSION.owner)] == ["c3", "c1"]
+        assert [x.id for x in e.builder.recent(SESSION.id)] == ["c3", "c1"]
         for _ in range(MAX_KEPT):
             await e.build()
         assert len(e.builder.recent()) == MAX_KEPT and e.builder.get("c1") is None
@@ -229,7 +244,7 @@ async def test_built_event_counts_and_cause(tmp_path: Path) -> None:
         [built] = logged(e.api, LLMContextBuilt)
         assert built.cause == invocation == c.cause
         ev = built.event
-        assert ev.context == c.id and ev.session == SESSION.owner and ev.tokens == c.tokens
+        assert ev.context == c.id and ev.session == SESSION.id and ev.tokens == c.tokens
         count = {i: sum(x.inclusion is i for x in c.entries) for i in Inclusion}
         assert (ev.included, ev.linked, ev.excluded) == (count[Inclusion.INCLUDED], count[Inclusion.LINKED],
                                                          count[Inclusion.EXCLUDED])

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from kelpye.interfaces.runtime.agent_threads import ThreadId, ThreadState
+from kelpye.interfaces.runtime.agent_sessions import SessionId, SessionState
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.assistant.interfaces import BRANCHES
 from kelpye_core_plugins.assistant.interfaces.commands import (
@@ -30,7 +30,7 @@ def branching() -> Script:
 
 @asynccontextmanager
 async def thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: Script | None = None,
-                 asked: tuple[str, ...] = ("first", "second", "third")) -> AsyncIterator[tuple[Env, ThreadId]]:
+                 asked: tuple[str, ...] = ("first", "second", "third")) -> AsyncIterator[tuple[Env, SessionId]]:
     async with env(monkeypatch, tmp_path, script or branching()) as e:
         id = await e.new()
         for text in asked:
@@ -38,20 +38,20 @@ async def thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: Script
         yield e, id
 
 
-async def ask(e: Env, id: ThreadId, text: str) -> None:
-    n = e.info(id).turns
+async def ask(e: Env, id: SessionId, text: str) -> None:
+    n = e.info(id).conversation.turns
     await e.type_input(id, text)
     await e.d.press("RET")
-    await until(lambda: e.info(id).turns == n + 1 and e.info(id).state is ThreadState.IDLE)
+    await until(lambda: e.info(id).conversation.turns == n + 1 and e.info(id).state is SessionState.IDLE)
     await until(lambda: e.assistant.views[id].info == e.info(id))  # type: ignore[attr-defined]
 
 
-async def turns(e: Env, id: ThreadId) -> list[dict[str, object]]:
-    return await e.run(assistant_turns_list.name, thread=id)
+async def turns(e: Env, id: SessionId) -> list[dict[str, object]]:
+    return await e.run(assistant_turns_list.name, session=id)
 
 
-async def tree(e: Env, id: ThreadId) -> View:
-    await e.run(assistant_branches_show.name, thread=id)
+async def tree(e: Env, id: SessionId) -> View:
+    await e.run(assistant_branches_show.name, session=id)
     v = client(e.api).layout.active
     assert v.buffer.type.is_a(BRANCHES)
     return v
@@ -85,14 +85,14 @@ async def test_rewinding_puts_the_message_back_to_edit(monkeypatch: pytest.Monke
 async def test_a_draft_is_kept_when_rewinding(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path) as (e, id):
         await e.type_input(id, "my draft")
-        await e.run(assistant_turn_goto.name, turn="u2", before=True, thread=id)
+        await e.run(assistant_turn_goto.name, turn="u2", before=True, session=id)
         assert draft(e, id) == "my draft" and "answer 2" not in e.text(id)
 
 
 @async_test
 async def test_the_tree_shows_branches_and_goes_to_one(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path) as (e, id):
-        await e.run(assistant_turn_goto.name, turn="u1", thread=id)
+        await e.run(assistant_turn_goto.name, turn="u1", session=id)
         await ask(e, id, "other")
         v = await tree(e, id)
         assert shape(v) == ["● start", "● first", "├─○ second", "│ ○ third", "└─● other"]
@@ -111,7 +111,7 @@ async def test_the_tree_shows_branches_and_goes_to_one(monkeypatch: pytest.Monke
 @async_test
 async def test_turns_are_listed_as_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path, asked=("first", "second")) as (e, id):
-        await e.run(assistant_turn_goto.name, turn="u1", thread=id)
+        await e.run(assistant_turn_goto.name, turn="u1", session=id)
         assert all(t["files"] is None for t in await turns(e, id))
         got = [(t["id"], t["parent"], t["asked"], t["answered"], t["current"], t["head"], t["can_continue"])
                for t in await turns(e, id)]
@@ -124,20 +124,20 @@ async def test_an_agent_that_cant_branch_is_said_so(monkeypatch: pytest.MonkeyPa
     script = Script(turns=[[Say("a")], [Say("b")], [Hang()]])
     async with thread(monkeypatch, tmp_path, script, ("first", "second")) as (e, id):
         with pytest.raises(ValueError, match="can't continue from there"):
-            await e.run(assistant_turn_goto.name, turn="u1", thread=id)
+            await e.run(assistant_turn_goto.name, turn="u1", session=id)
         with pytest.raises(ValueError, match="no turn"):
-            await e.run(assistant_turn_goto.name, turn="u9", thread=id)
+            await e.run(assistant_turn_goto.name, turn="u9", session=id)
         assert "can't continue from here" in (await tree(e, id)).buffer.text.line(1)
         await e.type_input(id, "third")
         await e.d.press("RET")
-        await until(lambda: e.info(id).state is ThreadState.RUNNING)
+        await until(lambda: e.info(id).state is SessionState.RUNNING)
         with pytest.raises(ValueError, match="cancel it first"):
-            await e.run(assistant_turn_goto.name, turn="u2", thread=id)
+            await e.run(assistant_turn_goto.name, turn="u2", session=id)
 
 
 @async_test
 async def test_a_deleted_threads_tree_closes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path, asked=("first",)) as (e, id):
         b = (await tree(e, id)).buffer
-        await e.threads.delete(id)
+        await e.sessions.delete(id)
         await until(lambda: e.api.buffers.get(b.id) is None)

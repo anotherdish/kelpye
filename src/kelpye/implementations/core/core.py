@@ -53,7 +53,7 @@ from kelpye.implementations.core.tunnels import TunnelManager
 from kelpye.implementations.core.view_types import ViewTypesImpl
 from kelpye.implementations.core.visits import VisitingImpl, Visits
 from kelpye.implementations.core.workspaces import WorkspacesImpl
-from kelpye.implementations.threads.manager import AgentThreadsImpl
+from kelpye.implementations.conversations.manager import AgentSessionsImpl
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.runtime.events import Event, EventId, PromptChanged
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -142,7 +142,7 @@ class Core:
         self.frames = FrameBuilder(self)
         self.python = PythonShellImpl(self)
         """The Python Shell; IPython itself is created on first use."""
-        self.agent_threads = AgentThreadsImpl(self)
+        self.agent_sessions = AgentSessionsImpl(self)
 
         for setting in (*_core_settings(), *NOTIFICATION_SETTINGS):
             self.settings.declare(setting, None)
@@ -307,7 +307,7 @@ class Core:
         self.closed = True
         self.visits.close()
         await self.clients.close_all()
-        await self.agent_threads.shutdown()
+        await self.agent_sessions.shutdown()
         self.agents.close_all()
         await self.plugins.close()
         await self.stop_tasks()

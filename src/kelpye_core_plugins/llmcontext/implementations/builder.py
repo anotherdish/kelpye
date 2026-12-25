@@ -117,7 +117,7 @@ class Builder(LLMContextBuilder):
         return next((c for c in self._kept if c.id == id), None)
 
     def recent(self, session: str | None = None) -> Sequence[LLMContext]:
-        return [c for c in reversed(self._kept) if session is None or c.session.owner == session]
+        return [c for c in reversed(self._kept) if session is None or c.session.id == session]
 
     async def build(self, question: Question, session: AgentSessionInfo,
                     capabilities: Capabilities = Capabilities(), *, max_tokens: int | None = None) -> LLMContext:
@@ -129,7 +129,7 @@ class Builder(LLMContextBuilder):
             budget=a.budget, cause=question.cause, built=a.seconds, at=time.time())
         self._kept.append(context)
         api.emit(LLMContextBuilt(
-            scope=GLOBAL_PATH, context=context.id, session=session.owner,
+            scope=GLOBAL_PATH, context=context.id, session=session.id,
             included=sum(e.inclusion is Inclusion.INCLUDED for e in a.entries),
             linked=sum(e.inclusion is Inclusion.LINKED for e in a.entries),
             excluded=sum(e.inclusion is Inclusion.EXCLUDED for e in a.entries),
@@ -172,11 +172,14 @@ class Builder(LLMContextBuilder):
         api = self.api
         view = question.view
         asking = api.ask(LLMContextRequest(view=view, about=question.about, mentions=question.mentions,
-                                           reader=question.reader), at=view, timeout=ASK_SECONDS)
+                                           reader=question.reader, directory=session.directory), at=view, timeout=ASK_SECONDS)
         answers = await asking.collect()
         misses = tuple(SourceMiss(p.name, p.provenance, m) for p, m in asking.misses.items())
         permissions = api.agent_permissions
-        grants = next((s.grants for s in api.agent_sessions() if s.owner == session.owner), session.grants)
+        now = api.agent_sessions.get(session.id)
+        live = now.live if now is not None and session.live is not None and now.live is not None \
+            and now.live.owner == session.live.owner else session.live
+        grants = live.grants if live is not None else frozenset()
         title = permissions.decide(TITLE_PERMISSION)
         client = question.client or api.client_for(view)
         active = client.prompt.active if client is not None else None
@@ -191,11 +194,12 @@ class Builder(LLMContextBuilder):
                 if buffer is None and t.location is not None:
                     buffer = api.buffers.find(t.location)
                 where = t.location if t.location is not None else buffer.directory if buffer is not None else None
-                outside = where is None or api.workspaces.workspace_of(where) is None
+                its_own = t.buffer is None and t.location == session.directory  # only names where it works
+                outside = not its_own and (where is None or api.workspaces.workspace_of(where) is None)
                 trusted = where is not None and api.workspaces.trust_of(where) is not None
                 decision = permissions.decide(it.permission) if it.permission is not None else None
                 facts = Facts(
-                    session=session.owner, grants=grants, title=title, decision=decision,
+                    session=session.id, grants=grants, title=title, decision=decision,
                     prompt_buffer=buffer is not None and buffer.type.is_a(PROMPT),
                     secret_prompt=secret and it.reason in VIEW_REASONS,
                     outside_workspace=it.permission is not None and outside

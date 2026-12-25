@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.runtime.agent import AgentToolCalled
-from kelpye.interfaces.runtime.agent_threads import ThreadId, ThreadState, UserMessage
+from kelpye.interfaces.runtime.agent_sessions import SessionId, SessionState, UserMessage
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import TextContent, ToolResult
@@ -20,7 +20,7 @@ from kelpye_core_plugins.annotations.interfaces.commands import annotations_ask
 from kelpye_core_plugins.annotations.interfaces.follow_ups import NO_ASSISTANT, FollowUp, FollowUps
 from kelpye_core_plugins.annotations.interfaces.models import Annotation
 from kelpye_core_plugins.annotations.interfaces.service import Annotations, Origin, Placed
-from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask, assistant_resume, assistant_stop
+from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask
 from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Reason
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 from tests.unit.fakes.acp_agent import CallKelpye, Crash, Hang, Say, Script
@@ -56,8 +56,8 @@ async def placed_one(e: Env) -> Placed:
     return p
 
 
-def users(e: Env, id: ThreadId) -> list[UserMessage]:
-    got = e.threads.get(id)
+def users(e: Env, id: SessionId) -> list[UserMessage]:
+    got = e.sessions.read(id)
     assert got is not None
     return [x.body for x in got.entries if isinstance(x.body, UserMessage)]
 
@@ -71,14 +71,14 @@ async def test_a_tool_call_in_a_turn_names_the_thread_and_turn(monkeypatch: pyte
                                                                tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(turns=[[ADD, Say("placed")]])) as e:
         id = await e.new()
-        await e.run(assistant_ask.name, e.code, question="annotate", thread=id)
+        await e.run(assistant_ask.name, e.code, question="annotate", session=id)
         p = await placed_one(e)
-        got = e.threads.get(id)
+        got = e.sessions.read(id)
         assert got is not None
         [turn] = got.turns
         info = e.info(id)
-        assert (p.origin.thread, p.origin.turn) == (id, turn.id)
-        assert (p.origin.owner, p.origin.label) == (info.session, info.label)
+        assert (p.origin.session, p.origin.turn) == (id, turn.id)
+        assert (p.origin.owner, p.origin.label) == (info.live.owner, info.label)
         assert p.origin.cause is not None
         record = e.api.events.get(p.origin.cause)
         assert record is not None and isinstance(record.event, AgentToolCalled)
@@ -93,30 +93,30 @@ async def test_a_threads_annotations_outlive_its_process_and_sessions_and_end_wi
     third = Script(turns=[[LIST, Say("mine")], [LIST, CLEAR_ALL, Say("theirs")]])
     async with env(monkeypatch, tmp_path, first, second, third) as e:
         id = await e.new()
-        session = e.info(id).session
-        await e.run(assistant_ask.name, e.code, question="annotate", thread=id)
+        session = e.info(id).live.owner
+        await e.run(assistant_ask.name, e.code, question="annotate", session=id)
         p = await placed_one(e)
-        await e.t.until_state(id, ThreadState.IDLE)
+        await e.t.until_state(id, SessionState.IDLE)
         [state] = annotations(e).origins()
         assert not state.ended and state.visible  # the process exiting ends nothing
 
-        await e.run(assistant_ask.name, e.code, question="list", thread=id)  # a new process, the same session
+        await e.run(assistant_ask.name, e.code, question="list", session=id)  # a new process, the same session
         await e.shows(id, "listed")
         assert [r["id"] for r in ok(e.t.agent.seen["kelpye"][-1])["annotations"]] == [p.id]
 
-        await e.run(assistant_stop.name, thread=id)
+        await e.sessions.stop(id)
         await until(lambda: annotations(e).origins()[0].ended)
         assert not annotations(e).origins()[0].visible
 
-        await e.run(assistant_resume.name, thread=id)
-        await e.t.until_state(id, ThreadState.IDLE)
-        assert e.info(id).session != session
-        await e.run(assistant_ask.name, e.code, question="list again", thread=id)  # a new session of the same Thread
+        await e.sessions.resume(id)
+        await e.t.until_state(id, SessionState.IDLE)
+        assert e.info(id).live.owner != session
+        await e.run(assistant_ask.name, e.code, question="list again", session=id)  # a new session of the same Thread
         await e.shows(id, "mine")
         assert [r["id"] for r in ok(e.t.agent.seen["kelpye"][-1])["annotations"]] == [p.id]
 
         other = await e.new()
-        await e.run(assistant_ask.name, e.code, question="list and clear", thread=other)
+        await e.run(assistant_ask.name, e.code, question="list and clear", session=other)
         await e.shows(other, "theirs")
         listed, cleared = (ok(r) for r in e.t.agent.seen["kelpye"][-2:])
         assert listed["annotations"] == [] and cleared["removed"] == []
@@ -130,14 +130,14 @@ async def test_follow_ups_are_handled_for_live_and_kept_threads_only(monkeypatch
     async with env(monkeypatch, tmp_path) as e:
         id = await e.new()
         info = e.info(id)
-        assert info.session is not None and info.label is not None
-        origin = Origin(info.session, info.label, thread=id)
+        assert info.live is not None and info.label is not None
+        origin = Origin(info.live.owner, info.label, session=id)
         assert follow_ups(e).handles(origin)
-        await e.run(assistant_stop.name, thread=id)
-        await e.t.until_state(id, ThreadState.ENDED)
+        await e.sessions.stop(id)
+        await e.t.until_state(id, SessionState.ENDED)
         assert follow_ups(e).handles(origin)
-        assert not follow_ups(e).handles(Origin(info.session, info.label, thread="t-unknown"))
-        assert not follow_ups(e).handles(Origin(info.session, info.label))
+        assert not follow_ups(e).handles(Origin(info.live.owner, info.label, session=SessionId("s-unknown")))
+        assert not follow_ups(e).handles(Origin(info.live.owner, info.label))
         assert not follow_ups(e).handles(Origin.of_file("tour"))
 
 
@@ -146,24 +146,24 @@ async def test_a_follow_up_resumes_an_ended_thread_and_asks_with_the_annotation(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(turns=[[ADD, Say("placed")], [Say("because")]])) as e:
         id = await e.new()
-        await e.run(assistant_ask.name, e.code, question="annotate", thread=id)
+        await e.run(assistant_ask.name, e.code, question="annotate", session=id)
         p = await placed_one(e)
-        await e.t.until_state(id, ThreadState.IDLE)
-        await e.run(assistant_stop.name, thread=id)
-        await e.t.until_state(id, ThreadState.ENDED)
+        await e.t.until_state(id, SessionState.IDLE)
+        await e.sessions.stop(id)
+        await e.t.until_state(id, SessionState.ENDED)
         await until(lambda: annotations(e).origins()[0].ended)
         annotations(e).set_visible(p.origin.key, True)  # an ended Thread's notes are hidden until shown again
 
         e.code.select(SelectionSet.cursor(Position(1, 6)))
         await e.run(annotations_ask.name, e.code, question="why x?")
         await e.shows(id, "because")
-        assert e.info(id).session is not None  # resumed
+        assert e.info(id).live.owner is not None  # resumed
         user = users(e, id)[-1]
         assert user.text == "why x?" and user.context is not None
         built = e.api.service(LLMContextBuilder).get(user.context)
         assert built is not None and built.view == e.code.id
         reasons = {x.reason for x in built.entries if x.inclusion is Inclusion.INCLUDED}
-        assert {Reason.ANCHOR, Reason.THREAD} <= reasons  # the resumed session gets its Thread's own note
+        assert {Reason.ANCHOR, Reason.ABOUT} <= reasons  # the resumed session gets its Thread's own note
 
 
 @pytest.mark.security
@@ -171,24 +171,24 @@ async def test_a_follow_up_resumes_an_ended_thread_and_asks_with_the_annotation(
 async def test_a_follow_up_is_only_ever_a_question(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(turns=[[ADD, Say("placed")], [Say("ok")]])) as e:
         id = await e.new()
-        await e.run(assistant_ask.name, e.code, question="annotate", thread=id)
+        await e.run(assistant_ask.name, e.code, question="annotate", session=id)
         p = await placed_one(e)
-        await e.t.until_state(id, ThreadState.IDLE)
+        await e.t.until_state(id, SessionState.IDLE)
         await follow_ups(e).ask(follow_up(e, p, "assistant-delete"))
         await e.shows(id, "ok")
         assert users(e, id)[-1].text == "assistant-delete"
-        assert e.threads.get(id) is not None
+        assert e.sessions.read(id) is not None
 
 
 @async_test
 async def test_a_busy_thread_queues_the_follow_up(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(turns=[[ADD, Hang()]])) as e:
         id = await e.new()
-        await e.run(assistant_ask.name, e.code, question="annotate", thread=id)
+        await e.run(assistant_ask.name, e.code, question="annotate", session=id)
         p = await placed_one(e)
-        await e.t.until_state(id, ThreadState.RUNNING)
+        await e.t.until_state(id, SessionState.RUNNING)
         await follow_ups(e).ask(follow_up(e, p, "and then?"))
-        assert [q.text for q in e.info(id).queue] == ["and then?"]
+        assert [q.text for q in e.info(id).conversation.queue] == ["and then?"]
         assert len(users(e, id)) == 1
 
 

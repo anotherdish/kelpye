@@ -45,12 +45,11 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
     """The tool classes, bound to this load's terminals."""
 
     async def own(ctx: ToolContext) -> Session:
-        owner = ctx.session.owner
+        owner = ctx.session.need_live().owner
         b = terms.agent_terminals.get(owner)
         s = terms.sessions.get(b) if b is not None else None
         if s is None or s.state == "ended":
-            root, _ = await ctx.api.workspaces.working_root(None)
-            s = await terms.start(root.host, root.path, ctx.session.label)
+            s = await terms.start(ctx.session.directory, ctx.session.label)
             terms.agent_terminals[owner] = s.buffer.id
         return s
 
@@ -67,14 +66,13 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
             if not terms.named(name).integrated:
                 raise ValueError(f"{name} has no shell integration (terminal.shell_integration, bash, zsh or fish)")
             return
-        b = terms.agent_terminals.get(ctx.session.owner)
+        b = terms.agent_terminals.get(ctx.session.need_live().owner)
         s = terms.sessions.get(b) if b is not None else None
         if s is not None and s.state != "ended":
             if not s.integrated:
                 raise ValueError("your terminal has no shell integration (bash, zsh or fish)")
             return
-        root, _ = await ctx.api.workspaces.working_root(None)
-        if not ctx.api.settings.get(SHELL_INTEGRATION, root):
+        if not ctx.api.settings.get(SHELL_INTEGRATION, ctx.session.directory):
             raise ValueError("terminal.shell_integration is off")
 
     async def shell_reads(s: Session) -> None:

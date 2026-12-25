@@ -1,5 +1,5 @@
-"""The files of Threads: which checkpoint store holds them, and putting
-back what Turns changed (``AgentThreads.plan_files``, ``restore_files``)."""
+"""The files of sessions: which checkpoint store holds them, and putting
+back what Turns changed (``AgentSessions.plan_files``, ``restore_files``)."""
 
 from __future__ import annotations
 
@@ -12,20 +12,20 @@ from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from kelpye.implementations.threads.checkpoints import Blob, CheckpointFailed, Checkpoints, blob_id, root_of
-from kelpye.implementations.threads.model import ThreadModel
-from kelpye.implementations.threads.restoring import PathChange, Step, changes, steps_between
+from kelpye.implementations.conversations.checkpoints import Blob, CheckpointFailed, Checkpoints, blob_id, root_of
+from kelpye.implementations.conversations.model import ConversationModel
+from kelpye.implementations.conversations.restoring import PathChange, Step, changes, steps_between
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.hosts.host import Expect, HostError
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.runtime.agent_sessions import (
     Diff,
     FileAction,
     FileChange,
     FilePlan,
     FileReview,
     Restored,
-    ThreadId,
+    SessionId,
     ToolCall,
     ToolKind,
     TreeId,
@@ -37,7 +37,7 @@ from kelpye.interfaces.ui.client import default_state_dir
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
 
-log = logging.getLogger("kelpye.threads")
+log = logging.getLogger("kelpye.conversations")
 
 WARM_SECONDS = 300.0
 _CHANGING = (ToolKind.EDIT, ToolKind.DELETE, ToolKind.MOVE)
@@ -46,13 +46,13 @@ _CHANGING = (ToolKind.EDIT, ToolKind.DELETE, ToolKind.MOVE)
 class FilesOf:
     """The stores in use, by Host and root."""
 
-    def __init__(self, core: Core, threads: Callable[[], Collection[ThreadId]]) -> None:
+    def __init__(self, core: Core, sessions: Callable[[], Collection[SessionId]]) -> None:
         self.core = core
-        self._threads = threads
+        self._sessions = sessions
         self._stores: dict[tuple[HostId, PurePosixPath], Checkpoints] = {}
 
     async def store(self, cwd: Location) -> Checkpoints | None:
-        """The store for a Thread in ``cwd``; None where no checkpoints are taken."""
+        """The store for a session in ``cwd``; None where no checkpoints are taken."""
         if self._limit() == 0:
             return None
         host = await self.core.hosts.get(cwd.host)
@@ -80,21 +80,21 @@ class FilesOf:
 
     async def trim(self, store: Checkpoints) -> None:
         try:
-            await store.trim(self._limit(), self._threads())
+            await store.trim(self._limit(), self._sessions())
         except CheckpointFailed as e:
             log.warning("trimming checkpoints failed: %s", e)
 
-    async def drop(self, model: ThreadModel) -> None:
+    async def drop(self, model: ConversationModel) -> None:
         try:
-            store = await self.store(model.cwd)
+            store = await self.store(model.directory)
             if store is not None:
                 await store.drop(model.id)
         except (CheckpointFailed, OSError, HostError) as e:
-            log.warning("dropping the checkpoints of thread %s failed: %s", model.id, e)
+            log.warning("dropping the checkpoints of session %s failed: %s", model.id, e)
 
     # --- planning -----------------------------------------------------------------------------
 
-    async def steps(self, store: Checkpoints, model: ThreadModel, to: TurnId | None, undo: bool) -> list[Step]:
+    async def steps(self, store: Checkpoints, model: ConversationModel, to: TurnId | None, undo: bool) -> list[Step]:
         """Raises CheckpointFailed where a Turn's checkpoint is missing."""
         if undo:
             if model.undo is None:
@@ -111,7 +111,7 @@ class FilesOf:
                             await self._reported(store, model, turn) if files.shared else None))
         return out
 
-    async def _reported(self, store: Checkpoints, model: ThreadModel, turn: Turn) -> frozenset[str]:
+    async def _reported(self, store: Checkpoints, model: ConversationModel, turn: Turn) -> frozenset[str]:
         """The paths the agent said it changed during ``turn``."""
         paths: set[str] = set()
         for e in model.entries.values():
@@ -121,7 +121,7 @@ class FilesOf:
                     paths.update(x.path for x in e.body.locations)
         out: set[str] = set()
         for path in paths:
-            parent, name = posixpath.split(posixpath.normpath(model.cwd.path / path))
+            parent, name = posixpath.split(posixpath.normpath(model.directory.path / path))
             real = await store.host.realpath(PurePosixPath(parent)) / name
             if real.is_relative_to(store.root):
                 out.add(str(real.relative_to(store.root)))
@@ -144,12 +144,12 @@ class FilesOf:
             out.append(c)
         return out
 
-    def plan(self, model: ThreadModel, to: TurnId | None, undo: bool, root: PurePosixPath,
+    def plan(self, model: ConversationModel, to: TurnId | None, undo: bool, root: PurePosixPath,
              found: Sequence[PathChange]) -> FilePlan:
         return FilePlan(model.id, to, undo, tuple(self._shown(model, root, c) for c in found))
 
-    def _shown(self, model: ThreadModel, root: PurePosixPath, c: PathChange) -> FileChange:
-        return FileChange(Location(model.cwd.host, root / c.path), c.action, c.why)
+    def _shown(self, model: ConversationModel, root: PurePosixPath, c: PathChange) -> FileChange:
+        return FileChange(Location(model.directory.host, root / c.path), c.action, c.why)
 
     async def _texts(self, store: Checkpoints, c: PathChange) -> tuple[str, str] | None:
         out: list[str] = []
@@ -162,11 +162,11 @@ class FilesOf:
 
     # --- restoring ----------------------------------------------------------------------------
 
-    async def restore(self, store: Checkpoints, model: ThreadModel, found: Sequence[PathChange]) -> Restored:
+    async def restore(self, store: Checkpoints, model: ConversationModel, found: Sequence[PathChange]) -> Restored:
         reviews: list[FileReview] = []
         failed: list[tuple[Location, str]] = []
         for c in sorted(found, key=lambda c: c.action is not FileAction.DELETE):  # a directory may stand where a file goes
-            at = Location(model.cwd.host, store.root / c.path)
+            at = Location(model.directory.host, store.root / c.path)
             try:
                 if c.action is FileAction.REVIEW:
                     texts = await self._texts(store, c)

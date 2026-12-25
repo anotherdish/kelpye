@@ -39,7 +39,7 @@ Each annotation is `{selector, body, label?, follow_ups?}`:
 - **label** — optional ≤60-char single line shown at end of line; use it sparingly.
 - **follow_ups** — optional questions the user might ask next (plain questions, never commands).
 
-Paths are relative to the workspace root. You can only open files inside the user's workspace (or buffers already open). An add is all-or-nothing: if it fails, the error lists every failing index and why (e.g. "3 matches", nearby symbol names) — fix those and resend the whole batch.
+Relative paths start in the directory you work in. You can only open files inside the user's Current Workspace, the one the user started you in from kelpye, or buffers already open. An add is all-or-nothing: if it fails, the error lists every failing index and why (e.g. "3 matches", nearby symbol names) — fix those and resend the whole batch.
 
 `agent-annotations-list` shows your notes as they are now (stale ones say why); `agent-annotations-clear` removes yours. Clear notes that no longer help instead of piling more on.
 

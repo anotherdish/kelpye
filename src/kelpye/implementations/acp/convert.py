@@ -14,19 +14,19 @@ from typing import Any
 
 from acp import schema
 
-from kelpye.implementations.threads.backend import MODE_OPTION, BackendSink, ToolPatch
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.implementations.conversations.backend import MODE_OPTION, BackendSink, ToolPatch
+from kelpye.interfaces.runtime.agent_sessions import (
     MAX_COMMANDS,
+    AcpSessionInfo,
+    AgentCommand,
+    AgentOption,
     Diff,
     EntryKind,
     NoticeLevel,
     OptionChoice,
     PlanItem,
     PlanPriority,
-    RemoteSession,
     StopReason,
-    ThreadCommand,
-    ThreadOption,
     ToolContent,
     ToolKind,
     ToolLocation,
@@ -135,51 +135,51 @@ def tool_patch(update: schema.ToolCallStart | schema.ToolCallProgress | schema.T
     )
 
 
-def options(modes: schema.SessionModeState | None, config: Sequence[Any] | None) -> tuple[ThreadOption, ...]:
+def options(modes: schema.SessionModeState | None, config: Sequence[Any] | None) -> tuple[AgentOption, ...]:
     """Config options where the agent gives them, else its modes as ``MODE_OPTION``."""
     if config:
         out = []
         for o in config:
             if isinstance(o, schema.SessionConfigOptionBoolean):
-                out.append(ThreadOption(o.id, o.name, o.current_value))
+                out.append(AgentOption(o.id, o.name, o.current_value))
                 continue
             choices: list[OptionChoice] = []
             for item in o.options:
                 group = item.options if isinstance(item, schema.SessionConfigSelectGroup) else [item]
                 choices += [OptionChoice(c.value, c.name) for c in group]
-            out.append(ThreadOption(o.id, o.name, o.current_value, tuple(choices)))
+            out.append(AgentOption(o.id, o.name, o.current_value, tuple(choices)))
         return tuple(out)
     if modes is not None and modes.available_modes:
-        return (ThreadOption(MODE_OPTION, "Mode", modes.current_mode_id,
+        return (AgentOption(MODE_OPTION, "Mode", modes.current_mode_id,
                              tuple(OptionChoice(m.id, m.name) for m in modes.available_modes)),)
     return ()
 
 
-def commands(offered: Sequence[schema.AvailableCommand]) -> tuple[ThreadCommand, ...]:
+def commands(offered: Sequence[schema.AvailableCommand]) -> tuple[AgentCommand, ...]:
     """The first of each name; one that can't be typed is left out."""
-    out: dict[str, ThreadCommand] = {}
+    out: dict[str, AgentCommand] = {}
     for c in offered[:MAX_COMMANDS]:
         try:
-            command = ThreadCommand(c.name, c.description, c.input.root.hint if c.input is not None else "")
+            command = AgentCommand(c.name, c.description, c.input.root.hint if c.input is not None else "")
         except ValueError:
             continue
         out.setdefault(command.name, command)
     return tuple(out.values())
 
 
-def with_mode(current: Sequence[ThreadOption], mode: str) -> tuple[ThreadOption, ...]:
-    return tuple(ThreadOption(o.id, o.name, mode, o.choices) if o.id == MODE_OPTION else o for o in current)
+def with_mode(current: Sequence[AgentOption], mode: str) -> tuple[AgentOption, ...]:
+    return tuple(AgentOption(o.id, o.name, mode, o.choices) if o.id == MODE_OPTION else o for o in current)
 
 
 def stop_reason(value: str) -> StopReason:
     return StopReason(value)
 
 
-def remote(info: schema.SessionInfo) -> RemoteSession:
-    return RemoteSession(info.session_id, info.cwd, info.title, info.updated_at)
+def remote(info: schema.SessionInfo) -> AcpSessionInfo:
+    return AcpSessionInfo(info.session_id, info.cwd, info.title, info.updated_at)
 
 
-def apply(update: Any, sink: BackendSink, current: Sequence[ThreadOption]) -> tuple[ThreadOption, ...] | None:
+def apply(update: Any, sink: BackendSink, current: Sequence[AgentOption]) -> tuple[AgentOption, ...] | None:
     """Send one ``session/update`` to ``sink``; the new options, if it changed them."""
     kind = getattr(update, "session_update", None)
     match update:

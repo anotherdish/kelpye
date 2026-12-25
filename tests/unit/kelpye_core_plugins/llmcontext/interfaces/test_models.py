@@ -37,7 +37,7 @@ def test_request_is_named_frozen_hidden_from_agents_and_not_about_a_buffer() -> 
     assert not issubclass(LLMContextRequest, BufferRequest)
     assert LLMContextRequest.asked_by_agents is False and LLMContextRequest.labelled_providers is False
     assert not LLMContextRequest.edits and not LLMContextRequest.acts
-    assert {f.name for f in dataclasses.fields(LLMContextRequest)} == {"view", "about", "mentions", "reader"}
+    assert {f.name for f in dataclasses.fields(LLMContextRequest)} == {"view", "about", "mentions", "reader", "directory"}
 
 
 @pytest.mark.parametrize("title", ["", " padded", "two\nlines", "tab\there", "bell\x07", "x" * (MAX_TITLE + 1),
@@ -75,7 +75,7 @@ def test_priority_orders_and_reason_order_is_render_order() -> None:
     assert Priority.LOW < Priority.NORMAL < Priority.HIGH < Priority.REQUIRED
     assert [r.name for r in Reason] == [
         "PREAMBLE", "WORKSPACE", "TRAIL", "VISIBLE_VIEW", "ANNOTATIONS", "WALKTHROUGH", "DIAGNOSTICS",
-        "ACTIVE_VIEW", "SELECTION", "MENTION", "ANCHOR", "THREAD", "OTHER"]
+        "ACTIVE_VIEW", "SELECTION", "MENTION", "ANCHOR", "ABOUT", "OTHER"]
 
 
 @pytest.mark.parametrize(("target", "reader", "uri"), [

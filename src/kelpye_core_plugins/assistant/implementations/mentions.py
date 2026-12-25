@@ -4,7 +4,7 @@ files, and completing them as they are typed.
 A mention is ``@path``, or ``@"a path"`` with spaces, at the start of a word,
 optionally with lines (``#L10``, ``#L10-20``). It is one only if the file or
 directory exists, so ``@dataclass`` stays text. Paths are relative to the
-Client's Current Workspace, else to the Thread's directory."""
+session's directory, where its agent works."""
 
 from __future__ import annotations
 
@@ -35,12 +35,6 @@ RESOLVE_SECONDS = 2.0
 
 _TYPING = re.compile(r'(?:^|(?<=[\s(\[{<]))@(?:"(?P<quoted>[^"\n]*)|(?P<bare>[^\s"]*))$')
 """The mention being typed, before the cursor."""
-
-
-def root_of(client: ClientContext | None, cwd: Location) -> Location:
-    """Where relative paths start for ``client``, in a Thread working in ``cwd``."""
-    workspace = client.workspace if client is not None else None
-    return workspace.root if workspace is not None else cwd
 
 
 async def locate(api: PluginApi, path: str, root: Location) -> Location | None:
@@ -130,19 +124,18 @@ def _typed(line: str, position: Position, start: Position) -> _Typed | None:
 
 def register(api: PluginApi, assistant: Assistant) -> None:
     async def files(request: Completions) -> CompletionList | None:
-        """Files of the Workspace, for the mention at the cursor of a View the user types in. Nobody else's
+        """Files of the session's directory, for the mention at the cursor of a View the user types in. Nobody else's
         question is answered: an agent may ask for completions, but not list files with them."""
         b = request.buffer
         at = request.position
         tv = assistant.of(b)
-        client = typist(api, b, at)
-        if tv is None or tv.transcript is None or client is None:
+        if tv is None or tv.transcript is None or typist(api, b, at) is None:
             return None
         typed = _typed(b.text.line(at.line), at, tv.transcript.input_start())
         if typed is None or "#L" in typed.path or typed.path.startswith(("/", "../")):
             return None
         try:
-            listing = await api.service(FileIndex).files(root_of(client, tv.info.cwd))
+            listing = await api.service(FileIndex).files(tv.info.directory)
         except (OSError, HostError, ValueError):
             return None
         if not typed.path.endswith("/") and typed.path in listing.paths:
@@ -164,4 +157,4 @@ def _written(path: str, *, quoted: bool) -> str:
     return f'"{path}"' if any(c.isspace() for c in path) else path
 
 
-__all__ = ["absolute", "locate", "mentions", "register", "resolve", "root_of", "typist"]
+__all__ = ["absolute", "locate", "mentions", "register", "resolve", "typist"]

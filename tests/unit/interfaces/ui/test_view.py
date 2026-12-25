@@ -121,7 +121,7 @@ async def test_edits_move_selections_without_selection_changed():
 
 @async_test
 async def test_scroll_to_sets_top_line_and_left_col():
-    async with core() as (api, _):
+    async with core(lambda api: api.values.set(WRAP, Wrap.OFF)) as (api, _):  # scrolls sideways
         v = view(api)
         edit(v.buffer, P(0, 0), "\n".join("x" * 200 for _ in range(100)))
         v.scroll_to(10, 5)
@@ -139,7 +139,7 @@ async def test_scroll_to_clamps_line_into_the_buffer():
 
 @async_test
 async def test_scroll_to_without_left_col_keeps_it():
-    async with core() as (api, _):
+    async with core(lambda api: api.values.set(WRAP, Wrap.OFF)) as (api, _):  # scrolls sideways
         v = view(api)
         edit(v.buffer, P(0, 0), "\n".join("x" * 200 for _ in range(100)))
         v.scroll_to(0, 7)
@@ -149,7 +149,7 @@ async def test_scroll_to_without_left_col_keeps_it():
 
 @async_test
 async def test_reveal_makes_a_position_visible():
-    async with core() as (api, _):
+    async with core(lambda api: api.values.set(WRAP, Wrap.OFF)) as (api, _):  # scrolls sideways
         v = view(api)
         edit(v.buffer, P(0, 0), "\n".join("x" * 300 for _ in range(200)))
         v.reveal(P(150, 250))
@@ -185,6 +185,7 @@ async def test_line_layout_follows_ui_wrap():
     async with core() as (api, _):
         v = view(api)
         edit(v.buffer, P(0, 0), "x " * v.width * 2)
+        api.in_scope(v).values.set(WRAP, Wrap.OFF)
         assert v.line_layout(0).rows == 1
         api.in_scope(v).values.set(WRAP, Wrap.CHAR)
         assert v.line_layout(0).rows == 4
@@ -243,7 +244,7 @@ async def test_reveal_walks_back_so_the_row_is_the_last_shown():
 
 @async_test
 async def test_left_col_is_pinned_to_zero_while_wrapping():
-    async with core() as (api, _):
+    async with core(lambda api: api.values.set(WRAP, Wrap.OFF)) as (api, _):  # scrolls sideways
         v = view(api)
         edit(v.buffer, P(0, 0), "x" * 300)
         v.scroll_to(0, 50)

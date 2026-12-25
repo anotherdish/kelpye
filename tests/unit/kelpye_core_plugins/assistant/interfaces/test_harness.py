@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from kelpye.interfaces.core_settings import MODE_LINE
-from kelpye.interfaces.runtime.agent_threads import ThreadId, ThreadState, UserMessage
+from kelpye.interfaces.runtime.agent_sessions import SessionId, SessionState, UserMessage
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask, assistant_context_pick
 from kelpye_core_plugins.completion.interfaces import DELAY
@@ -25,7 +25,7 @@ OFFERED = Commands((("compact", "Shorten the conversation", ""), ("review", "Rev
 
 
 @asynccontextmanager
-async def thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: Script) -> AsyncIterator[tuple[Env, ThreadId]]:
+async def thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: Script) -> AsyncIterator[tuple[Env, SessionId]]:
     def setup(api: UserApi) -> None:
         api.values.set(DELAY, 0.0)
 
@@ -34,13 +34,13 @@ async def thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: Script
         id = await e.new()
         client(e.api).layout.focus(e.view_of(id))
         if script.opening:
-            await until(lambda: bool(e.info(id).commands))
-            await until(lambda: bool(e.assistant.views[id].info.commands))  # type: ignore[attr-defined]
+            await until(lambda: bool(e.info(id).conversation.commands))
+            await until(lambda: bool(e.assistant.views[id].info.conversation.commands))  # type: ignore[attr-defined]
         yield e, id
 
 
-def said(e: Env, id: ThreadId) -> list[UserMessage]:
-    got = e.threads.get(id)
+def said(e: Env, id: SessionId) -> list[UserMessage]:
+    got = e.sessions.read(id)
     assert got is not None
     return [x.body for x in got.entries if isinstance(x.body, UserMessage)]
 
@@ -73,7 +73,7 @@ async def test_slash_completes_the_agents_commands_which_go_alone(monkeypatch: p
 async def test_a_commands_mentions_reach_the_agent_as_absolute_paths(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path, Script(opening=[OFFERED])) as (e, id):
-        await e.run(assistant_ask.name, e.code, question='/review @m.py#L1-2 and @"a b.py"', thread=id)
+        await e.run(assistant_ask.name, e.code, question='/review @m.py#L1-2 and @"a b.py"', session=id)
         assert await prompts(e, 1) == [['/review @/ws/m.py#L1-2 and @"/ws/a b.py"']]
         assert said(e, id)[0].text == '/review @m.py#L1-2 and @"a b.py"'
 
@@ -82,7 +82,7 @@ async def test_a_commands_mentions_reach_the_agent_as_absolute_paths(
 @async_test
 async def test_other_slashes_are_ordinary_messages(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, text: str) -> None:
     async with thread(monkeypatch, tmp_path, Script(opening=[OFFERED])) as (e, id):
-        await e.run(assistant_ask.name, e.code, question=text, thread=id)
+        await e.run(assistant_ask.name, e.code, question=text, session=id)
         await prompts(e, 1)
         assert said(e, id)[0].context is not None
 
@@ -93,10 +93,10 @@ async def test_clear_starts_a_new_thread_and_keeps_the_old(monkeypatch: pytest.M
     async with thread(monkeypatch, tmp_path, Script(opening=[OFFERED])) as (e, id):
         await e.d.type("/clear")
         await e.d.press("RET")
-        await until(lambda: len(e.threads.threads()) == 2)
-        [new] = [i.id for i in e.threads.threads() if i.id != id]
+        await until(lambda: len(e.sessions.all()) == 2)
+        [new] = [i.id for i in e.sessions.all() if i.id != id]
         await until(lambda: e.assistant.buffer_of(new) is client(e.api).layout.active.buffer)
-        assert e.info(id).state is ThreadState.IDLE and not said(e, id)
+        assert e.info(id).state is SessionState.IDLE and not said(e, id)
 
 
 # --- the queue ----------------------------------------------------------------------------
@@ -111,7 +111,7 @@ async def test_ret_queues_up_takes_back_and_a_stopped_turn_holds(monkeypatch: py
         await e.shows(id, "queued: second\nqueued: third\n")
         await e.d.press("<up>")
         await until(lambda: draft(e, id) == "third")
-        assert [q.text for q in e.info(id).queue] == ["second"]
+        assert [q.text for q in e.info(id).conversation.queue] == ["second"]
         await e.d.press("C-u C-c C-k")
         await e.shows(id, "held")
         assert draft(e, id) == "" and len(said(e, id)) == 1
@@ -155,19 +155,18 @@ async def test_an_item_removed_from_the_context_is_left_out_once(monkeypatch: py
         for expected in (True, False):
             await e.type_input(id, "q")
             await e.d.press("RET")
-            await until(lambda: e.info(id).state is ThreadState.IDLE and not draft(e, id))
+            await until(lambda: e.info(id).state is SessionState.IDLE and not draft(e, id))
             c = builder.recent()[0]
             assert any(x.why is Why.REMOVED and x.inclusion is Inclusion.EXCLUDED for x in c.entries) is expected
             assert ("def f(x)" in str(c.parts)) is not expected
 
 
 @async_test
-async def test_context_needs_an_open_thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+async def test_a_stopped_sessions_context_can_be_previewed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path, Script()) as (e, id):
-        await e.threads.close(id)
-        await until(lambda: e.assistant.views[id].info.state is ThreadState.ENDED)  # type: ignore[attr-defined]
-        with pytest.raises(ValueError, match="isn't open"):
-            await e.assistant.context(e.view_of(id))
+        await e.sessions.stop(id)
+        await until(lambda: e.assistant.views[id].info.state is SessionState.ENDED)  # type: ignore[attr-defined]
+        assert await e.assistant.context(e.view_of(id))  # as a new Live, holding no grants, would get it
         assert assistant_context_pick.name in {c.name for c in e.api.commands.all()}
 
 
@@ -179,7 +178,7 @@ async def test_the_mode_line_says_how_full_the_context_is(monkeypatch: pytest.Mo
     async with thread(monkeypatch, tmp_path, Script(turns=[[Used(90_000, 200_000, 0.42)], [Used(180_000, 200_000)]])) as (e, id):
         v = e.view_of(id)
         for shown, faces in (("context 45% of 200k, $0.42", ()), ("context 90% of 200k", ("warning",))):
-            await e.run(assistant_ask.name, e.code, question="q", thread=id)
+            await e.run(assistant_ask.name, e.code, question="q", session=id)
             await until(lambda: any(r.text == shown and tuple(r.faces) == faces  # noqa: B023
                                     for r in e.api.settings.get(MODE_LINE, v.buffer)(v)))
-            await until(lambda: e.info(id).state is ThreadState.IDLE)
+            await until(lambda: e.info(id).state is SessionState.IDLE)

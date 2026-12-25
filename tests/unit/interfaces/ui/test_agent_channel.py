@@ -363,9 +363,9 @@ async def test_close_publishes_agent_detached_once() -> None:
         owner = await session_owner(api, channel)
         await channel.close()
         await channel.close()
-        await until(lambda: any(r.event.session == owner for r in logged(api, AgentDetached)))
+        await until(lambda: any(r.source == owner for r in logged(api, AgentDetached)))
         await asyncio.sleep(0.05)
-        assert len([r for r in logged(api, AgentDetached) if r.event.session == owner]) == 1
+        assert len([r for r in logged(api, AgentDetached) if r.source == owner]) == 1
 
 
 @async_test
@@ -396,8 +396,8 @@ async def test_agent_stop_ends_the_session_with_exit() -> None:
         await stop_as_user(api, d)
         while not isinstance(await next_update(updates), Exit):
             pass
-        await until(lambda: any(r.event.session == owner for r in logged(api, AgentDetached)))
-        [rec] = [r for r in logged(api, AgentDetached) if r.event.session == owner]
+        await until(lambda: any(r.source == owner for r in logged(api, AgentDetached)))
+        [rec] = [r for r in logged(api, AgentDetached) if r.source == owner]
         assert rec.event.reason is DetachReason.STOPPED
 
 

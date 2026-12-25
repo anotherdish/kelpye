@@ -119,15 +119,17 @@ def view_wrap_toggle(mode: str | None = None) -> str:
 
 @abstract_command("session-stop")
 def session_stop(session: str | None = None) -> str:
-    """End an Agent Session, chosen from those attached by its label. An
+    """Stop a live Agent Session, chosen by its label or named by label or id:
+    its Permissions held end. One kelpye launched is kept, and a message
+    resumes it; one from outside is disconnected, its process going on. An
     Agent Session may stop only itself. Returns the label."""
     ...
 
 
 @abstract_command("session-log-show")
 def session_log_show(session: str | None = None) -> None:
-    """Show an Agent Session's Agent Log, chosen by its label; a shown
-    log stays after its session ends, until closed."""
+    """Show an Agent Session's Agent Log, chosen by its label or named by label or
+    id (the newest of its logs); a shown log stays after its session stops, until closed."""
 
 
 @abstract_command("notification-raise")

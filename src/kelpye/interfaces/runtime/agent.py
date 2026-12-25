@@ -40,7 +40,7 @@ Sessions:
 - A session acts on the user's own Clients and has none of its own.
 - ``session-stop`` ends a session, chosen from those
   attached; an Agent Session may stop only itself.
-- A session kelpye launched (``runtime/agent_threads.py``) attaches without
+- A session kelpye launched (``runtime/agent_sessions.py``) attaches without
   the prompt above and is labelled with its ``agent.servers`` name. It
   outlives its connections: it ends only when closed, stopped, or at exit.
 - ``session-log-show`` opens a session's Agent Log
@@ -106,11 +106,11 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, Literal, Protocol
 
 from kelpye.interfaces.config.settings import ReadAt
+from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo, SessionId, StopReason, TurnId
 from kelpye.interfaces.runtime.command import NoClient
-from kelpye.interfaces.runtime.agent_threads import StopReason, ThreadId, TurnId
 from kelpye.interfaces.runtime.events import Event, EventId, EventRecord
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
-from kelpye.interfaces.ui.agent import JsonObject, Peer, ToolResult, ToolSpec
+from kelpye.interfaces.ui.agent import JsonObject, ToolResult, ToolSpec
 from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.view import ViewId
 
@@ -124,27 +124,6 @@ LOG_ENTRY_BYTES = 4096
 MAX_WAIT_SECONDS = 60.0
 
 NO_ARGS: JsonObject = {"type": "object", "properties": {}, "additionalProperties": False}
-
-
-@dataclass(frozen=True, slots=True)
-class AgentSessionInfo:
-    """One attached session. ``owner`` is the ``source`` of everything it
-    does. ``name`` and ``version`` are self-reported, except for a launched
-    session (``runtime/agent_threads.py``), whose ``name`` is its ``server``,
-    the ``agent.servers`` key it was launched from, for its ``thread``.
-    ``grants`` are the Permissions it holds for the session
-    (``runtime/agent_permissions.py``).
-    """
-
-    owner: str  # "core:agent-3"
-    label: str  # "agent:claude-code#3"
-    name: str
-    version: str
-    peer: Peer | None
-    attached_at: float  # time.time()
-    grants: frozenset[str] = frozenset()
-    thread: ThreadId | None = None
-    server: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,9 +158,10 @@ class EventFeed(Protocol):
 
 @dataclass(frozen=True, kw_only=True)
 class AgentEvent(Event):
-    """Scope ``GLOBAL_PATH``. ``source`` is the session's owner."""
+    """Scope ``GLOBAL_PATH``. ``source`` is the session's ``Live.owner``: compare
+    that, not ``session``, which one resumed since shares."""
 
-    session: str  # AgentSessionInfo.owner
+    session: SessionId
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -190,10 +170,10 @@ class AgentAttached(AgentEvent):
 
 
 class DetachReason(StrEnum):
-    STOPPED = "stopped"  # session-stop
+    STOPPED = "stopped"  # AgentSessions.stop, session-stop
     DISCONNECTED = "disconnected"  # an asked-for session's connection closed, or AgentChannel.close
     EXIT = "exit"  # the core shut down
-    THREAD_CLOSED = "thread-closed"  # a launched session's Thread was closed
+    LAUNCH_FAILED = "launch-failed"  # its agent couldn't be started
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -218,7 +198,7 @@ class AgentPermissionChanged(AgentEvent):
 class AgentToolCalled(AgentEvent):
     """One tool call, the Cause of everything the call does. It carries no
     arguments, which can hold Buffer text; those are in the Agent Log.
-    ``turn`` is the Thread's prompt turn the call was made in, if known.
+    ``turn`` is the prompt turn the call was made in, if known.
     """
 
     tool: str
@@ -229,17 +209,15 @@ class AgentToolCalled(AgentEvent):
 
 @dataclass(frozen=True, kw_only=True)
 class TurnStarted(AgentEvent):
-    """A Thread's turn began (``runtime/agent_threads.py``); its Cause is the
+    """A turn began (``runtime/agent_sessions.py``); its Cause is the
     Event that submitted it. ``context`` is the LLM Context id sent with it."""
 
-    thread: ThreadId
     turn: TurnId
     context: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class TurnEnded(AgentEvent):
-    thread: ThreadId
     turn: TurnId
     stop: StopReason
 
@@ -333,7 +311,7 @@ def tool_spec(cls: type[AgentTool]) -> ToolSpec:
 
 __all__ = [
     "LOG_ENTRY_BYTES", "MAX_WAIT_SECONDS", "NO_ARGS", "TOOL_PREFIX", "AgentAttached", "AgentDetached",
-    "AgentEvent", "AgentPermissionChanged", "AgentSessionInfo", "AgentTool", "AgentToolCalled",
+    "AgentEvent", "AgentPermissionChanged", "AgentTool", "AgentToolCalled",
     "AgentToolConfig", "DetachReason", "EventFeed", "FeedPage", "ToolContext", "TurnEnded", "TurnStarted",
     "tool_spec",
 ]

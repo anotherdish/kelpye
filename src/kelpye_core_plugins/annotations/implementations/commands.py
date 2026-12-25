@@ -2,8 +2,7 @@
 ``during=WALKTHROUGH`` and find the live run's control through the View's
 Scope path (``WALKTHROUGH``'s Scope without a View). An Agent Session running
 ``annotations-toggle`` or ``annotations-clear`` reaches only its own
-annotations (its Thread's, for a Thread's session); ``agent.permissions``
-decides whether it may run them at all.
+annotations; ``agent.permissions`` decides whether it may run them at all.
 """
 
 from __future__ import annotations
@@ -32,8 +31,8 @@ def agent_of(api: PluginApi, ctx: CommandContext) -> str | None:
     """The ``Origin.key`` of the Agent Session running this command, if one is."""
     record = api.events.get(ctx.invocation)
     source = record.source if record is not None else ""
-    return next((Origin.of_session(s).key for s in api.agent_sessions()
-                 if source == s.owner or source.startswith(f"{s.owner}:")), None)
+    info = api.agent_sessions.of_source(source)
+    return info.id if info is not None else None
 
 
 def question_text(question: str) -> str:

@@ -57,6 +57,7 @@ if TYPE_CHECKING:
 
     from kelpye.interfaces.hosts.programs import ResolvedProgram
     from kelpye.interfaces.runtime.command import ClientContext
+    from kelpye.interfaces.text.buffer import Buffer
     from kelpye.interfaces.ui.prompt import Prompt
 
 
@@ -111,6 +112,7 @@ class CurrentReason(StrEnum):
 class WorkingRootReason(StrEnum):
     """Which rule ``Workspaces.working_root`` took."""
 
+    EFFECTIVE = "effective"  # the given Buffer's effective Workspace
     CURRENT = "current"  # the given Client's Current Workspace
     RECENT_CLIENT = "recent-client"  # no Client given: the most recently active Client's
     HOME = "home"  # no Current Workspace on the Host: its home
@@ -205,12 +207,14 @@ class Workspaces(Protocol):
 
     def all(self) -> Sequence[Workspace]: ...
 
-    async def working_root(self, client: ClientContext | None,
-                           host: HostId | None = None) -> tuple[Location, WorkingRootReason]:
+    async def working_root(self, client: ClientContext | None, host: HostId | None = None, *,
+                           buffer: Buffer | None = None) -> tuple[Location, WorkingRootReason]:
         """The directory work started without a root of its own (a new
-        terminal, an agent Thread, most searches) runs in on ``host``: ``client``'s
-        Current Workspace root (``ClientContext.workspace``) when it is on
-        ``host``, else ``host``'s home. With no ``client`` (an agent's
+        terminal, an Agent Session, a search) runs in on ``host``: with
+        ``buffer``, its effective Workspace's root, its markers looked for
+        again first; else ``client``'s
+        Current Workspace root (``ClientContext.workspace``); each only when it is on
+        ``host``; else ``host``'s home. With no ``client`` (an agent's
         unattended run), the most recently active Client's. ``host`` None:
         the Current Workspace's Host, else, with a ``client``, its View's
         Buffer's, else the local Host. Raises HostUnavailable as

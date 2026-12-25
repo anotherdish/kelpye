@@ -39,7 +39,7 @@ def _entry(e: Entry) -> list[str]:
 
 def describe(c: LLMContext) -> str:
     lines = [
-        f"LLM Context {c.id} for {c.session.label} ({c.session.owner})",
+        f"LLM Context {c.id} for {c.session.label} ({c.session.id})",
         f"question: {c.question!r}" if c.question else "question: none (the agent asked for the context)",
         f"view {c.view}; {c.tokens} of {c.budget} tokens sent; built in {c.built * 1000:.0f} ms"
         + (f"; cause event {c.cause}" if c.cause is not None else ""),
@@ -68,7 +68,7 @@ def register(api: PluginApi) -> None:
         newest = builder.recent()
         if not newest:
             raise ValueError("no LLM Context has been built yet")
-        sessions = {c.session.owner: c for c in reversed(newest)}  # each session's newest, newest last
+        sessions = {c.session.id: c for c in reversed(newest)}  # each session's newest, newest last
         if len(sessions) == 1 or not ctx.has_client:
             return newest[0]
         candidates = [Candidate(f"{c.session.label}  {c.id}", c) for c in reversed(sessions.values())]

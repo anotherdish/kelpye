@@ -1,4 +1,4 @@
-"""How an assistant Buffer draws one Thread entry: its transcript text and
+"""How an assistant Buffer draws one session entry: its transcript text and
 what the Plugin decorates it with. Pure functions of the entry, so a rebuilt
 Buffer draws exactly what the old one did.
 
@@ -12,7 +12,7 @@ from __future__ import annotations
 import difflib
 from dataclasses import dataclass
 
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.runtime.agent_sessions import (
     AgentMessage,
     Diff,
     Entry,
@@ -21,8 +21,8 @@ from kelpye.interfaces.runtime.agent_threads import (
     PermissionAsk,
     Plan,
     Thought,
-    ThreadInfo,
-    ThreadState,
+    AgentSessionInfo,
+    SessionState,
     ToolCall,
     UserMessage,
     clean_title,
@@ -172,24 +172,24 @@ def entry(e: Entry, label: str, *, folded: bool) -> Block:
     return out.block(agent_header(label))
 
 
-def status(info: ThreadInfo, *, went_back: bool = False) -> Block:
+def status(info: AgentSessionInfo, *, went_back: bool = False) -> Block:
     """What stands after the entries: that the conversation ``went_back``, so
-    more follows on another branch, the messages queued, or how to open a Thread that isn't."""
-    state = info.state
-    if info.queue or went_back and state is ThreadState.IDLE:
+    more follows on another branch, the messages queued, or how to resume a session that isn't live."""
+    state, queue = info.state, info.need_conversation().queue
+    if queue or went_back and state is SessionState.IDLE:
         out = _Lines()
         if went_back:
             out.add(f"you went back: your next message starts a branch — {assistant_branches_show.name} shows the others",
                     FOLDED, agent=False)
-        for q in info.queue:
+        for q in queue:
             out.add(f"queued: {clean_title(q.text, 100)}", FOLDED, agent=False)
-        if info.queue and state is ThreadState.IDLE:
+        if queue and state is SessionState.IDLE:
             out.add("held — RET with nothing typed sends the next", FOLDED, agent=False)
         return out.block(())
-    if state is ThreadState.ENDED:
-        return Block("ended — RET or assistant-resume to resume\n", spans=((0, 0, 5, FOLDED),), foldable=True)
-    if state is ThreadState.FAILED:
-        return Block("failed — RET or assistant-resume to try again\n", spans=((0, 0, 6, "error"),), foldable=True)
+    if state is SessionState.ENDED:
+        return Block("ended — RET to resume, or send a message\n", spans=((0, 0, 5, FOLDED),), foldable=True)
+    if state is SessionState.FAILED:
+        return Block("failed — RET to try again\n", spans=((0, 0, 6, "error"),), foldable=True)
     return Block("")
 
 

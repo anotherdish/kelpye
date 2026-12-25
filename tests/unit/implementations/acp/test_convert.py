@@ -5,8 +5,8 @@ from __future__ import annotations
 from acp import schema
 
 from kelpye.implementations.acp.convert import blocks, options, tool_patch
-from kelpye.implementations.threads.backend import MODE_OPTION, ToolPatch
-from kelpye.interfaces.runtime.agent_threads import BridgeServer, ToolKind, ToolLocation, ToolStatus
+from kelpye.implementations.conversations.backend import MODE_OPTION, ToolPatch
+from kelpye.interfaces.runtime.agent_sessions import BridgeServer, ToolKind, ToolLocation, ToolStatus
 from kelpye.interfaces.runtime.content import Capabilities, LinkPart, ResourcePart, TextPart
 
 PARTS = (ResourcePart("file:///m.py", "text/x-python", "x = ```1```", 0.5),

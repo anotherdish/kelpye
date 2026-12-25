@@ -108,8 +108,9 @@ class _Handler(TerminalHandler):
 
 class Session:
     def __init__(self, terms: Terminals, buffer: Buffer, host: HostId, agent: str | None,
-                 size: tuple[int, int]) -> None:
+                 size: tuple[int, int], *, default_for: Location | None = None) -> None:
         self.terms = terms
+        self.default_for = default_for  # the root this is the default terminal of, wherever its shell goes
         self.api = terms.api
         self.buffer = buffer
         self.host_id = host

@@ -1,4 +1,4 @@
-"""Launched Agent Sessions (runtime/agent_threads.py, agents.py): launching
+"""Launched Agent Sessions (runtime/agent_sessions.py, agents.py): launching
 is the approval, a launch token binds a bridge without asking, and the
 session outlives its bridges."""
 
@@ -11,14 +11,14 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.implementations.core.agents import AgentManager, AgentSession, Launched
+from kelpye.implementations.core.agents import AgentManager, LiveSession, Launched
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, AGENT_SERVERS
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.agent import AgentAttached, AgentDetached, AgentTool, DetachReason, ToolContext
 from kelpye.interfaces.runtime.agent_permissions import Policy
 from kelpye.interfaces.runtime.agent_permissions import ATTACH
-from kelpye.interfaces.runtime.agent_threads import AgentServer, LaunchRefusal, LaunchRefused, ThreadId
+from kelpye.interfaces.runtime.agent_sessions import AgentServer, LaunchRefusal, LaunchRefused, SessionId
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import (
     MAX_CHANNELS_PER_SESSION,
@@ -36,7 +36,8 @@ from tests.unit.fakes.hosts import FakeHost
 from tests.unit.interfaces.harness import agent, allow_agents, async_test, core, logged, tooled
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
-THREAD = ThreadId("thread-1")
+ID = SessionId("s00000000000a")
+WORK = Location.parse("/ws")
 AGENT_PID = 4242
 SERVERS = {"claude": AgentServer(("claude-acp",), {"API_KEY": "s3cret"})}
 
@@ -70,7 +71,7 @@ def agents(api: UserApi) -> AgentManager:
 
 
 def launch(api: UserApi, server: str = "claude") -> Launched:
-    return agents(api).launch_session(server, THREAD, actor=None)
+    return agents(api).launch_session(server, ID, WORK, actor=None)
 
 
 def hello(token: bytes, name: str = "test-agent") -> AgentHello:
@@ -85,13 +86,13 @@ async def bind(api: UserApi, token: bytes, peer: Peer | None = None, name: str =
     return await api.core.attach_agent(hello(token, name), peer=peer)
 
 
-def log_text(session: AgentSession) -> str:
+def log_text(session: LiveSession) -> str:
     buffer = session.log.buffer
     return str(buffer.text) if buffer is not None else ""
 
 
-def detached(api: UserApi, session: AgentSession) -> list[DetachReason]:
-    return [r.event.reason for r in logged(api, AgentDetached) if r.event.session == session.owner.name]
+def detached(api: UserApi, session: LiveSession) -> list[DetachReason]:
+    return [r.event.reason for r in logged(api, AgentDetached) if r.source == session.owner.name]
 
 
 # --- launching -------------------------------------------------------------------------------
@@ -105,9 +106,9 @@ async def test_launching_is_the_approval_and_never_asks(attach: Policy) -> None:
         assert client(api).prompt.active is None
         assert len(launched.token) == TOKEN_BYTES
         info = launched.session.info
-        assert info.label.startswith("agent:claude#") and (info.server, info.thread, info.name) == ("claude", THREAD, "claude")
+        assert info.label.startswith("agent:claude#") and (info.id, info.name, info.directory) == (ID, "claude", WORK)
         await until(lambda: any(r.event.label == info.label for r in logged(api, AgentAttached)))
-        assert info.owner in {s.owner for s in api.agent_sessions()}
+        assert info.live.owner in {s.live.owner for s in api.agent_sessions.live()}
         await bind(api, launched.token)
         assert not [n for n in api.notifications.history() if n.key == ATTACH.name]  # only an unasked attach is notified
 
@@ -118,7 +119,7 @@ async def test_agent_attach_denied_refuses_the_launch() -> None:
     async with core(setup("deny")) as (api, _):
         with pytest.raises(LaunchRefused) as e:
             launch(api)
-        assert e.value.reason is LaunchRefusal.ATTACH_DENIED and not api.agent_sessions()
+        assert e.value.reason is LaunchRefusal.ATTACH_DENIED and not api.agent_sessions.live()
 
 
 @pytest.mark.security
@@ -128,9 +129,9 @@ async def test_an_agent_session_cant_launch_an_agent() -> None:
         launched = launch(api)
         for actor in (launched.session.owner, launched.session.owner.child("helper")):
             with pytest.raises(LaunchRefused) as e:
-                agents(api).launch_session("claude", THREAD, actor=actor)
+                agents(api).launch_session("claude", ID, WORK, actor=actor)
             assert e.value.reason is LaunchRefusal.AGENT_ACTOR
-        assert len(api.agent_sessions()) == 1
+        assert len(api.agent_sessions.live()) == 1
 
 
 @async_test
@@ -175,7 +176,7 @@ async def test_an_unknown_token_is_refused_without_asking(caplog: pytest.LogCapt
             await bind(api, b"x" * TOKEN_BYTES)
         assert client(api).prompt.active is None
         assert "unknown or replaced launch token" in caplog.text
-        assert len(api.agent_sessions()) == 1
+        assert len(api.agent_sessions.live()) == 1
 
 
 @pytest.mark.security
@@ -246,8 +247,8 @@ async def test_closing_a_channel_unbinds_it_and_the_session_keeps_its_grants() -
             await first.call("agent-t-echo", {})
         await asyncio.sleep(0.01)
         assert not detached(api, session) and not session.closed
-        [info] = [s for s in api.agent_sessions() if s.owner == session.owner.name]
-        assert "acp-edit" in info.grants
+        [info] = [s for s in api.agent_sessions.live() if s.live.owner == session.owner.name]
+        assert "acp-edit" in info.live.grants
         again = await bind(api, launched.token)
         assert not (await again.call("agent-t-echo", {})).is_error
 
@@ -257,10 +258,10 @@ async def test_a_session_attached_by_asking_still_ends_with_its_channel() -> Non
     async with core(setup()) as (api, d):
         assert d is not None
         channel = await agent(api, d)
-        [info] = api.agent_sessions()
+        [info] = api.agent_sessions.live()
         await channel.close()
-        await until(lambda: any(r.event.session == info.owner for r in logged(api, AgentDetached)))
-        assert not api.agent_sessions()
+        await until(lambda: any(r.source == info.live.owner for r in logged(api, AgentDetached)))
+        assert not api.agent_sessions.live()
 
 
 # --- closing ---------------------------------------------------------------------------------
@@ -276,12 +277,12 @@ async def test_closing_for_the_thread_ends_the_session_its_channels_and_what_it_
         updates = channel.updates()
         assert not (await channel.call("agent-t-make", {})).is_error
         [made] = MakeTool.made
-        agents(api).close(session, DetachReason.THREAD_CLOSED)
+        agents(api).close(session, DetachReason.STOPPED)
         seen = [u async for u in updates]
-        assert seen == [Exit("the thread was closed")]
+        assert seen == [Exit("stopped by the user")]
         await until(lambda: bool(detached(api, session)))
-        assert detached(api, session) == [DetachReason.THREAD_CLOSED]
-        assert made.closed and not api.agent_sessions()
+        assert detached(api, session) == [DetachReason.STOPPED]
+        assert made.closed and not api.agent_sessions.live()
         with pytest.raises(AgentRefused):
             await bind(api, launched.token)
 

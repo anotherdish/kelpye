@@ -223,7 +223,7 @@ class ClientContext(Protocol):
     @property
     def workspace(self) -> Workspace | None:
         """The Client's Current Workspace: the project the user is working
-        in, the default root of new terminals, agent Threads, annotation
+        in, the default root of new terminals, Agent Sessions, annotation
         paths and searches that don't start at the Buffer's effective
         Workspace (``Workspaces.working_root``). It grants nothing,
         so it may be untrusted. Set as the Client attaches to

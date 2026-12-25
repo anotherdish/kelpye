@@ -168,6 +168,21 @@ async def test_working_root_is_the_clients_current_else_home(tmp_path: Path) -> 
 
 
 @async_test
+async def test_working_root_of_a_buffer_is_its_effective_workspaces_on_that_host(tmp_path: Path) -> None:
+    a, b = project(tmp_path, "a"), project(tmp_path, "b")
+    async with core(remote, hello=replace(HELLO, cwd=str(a))) as (api, _):
+        root = api.workspaces.working_root
+        assert await root(client(api), buffer=await api.buffers.open(file(b, "x.py"))) == (
+            local(b), WorkingRootReason.EFFECTIVE)
+        assert await root(client(api), buffer=api.buffers.create("t-loose")) == (local(a), WorkingRootReason.CURRENT)
+        unseen = project(tmp_path, "c")  # a terminal's shell went somewhere never looked at
+        term = api.buffers.create("t-term", directory=local(unseen / "src"))
+        assert await root(client(api), buffer=term) == (local(unseen), WorkingRootReason.EFFECTIVE)
+        assert await root(client(api), HostId("t-remote"), buffer=term) == (
+            Location.parse("t-remote:/home/u"), WorkingRootReason.HOME)
+
+
+@async_test
 async def test_working_root_without_a_client_is_the_most_recently_active_clients(tmp_path: Path) -> None:
     a, b = project(tmp_path, "a"), project(tmp_path, "b")
     async with core(hello=replace(HELLO, cwd=str(a))) as (api, _):

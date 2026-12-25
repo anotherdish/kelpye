@@ -29,7 +29,7 @@ Flow:
 The bridge knows no tool by name, so adding a tool changes neither the
 bridge nor the proto.
 
-An agent kelpye launched (``runtime/agent_threads.py``) starts the bridge
+An agent kelpye launched (``runtime/agent_sessions.py``) starts the bridge
 with ``TOKEN_ENV`` set; the bridge takes it out of its environment and
 sends it as ``AgentHello.token``, which binds the connection to that
 launched session without asking (step 3). A launched session can have up
@@ -304,7 +304,7 @@ class AgentChannel(Protocol):
     def updates(self) -> AsyncIterator[AgentUpdate]:
         """``ToolsChanged`` as the tool list changes, then one ``Exit`` when
         the session ends other than by ``close``: the user stopped it
-        (``session-stop``), its Thread closed, or the core is shutting down. Then the iterator
+        (``session-stop``), its agent couldn't be started, or the core is shutting down. Then the iterator
         ends. A Reload doesn't end a session. Iterate it once.
         """
         ...

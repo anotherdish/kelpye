@@ -1,5 +1,5 @@
 """The assistant Plugin's contract (``assistant/interfaces``): assistant
-Buffers drawn from Threads, the Commands, the current Thread and the Threads
+Buffers drawn from Sessions, the Commands, the current Thread and the Sessions
 picker, against ``ScriptedAgent``s."""
 
 from __future__ import annotations
@@ -11,10 +11,11 @@ import pytest
 
 from kelpye.interfaces.core_settings import AGENT_SERVERS, MODE_LINE, WRAP
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.runtime.agent_threads import (
+from kelpye.interfaces.hosts.workspace import TrustSource
+from kelpye.interfaces.runtime.agent_sessions import (
     AgentServer,
     PermissionAsk,
-    ThreadState,
+    SessionState,
     UserMessage,
 )
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -22,7 +23,7 @@ from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.decoration import GutterMark, VirtualText
 from kelpye.interfaces.ui.view import Region, View, Wrap
-from kelpye_core_plugins.assistant.implementations.picker import More, Remote, ThreadsPicker
+from kelpye_core_plugins.assistant.implementations.picker import Kept, More, SessionsPicker
 from kelpye_core_plugins.assistant.implementations.render import GUTTER
 from kelpye_core_plugins.assistant.interfaces import AGENT, DEFAULT_AGENT, YOU
 from kelpye_core_plugins.assistant.interfaces.commands import (
@@ -32,14 +33,12 @@ from kelpye_core_plugins.assistant.interfaces.commands import (
     assistant_delete,
     assistant_new,
     assistant_option_set,
-    assistant_resume,
-    assistant_stop,
 )
 from kelpye_core_plugins.findandpick.interfaces import FindContext
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 from tests.unit.fakes.acp_agent import Ask, Crash, Hang, Plan, Say, Script, Think, Title, Tool
 from tests.unit.interfaces.harness import async_test, no_installed_plugins
-from tests.unit.interfaces.runtime.threads_harness import CWD, SERVER
+from tests.unit.interfaces.runtime.sessions_harness import CWD, SERVER
 from tests.unit.interfaces.ui.ui_helpers import client, until
 from tests.unit.kelpye_core_plugins.assistant.helpers import CODE, Env, env
 
@@ -67,10 +66,10 @@ async def test_buffers_are_named_per_agent_terminal_style_and_keep_their_name_ac
         a = await e.new()
         b = await e.new()
         assert (e.buffer(a).name, e.buffer(b).name) == ("*assistant:fake*", "*assistant:fake<2>*")
-        await e.run(assistant_stop.name, thread=a)
-        await e.t.until_state(a, ThreadState.ENDED)
-        await e.run(assistant_resume.name, thread=a)
-        await e.t.until_state(a, ThreadState.IDLE)
+        await e.sessions.stop(a)
+        await e.t.until_state(a, SessionState.ENDED)
+        await e.sessions.resume(a)
+        await e.t.until_state(a, SessionState.IDLE)
         assert e.buffer(a).name == "*assistant:fake*"
 
 
@@ -99,13 +98,13 @@ async def test_a_reload_rebuilds_the_buffer_while_a_turn_runs(
         await e.run(assistant_ask.name, e.code, question="long one")
         await e.shows(id, "partial")
         await e.api.commands.run("config-reload")
-        assert e.info(id).state is ThreadState.RUNNING  # the Buffer closing in the Reload kept the Thread
-        await e.run(assistant.name, e.code, thread=id)
+        assert e.info(id).state is SessionState.RUNNING  # the Buffer closing in the Reload kept the Thread
+        await e.run(assistant.name, e.code, session=id)
         await e.shows(id, "partial")
         assert e.text(id).index("long one") < e.text(id).index("partial")
         assert "running" in mode_line(e, e.view_of(id))
-        await e.run(assistant_cancel.name, thread=id)
-        await e.t.until_state(id, ThreadState.IDLE)
+        await e.run(assistant_cancel.name, session=id)
+        await e.t.until_state(id, SessionState.IDLE)
 
 
 @async_test
@@ -135,12 +134,12 @@ async def test_submit_sends_the_llm_context_of_the_asking_view_with_the_threads_
         await until(lambda: bool(e.t.agent.seen["prompt"]))
         [(_, blocks, _)] = e.t.agent.seen["prompt"]
         assert any(getattr(b, "type", None) == "resource" for b in blocks)  # embedded: the agent takes resources
-        got = e.threads.get(id)
+        got = e.sessions.read(id)
         assert got is not None
         [user] = [x.body for x in got.entries if isinstance(x.body, UserMessage)]
         assert user.text == "what is f?" and user.context is not None
         built = e.api.service(LLMContextBuilder).get(user.context)
-        assert built is not None and built.view == e.code.id and built.session.owner == e.info(id).session
+        assert built is not None and built.view == e.code.id and built.session.live.owner == e.info(id).live.owner
         assert user.context_titles and "m.py" in " ".join(user.context_titles)
         assert e.buffer(id).text.line(e.buffer(id).text.line_count - 1) == ""  # the input was sent
 
@@ -152,7 +151,7 @@ async def test_your_question_comes_first_with_a_folded_context_line(
         id = await e.new()
         await e.run(assistant_ask.name, e.code, question="why?")
         await e.shows(id, "an answer")
-        got = e.threads.get(id)
+        got = e.sessions.read(id)
         assert got is not None
         [user] = [x.body for x in got.entries if isinstance(x.body, UserMessage)]
         lines = e.text(id).split("\n")
@@ -172,7 +171,7 @@ async def test_a_busy_thread_queues_the_input(
     async with env(monkeypatch, tmp_path, Script(turns=[[Hang()]])) as e:
         id = await e.new()
         await e.run(assistant_ask.name, e.code, question="first")
-        await e.t.until_state(id, ThreadState.RUNNING)
+        await e.t.until_state(id, SessionState.RUNNING)
         await e.type_input(id, "second")
         await e.d.press("C-c C-c")
         await e.shows(id, "queued: second")
@@ -269,9 +268,9 @@ async def test_plans_permissions_thoughts_and_notices(monkeypatch: pytest.Monkey
         assert "acp-edit Edit m.py — waiting for you" in text
         await until(lambda: client(e.api).prompt.active is not None)
         client(e.api).prompt.cancel()
-        await e.run(assistant_cancel.name, thread=id)
+        await e.run(assistant_cancel.name, session=id)
         await until(lambda: "waiting for you" not in e.text(id))
-        asks = [x.body for x in e.threads.get(id).entries if isinstance(x.body, PermissionAsk)]  # type: ignore[union-attr]
+        asks = [x.body for x in e.sessions.read(id).entries if isinstance(x.body, PermissionAsk)]  # type: ignore[union-attr]
         assert asks[0].outcome is not None and f"— {asks[0].outcome.value}" in e.text(id)
         lines = e.text(id).split("\n")
         v = e.view_of(id)
@@ -289,7 +288,7 @@ async def test_an_agent_process_that_exits_leaves_a_note_and_the_next_prompt_sta
         id = await e.new()
         await e.run(assistant_ask.name, e.code, question="crash")
         await e.shows(id, "process ended")
-        await e.t.until_state(id, ThreadState.IDLE, ThreadState.ENDED)
+        await e.t.until_state(id, SessionState.IDLE, SessionState.ENDED)
         await e.run(assistant_ask.name, e.code, question="again")
         await e.shows(id, "back")
 
@@ -307,7 +306,7 @@ async def test_the_mode_line_shows_title_state_and_mode(monkeypatch: pytest.Monk
         label = e.info(id).label
         assert label is not None and mode_line(e, v).index("ws") < mode_line(e, v).index(label) \
             < mode_line(e, v).index("Fixing f")
-        await e.run(assistant_cancel.name, thread=id)
+        await e.run(assistant_cancel.name, session=id)
         await until(lambda: "idle" in mode_line(e, v))
         await e.run(assistant_ask.name, e.code, question="two")
         await until(lambda: "needs you" in mode_line(e, v))
@@ -320,7 +319,7 @@ async def test_the_mode_line_shows_title_state_and_mode(monkeypatch: pytest.Monk
 async def test_set_option_sets_the_agents_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path, Script(modes=("ask", "code"))) as e:
         id = await e.new()
-        await e.run(assistant_option_set.name, thread=id, option="mode", value="code")
+        await e.run(assistant_option_set.name, session=id, option="mode", value="code")
         assert e.t.agent.seen["mode"] == ["code"]
 
 
@@ -333,7 +332,7 @@ async def test_the_current_thread_is_the_buffers_else_the_newest_in_the_workspac
     async with env(monkeypatch, tmp_path) as e:
         assert await e.assistant.current(e.code) is None
         e.t.host.tree[PurePosixPath("/other")] = None
-        elsewhere = await e.threads.start(SERVER, cwd=Location.parse("/other"))
+        elsewhere = await e.sessions.start(SERVER, directory=Location.parse("/other"))
         older = await e.new()
         newer = await e.new()
         assert await e.assistant.current(e.code) == newer
@@ -353,9 +352,25 @@ async def test_ask_with_no_thread_offers_to_start_one_with_the_default_agent(
         await e.d.type("yes")
         await e.d.press("RET")
         await task
-        [info] = e.threads.threads()
-        assert info.cwd == CWD and info.server == SERVER
+        [info] = e.sessions.all()
+        assert info.directory == CWD and info.name == SERVER
         await until(lambda: len(e.t.agent.seen["prompt"]) == 1)
+
+
+@async_test
+async def test_it_starts_and_is_found_by_the_buffers_workspace_not_the_current_one(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    other = Location.parse("/other")
+    async with env(monkeypatch, tmp_path) as e:
+        here = await e.new()
+        e.t.host.tree |= {PurePosixPath("/other"): None, PurePosixPath("/other/x.py"): b"x\n"}
+        await e.api.workspaces.open(other)
+        await e.api.workspaces.trust(other, TrustSource.COMMAND)
+        e.code.show(await e.api.buffers.open(other.child("x.py")))
+        assert client(e.api).workspace.root == CWD and await e.assistant.current(e.code) is None
+        there = await e.new()
+        assert e.info(there).directory == other and await e.assistant.current(e.code) == there != here
+        assert await e.assistant.current(e.view_of(here)) == here
 
 
 # --- refusals -------------------------------------------------------------------------------
@@ -385,11 +400,11 @@ async def test_close_leaves_an_ended_note_and_ret_opens_it_again(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path, keys: str) -> None:
     async with env(monkeypatch, tmp_path) as e:
         id = await e.new()
-        await e.run(assistant_stop.name, thread=id)
-        await e.shows(id, "ended — RET or assistant-resume to resume")
+        await e.sessions.stop(id)
+        await e.shows(id, "ended — RET to resume")
         client(e.api).layout.focus(e.view_of(id))
         await e.d.press(keys)
-        await e.t.until_state(id, ThreadState.IDLE)
+        await e.t.until_state(id, SessionState.IDLE)
         assert "ended —" not in e.text(id)
 
 
@@ -400,11 +415,11 @@ async def test_killing_a_running_threads_buffer_asks_and_closing_it_closes_the_t
         id = await e.new()
         assert await e.api.buffers.close_reasons(e.buffer(id)) == []
         await e.run(assistant_ask.name, e.code, question="go")
-        await e.t.until_state(id, ThreadState.RUNNING)
+        await e.t.until_state(id, SessionState.RUNNING)
         [reason] = await e.api.buffers.close_reasons(e.buffer(id))
         assert "running" in reason
         e.api.buffers.close(e.buffer(id))
-        await e.t.until_state(id, ThreadState.ENDED)
+        await e.t.until_state(id, SessionState.ENDED)
 
 
 @async_test
@@ -413,16 +428,16 @@ async def test_delete_asks_then_forgets_the_thread(monkeypatch: pytest.MonkeyPat
         import asyncio
 
         id = await e.new()
-        task = asyncio.ensure_future(e.run(assistant_delete.name, thread=id))
+        task = asyncio.ensure_future(e.run(assistant_delete.name, session=id))
         await until(lambda: client(e.api).prompt.active is not None)
         await e.d.type("yes")
         await e.d.press("RET")
         await task
-        assert e.threads.get(id) is None
+        assert e.sessions.read(id) is None
         await until(lambda: e.assistant.buffer_of(id) is None)
 
 
-# --- the Threads picker ----------------------------------------------------------------------
+# --- the sessions picker ----------------------------------------------------------------------
 
 
 @async_test
@@ -432,9 +447,9 @@ async def test_the_picker_lists_live_kept_and_remote_sessions_and_adopts_one(
     async with env(monkeypatch, tmp_path, script) as e:
         live = await e.new()
         kept = await e.new()
-        await e.run(assistant_stop.name, thread=kept)
-        await e.t.until_state(kept, ThreadState.ENDED)
-        picker = ThreadsPicker(ThreadsPicker.Config())
+        await e.sessions.stop(kept)
+        await e.t.until_state(kept, SessionState.ENDED)
+        picker = SessionsPicker(SessionsPicker.Config())
         host = await e.api.host(CWD.host)
         ctx = FindContext(e.api, e.code, host, PurePosixPath(CWD.path))
 
@@ -446,8 +461,8 @@ async def test_the_picker_lists_live_kept_and_remote_sessions_and_adopts_one(
         assert live in values and kept in values
         [more] = [x for x in entries if isinstance(x.value, More)]  # type: ignore[attr-defined]
         assert await picker.act("default", [more], ctx)  # type: ignore[list-item]
-        [remote] = [x for x in await found() if isinstance(x.value, Remote)]  # type: ignore[attr-defined]
+        [remote] = [x for x in await found() if isinstance(x.value, Kept)]  # type: ignore[attr-defined]
         assert "Remote one" in remote.label  # type: ignore[attr-defined]
         await picker.act("default", [remote], ctx)  # type: ignore[list-item]
-        [adopted] = [i for i in e.threads.threads() if i.acp_sessions == ("r1",)]
+        [adopted] = [i for i in e.sessions.all() if i.conversation.acp_sessions == ("r1",)]
         await e.shows(adopted.id, "old answer")

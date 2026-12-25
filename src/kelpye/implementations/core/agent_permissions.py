@@ -244,7 +244,8 @@ class AgentPermissionsImpl:
         self._grants.pop(root, None)
 
     def _changed(self, root: Owner, permission: str, change: Literal["no", "once", "session", "revoked"]) -> None:
-        self.core.publish(AgentPermissionChanged(scope=GLOBAL_PATH, session=root.name, permission=permission, change=change),
+        self.core.publish(AgentPermissionChanged(
+            scope=GLOBAL_PATH, session=self.core.agents.id_of(root), permission=permission, change=change),
                           source=root.name)
         self.core.agents.grants_changed(root)
 

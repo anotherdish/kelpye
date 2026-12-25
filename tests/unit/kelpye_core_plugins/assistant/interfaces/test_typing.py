@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from kelpye.interfaces.runtime.agent_threads import ThreadId, UserMessage
+from kelpye.interfaces.runtime.agent_sessions import SessionId, UserMessage
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.keymap import KeyBind
@@ -26,7 +26,7 @@ from tests.unit.kelpye_core_plugins.assistant.helpers import Env, env
 
 
 @asynccontextmanager
-async def thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *questions: str) -> AsyncIterator[tuple[Env, ThreadId, View]]:
+async def thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *questions: str) -> AsyncIterator[tuple[Env, SessionId, View]]:
     """A focused Thread already asked ``questions``, each answered ``answer <n>``."""
     turns = [[Say(f"answer {n}")] for n in range(max(len(questions), 1))]
     async with env(monkeypatch, tmp_path, Script(turns=[*turns, [Say("last")]])) as e:
@@ -40,7 +40,7 @@ async def thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *questions: st
         yield e, id, v
 
 
-def draft(e: Env, id: ThreadId) -> str:
+def draft(e: Env, id: SessionId) -> str:
     t = e.assistant.views[id].transcript  # type: ignore[attr-defined]
     assert t is not None
     return t.input_text()

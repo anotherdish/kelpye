@@ -13,9 +13,8 @@ characters dropped, cut to ``MAX_TITLE``). Kelpye's part comes first so a
 long program title can't push it out of a narrow tab.
 
 Starting: ``terminal-new(host=None, cwd=None)`` runs ``terminal.shell`` (the
-Host's login shell when empty) on ``host`` (else the current Buffer's Host),
-in ``cwd`` (``~`` expanded), else the Workspace root, else the Buffer's
-directory, else home. The shell gets ``TERM=xterm-256color``,
+Host's login shell when empty) in ``cwd`` (``~`` expanded) on ``host``, by
+default where a Console starts (``ConsoleStart``, ``console/interfaces``). The shell gets ``TERM=xterm-256color``,
 ``COLORTERM=truecolor`` and ``KELPYE_TERMINAL=<the Buffer's id>``
 (``ui/visit.py``); on the local Host, ``EDITOR`` and ``VISUAL`` from
 ``terminal.editor`` when its program is on ``PATH``; then ``terminal.env``.
@@ -27,10 +26,13 @@ zsh and fish start through wrapper startup files that load the user's own
 first, then report prompts, commands, exit codes and the working directory
 (OSC 133 and OSC 7); the user's dotfiles are never edited.
 
-The default terminal: ``terminal-default()`` goes to the one terminal every
-Client shares, starting it in the Workspace root if it isn't open and its
-shell again if it ended, and returns its name. ``ConsolePlacement``
-(``console/interfaces``) says where it goes.
+The default terminals: ``terminal-default()`` goes to the one every Client
+shares for the root a Console would start in (``ConsoleStart``), or, run in a
+default terminal, to that one, wherever its shell went since. It starts one
+there if none is open, or its shell again, at that root, if it ended, and
+returns its name, ``default-terminal: <root>``. It takes the place of another
+root's where one is shown; that one keeps running. ``ConsolePlacement``
+(``console/interfaces``) says where it goes otherwise.
 
 Directory: the Buffer's ``directory`` starts as the directory the shell
 started in and follows the directory the program reports (OSC 7, through

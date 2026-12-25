@@ -387,15 +387,14 @@ class FindAndPick:
         search Settings at the root."""
         client = ctx if ctx.has_client else None
         view = None if client is None else ctx.view if not ctx.view.prompt else ctx.layout.recent_view()
+        if isinstance(cwd, Location):
+            where = cwd
+        else:
+            follow = view.buffer if view is not None and not cwd and start is SearchStart.EFFECTIVE else None
+            where = (await self.api.workspaces.working_root(client, buffer=follow))[0]
         workspace = client.workspace if client is not None else None
         binding = view.buffer.workspace_binding if view is not None else None
         effective = binding.workspace if binding is not None else None
-        if isinstance(cwd, Location):
-            where = cwd
-        elif not cwd and start is SearchStart.EFFECTIVE and effective is not None:
-            where = effective.root
-        else:
-            where = (await self.api.workspaces.working_root(client))[0]
         host = await self.api.host(where.host)
         root = parse_cwd(host.home, cwd) if cwd and isinstance(cwd, str) else where.path
         return FindContext(self.api, view, host, root, self._options(Location(host.id, root)),

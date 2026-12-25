@@ -155,7 +155,7 @@ async def test_a_session_going_away_ends_its_origin(tmp_path: Path) -> None:
             await asyncio.sleep(0.01)
         [state] = e.annotations.origins()
         assert state.origin.owner == owner and state.ended and not state.visible
-        e.annotations.set_visible(owner, True)
+        e.annotations.set_visible(state.origin.key, True)
         assert e.annotations.origins()[0].visible
 
 

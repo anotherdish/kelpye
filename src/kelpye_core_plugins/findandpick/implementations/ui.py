@@ -14,7 +14,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from kelpye.interfaces.hosts.host import FileKind, FileTooLarge, HostError
-from kelpye.interfaces.core_settings import FOCUSABLE
+from kelpye.interfaces.core_settings import FOCUSABLE, WRAP
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye_core_plugins.findandpick.implementations.search import clean, shown
@@ -26,7 +26,7 @@ from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.cells import cell_width
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.prompt import ActivePrompt
-from kelpye.interfaces.ui.view import AtCenter, AtCorner, Corner, Layout, View
+from kelpye.interfaces.ui.view import AtCenter, AtCorner, Corner, Layout, View, Wrap
 
 NARROW = 100
 """Below this many columns a horizontal layout puts the preview below."""
@@ -130,6 +130,7 @@ class PickerUI:
             self.preview = layout.float(self.preview_buffer, anchor, width=w, height=h, face="findandpick")
             for view in (self.results, self.preview):  # the View's Scope: the preview shows other Buffers too
                 owner.in_scope(view).values.set(FOCUSABLE, False)
+                owner.in_scope(view).values.set(WRAP, Wrap.OFF)  # a row per result; the preview clips
 
     def _preview_place(self, mode: str) -> tuple[AtCorner, float, float]:
         if mode == "vertical":

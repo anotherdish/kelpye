@@ -1,11 +1,11 @@
 """The ``assistant`` Plugin: talk to launched agents (``agent.servers``) in
-assistant Buffers, one per Thread (``assistant/interfaces``).
+assistant Buffers, one per session (``assistant/interfaces``).
 
-``SPC a n`` starts a Thread (in the right dock), ``SPC a q`` asks the
-current Thread with the LLM Context of the View you ask from, ``SPC a e``
+``SPC a n`` starts a session (in the right dock), ``SPC a q`` asks the
+current session with the LLM Context of the View you ask from, ``SPC a e``
 asks it to explain the selection or word at point (the answer is placed as
 an annotation there), ``SPC a o``
-shows its Buffer, ``SPC a s`` picks among Threads (live, kept, and the
+shows its Buffer, ``SPC a s`` picks among sessions (live, kept, and the
 agent's own sessions), ``SPC a k`` cancels the running turn (the starter
 places ``AGENTS`` at ``SPC a``). In an assistant Buffer you type as in a
 shell (``TYPING_KEYS``): ``RET`` sends, ``S-RET`` or ``C-j`` starts a line,
@@ -16,7 +16,7 @@ transcript with vim's keys, where ``RET`` opens an entry and ``TAB`` folds it
 completion. While a turn runs ``RET`` queues; ``M-RET`` (``C-c C-n``)
 doesn't wait. ``SPC a c`` shows and trims what the next message is sent with.
 ``SPC a r`` goes back to before a message you pick, to edit it, and ``SPC a b``
-shows the Thread's branches: ``RET`` continues from one, ``TAB`` reads it,
+shows the session's branches: ``RET`` continues from one, ``TAB`` reads it,
 ``d`` shows what it changed in the files and ``u`` undoes the last restore of them.
 """
 
@@ -55,7 +55,7 @@ class AssistantPlugin(Plugin):
         EditingPlugin, EvilPlugin, ConsolePlugin, CompletionPlugin, AnnotationsPlugin, LLMContextPlugin, FindAndPickPlugin,
         FileSyncPlugin)
     keys: ClassVar[tuple[KeyOffer, ...]] = (
-        KeyOffer(AGENTS, KeyBind("n", declared.assistant_new), KeyBind("q", declared.assistant_ask), KeyBind("s", declared.assistant_threads_pick), KeyBind("o", declared.assistant),
+        KeyOffer(AGENTS, KeyBind("n", declared.assistant_new), KeyBind("q", declared.assistant_ask), KeyBind("s", declared.assistant_sessions_pick), KeyBind("o", declared.assistant),
                  KeyBind("k", declared.assistant_cancel), KeyBind("e", declared.assistant_explain_at_point), KeyBind("c", declared.assistant_context_pick),
                  KeyBind("r", declared.assistant_rewind_pick), KeyBind("b", declared.assistant_branches_show)),
         KeyOffer(LOCAL, KeyBind("c", declared.assistant_submit), KeyBind("n", declared.assistant_submit_now), KeyBind("k", declared.assistant_cancel), scope=ASSISTANT),
@@ -64,12 +64,12 @@ class AssistantPlugin(Plugin):
         KeyOffer(None, *BROWSE_KEYS, scope=ASSISTANT & NORMAL),
         KeyOffer(None, *BRANCHES_KEYS, scope=BRANCHES),
     )
-    # Listing Threads, their Turns and what those changed, and opening what an entry points at change nothing. Prompting, cancelling and
-    # managing Threads stay with the user: AgentThreads refuses those calls from agents anyway. Going to
+    # Listing sessions, their Turns and what those changed, and opening what an entry points at change nothing. Prompting, cancelling and
+    # managing sessions stay with the user: AgentSessions refuses those calls from agents anyway. Going to
     # another Turn can be undone, files included, so an agent may ask to.
     agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType(
         dict.fromkeys((
-            declared.assistant_threads_pick, declared.assistant_turns_list, declared.assistant_turn_diff,
+            declared.assistant_sessions_pick, declared.assistant_turns_list, declared.assistant_turn_diff,
             declared.assistant_entry_open,
         ), "allow"))
 
@@ -84,11 +84,11 @@ class AssistantPlugin(Plugin):
         from kelpye_core_plugins.assistant.implementations import commands, mentions, slash
         from kelpye_core_plugins.assistant.implementations.buffer import Assistant
         from kelpye_core_plugins.assistant.implementations.context import ContextPicker
-        from kelpye_core_plugins.assistant.implementations.follow_ups import ThreadFollowUps
+        from kelpye_core_plugins.assistant.implementations.follow_ups import SessionFollowUps
         from kelpye_core_plugins.assistant.implementations.modeline import mode_line
-        from kelpye_core_plugins.assistant.implementations.picker import ThreadsPicker
+        from kelpye_core_plugins.assistant.implementations.picker import SessionsPicker
         from kelpye_core_plugins.assistant.implementations.rewind import RewindPicker
-        from kelpye_core_plugins.assistant.interfaces import FACES, SETTINGS, AssistantThreads
+        from kelpye_core_plugins.assistant.interfaces import FACES, SETTINGS, AssistantSessions
         from kelpye_core_plugins.completion.interfaces import MENU, MIN_PREFIX, MenuAction
 
         for setting in (*SETTINGS, *FACES):
@@ -111,15 +111,15 @@ class AssistantPlugin(Plugin):
             "RET": MenuAction.ENTER, "TAB": MenuAction.ACCEPT, "ESC": MenuAction.DISMISS,
             "<down>": MenuAction.NEXT, "C-n": MenuAction.NEXT, "<up>": MenuAction.PREVIOUS, "C-p": MenuAction.PREVIOUS})
         scoped.view_decorator(assistant.decorate)
-        api.provide(AssistantThreads, assistant)
-        api.provide(FollowUps, ThreadFollowUps(api, assistant))
+        api.provide(AssistantSessions, assistant)
+        api.provide(FollowUps, SessionFollowUps(api, assistant))
         api.subscribe(BufferClosed, assistant.on_closed)
         scoped.subscribe(BufferChanged, lambda r: assistant.on_changed(r.event.buffer))
-        api.spawn_task(assistant.follow(), name="assistant threads")
+        api.spawn_task(assistant.follow(), name="assistant sessions")
         commands.register(api, assistant)
         mentions.register(api, assistant)
         slash.register(api, assistant)
-        api.register_extension(ThreadsPicker)
+        api.register_extension(SessionsPicker)
         api.register_extension(ContextPicker)
         api.register_extension(RewindPicker)
 

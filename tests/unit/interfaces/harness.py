@@ -463,7 +463,7 @@ async def session_owner(api: PluginApi, channel: AgentChannel) -> str:
         while True:
             for r in logged(api, AgentAttached):
                 if r.event.label == channel.label:
-                    return r.event.session
+                    return r.source
             await asyncio.sleep(0.001)
 
     return await asyncio.wait_for(poll(), 5)

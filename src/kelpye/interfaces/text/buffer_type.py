@@ -153,7 +153,7 @@ SPECIAL = BufferType("special", "Special", doc="Content a Plugin generates and w
                      "listing, a transcript or an image. The base of owned types.")
 PROMPT = BufferType("prompt", "Prompt", doc="The one-line input of a Prompt.")
 CONSOLE = BufferType("console", "Console", parent=SPECIAL, doc="Something you type into and browse: a terminal, "
-                     "the Python Console, an assistant's Thread.")
+                     "the Python Console, an Assistant Buffer.")
 
 CORE_TYPES: tuple[BufferType, ...] = (TEXT, SPECIAL, PROMPT, CONSOLE)
 """Registered by the core before any Plugin activates; their names can't be

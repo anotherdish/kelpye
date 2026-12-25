@@ -1,5 +1,5 @@
 """The ``console`` Plugin: typing in a Console (``CONSOLE``) and browsing it,
-the same in a terminal, the Python Console and an assistant's Thread
+the same in a terminal, the Python Console and an Assistant Buffer
 (``console/interfaces``). ``ESC`` browses with vim's keys, except in a
 terminal, whose program needs it (``C-\\ C-n`` there); ``i``, ``a``, ``A`` and
 ``q`` type again.
@@ -42,8 +42,11 @@ class ConsolePlugin(Plugin):
         from kelpye.interfaces.runtime.events import ViewCreated, ViewSwitched
         from kelpye_core_plugins.console.implementations import commands
         from kelpye_core_plugins.console.implementations.placement import Placement
-        from kelpye_core_plugins.console.interfaces import ConsolePlacement
+        from kelpye_core_plugins.console.implementations.start import Start
+        from kelpye_core_plugins.console.interfaces import START, ConsolePlacement, ConsoleStart
 
+        api.declare_setting(START)
+        api.provide(ConsoleStart, Start(api))
         api.in_scope(CONSOLE).values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: LIVE_INPUT})
         placement = Placement(api)
         api.provide(ConsolePlacement, placement)

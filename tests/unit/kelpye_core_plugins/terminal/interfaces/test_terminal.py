@@ -22,7 +22,7 @@ import re
 import shutil
 import socket
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -31,8 +31,10 @@ import pytest
 from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.runtime.agent_permissions import Glob, Tool
 from kelpye.interfaces.config.scope import directory
-from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, REGION, VIEW_TITLE
-from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, HOSTS, REGION, VIEW_TITLE
+from kelpye.interfaces.hosts.host import Host
+from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
+from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL
 from kelpye_core_plugins.terminal.interfaces import (
     AGENT_HISTORY,
@@ -75,6 +77,7 @@ from kelpye_core_plugins.terminal.interfaces.commands import (
     terminal_restart,
 )
 from tests import own_init
+from tests.unit.fakes.hosts import FakeHost, FakePty
 from tests.unit.interfaces.harness import (
     HELLO,
     Driver,
@@ -89,6 +92,13 @@ from tests.unit.interfaces.harness import (
     workspace,
 )
 from tests.unit.interfaces.ui.ui_helpers import client, until
+
+
+class _Remote(FakeHost):
+    @property
+    def id(self) -> HostId:
+        return HostId("t-remote")
+
 
 WAIT = 5.0  # seconds any one condition may take; the whole test has harness.TIMEOUT
 WIDE = dataclasses.replace(HELLO, width=240)
@@ -536,6 +546,104 @@ async def test_an_ended_default_terminal_restarts_and_a_closed_one_starts_afresh
         assert (await default_terminal(api)).buffer is not first
 
 
+def at(path: Path) -> Location:
+    return Location(LOCAL, PurePosixPath(path))
+
+
+def project(tmp_path: Path, name: str) -> Path:
+    root = tmp_path / name
+    (root / ".git").mkdir(parents=True)
+    (root / "f.txt").write_text("x\n", encoding="utf-8")
+    return root
+
+
+async def visit(api: PluginApi, root: Path) -> View:
+    """Show ``root``'s file in the main area."""
+    return client(api).layout.show_buffer(await api.buffers.open(at(root / "f.txt")))
+
+
+async def goes(d: Driver, v: View, to: Path) -> None:
+    """The shell in ``v`` goes to ``to`` and reports it."""
+    await command(d, f"cd {to} && printf '\\033]7;file://%s\\007' {to}")
+    await until(lambda: v.buffer.directory == at(to))
+
+
+@async_test
+async def test_each_workspace_has_its_own_default_terminal_in_one_place(tmp_path: Path) -> None:
+    a, b = project(tmp_path, "one"), project(tmp_path, "two")
+    async with core(sh()) as (api, _):
+        await visit(api, a)
+        v = await default_terminal(api)
+        first = v.buffer
+        assert (first.name, first.directory) == (f"default-terminal: {a}", at(a))
+        await visit(api, b)
+        assert await default_terminal(api) is v  # in the first one's place
+        second = v.buffer
+        assert (second.name, second.directory) == (f"default-terminal: {b}", at(b))
+        assert placed(api, first) == [] and api.buffers.get(first.id) is first
+        await visit(api, a)
+        assert v.buffer is second  # showing a file switches nothing
+        assert (await default_terminal(api)).buffer is first and placed(api, second) == []
+
+
+@async_test
+async def test_terminal_default_in_one_stays_there_wherever_its_shell_went(tmp_path: Path) -> None:
+    a, b = project(tmp_path, "one"), project(tmp_path, "two")
+    async with core(sh(), hello=WIDE) as (api, d):
+        assert d is not None
+        await visit(api, a)
+        v = await default_terminal(api)
+        first = v.buffer
+        await goes(d, v, b)
+        assert (await default_terminal(api)).buffer is first
+        await visit(api, a)
+        assert (await default_terminal(api)).buffer is first
+        await visit(api, b)
+        assert (await default_terminal(api)).buffer is not first
+
+
+@async_test
+async def test_an_ended_default_terminal_restarts_at_its_root(tmp_path: Path) -> None:
+    a, b = project(tmp_path, "one"), project(tmp_path, "two")
+    async with core(sh(), hello=WIDE) as (api, d):
+        assert d is not None
+        await visit(api, a)
+        v = await default_terminal(api)
+        await goes(d, v, b)
+        await command(d, "exit")
+        await until(lambda: NORMAL in v.types)
+        await default_terminal(api)
+        assert v.buffer.directory == at(a)
+        await until(lambda: LIVE_INPUT in v.types)
+        await goes(d, v, b)
+        await command(d, "exit")
+        await until(lambda: NORMAL in v.types)
+        await api.commands.run(terminal_restart)  # this one goes back to where the shell was
+        assert v.buffer.directory == at(b)
+
+
+@async_test
+async def test_a_buffer_in_no_workspace_uses_the_current_ones_default_terminal(tmp_path: Path) -> None:
+    a = project(tmp_path, "one")
+    async with core(sh()) as (api, _):
+        await visit(api, a)
+        client(api).view.show(api.buffers.create("t-loose"))
+        assert (await default_terminal(api)).buffer.name == f"default-terminal: {a}"
+
+
+@async_test
+async def test_cancelling_its_start_leaves_one_default_terminal(tmp_path: Path) -> None:
+    a = project(tmp_path, "one")
+    async with core(sh()) as (api, _):
+        await visit(api, a)
+        run = asyncio.ensure_future(api.commands.run(terminal_default))
+        await until(lambda: any(b.type == TERMINAL for b in api.buffers.all()))
+        run.cancel()
+        await asyncio.wait([run])
+        await default_terminal(api)
+        assert len([b for b in api.buffers.all() if b.type == TERMINAL]) == 1
+
+
 @async_test
 async def test_concurrent_runs_start_one_default_terminal() -> None:
     async with core(sh()) as (api, _):
@@ -615,19 +723,49 @@ async def test_terminal_new_defaults_to_home_without_a_current_workspace(tmp_pat
 
 
 @async_test
-async def test_terminal_new_defaults_to_the_current_workspace_not_the_buffers(tmp_path: Path) -> None:
-    root = workspace(tmp_path)
-    other = tmp_path / "other"
-    (other / ".git").mkdir(parents=True)
-    (other / "f.txt").write_text("x", encoding="utf-8")
-    (root / "f.txt").write_text("x", encoding="utf-8")
+async def test_terminal_new_defaults_to_the_buffers_workspace_not_the_current_one(tmp_path: Path) -> None:
+    root, other = project(tmp_path, "one"), project(tmp_path, "two")
     async with core(sh(), hello=WIDE) as (api, d):
         assert d is not None
-        client(api).view.show(await api.buffers.open(Location.parse((root / "f.txt").as_uri())))
-        client(api).view.show(await api.buffers.open(Location.parse((other / "f.txt").as_uri())))
+        await visit(api, root)
+        await visit(api, other)
+        assert client(api).workspace == Workspace(at(root))
         _, v = await new_terminal(api)
         await command(d, "echo t-cwd-$(pwd)")
-        await shows(d, v, re.escape(f"t-cwd-{root}") + "$")
+        await shows(d, v, re.escape(f"t-cwd-{other}") + "$")
+
+
+@async_test
+async def test_terminal_new_in_a_terminal_starts_in_the_workspace_its_shell_went_to(tmp_path: Path) -> None:
+    """One kelpye never looked at before."""
+    root, other = project(tmp_path, "one"), project(tmp_path, "two")
+    (other / "sub").mkdir()
+    async with core(sh(), hello=WIDE) as (api, d):
+        assert d is not None
+        await visit(api, root)
+        _, v = await new_terminal(api)
+        await goes(d, v, other / "sub")
+        _, second = await new_terminal(api)
+        assert second.buffer.directory == at(other)
+
+
+@async_test
+async def test_a_terminal_starts_on_a_remote_host() -> None:
+    fake = _Remote({"/home/u": None}, ptys={"/bin/sh": FakePty})
+
+    def setup(api: UserApi) -> None:
+        class Factory:
+            async def connect(self, id: HostId, config: Mapping[str, Any]) -> Host:
+                return fake
+
+        sh()(api)
+        api.provide_hosts("t-fake", Factory())
+        api.values.set(HOSTS, {"t-remote": {"type": "t-fake"}})
+
+    async with core(setup) as (api, _):
+        _, v = await new_terminal(api, host="t-remote")
+        assert v.buffer.directory == Location.parse("t-remote:/home/u")
+        assert [cwd for _, _, cwd, _ in fake.spawned_ptys] == [PurePosixPath("/home/u")]
 
 
 @async_test

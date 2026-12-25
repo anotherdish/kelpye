@@ -213,7 +213,7 @@ class WalkthroughsService(Walkthroughs):
             live = self.live()
             if live is not None and live.origin.key != origin.key:
                 await self._confirm(client, live, origin, walkthrough)
-            items = await self.store.resolve(walkthrough.steps, view, partial=file is not None,
+            items = await self.store.resolve(origin, walkthrough.steps, view, partial=file is not None,
                                              replay=file is not None)
             for old in list(self.runs.values()):
                 self.end(old, WalkthroughEndReason.REPLACED)

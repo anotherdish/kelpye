@@ -7,9 +7,9 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Sequence
 from typing import ClassVar
 
-from kelpye.interfaces.runtime.agent_threads import Turn, clean_title, path_to
+from kelpye.interfaces.runtime.agent_sessions import Turn, clean_title, path_to
 from kelpye_core_plugins.assistant.implementations.branches import MAX_LABEL, said, when
-from kelpye_core_plugins.assistant.interfaces import AssistantThreads
+from kelpye_core_plugins.assistant.interfaces import AssistantSessions
 from kelpye_core_plugins.assistant.interfaces.commands import assistant_rewind_pick, assistant_turn_goto
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker
 
@@ -19,17 +19,17 @@ class RewindPicker(Picker[Turn]):
     short: ClassVar[str] = "assistant-rewind"
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[Turn]]:
-        threads = ctx.api.agent_threads
-        id = await ctx.api.service(AssistantThreads).current(ctx.need_view())
-        got = threads.get(id) if id is not None else None
+        sessions = ctx.api.agent_sessions
+        id = await ctx.api.service(AssistantSessions).current(ctx.need_view())
+        got = sessions.read(id) if id is not None else None
         if got is None or id is None:
-            raise ValueError("no assistant Thread here")
+            raise ValueError("no Agent Session here")
         turns = {t.id: t for t in got.turns}
         asked = said(got.entries)
-        for turn_id in reversed(path_to(turns, got.info.head)):
+        for turn_id in reversed(path_to(turns, got.info.need_conversation().head)):
             turn = turns[turn_id]
             if turn_id in asked:
-                note = "" if threads.can_go(id, turn.parent) else f" · {got.info.server} can't go back here"
+                note = "" if sessions.can_go(id, turn.parent) else f" · {got.info.name} can't go back here"
                 yield Entry(clean_title(asked[turn_id].text, MAX_LABEL), turn, detail=when(turn.started) + note)
 
     async def act(self, action: str, entries: Sequence[Entry[Turn]], ctx: FindContext) -> bool:
