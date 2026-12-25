@@ -32,8 +32,9 @@ class ConsolePlugin(Plugin):
         KeyOffer(None, *TYPING_KEYS, *LINE_KEYS, KeyDefault(text_insert), scope=CONSOLE & LIVE_INPUT),
         KeyOffer(None, *BROWSE_KEYS, scope=CONSOLE & NORMAL),
     )
-    # Browsing changes only a View. Left to prompt: console-type, after which keys reach a
-    # terminal's program or a draft, and console-paste, which reads your registers and clipboard.
+    # Browsing changes only a View. Left to prompt: console-type, after which your keys reach a
+    # terminal's program, and console-paste, which reads your registers and clipboard. Neither
+    # guards a draft: a Command that shows the Buffer anew, such as repl, types in it too.
     agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType({console_browse: "allow"})
 
     def activate(self, api: PluginApi) -> None:

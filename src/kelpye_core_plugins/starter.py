@@ -81,7 +81,7 @@ from kelpye.interfaces.ui.view import Region  # noqa: F401
 from kelpye_core_plugins.assistant.interfaces import ASSISTANT  # noqa: F401
 
 PLUGINS = (
-    EditingPlugin,      # editing commands; q closes Plugin-owned Buffers (image, review, Console)
+    EditingPlugin,      # editing commands; q closes Plugin-owned Buffers (image, review)
     EvilPlugin,         # vim's modal editing
     ConsolePlugin,      # typing in and browsing terminals, the Python Console and assistant Threads
     WhichKeyPlugin,     # the next keys, after a pause in a sequence

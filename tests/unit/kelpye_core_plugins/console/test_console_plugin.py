@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
-from kelpye.interfaces.text.buffer import ReadOnlyError
 from kelpye.interfaces.text.buffer_type import CONSOLE
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.client import Mouse, MouseKind
@@ -138,9 +137,11 @@ async def test_console_paste_puts_nothing_in_a_terminal() -> None:
     async with core(setup) as (api, d):
         await api.commands.run(terminal_new)
         v = client(api).view
+        await api.commands.run(console_browse, view=v)
         d.clipboard = "XY"
-        with pytest.raises(ReadOnlyError):
+        with pytest.raises(ValueError, match="no input"):
             await api.commands.run(console_paste.with_args(clipboard=True), view=v)
+        assert NORMAL in v.types  # your next keys don't go to the shell
 
 
 @async_test

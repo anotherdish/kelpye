@@ -108,7 +108,7 @@ class EditingPlugin(Plugin):
                  KeyBind("d m", view_region_move)),
         KeyOffer(HELP, KeyBind("f", command_describe),
                  KeyBind("v", setting_describe), KeyBind("F", face_describe), KeyBind("A", activities_show)),
-        KeyOffer(None, KeyBind("q", view_close), scope=SPECIAL),  # Buffers a Plugin owns: image, review, Console
+        KeyOffer(None, KeyBind("q", view_close), scope=SPECIAL),  # Buffers a Plugin owns: image, review
         KeyOffer(None, *WHEEL_KEYS, scope=LIVE_INPUT),
     )
     # Text, Selections, Views, Buffers by name, prompts and help. Left to prompt: file-open,

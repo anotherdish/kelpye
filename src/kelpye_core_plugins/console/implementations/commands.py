@@ -8,7 +8,7 @@ from kelpye.interfaces.runtime.command import CommandContext, MouseRegion, Pendi
 from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.selection import Selection, SelectionSet
-from kelpye.interfaces.ui.console import Caret, Console
+from kelpye.interfaces.ui.console import Caret, Console, InputConsole
 from kelpye.interfaces.ui.view import View
 from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins.console.interfaces import commands as declared
@@ -40,6 +40,8 @@ def register(api: PluginApi) -> None:
     @implements(declared.console_paste)
     async def console_paste(view: View, after: bool, clipboard: bool, count: Annotated[int | None, PendingArg()],
                             register: Annotated[str | None, PendingArg()]) -> None:
+        if not isinstance(api.service(Console, at=view), InputConsole):
+            raise ValueError(f"{view.buffer.name} has no input to paste in")
         resume(view, Caret.AFTER if after else Caret.HERE)  # first: the input is read-only while browsing
         paste = clipboard_paste if clipboard else evil_register_insert.with_args(name=register or '"')
         for _ in range(count or 1):

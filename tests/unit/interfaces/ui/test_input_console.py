@@ -251,6 +251,21 @@ async def test_the_input_is_locked_only_while_you_type_in_no_view() -> None:
         await until(lambda: t.buffer.editable_at(end))
 
 
+@async_test
+async def test_the_input_locks_when_the_view_you_type_in_shows_another_buffer() -> None:
+    holder = Holder()
+    async with core(typing(holder)) as (api, _):
+        t = holder.t
+        a = show(api, t)
+        b = client(api).layout.open(t.buffer, beside=a)
+        b.enter(BROWSING)
+        end = t.input_start()
+        await asyncio.sleep(0.05)  # b's own Events, which would lock it too
+        assert t.buffer.editable_at(end)
+        a.show(api.buffers.create("t-other"))
+        await until(lambda: not t.buffer.editable_at(end))
+
+
 @pytest.mark.parametrize(("at", "col"), [(Caret.HERE, 1), (Caret.AFTER, 2), (Caret.END, 3)])
 @async_test
 async def test_typing_resumes_at_the_caret(at: Caret, col: int) -> None:

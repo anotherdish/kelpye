@@ -213,6 +213,7 @@ def register(api: PluginApi, service: EditingService) -> None:
             start = map_position(e.range.start, batch)
             cursors.append(Position(start.line, len(pre)) if above else after(start, e.text))
         set_cursors(view, cursors)
+        view.reveal(view.selections.main.head)
 
     @implements(declared.delete)
     def delete(view: View, unit: Unit, count: Count) -> None:
@@ -422,17 +423,20 @@ def register(api: PluginApi, service: EditingService) -> None:
         for _ in range(max(count or 1, 1)):
             if not view.buffer.undo():
                 raise CannotMove("no further undo information")
+        view.reveal(view.selections.main.head)
 
     @implements(declared.redo)
     def redo(view: View, count: Count) -> None:
         for _ in range(max(count or 1, 1)):
             if not view.buffer.redo():
                 raise CannotMove("no further redo information")
+        view.reveal(view.selections.main.head)
 
     @implements(declared.undo_travel)
     def undo_travel(view: View, steps: int) -> None:
         if not view.buffer.travel(steps):
             raise CannotMove("no older state" if steps < 0 else "no newer state")
+        view.reveal(view.selections.main.head)
 
     # --- files and Buffers ---------------------------------------------------------------
 

@@ -70,8 +70,8 @@ class Console(ABC):
 class InputConsole(Console):
     """``buffer`` (created read-only by ``api``'s owner) as a Console: its
     current text is the transcript, and the input region starts empty after
-    it. Provides itself as the Buffer's ``Console``. ``on_redraw`` runs after each transcript change, e.g. to
-    place Embeds by line."""
+    it. Provides itself as the Buffer's ``Console``. ``on_redraw`` runs after
+    each transcript change, e.g. to place Embeds by line."""
 
     def __init__(self, api: PluginApi, buffer: Buffer, *, on_redraw: Callable[[], None] = lambda: None) -> None:
         self.api = api
@@ -85,6 +85,7 @@ class InputConsole(Console):
         for shown in (ViewTypesChanged, ViewCreated, ViewSwitched):
             here.subscribe(shown, self._on_shown)
         here.subscribe(ViewClosed, lambda _: self._relock())
+        self._left = api.subscribe(ViewSwitched, self._on_left)  # its scope is the Buffer switched to
         here.subscribe(SelectionChanged, lambda r: self._keep_in_input(r.event.view, end=False))
 
     @property
@@ -147,6 +148,12 @@ class InputConsole(Console):
     def _on_shown(self, record: EventRecord[Any]) -> None:
         self._relock()
         self._keep_in_input(record.event.view, end=True)
+
+    def _on_left(self, record: EventRecord[ViewSwitched]) -> None:
+        if not self.open:
+            self._left.cancel()
+        elif record.event.previous == self.buffer.id:
+            self._relock()
 
     def _relock(self, leaving: View | None = None) -> None:
         """Lock the input while Views show it and you type in none of them but ``leaving``."""

@@ -84,6 +84,17 @@ async def test_one_docked_by_replacement_shows_its_end() -> None:
 
 
 @async_test
+async def test_one_replaced_by_two_texts_at_once_is_docked() -> None:
+    made = Consoles()
+    async with core(made) as (api, _):
+        layout, main, a = client(api).layout, blank(api), made.made["a"]
+        show(api, a)
+        for name in ("t-one", "t-two"):
+            main.show(api.buffers.create(name, text="t"))
+        await until(lambda: regions(layout, a) == [Region.BOTTOM])
+
+
+@async_test
 async def test_docked_beside_text_they_share_the_dock() -> None:
     made = Consoles()
     async with core(made) as (api, _):

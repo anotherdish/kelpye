@@ -294,3 +294,19 @@ async def test_help_asked_from_a_dock_opens_in_main() -> None:
         await api.commands.run("command-describe", view=panel, name="view-split")
         shown = next(x for x in layout.views() if x.buffer.name == HELP)
         assert layout.region_of(shown) is Region.MAIN
+
+
+@pytest.mark.parametrize("name", ["undo", "redo", "undo-travel", "line-open", "text-insert"])
+@async_test
+async def test_an_edit_scrolls_to_the_cursor(name: str) -> None:
+    args = {"undo-travel": {"steps": -1}, "line-open": {"above": False}, "text-insert": {"text": "x"}}.get(name, {})
+    async with core(setup) as (api, _):
+        v = view(api)
+        v.show(api.buffers.create("t-long", text="line\n" * 300))
+        v.select(SelectionSet.cursor(Position(250, 0)))
+        await api.commands.run("text-insert", view=v, text="edit")
+        if name == "redo":
+            await api.commands.run("undo", view=v)
+        v.scroll_to(0)
+        await api.commands.run(name, view=v, **args)
+        assert v.visible_rows()[0].start <= v.selections.main.head <= v.visible_rows()[-1].end

@@ -67,10 +67,10 @@ class Placement(ConsolePlacement):
         for v in main:
             if v.buffer.id in self._placed:
                 layout.move_to_region(v, Region.BOTTOM)
-        # The switch to this text, not an earlier one of several made before this ran
-        if (isinstance(r.event, ViewSwitched) and r.event.buffer == view.buffer.id
-                and r.event.previous in self._placed):
-            self._dock_replaced(layout, r.event.previous)
+        if isinstance(r.event, ViewSwitched) and r.event.previous in self._placed:
+            by = self._api.buffers.get(r.event.buffer)  # the View may have switched again since
+            if by is not None and _is_text(by):
+                self._dock_replaced(layout, r.event.previous)
 
     def _dock_replaced(self, layout: Layout, id: BufferId) -> None:
         buffer = self._api.buffers.get(id)  # None: the text shows because the Console closed

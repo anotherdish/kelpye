@@ -336,6 +336,12 @@ async def test_the_console_is_rebuilt_after_a_reload_with_its_transcript(
         await api.commands.run("config-reload")
         await open_console(api)
         await shows(api, r"In \[1\]:.*'t-before-reload'.*Out\[1\]:\s*'t-before-reload'")
+        v = client(api).view
+        await d.press("ESC")
+        assert LIVE_INPUT not in v.types and not v.buffer.editable_at(v.selections.main.head)
+        await d.press("A")
+        await d.type("1")
+        assert LIVE_INPUT in v.types and transcript(api).endswith("1")
 
 
 # --- rich outputs -----------------------------------------------------------------------------
