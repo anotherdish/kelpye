@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from kelpye.implementations.core.implementations.trace.otel import check_attr
 from kelpye.implementations.core.faces import FacesImpl
 from kelpye.implementations.core.notifications import NotificationsView
-from kelpye.implementations.core.owners import Owner, acting
+from kelpye.implementations.core.owners import Owner, acting, actor, command_body
 from kelpye.interfaces.config.scope import AnyOf, At, Provenance, Scope, ScopePath, alternatives, directory
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.config.settings import Setting, Settings, SettingValues
@@ -207,6 +207,9 @@ class RegistrarImpl:
         for key, value in attrs.items():
             check_attr(key, value)
         return self._core.tracer.span(name, owner=self._owner.name, event=None, **attrs)
+
+    def as_owner(self) -> AbstractContextManager[None]:
+        return command_body(self._owner, actor())
 
     def spawn_task(self, coro: Awaitable[Any], *, name: str) -> None:
         self._core.spawn(coro, owner=self._owner, name=name)

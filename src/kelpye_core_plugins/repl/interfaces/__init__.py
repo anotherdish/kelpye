@@ -1,9 +1,9 @@
-"""The bundled ``repl`` Plugin's contract: the Console, the eval Commands
+"""The bundled ``repl`` Plugin's contract: the Python Console, the eval Commands
 and the ``agent-repl-*`` Agent Tools. All of them are frontends on the core's
 Python Shell (``runtime/python.py``); ``repl`` holds no Python state, so
-a Reload rebuilds the Console from ``PythonShell.watch``.
+a Reload rebuilds it from ``PythonShell.watch``.
 
-Console (``CONSOLE``, a Buffer the Plugin owns):
+Python Console (``PYTHON_CONSOLE``, a Buffer the Plugin owns):
 
 - A transcript of every Evaluation, whoever ran it, in order: ``In [n]:``
   and the code, then its outputs, with a ``Result`` as ``Out[n]: `` and its
@@ -11,14 +11,15 @@ Console (``CONSOLE``, a Buffer the Plugin owns):
   An agent's Evaluation shows its Owner Label after ``In [n]``. A queued
   one shows ``(queued)`` until it runs.
 - Below it, an editable input region; only that region can be edited,
-  and opening the Console puts the cursor at its end. Its first line is
+  and opening the Python Console puts the cursor at its end. Its first line is
   drawn after an ``In [n]: `` prompt, ``n`` the number after the newest
   Evaluation's, and each further line after ``...: `` aligned under it,
-  in the ``repl-prompt`` face. The prompt isn't Buffer text. The Console is a
-  ``REPL`` Buffer, and ``ui.initial_view_types`` at ``REPL`` is ``LIVE_INPUT``,
-  so evil's Keymaps don't apply there. ``CONSOLE_KEYS`` are offered at
-  ``REPL & LIVE_INPUT``; keys bound at GLOBAL (``M-x``, ``C-h``) still reach it, and
-  ``C-c C-k`` interrupts the running Evaluation. History recall replaces the region.
+  in the ``repl-prompt`` face. The prompt isn't Buffer text. It is a
+  ``REPL`` Buffer, a kind of ``CONSOLE``: you type in it or browse it as in
+  any other (``console/interfaces``). ``REPL_KEYS`` are offered at
+  ``REPL & LIVE_INPUT``; keys bound at GLOBAL (``M-x``, ``C-h``) still reach it,
+  ``C-c C-c`` runs the input and ``C-c C-k`` interrupts the running
+  Evaluation. History recall replaces the region.
   ``repl-console-submit`` runs it with ``console=True`` when
   ``PythonShell.check`` says it is complete, else inserts a newline and
   the indent ``check`` gives; ``invalid`` runs it too, to show the error.
@@ -53,7 +54,7 @@ Agent Tools, each its own Agent Permission (``runtime/agent_permissions.py``):
 - ``agent-repl-complete`` (``code``, ``cursor``): ``start``, ``end`` and
   ``matches`` as ``[text, kind]`` pairs.
 
-``repl`` offers no keys outside the Console but those in the core ``EVAL``
+``repl`` offers no keys outside the Python Console but those in the core ``EVAL``
 and ``OPEN`` groups (``ReplPlugin.keys``).
 """
 
@@ -61,11 +62,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
+from kelpye.interfaces.text.buffer_type import CONSOLE, BufferType
 
 PLUGIN = "repl"
-CONSOLE = "*python*"
-REPL = BufferType("repl", "IPython", parent=SPECIAL, doc="The Python Console: a transcript and an input region.")
+PYTHON_CONSOLE = "*python*"
+REPL = BufferType("repl", "IPython", parent=CONSOLE, doc="The Python Console: a transcript and an input region.")
 
 
 @dataclass(frozen=True)
@@ -76,5 +77,5 @@ class ReplConfig:
 
 
 __all__ = [
-    "CONSOLE", "PLUGIN", "REPL", "ReplConfig",
+    "PLUGIN", "PYTHON_CONSOLE", "REPL", "ReplConfig",
 ]

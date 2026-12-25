@@ -14,7 +14,7 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.decoration import Span
-from kelpye.interfaces.ui.transcript import end_of
+from kelpye.interfaces.ui.console import end_of
 from kelpye_core_plugins.assistant.implementations import render
 from kelpye_core_plugins.assistant.interfaces import BRANCHES, FOLDED, HERE
 

@@ -49,6 +49,7 @@ from kelpye_core_plugins import (
     AssistantPlugin,
     BufferlinePlugin,
     CompletionPlugin,
+    ConsolePlugin,
     EditingPlugin,
     EvilPlugin,
     FileSyncPlugin,
@@ -82,6 +83,7 @@ from kelpye_core_plugins.assistant.interfaces import ASSISTANT  # noqa: F401
 PLUGINS = (
     EditingPlugin,      # editing commands; q closes Plugin-owned Buffers (image, review, Console)
     EvilPlugin,         # vim's modal editing
+    ConsolePlugin,      # typing in and browsing terminals, the Python Console and assistant Threads
     WhichKeyPlugin,     # the next keys, after a pause in a sequence
     NotifyPlugin,       # notifications as toasts in a corner (SPC n)
     CompletionPlugin,   # a prompt's candidates under it

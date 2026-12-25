@@ -1,10 +1,10 @@
-"""The Console (``plugins/repl.py``): the ``*python*`` Buffer, drawn from
+"""The Python Console (``plugins/repl.py``): the ``*python*`` Buffer, drawn from
 ``PythonShell.watch``, so it can be rebuilt after a Reload.
 
 The transcript (``entries``) follows the Shell from activation; the Buffer
-is made when the Console is first opened, and again if it was closed.
+is made when the Python Console is first opened, and again if it was closed.
 
-Only the input region can be edited (``ui/transcript.py``).
+Only the input region can be edited (``ui/console.py``).
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from collections.abc import Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
-from kelpye_core_plugins.repl.interfaces import CONSOLE, REPL
+from kelpye_core_plugins.repl.interfaces import PYTHON_CONSOLE, REPL
 from kelpye.interfaces.runtime.agent import AgentPermissionChanged
 from kelpye.interfaces.runtime.events import EventRecord
 from kelpye.interfaces.runtime.plugin import PluginApi
@@ -24,7 +24,7 @@ from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.decoration import Decoration, DecorationLayer, EmbedBlock, VirtualText
 from kelpye.interfaces.ui.embed import EmbedId, Image
 from kelpye.interfaces.ui.style import StyledRun
-from kelpye.interfaces.ui.transcript import Transcript
+from kelpye.interfaces.ui.console import InputConsole
 from kelpye.interfaces.ui.view import View
 
 from kelpye_core_plugins.repl.implementations import render
@@ -50,7 +50,7 @@ class Entry:
         self.lines = self.text.count("\n")
 
 
-class Console:
+class PythonConsole:
     def __init__(self, api: PluginApi) -> None:
         self.api = api
         self.entries: list[Entry] = []
@@ -58,7 +58,7 @@ class Console:
         self.last_number = 0  # the newest Evaluation's number: the input runs as the next
         self.embeds: dict[tuple[int, int], Any] = {}  # (number, output index) -> Embed
         self.labels: dict[str, str] = {}  # session owner -> Owner Label, for notes after it ends
-        self.transcript: Transcript | None = None
+        self.transcript: InputConsole | None = None
         self._layer: DecorationLayer | None = None
         self.history_pos = -1  # -1: not recalling; else an index into PythonShell.history()
         self.draft = ""
@@ -72,10 +72,10 @@ class Console:
         t = self.transcript
         return t.buffer if t is not None and t.open else None
 
-    def need(self) -> Transcript:
+    def need(self) -> InputConsole:
         t = self.transcript
         if t is None or not t.open:
-            raise ValueError("the Console isn't open")
+            raise ValueError("the Python Console isn't open")
         return t
 
     def open(self) -> Buffer:
@@ -84,9 +84,9 @@ class Console:
         if b is not None:
             return b
         text = "".join(e.text for e in self.entries)
-        b = self.api.buffers.create(CONSOLE, type=REPL, text=text, read_only=True)
+        b = self.api.buffers.create(PYTHON_CONSOLE, type=REPL, text=text, read_only=True)
         self._layer = self.api.decoration_layer(b, "console")
-        self.transcript = Transcript(self.api, b, on_redraw=self._place)
+        self.transcript = InputConsole(self.api, b, on_redraw=self._place)
         self._place()
         return b
 
@@ -192,7 +192,7 @@ class Console:
                             (StyledRun(head if line == start.line else more, (PROMPT,)),))
                 for line in range(max(first, start.line), min(last, t.line_count - 1) + 1)]
 
-    # --- Evaluations the Console starts ---------------------------------------------------
+    # --- Evaluations the Python Console starts ---------------------------------------------------
 
     async def launch(self, coro: Coroutine[Any, Any, Evaluation]) -> None:
         """Queue an Evaluation without waiting for it to finish, raising

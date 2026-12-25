@@ -22,16 +22,15 @@ from kelpye.interfaces.runtime.agent_threads import (
     UserMessage,
     path_to,
 )
-from kelpye.interfaces.runtime.command import Ask, CommandContext, MouseRegion, PendingArg
+from kelpye.interfaces.runtime.command import Ask, CommandContext
 from kelpye.interfaces.runtime.content import Mention
 from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.plugin import PluginApi
-from kelpye.interfaces.text.selection import Selection, SelectionSet
+from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range
+from kelpye.interfaces.ui.console import end_of
 from kelpye.interfaces.ui.prompt import Candidate
-from kelpye.interfaces.ui.transcript import end_of
 from kelpye.interfaces.ui.view import View
-from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins.annotations.interfaces.models import MAX_QUOTE
 from kelpye_core_plugins.assistant.implementations import asking, going
 from kelpye_core_plugins.assistant.implementations.asking import refusal
@@ -48,8 +47,6 @@ from kelpye_core_plugins.assistant.interfaces import ASSISTANT, DEFAULT_AGENT
 from kelpye_core_plugins.assistant.interfaces import commands as declared
 from kelpye_core_plugins.editing.interfaces import Unit
 from kelpye_core_plugins.editing.interfaces.commands import move
-from kelpye_core_plugins.evil.interfaces import NORMAL
-from kelpye_core_plugins.evil.interfaces.commands import evil_register_insert, evil_state_set
 from kelpye_core_plugins.file_sync.interfaces import REVIEW_BUFFER
 from kelpye_core_plugins.findandpick import FilesPicker
 from kelpye_core_plugins.findandpick.interfaces import Pickers, go_to
@@ -271,56 +268,6 @@ def register(api: PluginApi, assistant: Assistant) -> None:
         else:
             await api.commands.run(move.with_args(unit=Unit.LINE, count=delta), view=ctx.view)
 
-    async def browse(view: View) -> None:
-        await api.commands.run(evil_state_set.with_args(state=NORMAL.name), view=view)
-        tv = assistant.of(view.buffer)
-        if tv is not None:
-            tv.relock()
-
-    @implements(declared.assistant_browse)
-    async def assistant_browse(view: View) -> None:
-        await browse(view)
-
-    @implements(declared.assistant_type)
-    def assistant_type(ctx: CommandContext, at: Literal["here", "after", "end"]) -> None:
-        view, tv = ctx.view, here(ctx)
-        t = tv.transcript
-        assert t is not None
-        text, head = view.buffer.text, view.selections.main.head
-        if at == "end" or not t.in_input(view):
-            head = end_of(text)
-        elif at == "after":
-            head = Position(head.line, min(head.col + 1, len(text.line(head.line))))
-        view.enter(LIVE_INPUT)
-        view.select(SelectionSet.cursor(head))
-        view.reveal(head)
-        tv.relock()
-
-    @implements(declared.assistant_paste)
-    async def assistant_paste(view: View, after: bool, count: Annotated[int | None, PendingArg()],
-                              register: Annotated[str | None, PendingArg()]) -> None:
-        # Typing first: the input is read-only while browsing.
-        await api.commands.run(declared.assistant_type.with_args(at="after" if after else "here"), view=view)
-        for _ in range(count or 1):
-            await api.commands.run(evil_register_insert.with_args(name=register or '"'), view=view)
-
-    @implements(declared.assistant__mouse)
-    async def assistant_mouse(ctx: CommandContext, action: Literal["click", "drag"]) -> None:
-        hit = ctx.mouse
-        tv = assistant.of(hit.view.buffer) if hit is not None else None
-        if hit is None or tv is None or tv.transcript is None:
-            return
-        view = hit.view
-        if hit.region is MouseRegion.TEXT and hit.pos is not None:
-            typing = hit.pos >= tv.transcript.input_start()
-            if action == "drag":
-                if typing:
-                    view.select(SelectionSet((Selection(view.selections.main.anchor, hit.pos),)))
-                return
-            if not typing:
-                await browse(view)
-            view.select(SelectionSet.cursor(hit.pos))
-
     @implements(declared.assistant_entry_open)
     async def assistant_open_entry(ctx: CommandContext) -> None:
         await open_at_point(ctx, here(ctx))
@@ -491,7 +438,6 @@ def register(api: PluginApi, assistant: Assistant) -> None:
     for fn in (assistant_new, assistant_ask, assistant_explain_at_point, assistant_submit, assistant_submit_now,
                assistant_recall, assistant_context, assistant_rewind, assistant_branches, assistant_turn_goto,
                assistant_turn_toggle, assistant_turns, assistant_files_undo, assistant_turn_diff,
-               assistant_browse, assistant_type, assistant_paste, assistant_mouse, assistant_open_entry,
-               assistant_toggle_entry, assistant_open, assistant_cancel, assistant_close, assistant_resume,
+               assistant_open_entry, assistant_toggle_entry, assistant_open, assistant_cancel, assistant_close, assistant_resume,
                assistant_delete, assistant_set_option, assistant_threads):
         api.register_command(fn)

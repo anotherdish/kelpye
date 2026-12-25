@@ -331,7 +331,7 @@ class PythonShellImpl(PythonShell):
     def __init__(self, core: Core) -> None:
         self._core = core
         self.console = core.owner.child("console")
-        """``core:console``: the user at the Console. No Owner Label."""
+        """``core:console``: the user at the Python Console. No Owner Label."""
         self._ip: KelpyeShell | None = None
         self._numbers = count(1)
         self._runs: dict[int, _Run] = {}  # active, then the newest KEPT_EVALUATIONS finished
@@ -442,7 +442,7 @@ class PythonShellImpl(PythonShell):
         if owner is None:
             raise RuntimeError("api is only usable from an Evaluation or code it started")
         if owner is self.console or owner.is_user:
-            return self._core.plugins.user_api  # the Console's writes are the user's, as init.py's are
+            return self._core.plugins.user_api  # the Python Console's writes are the user's, as init.py's are
         return PluginApiImpl(self._core, owner, GLOBAL)
 
     def changed(self, run: _Run) -> None:

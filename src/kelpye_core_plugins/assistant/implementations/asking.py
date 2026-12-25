@@ -14,7 +14,7 @@ from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.content import TextPart
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.selection import SelectionSet
-from kelpye.interfaces.ui.transcript import end_of
+from kelpye.interfaces.ui.console import end_of
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.assistant.implementations.buffer import Assistant, ThreadView
 from kelpye_core_plugins.assistant.implementations.mentions import absolute, mentions, resolve, root_of

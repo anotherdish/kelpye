@@ -1,4 +1,4 @@
-"""``ui/transcript.py``: a read-only transcript its owner draws, above an
+"""``ui/console.py``: a read-only transcript its owner draws, above an
 input region the user edits through ordinary Commands."""
 
 from __future__ import annotations
@@ -11,26 +11,37 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.runtime.command import CommandContext
-from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
 from kelpye.interfaces.text.buffer import ReadOnlyError
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.console import Caret, Console, InputConsole
 from kelpye.interfaces.ui.keymap import KeyBind
-from kelpye.interfaces.ui.transcript import Transcript
+from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.view_type import INPUT, LIVE_INPUT, ViewType
 from tests.unit.interfaces.harness import async_test, core, editing, register
-from tests.unit.interfaces.ui.ui_helpers import client
+from tests.unit.interfaces.runtime.test_plugin import plugin
+from tests.unit.interfaces.ui.ui_helpers import client, until
 
 
 class Holder(dict[str, Any]):
-    """The Transcript under test and its owner, a child of the user Plugin
-    (the commands typing into it run as the user Plugin, not its owner)."""
+    """The InputConsole under test and its owner, a Plugin (the commands typing into it run as the user Plugin, not its owner)."""
 
     @property
-    def t(self) -> Transcript:
+    def t(self) -> InputConsole:
         return self["t"]
 
     def acting(self) -> AbstractContextManager[None]:
-        return self["owner"].acting()
+        return self["owner"].as_owner()
+
+
+def show(api: PluginApi, t: InputConsole) -> View:
+    """The active View, typing in ``t``."""
+    v = client(api).view
+    v.show(t.buffer)
+    v.enter(LIVE_INPUT)
+    t.before_type(v, Caret.END)  # LIVE_INPUT's own events come later
+    return v
 
 
 def setup(holder: Holder) -> Callable[[UserApi], None]:
@@ -45,10 +56,12 @@ def setup(holder: Holder) -> Callable[[UserApi], None]:
 
         t_backspace = register(api, t_backspace, "t-backspace")
         api.keymap.bind(KeyBind("C-h", t_backspace))
-        owner = holder["owner"] = api.child("t-owner")
-        with owner.acting():
-            b = api.buffers.create("*t-transcript*", text="one\n", read_only=True)
-            holder["t"] = Transcript(api, b)
+
+        def activate(owner: PluginApi) -> None:
+            holder["owner"] = owner
+            holder["t"] = InputConsole(owner, owner.buffers.create("*t-console*", text="one\n", read_only=True))
+
+        api.enable(plugin("t-owner", activate))
 
     return init
 
@@ -59,8 +72,7 @@ async def test_typing_edits_only_the_input_and_the_buffer_stays_read_only() -> N
     async with core(setup(holder)) as (api, d):
         assert d is not None
         t = holder.t
-        v = client(api).view
-        v.show(t.buffer)
+        v = show(api, t)
         v.select(SelectionSet.cursor(t.input_start()))
         await d.type("ab")
         assert t.input_text() == "ab" and str(t.buffer.text) == "one\nab"
@@ -70,26 +82,12 @@ async def test_typing_edits_only_the_input_and_the_buffer_stays_read_only() -> N
 
 
 @async_test
-async def test_a_view_in_the_transcript_cant_edit() -> None:
-    holder = Holder()
-    async with core(setup(holder)) as (api, d):
-        assert d is not None
-        t = holder.t
-        v = client(api).view
-        v.show(t.buffer)
-        v.select(SelectionSet.cursor(Position(0, 1)))
-        await d.type("x")
-        assert str(t.buffer.text) == "one\n"
-
-
-@async_test
 async def test_owner_appends_keep_the_input_and_cursors_in_it() -> None:
     holder = Holder()
     async with core(setup(holder)) as (api, d):
         assert d is not None
         t = holder.t
-        v = client(api).view
-        v.show(t.buffer)
+        v = show(api, t)
         with holder.acting():
             t.set_input("draft", cursor=2)
             t.append("two\n")
@@ -105,8 +103,7 @@ async def test_insert_goes_to_the_end_when_the_cursor_is_in_the_transcript() -> 
     holder = Holder()
     async with core(setup(holder)) as (api, d):
         t = holder.t
-        v = client(api).view
-        v.show(t.buffer)
+        v = show(api, t)
         with holder.acting():
             t.set_input("ab", v, 1)
             t.insert(v, "X")
@@ -120,8 +117,9 @@ async def test_insert_goes_to_the_end_when_the_cursor_is_in_the_transcript() -> 
 @async_test
 async def test_owner_changes_move_where_editing_starts() -> None:
     holder = Holder()
-    async with core(setup(holder)):
+    async with core(setup(holder)) as (api, _):
         t = holder.t
+        show(api, t)
         b = t.buffer
         assert b.editable_at(Position(1, 0)) and not b.editable_at(Position(0, 3))
         with holder.acting():
@@ -157,8 +155,7 @@ async def test_the_transcript_is_locked_while_a_command_waits() -> None:
 
     async with core(init) as (api, _):
         t = holder.t
-        v = client(api).view
-        v.show(t.buffer)
+        v = show(api, t)
         v.select(SelectionSet.cursor(t.input_start()))
         run = asyncio.ensure_future(api.commands.run("t-wait", view=v))
         await waiting.wait()
@@ -171,8 +168,9 @@ async def test_the_transcript_is_locked_while_a_command_waits() -> None:
 @async_test
 async def test_undo_reaches_only_the_input() -> None:
     holder = Holder()
-    async with core(setup(holder)):
+    async with core(setup(holder)) as (api, _):
         t = holder.t
+        show(api, t)
         end = t.input_start()
         t.buffer.apply([TextEdit(Range(end, end), "ab")])
         assert t.buffer.undo() and t.input_text() == "" and str(t.buffer.text) == "one\n"
@@ -194,8 +192,7 @@ async def test_a_view_scrolled_away_from_its_cursor_stays_there() -> None:
     holder = Holder()
     async with core(setup(holder)) as (api, _):
         t = holder.t
-        v = client(api).view
-        v.show(t.buffer)
+        v = show(api, t)
         v.select(SelectionSet.cursor(t.input_start()))
         with holder.acting():
             t.append("line\n" * 200)
@@ -203,3 +200,83 @@ async def test_a_view_scrolled_away_from_its_cursor_stays_there() -> None:
             v.scroll_to(0)
             t.append("more\n")
         assert v.top_line == 0 and v.selections.main.head == t.input_start()
+
+
+BROWSING = ViewType("t-browsing", parent=INPUT)
+
+
+def typing(holder: Holder) -> Callable[[UserApi], None]:
+    def init(api: UserApi) -> None:
+        setup(holder)(api)
+        api.register_view_type(BROWSING)
+
+    return init
+
+
+@async_test
+async def test_another_owner_can_browse_and_type_through_the_service() -> None:
+    """Its methods lock a Buffer their caller doesn't own."""
+    holder = Holder()
+    async with core(typing(holder)) as (api, _):
+        t = holder.t
+        v = show(api, t)
+        end = t.input_start()
+        console = api.service(Console, at=v)
+        console.before_browse(v)
+        v.enter(BROWSING)
+        assert not t.buffer.editable_at(end)
+        console.before_type(v, Caret.END)
+        v.enter(LIVE_INPUT)
+        assert t.buffer.editable_at(end)
+
+
+@async_test
+async def test_the_input_is_locked_only_while_you_type_in_no_view() -> None:
+    holder = Holder()
+    async with core(typing(holder)) as (api, _):
+        t = holder.t
+        layout = client(api).layout
+        a = client(api).view
+        a.show(t.buffer)
+        a.enter(LIVE_INPUT)
+        b = layout.open(t.buffer, beside=a)
+        b.enter(LIVE_INPUT)
+        end = t.input_start()
+        for v, editable in ((a, True), (b, False)):
+            api.service(Console, at=v).before_browse(v)
+            v.enter(BROWSING)
+            assert t.buffer.editable_at(end) is editable
+        layout.close(a)
+        b.enter(LIVE_INPUT)
+        await until(lambda: t.buffer.editable_at(end))
+
+
+@pytest.mark.parametrize(("at", "col"), [(Caret.HERE, 1), (Caret.AFTER, 2), (Caret.END, 3)])
+@async_test
+async def test_typing_resumes_at_the_caret(at: Caret, col: int) -> None:
+    holder = Holder()
+    async with core(typing(holder)) as (api, _):
+        t = holder.t
+        v = client(api).view
+        v.show(t.buffer)
+        with holder.acting():
+            t.set_input("abc", v, 1)
+        t.before_type(v, at)
+        assert v.selections.main.head == Position(1, col)
+        v.select(SelectionSet.cursor(Position(0, 0)))
+        t.before_type(v, at)
+        assert v.selections.main.head == Position(1, 3)  # from the transcript: the input's end
+
+
+@async_test
+async def test_a_cursor_leaving_the_input_while_typing_comes_back() -> None:
+    holder = Holder()
+    async with core(typing(holder)) as (api, _):
+        t = holder.t
+        v = show(api, t)
+        v.select(SelectionSet.cursor(Position(0, 1)))
+        await until(lambda: v.selections.main.head == t.input_start())
+        v.enter(BROWSING)
+        v.select(SelectionSet.cursor(Position(0, 1)))
+        await asyncio.sleep(0.05)
+        assert v.selections.main.head == Position(0, 1)

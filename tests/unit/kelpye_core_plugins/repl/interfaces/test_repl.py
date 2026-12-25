@@ -22,7 +22,7 @@ from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.runtime.agent_permissions import Glob
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye_core_plugins.editing.interfaces.commands import clipboard_paste
-from kelpye_core_plugins.repl.interfaces import CONSOLE, PLUGIN, REPL
+from kelpye_core_plugins.repl.interfaces import PYTHON_CONSOLE, PLUGIN, REPL
 from kelpye.interfaces.runtime.agent import AgentTool
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.runtime.python import EvaluationFinished, EvaluationStarted
@@ -87,7 +87,7 @@ def with_repl(cls: type[Plugin], *, grant: bool = False, **config: Any) -> Calla
     def init(api: UserApi) -> None:
         editing(api)
         api.enable(cls, **config)
-        own_init.bind(api, *own_init.REPL)
+        own_init.bind(api, *own_init.CONSOLES, *own_init.REPL)
         api.keymap.bind(KeyBind("C-c", CTL_C))
         if grant:
             api.values.update(AGENT_PERMISSIONS, {Glob("agent-repl-*"): "allow"})
@@ -98,7 +98,7 @@ def with_repl(cls: type[Plugin], *, grant: bool = False, **config: Any) -> Calla
 def console_buffer(api: PluginApi) -> Buffer:
     layout = client(api).layout
     shown = [v.buffer for v in (*layout.views(), *layout.floats())]
-    found = [b for b in (*shown, *api.buffers.all()) if b.name == CONSOLE]
+    found = [b for b in (*shown, *api.buffers.all()) if b.name == PYTHON_CONSOLE]
     assert found, "no Console"
     return found[0]
 
@@ -106,7 +106,7 @@ def console_buffer(api: PluginApi) -> Buffer:
 async def open_console(api: PluginApi) -> View:
     await api.commands.run(repl_commands.repl)
     v = client(api).view
-    assert v.buffer.name == CONSOLE
+    assert v.buffer.name == PYTHON_CONSOLE
     return v
 
 

@@ -49,7 +49,7 @@ when the reported directory moves; ``r`` restarts with them resolved at the
 directory it starts in. ``open_file_in`` is read at the View, when a link
 opens.
 
-View Types (``ui.initial_view_types`` at ``TERMINAL`` is ``LIVE_INPUT``):
+View Types (a terminal is a ``CONSOLE``, ``console/interfaces``):
 
 - ``LIVE_INPUT``: every key goes to the program (``terminal--input``, the
   Keymap's default taking every key) except C-g, which stays kelpye's quit,
@@ -167,13 +167,13 @@ from typing import ClassVar, Literal
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.provider import BufferRequest
 from kelpye.interfaces.text.text import Range
-from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
+from kelpye.interfaces.text.buffer_type import CONSOLE, BufferType
 from kelpye.interfaces.ui.keymap import KeyBindGroup
 from kelpye.interfaces.ui.view import PLACEMENTS, Placement
 
 PLUGIN = "terminal"
 TERMINAL = BufferType(
-    "terminal", "Terminal", parent=SPECIAL,
+    "terminal", "Terminal", parent=CONSOLE,
     doc="A terminal emulator; its text is the screen and scrollback as of the last copy mode.",
 )
 TERMINAL_ESCAPE = KeyBindGroup("terminal-escape", "terminal escape",

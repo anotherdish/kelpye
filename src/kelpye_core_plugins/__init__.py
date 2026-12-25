@@ -12,6 +12,7 @@ from kelpye_core_plugins.annotations import AnnotationsPlugin
 from kelpye_core_plugins.assistant import AssistantPlugin
 from kelpye_core_plugins.bufferline import BufferlinePlugin
 from kelpye_core_plugins.completion import CompletionPlugin
+from kelpye_core_plugins.console import ConsolePlugin
 from kelpye_core_plugins.editing import EditingPlugin
 from kelpye_core_plugins.evil import EvilPlugin
 from kelpye_core_plugins.file_sync import FileSyncPlugin
@@ -56,6 +57,7 @@ __all__ = [
     "BuffersPicker",
     "CommandsPicker",
     "CompletionPlugin",
+    "ConsolePlugin",
     "EditingPlugin",
     "Entry",
     "EvilPlugin",

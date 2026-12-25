@@ -97,7 +97,7 @@ def resolve(api: UserApi, spec: str, at: Any, type: ViewType | None = None) -> s
 @async_test
 async def test_the_core_types_are_registered_first() -> None:
     async with core(attach=False) as (api, _):
-        assert tuple(api.buffer_types.all()[:3]) == CORE_TYPES
+        assert tuple(api.buffer_types.all()[: len(CORE_TYPES)]) == CORE_TYPES
         assert api.buffer_types.get("special") == SPECIAL
 
 

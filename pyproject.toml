@@ -31,6 +31,7 @@ kelpye-core = "kelpye.__main__:main"
 [project.entry-points."kelpye.plugins"]
 editing = "kelpye_core_plugins.editing:EditingPlugin"
 evil = "kelpye_core_plugins.evil:EvilPlugin"
+console = "kelpye_core_plugins.console:ConsolePlugin"
 which-key = "kelpye_core_plugins.which_key:WhichKeyPlugin"
 notify = "kelpye_core_plugins.notify:NotifyPlugin"
 completion = "kelpye_core_plugins.completion:CompletionPlugin"

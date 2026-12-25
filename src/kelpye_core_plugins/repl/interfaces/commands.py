@@ -13,17 +13,17 @@ def repl_expression_eval(code: str = ASKED) -> str:
 
 @abstract_command("repl-region-eval", label="eval region")
 def repl_region_eval() -> None:
-    """Evaluate the selected text in the Python Shell; it shows in the Console."""
+    """Evaluate the selected text in the Python Shell; it shows in the Python Console."""
 
 
 @abstract_command("repl-buffer-eval", label="eval buffer")
 def repl_buffer_eval() -> None:
-    """Evaluate the whole Buffer in the Python Shell; it shows in the Console."""
+    """Evaluate the whole Buffer in the Python Shell; it shows in the Python Console."""
 
 
 @abstract_command("repl-line-eval", label="eval line")
 def repl_line_eval() -> None:
-    """Evaluate the cursor's line in the Python Shell; it shows in the Console."""
+    """Evaluate the cursor's line in the Python Shell; it shows in the Python Console."""
 
 
 @abstract_command("repl", label="python console")
@@ -33,7 +33,7 @@ def repl() -> None:
 
 @abstract_command("repl-console-submit", label="run input")
 def repl_console_submit() -> None:
-    """Run the Console's input if it is complete Python; else start a new line, indented."""
+    """Run the Python Console's input if it is complete Python; else start a new line, indented."""
 
 
 @abstract_command("repl-eval-cancel", label="cancel evaluation")

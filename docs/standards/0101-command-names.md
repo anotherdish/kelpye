@@ -56,7 +56,7 @@ replaced by `_` (`lang_rename`, `bufferline__click`).
 - The object **may** be omitted when the prefix already names it, or it is
   obvious from context: `lang-rename`, `completion-accept`, `undo`.
 - A state's name alone **may** be the command that enters that state
-  (`evil-insert`, `terminal-copy-mode`). Commands that toggle or set a state
+  (`evil-insert`, `console-browse`). Commands that toggle or set a state
   **must** say so (`evil-state-set`, `view-zoom-toggle`).
 
 ### Verb

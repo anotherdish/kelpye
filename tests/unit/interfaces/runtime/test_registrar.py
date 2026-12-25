@@ -19,6 +19,7 @@ from pathlib import PurePosixPath
 
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.events import (
+    BufferCreated,
     BufferEvent,
     BufferSaved,
     CommandCompleted,
@@ -441,3 +442,19 @@ async def test_callback_record_is_an_event_record() -> None:
         [rec] = got
         assert rec.event == Ping(scope=GLOBAL_PATH, n=1)
         assert api.events.get(rec.id) == rec
+
+
+# --- as_owner ----------------------------------------------------------------------
+
+
+@pytest.mark.security
+@async_test
+async def test_as_owner_owns_what_it_creates_but_keeps_who_acts() -> None:
+    held: list[PluginApi] = []
+    async with core(lambda api: api.enable(plugin("t-serving", held.append)), attach=False) as (api, _):
+        caller = api.child("t-caller")
+        with caller.acting(), held[0].as_owner():
+            b = api.buffers.create("*t-served*")
+        assert b.owner == "t-serving"
+        [created] = [r for r in api.events.recent(limit=1000) if isinstance(r.event, BufferCreated) and r.event.buffer == b.id]
+        assert created.source == caller.owner

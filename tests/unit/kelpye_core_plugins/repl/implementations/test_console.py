@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from kelpye_core_plugins.repl.interfaces import CONSOLE
+from kelpye_core_plugins.repl.interfaces import PYTHON_CONSOLE
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
 from kelpye.interfaces.runtime.python import EvaluationStarted
@@ -53,7 +53,7 @@ def setup(api: UserApi) -> None:
     t_backspace = register(api, t_backspace, "t-backspace")
     api.keymap.bind(KeyBind("C-h", t_backspace))
     api.enable(ReplPlugin)
-    own_init.bind(api, *own_init.REPL)
+    own_init.bind(api, *own_init.CONSOLES, *own_init.REPL)
 
 
 async def opened(api: PluginApi) -> View:
@@ -122,7 +122,7 @@ async def test_an_agent_can_open_the_console_but_not_submit_as_it() -> None:
         opened_ = await channel.call("agent-command-run", {"command": repl.name})
         assert "\"outcome\":\"completed\"" in str(opened_.content[0])
         layout = client(api).layout
-        [v] = [v for v in layout.views() if v.buffer.name == CONSOLE]
+        [v] = [v for v in layout.views() if v.buffer.name == PYTHON_CONSOLE]
         got_key = api.keys.resolve(parse_keys("RET"), v)  # bound though an agent opened it
         assert isinstance(got_key, Bound) and got_key.command == repl_console_submit.name
         layout.focus(v)

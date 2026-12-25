@@ -17,7 +17,7 @@ from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, PREFIX_HELP_KEY, VISIT_KEYS
 from kelpye.interfaces.runtime.declaration import Runnable
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, UserApi
-from kelpye.interfaces.text.buffer_type import PROMPT, SPECIAL
+from kelpye.interfaces.text.buffer_type import CONSOLE, PROMPT, SPECIAL
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins import (
@@ -53,6 +53,8 @@ from kelpye_core_plugins.findandpick.interfaces import commands as findandpick_c
 from kelpye_core_plugins.lang.interfaces import commands as lang_commands
 from kelpye_core_plugins.notify.interfaces import TOASTS
 from kelpye_core_plugins.notify.interfaces.commands import notify__click
+from kelpye_core_plugins.console.interfaces import commands as console_commands
+from kelpye.interfaces.ui.console import Caret
 from kelpye_core_plugins.repl import interfaces as repl
 from kelpye_core_plugins.repl.interfaces import commands as repl_commands
 from kelpye_core_plugins.terminal import interfaces as terminal
@@ -161,15 +163,29 @@ TERMINALS = (
              scope=terminal.TERMINAL & LIVE_INPUT),
     KeyOffer(None, *binds({
         **TERMINAL_MOUSE_KEYS,
-        **dict.fromkeys(("i", "a", "I", "A", "o", "O", "q", "<insert>"), terminal_commands.terminal_copy_mode_stop),
         **dict.fromkeys(("v", "V", "d", "c", "x", "X", "D", "C", "s", "S", "R", "~", "J", "u", "C-r", "."),
                         terminal_commands.terminal__read_only),
         **dict.fromkeys(("p", "P", "C-v"), terminal_commands.terminal_paste),
         "r": terminal_commands.terminal_restart, "C-c": terminal_commands.terminal_copy, "RET": terminal_commands.terminal_link_open,
     }), scope=terminal.TERMINAL & NORMAL),
-    KeyOffer(terminal.TERMINAL_ESCAPE, KeyBind("C-n", terminal_commands.terminal_copy_mode),
+    KeyOffer(terminal.TERMINAL_ESCAPE, KeyBind("C-n", console_commands.console_browse),
              KeyBind("C-q", terminal_commands.terminal_key_quote), KeyBind("g", terminal_commands.terminal_keys_send.with_args(keys="C-g")),
              *(KeyBind(k, terminal_commands.terminal_keys_send.with_args(keys=k)) for k in ("C-\\", "C-v", "M-x", "M-SPC"))),
+)
+
+CONSOLES = (
+    KeyOffer(None, *binds({
+        "ESC": console_commands.console_browse, "DEL": CHAR_BACK, "C-/": editing_commands.undo, "C-u": editing_commands.delete.with_args(unit=Unit.LINE_START),
+        "C-e": editing_commands.move.with_args(unit=Unit.LINE_END), "<left>": editing_commands.move.with_args(unit=Unit.CHAR, count=-1),
+        "<mouse-1>": console_commands.console__mouse.with_args(action="click"), "<mouse-1-drag>": console_commands.console__mouse.with_args(action="drag"),
+    }), INSERTING, scope=CONSOLE & LIVE_INPUT),
+    KeyOffer(None, *binds({
+        **dict.fromkeys(("i", "I", "<insert>"), console_commands.console_type.with_args(at=Caret.HERE)),
+        "a": console_commands.console_type.with_args(at=Caret.AFTER),
+        **dict.fromkeys(("A", "o", "O", "q"), console_commands.console_type.with_args(at=Caret.END)),
+        "p": console_commands.console_paste.with_args(after=True), "P": console_commands.console_paste.with_args(after=False),
+        "C-v": console_commands.console_paste.with_args(clipboard=True),
+    }), scope=CONSOLE & NORMAL),
 )
 
 ASSISTANTS = (
@@ -178,12 +194,9 @@ ASSISTANTS = (
     KeyOffer(None, *binds({
         "RET": assistant_commands.assistant_submit, "M-RET": assistant_commands.assistant_submit_now, "S-RET": editing_commands.newline_insert, "C-j": editing_commands.newline_insert,
         "<up>": assistant_commands.assistant_input_recall.with_args(delta=-1), "<down>": assistant_commands.assistant_input_recall.with_args(delta=1),
-        "ESC": assistant_commands.assistant_browse, "DEL": CHAR_BACK, "C-/": editing_commands.undo, "C-u": editing_commands.delete.with_args(unit=Unit.LINE_START),
-        "C-e": editing_commands.move.with_args(unit=Unit.LINE_END), "<left>": editing_commands.move.with_args(unit=Unit.CHAR, count=-1),
-    }), INSERTING, scope=assistant.ASSISTANT & LIVE_INPUT),
+    }), scope=assistant.ASSISTANT & LIVE_INPUT),
     KeyOffer(None, *binds({
-        "RET": assistant_commands.assistant_entry_open, "TAB": assistant_commands.assistant_entry_toggle, "i": assistant_commands.assistant_type.with_args(at="here"),
-        "a": assistant_commands.assistant_type.with_args(at="after"), "A": assistant_commands.assistant_type.with_args(at="end"),
+        "RET": assistant_commands.assistant_entry_open, "TAB": assistant_commands.assistant_entry_toggle, 
     }), scope=assistant.ASSISTANT & NORMAL),
     KeyOffer(None, *binds({
         "RET": assistant_commands.assistant_turn_goto, "TAB": assistant_commands.assistant_turn_toggle, "d": assistant_commands.assistant_turn_diff,
@@ -207,10 +220,10 @@ ANNOTATING = (
 
 REPL = (
     KeyOffer(None, *binds({
-        "RET": repl_commands.repl_console_submit, "TAB": repl_commands.repl_console_complete, "DEL": CHAR_BACK,
+        "RET": repl_commands.repl_console_submit, "TAB": repl_commands.repl_console_complete,
         **dict.fromkeys(("<up>", "C-p", "M-p"), repl_commands.repl_console_history_move.with_args(delta=-1)),
         **dict.fromkeys(("<down>", "C-n", "M-n"), repl_commands.repl_console_history_move.with_args(delta=1)),
-    }), INSERTING, scope=repl.REPL & LIVE_INPUT),
+    }), scope=repl.REPL & LIVE_INPUT),
     KeyOffer(core.CTL_C, KeyBind("C-k", repl_commands.repl_eval_cancel), scope=repl.REPL),
 )
 
@@ -225,7 +238,7 @@ FILEDIAL = (
 )
 
 KEYS: tuple[KeyOffer, ...] = (
-    *EVIL, *TERMINALS, *ASSISTANTS, *ANNOTATING, *REPL, *FILEDIAL,
+    *EVIL, *CONSOLES, *TERMINALS, *ASSISTANTS, *ANNOTATING, *REPL, *FILEDIAL,
     KeyOffer(None, KeyBind("M-x", core_commands.command_execute)),
     KeyOffer(None, KeyBind("q", editing_commands.view_close), scope=SPECIAL),
     KeyOffer(None, KeyBind("<mouse-1>", notify__click), scope=TOASTS),

@@ -48,28 +48,6 @@ def assistant_input_recall(delta: int) -> None:
     typed, up first takes back the last message still queued."""
 
 
-@abstract_command("assistant-browse", applies_to=ASSISTANT, label="browse transcript")
-def assistant_browse() -> None:
-    """Stop typing: move through, search and copy the transcript with vim's keys. The input is kept as it is."""
-
-
-@abstract_command("assistant-type", applies_to=ASSISTANT, label="type")
-def assistant_type(at: Literal["here", "after", "end"] = "end") -> None:
-    """Type in the input again: at or after the cursor if it is there, else at its end."""
-
-
-@abstract_command("assistant-paste", applies_to=ASSISTANT, label="paste",
-                  consequence="Put a register or your clipboard in the message you are writing")
-def assistant_paste(after: bool = True, count: int | None = None, register: str | None = None) -> None:
-    """Type in the input again and insert a register (default: evil's unnamed one) after the cursor, or at it."""
-
-
-@abstract_command("assistant--mouse", applies_to=ASSISTANT, label="mouse", internal=True)
-def assistant__mouse(action: Literal["click", "drag"]) -> None:
-    """The mouse while typing: a click or drag in the input places the cursor or
-    selects, and a click in the transcript browses from there."""
-
-
 @abstract_command("assistant-entry-open", applies_to=ASSISTANT, label="open entry", jump=True)
 def assistant_entry_open() -> None:
     """Open the file mentioned at point, or the one the entry points at, or fold or unfold it."""

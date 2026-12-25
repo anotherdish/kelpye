@@ -363,6 +363,10 @@ _Avoid_: chat, conversation, session
 The `*assistant:<server>*` Buffer of one Thread, drawn by the `assistant` Plugin: a read-only transcript of its entries above an input region for the next prompt, which is sent with the LLM Context of the View you asked from. You type in the input as in a shell; ESC browses the whole Buffer with evil's keys, read-only. `assistant-explain-at-point` asks it about the selection or word at point and places the answer there as an Annotation. Who wrote each entry is drawn as Virtual Text and gutter marks, never as Buffer text. Closing it closes the Thread.
 _Avoid_: chat buffer, chat window
 
+**Console**:
+A Buffer you type into and browse, of a Buffer Type under `console`: a terminal, the Python Console or an Assistant Buffer. Typing is the `live-input` View Type and browsing evil's `normal`; the `console` Plugin's keys for both apply in every Console, except that a terminal's typed keys go to its program first.
+_Avoid_: shell, REPL, comint
+
 **Mention**:
 A file or directory named in a message to a Thread as `@path`, relative to the asking Client's Current Workspace, optionally with lines (`@app.py#L10-20`). It is one only if the path exists. The agent gets a link to its absolute path, and its text too when it can't read that from disk: unsaved edits, or a file on another Host.
 _Avoid_: attachment, reference, file link
@@ -449,8 +453,8 @@ _Avoid_: REPL, kernel, interpreter
 One piece of code the Python Shell runs, numbered as `In [n]`, attributed to its actor, and the Cause of everything it does.
 _Avoid_: cell (a Cell is geometry), execution
 
-**Console**:
-The `*python*` Buffer: a transcript of every Evaluation, labelled by who ran it, above an editable input region.
+**Python Console**:
+The `*python*` Buffer, a Console: a transcript of every Evaluation, labelled by who ran it, above an editable input region.
 _Avoid_: REPL buffer, notebook, shell buffer
 
 ### Events

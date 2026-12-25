@@ -1,4 +1,4 @@
-"""Typing in an assistant Buffer and browsing it (``LIVE_INPUT``, ``assistant-browse``)."""
+"""Typing in an assistant Buffer and browsing it (``LIVE_INPUT``, ``console-browse``)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,8 @@ from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view import View
 from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins.assistant.interfaces import ASSISTANT
-from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask, assistant_paste
+from kelpye_core_plugins.assistant.interfaces.commands import assistant_ask
+from kelpye_core_plugins.console.interfaces.commands import console_paste
 from kelpye_core_plugins.editing.interfaces.commands import clipboard_paste, undo
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from tests.unit.fakes.acp_agent import Say, Script
@@ -150,7 +151,7 @@ async def test_pasting_while_browsing_types_again_there(monkeypatch: pytest.Monk
         await e.d.type("abc")
         await e.d.press("<left> <left> ESC")  # on b
         e.d.clipboard = "XY"
-        await e.run(assistant_paste.name, v, after=after)
+        await e.run(console_paste.name, v, after=after)
         assert LIVE_INPUT in v.types
         await e.d.type("!")
         assert draft(e, id) == want
@@ -162,14 +163,14 @@ async def test_pasting_from_the_transcript_goes_to_the_drafts_end(monkeypatch: p
         await e.d.type("ab")
         await e.d.press("ESC g g")
         e.d.clipboard = "X"
-        await e.run(assistant_paste.name, v, after=False)
+        await e.run(console_paste.name, v, after=False)
         assert draft(e, id) == "abX"
 
 
 @async_test
 async def test_a_paste_takes_a_register_and_a_count(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with thread(monkeypatch, tmp_path) as (e, id, v):
-        e.api.in_scope(ASSISTANT & NORMAL).keymap.bind(KeyBind("<f5>", assistant_paste))
+        e.api.in_scope(ASSISTANT & NORMAL).keymap.bind(KeyBind("<f5>", console_paste))
         await e.d.type("abc")
         await e.d.press('ESC " q y l')  # c
         e.d.clipboard = "not this"

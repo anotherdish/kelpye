@@ -2,9 +2,9 @@
 any Host, their keys and copy mode, the policy over what programs
 send, and the ``agent-terminal-*`` Agent Tools.
 
-A terminal is a ``TERMINAL`` Buffer whose Views start in
-``LIVE_INPUT``, where the Keymap's default sends every key to the
-program; it offers ``TERMINAL_KEYS`` there and ``COPY_MODE_KEYS`` in evil's
+A terminal is a ``TERMINAL`` Buffer, a kind of Console (``console``). In
+``LIVE_INPUT`` the Keymap's default sends every key to the program; browsing
+it is copy mode. It offers ``TERMINAL_KEYS`` there and ``COPY_MODE_KEYS`` in evil's
 normal state, both in ``TERMINAL`` Buffers only, and ``ESCAPE_KEYS`` in its
 ``TERMINAL_ESCAPE`` group.
 """
@@ -19,8 +19,8 @@ from kelpye.interfaces.core_defaults import LOCAL, OPEN
 from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy, Tool
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
-from kelpye.interfaces.ui.view_type import INPUT, LIVE_INPUT
-from kelpye_core_plugins.evil import EvilPlugin
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
+from kelpye_core_plugins.console import ConsolePlugin
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.interfaces import (
     AGENT_HISTORY,
@@ -32,8 +32,6 @@ from kelpye_core_plugins.terminal.interfaces import (
 from kelpye_core_plugins.terminal.interfaces.commands import (
     terminal__input,
     terminal__read_only,
-    terminal_copy_mode,
-    terminal_copy_mode_stop,
     terminal_default,
     terminal_new,
     terminal_restart,
@@ -43,7 +41,7 @@ from kelpye_core_plugins.terminal.interfaces.keys import COPY_MODE_KEYS, ESCAPE_
 
 class TerminalPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
-    requires: ClassVar[tuple[type[Plugin], ...]] = (EvilPlugin,)  # copy mode is evil's normal state
+    requires: ClassVar[tuple[type[Plugin], ...]] = (ConsolePlugin,)
     keys: ClassVar[tuple[KeyOffer, ...]] = (
         KeyOffer(OPEN, KeyBind("t", terminal_new), KeyBind("T", terminal_default)),
         KeyOffer(None, *TERMINAL_KEYS, KeyDefault(terminal__input, keys="all"),
@@ -52,19 +50,19 @@ class TerminalPlugin(Plugin):
         KeyOffer(TERMINAL_ESCAPE, *ESCAPE_KEYS),
         KeyOffer(LOCAL, KeyBind("r", terminal_restart), scope=TERMINAL),
     )
-    # Copy mode and back only change a View; reading a terminal's screen and command history is
+    # Reading a terminal's screen and command history is
     # like reading any Buffer. Left to prompt: starting terminals, keys and pastes into them
     # (they run programs), opening links, agent-terminal-run and agent-terminal-keys-send. A
     # program's clipboard read in a terminal an agent has used never goes past
     # agent-read-clipboard.
     agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType(dict.fromkeys(
         (
-            Tool(AGENT_READ_SCREEN), Tool(AGENT_HISTORY), terminal_copy_mode, terminal_copy_mode_stop,
-            terminal__read_only,
+            Tool(AGENT_READ_SCREEN), Tool(AGENT_HISTORY), terminal__read_only,
         ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
+        from kelpye.interfaces.ui.console import Console
         from kelpye_core_plugins.terminal.interfaces import SETTINGS, CommandOutput
         from kelpye.interfaces.runtime.agent import AgentDetached
         from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, ViewTypesChanged, ViewCreated, ViewSwitched
@@ -83,7 +81,7 @@ class TerminalPlugin(Plugin):
         default = DefaultTerminal(api, terms)
 
         scoped = api.in_scope(TERMINAL)
-        scoped.values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: LIVE_INPUT})
+        scoped.provide(Console, terms)
 
         def title(view: View) -> tuple[StyledRun, ...]:
             s = terms.of(view.buffer)
@@ -104,7 +102,7 @@ class TerminalPlugin(Plugin):
                 terms.sync(view)
 
         api.subscribe(ViewTypesChanged, on_shown)
-        api.subscribe(ViewSwitched, on_shown)  # from a View already in LIVE_INPUT, such as the Console's
+        api.subscribe(ViewSwitched, on_shown)  # from a View already in LIVE_INPUT, such as the Python Console's
         api.subscribe(ViewCreated, default.on_shown)
         api.subscribe(ViewSwitched, default.on_shown)
         api.subscribe(BufferClosed, lambda r: terms.closed(r.event.buffer))

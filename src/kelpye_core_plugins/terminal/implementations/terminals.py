@@ -1,8 +1,7 @@
 """Every terminal of the Plugin, by Buffer, and what they share per Host:
 the login shell found there and the installed shell integration.
 
-A View showing a terminal draws its Embed while in the ``TERMINAL`` Key
-State, and its Buffer text in copy mode; ``sync`` puts that right whenever
+A View showing a terminal draws its Embed while in ``LIVE_INPUT``, and its Buffer text in copy mode; ``sync`` puts that right whenever
 a View's state or Buffer changes.
 """
 
@@ -19,6 +18,7 @@ from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.interfaces import TERMINAL, CommandOutput, CommandSpan
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
+from kelpye.interfaces.ui.console import Caret, Console
 from kelpye.interfaces.ui.decoration import Decoration
 from kelpye.interfaces.ui.view import View, ViewId
 from kelpye_core_plugins.terminal.implementations import shell
@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 NAME = "*terminal*"
 
 
-class Terminals:
+class Terminals(Console):
     def __init__(self, api: PluginApi, factory: EngineFactory) -> None:
         self.api = api
         self.factory = factory
@@ -150,6 +150,18 @@ class Terminals:
             s.kill()
 
     # --- Views ---------------------------------------------------------------------------------------
+
+    def before_browse(self, view: View) -> None:
+        self._shown(view).before_copy(view)
+
+    def before_type(self, view: View, at: Caret) -> None:
+        self._shown(view).before_live(view)
+
+    def _shown(self, view: View) -> Session:
+        s = self.of(view.buffer)
+        if s is None:
+            raise ValueError(f"{view.buffer.name} isn't a terminal")
+        return s
 
     def sync(self, view: View) -> None:
         """A View in ``TERMINAL`` draws the Embed; one on an ended shell goes to copy mode."""

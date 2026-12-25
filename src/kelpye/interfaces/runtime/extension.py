@@ -312,6 +312,13 @@ class Registrar(Protocol):
         """
         ...
 
+    def as_owner(self) -> AbstractContextManager[None]:
+        """Run the enclosed code as this owner's own, the current actor kept:
+        for a Service's method, which otherwise runs as its caller's owner
+        (``service``) and so can't edit this owner's read-only Buffers.
+        """
+        ...
+
     def spawn_task(self, coro: Awaitable[Any], *, name: str) -> None:
         """Start a task that is cancelled when the owner goes away. Its
         failures are logged against the owner. The actor at the time of

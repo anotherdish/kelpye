@@ -25,7 +25,7 @@ Two families of types:
 - *File types* descend from ``TEXT``: what a file's content is, such as
   ``python``. Anyone may give a Buffer one.
 - *Owned types* descend from ``SPECIAL`` or ``PROMPT``: content a Plugin
-  generates and whose keys it owns, such as the repl's Console. Only the
+  generates and whose keys it owns, such as the Python Console. Only the
   Plugin that registered the type, or a sub-owner of it, gives it, through
   ``Buffers.create``, so a file Buffer never picks up an owned type's keys
   and Extensions. Only that Plugin registers types descending from it.
@@ -152,8 +152,10 @@ TEXT = BufferType("text", "Text", doc="Plain text, and the base of every file ty
 SPECIAL = BufferType("special", "Special", doc="Content a Plugin generates and whose keys it owns, such as a "
                      "listing, a transcript or an image. The base of owned types.")
 PROMPT = BufferType("prompt", "Prompt", doc="The one-line input of a Prompt.")
+CONSOLE = BufferType("console", "Console", parent=SPECIAL, doc="Something you type into and browse: a terminal, "
+                     "the Python Console, an assistant's Thread.")
 
-CORE_TYPES: tuple[BufferType, ...] = (TEXT, SPECIAL, PROMPT)
+CORE_TYPES: tuple[BufferType, ...] = (TEXT, SPECIAL, PROMPT, CONSOLE)
 """Registered by the core before any Plugin activates; their names can't be
 registered again. The core sets ``ui.initial_view_types`` to ``{INPUT: None}``
 at ``SPECIAL`` and ``PROMPT``, below every owner's value there, so Views of

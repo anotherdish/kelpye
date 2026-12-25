@@ -152,14 +152,6 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
         elif LIVE_INPUT not in view.types:
             s.leave_copy(view)
 
-    @implements(declared.terminal_copy_mode)
-    def terminal_copy_mode(view: View) -> None:
-        of_view(view).enter_copy(view)
-
-    @implements(declared.terminal_copy_mode_stop)
-    def terminal_mode(view: View) -> None:
-        of_view(view).leave_copy(view)
-
     @implements(declared.terminal_restart)
     async def terminal_restart(view: View) -> None:
         s = of_view(view)
@@ -317,8 +309,7 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminal) -> None
     api.add_middleware(which_agent)
     api.subscribe(ViewClosed, on_closed)
     for fn in (terminal_new, terminal_default, terminal_input, terminal_send_key, terminal_quote, terminal_paste,
-               terminal_copy, terminal_copy_mode, terminal_mode,
-               terminal_restart, terminal_read_only, terminal_open_link, terminal_mouse):
+               terminal_copy, terminal_restart, terminal_read_only, terminal_open_link, terminal_mouse):
         api.register_command(fn)
 
 

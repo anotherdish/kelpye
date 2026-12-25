@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from kelpye.interfaces.commands import command_execute
 from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye_core_plugins.console.interfaces.commands import console_browse
 from kelpye_core_plugins.terminal.interfaces.commands import (
     terminal__mouse,
     terminal__read_only,
     terminal_copy,
-    terminal_copy_mode,
-    terminal_copy_mode_stop,
     terminal_key_quote,
     terminal_keys_send,
     terminal_link_open,
@@ -33,7 +32,7 @@ TERMINAL_KEYS: tuple[KeyBind, ...] = (
 """At ``TERMINAL & LIVE_INPUT``."""
 
 ESCAPE_KEYS: tuple[KeyBind, ...] = (
-    KeyBind("C-n", terminal_copy_mode),
+    KeyBind("C-n", console_browse),
     KeyBind("C-\\", terminal_keys_send.with_args(keys="C-\\")),
     KeyBind("g", terminal_keys_send.with_args(keys="C-g")),  # C-g itself can't be bound, even after a prefix
     KeyBind("C-v", terminal_keys_send.with_args(keys="C-v")),
@@ -44,7 +43,6 @@ ESCAPE_KEYS: tuple[KeyBind, ...] = (
 """For ``TERMINAL_ESCAPE``, placed at ``C-\\``."""
 
 COPY_MODE_KEYS: tuple[KeyBind, ...] = (
-    *(KeyBind(k, terminal_copy_mode_stop) for k in ("i", "a", "I", "A", "o", "O", "q", "<insert>")),
     KeyBind("r", terminal_restart),
     KeyBind("C-c", terminal_copy),
     *(KeyBind(k, terminal_paste) for k in ("p", "P", "C-v")),
@@ -53,4 +51,4 @@ COPY_MODE_KEYS: tuple[KeyBind, ...] = (
                                                 "~", "J", "u", "C-r", ".")),
     *_MOUSE_KEYS,
 )
-"""At ``TERMINAL & NORMAL``."""
+"""At ``TERMINAL & NORMAL``, over those every Console has there."""

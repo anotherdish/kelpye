@@ -4,15 +4,12 @@ Threads, and the ``AssistantThreads`` Service.
 
 An **Assistant Buffer** (``ASSISTANT``) is drawn from ``AgentThreads.watch``,
 so a Reload rebuilds it: a read-only transcript of the Thread's entries above
-an editable input region (``ui/transcript.py``). Everything the agent sends is
+an editable input region (``InputConsole``). Everything the agent sends is
 untrusted text in the transcript; who wrote what is drawn by the Plugin as
 Virtual Text and gutter marks, which no agent text can produce.
 
-Its Views start in ``LIVE_INPUT``, where the cursor stays in the input, text
-inserts and ``TYPING_KEYS`` apply. ESC (``assistant-browse``) leaves for evil's
-``NORMAL``, with ``BROWSE_KEYS``, to move through, search and copy the whole
-Buffer. While no View of a Buffer is ``LIVE_INPUT`` its input is read-only too
-(``Transcript.lock``), so nothing browsing runs changes the draft.
+It is a ``CONSOLE``: you type in it or browse it as in any other
+(``console/interfaces``), with ``TYPING_KEYS`` and ``BROWSE_KEYS`` besides.
 
 A message, wherever it is asked from, may mention files (``@src/app.py``,
 ``@"a b.md"``, ``@app.py#L10-20``), relative to the asking Client's Current
@@ -54,14 +51,14 @@ from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.core_settings import face
 from kelpye.interfaces.runtime.agent_threads import ThreadId
 from kelpye.interfaces.text.buffer import Buffer
-from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
+from kelpye.interfaces.text.buffer_type import CONSOLE, SPECIAL, BufferType
 from kelpye.interfaces.ui.style import Style
 from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.llmcontext.interfaces.models import Entry, ItemRef
 
 PLUGIN = "assistant"
 
-ASSISTANT = BufferType("assistant", "Assistant", parent=SPECIAL,
+ASSISTANT = BufferType("assistant", "Assistant", parent=CONSOLE,
                        doc="An agent Thread: its transcript and an input region for the next prompt.")
 
 BRANCHES = BufferType("assistant-branches", "Assistant branches", parent=SPECIAL,

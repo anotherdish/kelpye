@@ -7,11 +7,11 @@ from typing import Annotated
 from kelpye.interfaces.runtime.command import Ask, CommandContext
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.python import Evaluation, Failure, Result
-from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.ui.prompt import Candidate
-from kelpye.interfaces.ui.transcript import end_of
+from kelpye.interfaces.ui.console import Caret
 from kelpye.interfaces.ui.view import Direction, View
-from kelpye_core_plugins.repl.implementations.console import Console
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
+from kelpye_core_plugins.repl.implementations.console import PythonConsole
 from kelpye_core_plugins.repl.implementations.render import plain
 from kelpye.interfaces.ui.notification import Ack, Level
 from kelpye.interfaces.runtime.declaration import implements
@@ -28,7 +28,7 @@ def summary(ev: Evaluation) -> str:
     return "(no value)" if ev.status == "ok" else f"({ev.status})"
 
 
-def register(api: PluginApi, console: Console) -> None:
+def register(api: PluginApi, console: PythonConsole) -> None:
     def target(ctx: CommandContext) -> View | None:
         return ctx.view if ctx.has_client else None
 
@@ -68,9 +68,8 @@ def register(api: PluginApi, console: Console) -> None:
             v = ctx.layout.open(b, beside=beside, side=Direction.DOWN)
         else:
             ctx.layout.focus(v)
-        end = end_of(b.text)
-        v.select(SelectionSet.cursor(end))
-        v.reveal(end)
+        console.need().before_type(v, Caret.END)
+        v.enter(LIVE_INPUT)
 
     @implements(declared.repl_console_submit)
     async def console_submit(ctx: CommandContext) -> None:

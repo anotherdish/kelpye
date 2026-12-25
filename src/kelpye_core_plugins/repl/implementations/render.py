@@ -1,4 +1,4 @@
-"""How the Console draws one Evaluation: its transcript text and the rich
+"""How the Python Console draws one Evaluation: its transcript text and the rich
 outputs to embed below its lines. Pure functions of the Evaluation, so a
 rebuilt Console draws exactly what the old one did.
 """

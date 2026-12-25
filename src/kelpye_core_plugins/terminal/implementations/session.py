@@ -559,11 +559,15 @@ class Session:
         b.apply([TextEdit(Range(Position(0, 0), Position(last, len(old.line(last)))), text)])
 
     def enter_copy(self, view: View, at: tuple[int, int] | None = None) -> None:
-        """Start copy mode with the cursor at the live screen's (row, col) cell
-        ``at``, the text staying where it was drawn; else at the program's cursor."""
-        self.snapshot()
-        view.set_embed(None)
+        self.before_copy(view, at)
         view.enter(NORMAL)
+
+    def before_copy(self, view: View, at: tuple[int, int] | None = None) -> None:
+        """Ready ``view`` for copy mode, with the cursor at the live screen's (row, col)
+        cell ``at``, the text staying where it was drawn; else at the program's cursor."""
+        with self.api.as_owner():  # the Buffer is read-only to a caller of the Console Service
+            self.snapshot()
+        view.set_embed(None)
         if at is not None:
             view.scroll_to(self.snapshot_first, 0)
             view.select(SelectionSet.cursor(self.copy_position(at)))
@@ -584,10 +588,14 @@ class Session:
         return self.buffer.text.clamp(Position(self.snapshot_first + row, cell_index(line, max(at[1], 0))))
 
     def leave_copy(self, view: View) -> None:
+        self.before_live(view)
+        view.enter(LIVE_INPUT)
+
+    def before_live(self, view: View) -> None:
+        """Draw the live screen in ``view`` again."""
         if self.state == "ended":
             raise ValueError(f"{self.buffer.name}: the shell has exited; r starts a new one")
         view.set_embed(self.embed)
-        view.enter(LIVE_INPUT)
 
     def link_input(self, at: tuple[int, int] | Position) -> tuple[str, int, Osc8 | None]:
         """What ``resolve_link`` reads at ``at``: a (row, col) cell of the live

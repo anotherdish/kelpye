@@ -321,10 +321,10 @@ def suffix(cwd: str, who: str = "you") -> str:
 
 
 @async_test
-async def test_enabling_terminal_enables_evil_first() -> None:
+async def test_enabling_terminal_enables_console_first() -> None:
     cls = terminal_plugin()
     async with core(lambda api: api.enable(cls)) as (api, _):
-        assert "evil" in {p.name for p in cls.requires}
+        assert "console" in {p.name for p in cls.requires}
         assert api.commands.get(terminal_new.name) is not None
 
 

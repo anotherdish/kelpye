@@ -1,5 +1,5 @@
 """The Python Shell (CONTEXT.md): the core's one in-process IPython, which
-the Console and the ``agent-repl-*`` Agent Tools are two frontends on. Reached as
+the Python Console and the ``agent-repl-*`` Agent Tools are two frontends on. Reached as
 ``PluginApi.python``.
 
 Shell:
@@ -9,7 +9,7 @@ Shell:
 - One namespace, shared by everyone allowed to evaluate. It starts with
   ``NAMESPACE``: ``core``; ``api``, which resolves on each use to the
   running Evaluation's actor, so what a cell registers or spawns through it
-  belongs to that actor (in the Console it is ``init.py``'s own ``UserApi``:
+  belongs to that actor (in the Python Console it is ``init.py``'s own ``UserApi``:
   what it binds or sets replaces ``init.py``'s, until a Reload); and ``view()``, ``buffer()``, ``client()``, which
   give the Evaluation's ``view`` (its Buffer, its Client), else the most
   recently focused one. After each Reload these names are bound again and
@@ -40,7 +40,7 @@ Evaluations:
 
 Who may evaluate (``evaluate``, ``complete``, ``cancel``, ``history``):
 
-- Any Plugin, and the user through the Console. A Plugin is trusted to pass
+- Any Plugin, and the user through the Python Console. A Plugin is trusted to pass
   ``console=True`` only for code the user gave it: that code then writes
   the user's own configuration.
 - An Agent Session, through whatever its Agent Permissions let it use, e.g.

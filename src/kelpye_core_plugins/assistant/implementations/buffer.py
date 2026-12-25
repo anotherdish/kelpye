@@ -37,13 +37,11 @@ from kelpye.interfaces.runtime.agent_threads import (
 from kelpye.interfaces.runtime.events import BufferClosed, EventRecord
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
-from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range
+from kelpye.interfaces.ui.console import InputConsole, end_of
 from kelpye.interfaces.ui.decoration import Decoration, DecorationLayer, GutterMark, Span, VirtualText
 from kelpye.interfaces.ui.style import StyledRun
-from kelpye.interfaces.ui.transcript import Transcript, end_of
-from kelpye.interfaces.ui.view import View, ViewId
-from kelpye.interfaces.ui.view_type import LIVE_INPUT
+from kelpye.interfaces.ui.view import View
 from kelpye_core_plugins.assistant.implementations import render
 from kelpye_core_plugins.assistant.implementations.branches import Branches, Row, rows
 from kelpye_core_plugins.assistant.implementations.explain import Explains
@@ -75,7 +73,7 @@ class ThreadView:
         self.labels: dict[EntryId, str] = {}  # the Owner Label an entry was first drawn with
         self.unfolded: set[EntryId] = set()
         self.status = render.status(info)
-        self.transcript: Transcript | None = None
+        self.transcript: InputConsole | None = None
         self.layer: DecorationLayer | None = None
         self.recalled = 0  # which earlier message the input holds, counted from the last; 0: your draft
         self.draft = ""
@@ -206,22 +204,15 @@ class ThreadView:
             b = self.api.buffers.create(self.name, type=ASSISTANT, text=self.text(), read_only=True,
                                         directory=self.info.cwd)
             self.layer = self.api.decoration_layer(b, "assistant")
-            self.transcript = Transcript(self.api, b)
+            self.transcript = InputConsole(self.api, b)
             self.api.buffers.guard_close(b, self.close_reason)
             self.decorate()
         return b
 
-    def open_transcript(self) -> Transcript:
+    def open_transcript(self) -> InputConsole:
         self.open()
         assert self.transcript is not None
         return self.transcript
-
-    def relock(self) -> None:
-        """Lock the input while Views show it and you type in none of them."""
-        t = self.transcript
-        if t is not None and t.open:
-            views = t.views()
-            t.lock(bool(views) and all(LIVE_INPUT not in v.types for v in views))
 
     def recall(self, view: View, delta: int) -> None:
         """Replace the input with the message ``-delta`` before the one it
@@ -418,24 +409,6 @@ class Assistant(AssistantThreads):
         client = self.api.client_for(view)
         found = client.layout.recent_view() if client is not None else view
         return found if not found.buffer.type.is_a(ASSISTANT) else view
-
-    def on_state(self, id: ViewId) -> None:
-        """A View came to show an assistant Buffer, or changed its View Types."""
-        view = self.api.view(id)
-        tv = self.of(view.buffer) if view is not None else None
-        if view is None or tv is None:
-            return
-        tv.relock()
-        self.keep_in_input(id, end=True)
-
-    def keep_in_input(self, id: ViewId, *, end: bool = False) -> None:
-        """While ``LIVE_INPUT``, bring a cursor that left the input back to its start, or its ``end``."""
-        view = self.api.view(id)
-        tv = self.of(view.buffer) if view is not None and LIVE_INPUT in view.types else None
-        t = tv.transcript if tv is not None else None
-        if view is None or t is None or t.in_input(view):
-            return
-        view.select(SelectionSet.cursor(end_of(t.buffer.text) if end else t.input_start()))
 
     def on_closed(self, record: EventRecord[BufferClosed]) -> None:
         """Closing a Thread's Buffer closes the Thread."""

@@ -50,16 +50,6 @@ def terminal_copy() -> None:
     with nothing selected, only go back."""
 
 
-@abstract_command("terminal-copy-mode", label="copy mode")
-def terminal_copy_mode() -> None:
-    """Copy mode: the scrollback and screen as read-only text, in evil's normal state."""
-
-
-@abstract_command("terminal-copy-mode-stop", label="back to the terminal")
-def terminal_copy_mode_stop() -> None:
-    """Leave copy mode: keys go to the program again."""
-
-
 @abstract_command("terminal-restart", label="restart shell")
 def terminal_restart() -> None:
     """Start a new shell in the last directory the old one reported. Refused while one runs."""
