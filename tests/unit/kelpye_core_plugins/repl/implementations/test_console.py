@@ -13,9 +13,12 @@ from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
 from kelpye.interfaces.runtime.python import EvaluationStarted
 from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.client import Mouse, MouseKind
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
 from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins import AgentPlugin, ReplPlugin
+from kelpye_core_plugins.editing.interfaces.commands import pointer_scroll
 from kelpye_core_plugins.repl.interfaces.commands import repl, repl_console_submit
 from tests import own_init
 from tests.unit.interfaces.harness import (
@@ -128,3 +131,25 @@ async def test_an_agent_can_open_the_console_but_not_submit_as_it() -> None:
         assert '"outcome":"failed"' in str(got.content[0])
         assert logged(api, EvaluationStarted) == []
         assert text(v).endswith("1")
+
+
+@async_test
+async def test_scrolling_under_the_pointer_keeps_typing_the_cursor_and_the_draft() -> None:
+    def init(api: UserApi) -> None:
+        setup(api)
+        api.in_scope(LIVE_INPUT).keymap.bind(KeyBind("<wheel-up>", pointer_scroll.with_args(rows=-5)))
+
+    async with core(init) as (api, d):
+        v = await opened(api)
+        await api.python.evaluate("for i in range(200): print(i)", console=True)
+        await until(lambda: "199" in str(v.buffer.text))
+        await d.type("draft")
+        await until(lambda: d.view_frame(v.id) is not None and v.top_line > 5)
+        vf, top, head = d.view_frame(v.id), v.top_line, v.selections.main.head
+        assert vf is not None
+        await d.send(Mouse(MouseKind.WHEEL_UP, vf.area.top, vf.area.left))
+        await until(lambda: v.top_line == top - 5)
+        assert LIVE_INPUT in v.types and v.selections.main.head == head
+        await d.type("!")
+        assert str(v.buffer.text).endswith("draft!")
+        assert v.visible_rows()[-1].end >= v.selections.main.head  # typing shows the input again

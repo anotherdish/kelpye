@@ -65,8 +65,8 @@ def disjoint(edits: Sequence[TextEdit]) -> list[TextEdit]:
 
 
 def apply_and_place(view: View, edits: Sequence[TextEdit], *, cursor: str = "after") -> None:
-    """Apply one batch and put a cursor per edit: ``after`` its new text,
-    or at its ``start``."""
+    """Apply one batch, put a cursor per edit (``after`` its new text, or at
+    its ``start``) and scroll to the main one."""
     batch = disjoint(edits)
     if not batch:
         return
@@ -77,6 +77,7 @@ def apply_and_place(view: View, edits: Sequence[TextEdit], *, cursor: str = "aft
         cursors.append(after(start, e.text) if cursor == "after" else start)
     primary = min(view.selections.primary, len(cursors) - 1)
     view.select(SelectionSet.of([Selection(c, c) for c in cursors], primary))
+    view.reveal(view.selections.main.head)
 
 
 def set_cursors(view: View, positions: Sequence[Position], *, anchors: Sequence[Position] | None = None) -> None:
@@ -391,6 +392,10 @@ def register(api: PluginApi, service: EditingService) -> None:
         view.scroll_rows(rows)
         service.keep_visible(view)
 
+    @implements(declared.pointer_scroll)
+    def scroll_pointer(ctx: CommandContext, rows: int) -> None:
+        (ctx.mouse.view if ctx.mouse is not None else ctx.view).scroll_rows(rows)
+
     @implements(declared.page_scroll)
     def scroll_page(view: View, halves: int) -> None:
         if halves == 0:
@@ -698,7 +703,7 @@ def register(api: PluginApi, service: EditingService) -> None:
     for fn in (insert_text, paste_clipboard, insert_newline, insert_tab, open_line, delete, delete_range,
                replace_range, apply_edits,
                change_case, shift_lines, join_lines, transpose_chars, move, select_object, select_ranges, select_all,
-               collapse_selections, goto_line, scroll, scroll_page, recenter, undo, redo, undo_travel, find_file,
+               collapse_selections, goto_line, scroll, scroll_pointer, scroll_page, recenter, undo, redo, undo_travel, find_file,
                save_buffer, write_file, save_all, revert_buffer, switch_buffer, kill_buffer, next_buffer,
                previous_buffer, split_view, close_view, close_other_views, toggle_zoom_view, focus_view, move_view,
                resize_view, balance_views, move_view_to_region, toggle_dock, focus_dock,

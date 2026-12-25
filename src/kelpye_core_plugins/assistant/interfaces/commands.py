@@ -65,8 +65,8 @@ def assistant_paste(after: bool = True, count: int | None = None, register: str 
 
 
 @abstract_command("assistant--mouse", applies_to=ASSISTANT, label="mouse", internal=True)
-def assistant__mouse(action: Literal["click", "drag", "wheel-up", "wheel-down"]) -> None:
-    """The mouse while typing: the wheel scrolls, a click or drag in the input places the cursor or
+def assistant__mouse(action: Literal["click", "drag"]) -> None:
+    """The mouse while typing: a click or drag in the input places the cursor or
     selects, and a click in the transcript browses from there."""
 
 

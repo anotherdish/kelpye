@@ -120,6 +120,12 @@ def scroll(rows: int) -> None:
     """Scroll ``rows`` rows (negative: up); cursors move only to stay visible."""
 
 
+@abstract_command("pointer-scroll", label="scroll under pointer")
+def pointer_scroll(rows: int) -> None:
+    """Scroll the View under the mouse (from another key, the current one) ``rows`` rows (negative: up),
+    leaving its cursors where they are, even off screen."""
+
+
 @abstract_command("page-scroll", label="scroll page")
 def page_scroll(halves: int = 2) -> None:
     """Scroll by ``halves`` half screens (vim C-f/C-b are ±2, C-d/C-u ±1), moving the cursors with the page."""

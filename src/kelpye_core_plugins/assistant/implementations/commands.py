@@ -305,15 +305,13 @@ def register(api: PluginApi, assistant: Assistant) -> None:
             await api.commands.run(evil_register_insert.with_args(name=register or '"'), view=view)
 
     @implements(declared.assistant__mouse)
-    async def assistant_mouse(ctx: CommandContext, action: Literal["click", "drag", "wheel-up", "wheel-down"]) -> None:
+    async def assistant_mouse(ctx: CommandContext, action: Literal["click", "drag"]) -> None:
         hit = ctx.mouse
         tv = assistant.of(hit.view.buffer) if hit is not None else None
         if hit is None or tv is None or tv.transcript is None:
             return
         view = hit.view
-        if action in ("wheel-up", "wheel-down"):
-            view.scroll_rows(3 if action == "wheel-down" else -3)
-        elif hit.region is MouseRegion.TEXT and hit.pos is not None:
+        if hit.region is MouseRegion.TEXT and hit.pos is not None:
             typing = hit.pos >= tv.transcript.input_start()
             if action == "drag":
                 if typing:

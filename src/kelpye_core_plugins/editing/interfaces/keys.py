@@ -1,10 +1,15 @@
-"""Key tables ``editing`` shares with other Plugins; it offers them nowhere itself."""
+"""Key tables: ``WHEEL_KEYS``, which ``editing`` offers, and ``LINE_KEYS``, for other Plugins to offer."""
 
 from __future__ import annotations
 
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins.editing.interfaces import Unit
-from kelpye_core_plugins.editing.interfaces.commands import clipboard_paste, delete, move, undo
+from kelpye_core_plugins.editing.interfaces.commands import clipboard_paste, delete, move, pointer_scroll, undo
+
+WHEEL_KEYS: tuple[KeyBind, ...] = (
+    KeyBind("<wheel-up>", pointer_scroll.with_args(rows=-3)), KeyBind("<wheel-down>", pointer_scroll.with_args(rows=3)),
+)
+"""At ``LIVE_INPUT``, so every Buffer typed into scrolls; a Buffer Type's own keys there win (a terminal's)."""
 
 LINE_KEYS: tuple[KeyBind, ...] = (
     *(KeyBind(k, move.with_args(unit=Unit.CHAR, count=-1)) for k in ("<left>", "C-b")),

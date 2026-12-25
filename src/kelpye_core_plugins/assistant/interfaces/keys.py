@@ -28,8 +28,6 @@ TYPING_KEYS: tuple[KeyBind, ...] = (
     KeyBind("ESC", assistant_browse),
     KeyBind("<mouse-1>", assistant__mouse.with_args(action="click")),
     KeyBind("<mouse-1-drag>", assistant__mouse.with_args(action="drag")),
-    KeyBind("<wheel-up>", assistant__mouse.with_args(action="wheel-up")),
-    KeyBind("<wheel-down>", assistant__mouse.with_args(action="wheel-down")),
 )
 """At ``ASSISTANT & LIVE_INPUT``, with editing's ``LINE_KEYS``; typed text inserts (the Keymap's default)."""
 
