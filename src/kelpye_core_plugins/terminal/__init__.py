@@ -96,14 +96,13 @@ class TerminalPlugin(Plugin):
         for tool in make_tools(terms):
             api.register_extension(tool)
 
-        def on_shown(r: EventRecord[ViewTypesChanged] | EventRecord[ViewSwitched]) -> None:
+        def on_shown(r: EventRecord[ViewTypesChanged] | EventRecord[ViewSwitched] | EventRecord[ViewCreated]) -> None:
             view = api.view(r.event.view)
             if view is not None:
                 terms.sync(view)
 
         api.subscribe(ViewTypesChanged, on_shown)
         api.subscribe(ViewSwitched, on_shown)  # from a View already in LIVE_INPUT, such as the Python Console's
-        api.subscribe(ViewCreated, default.on_shown)
-        api.subscribe(ViewSwitched, default.on_shown)
+        api.subscribe(ViewCreated, on_shown)  # one ConsolePlacement opened
         api.subscribe(BufferClosed, lambda r: terms.closed(r.event.buffer))
         api.subscribe(AgentDetached, lambda r: terms.agent_gone(r.event.session))

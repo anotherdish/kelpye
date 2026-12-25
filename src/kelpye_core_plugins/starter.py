@@ -136,8 +136,8 @@ def activate(api: UserApi) -> None:
     # })
 
     # Docks: assistant Threads and Walkthrough outlines open in the right dock, everything
-    # else in the main area (ui.region at each Buffer Type); the default terminal (SPC o T) moves to
-    # the bottom dock while the main area shows text. C-w d (SPC v d)
+    # else in the main area (ui.region at each Buffer Type); the default terminal (SPC o T) and
+    # the Python Console (SPC o r) move to the bottom dock while the main area shows text. C-w d (SPC v d)
     # toggles, focuses and moves between them. Sizes are Cells, drawn at most 40% of the window.
     # api.in_scope(ASSISTANT).values.set(REGION, Region.LEFT)
     # api.values.set(DOCK_RIGHT_SIZE, 100)

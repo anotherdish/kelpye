@@ -28,7 +28,8 @@ def repl_line_eval() -> None:
 
 @abstract_command("repl", label="python console")
 def repl() -> None:
-    """Show the Python Console below the current View, the cursor at the end of its input."""
+    """Go to the Python Console, typing at the end of its input. It opens in the main area, or in the
+    bottom dock while the main area shows text."""
 
 
 @abstract_command("repl-console-submit", label="run input")

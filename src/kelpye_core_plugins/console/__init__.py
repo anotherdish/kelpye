@@ -38,9 +38,16 @@ class ConsolePlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
+        from kelpye.interfaces.runtime.events import ViewCreated, ViewSwitched
         from kelpye_core_plugins.console.implementations import commands
+        from kelpye_core_plugins.console.implementations.placement import Placement
+        from kelpye_core_plugins.console.interfaces import ConsolePlacement
 
         api.in_scope(CONSOLE).values.update(core_settings.INITIAL_VIEW_TYPES, {INPUT: LIVE_INPUT})
+        placement = Placement(api)
+        api.provide(ConsolePlacement, placement)
+        api.subscribe(ViewCreated, placement.on_shown)
+        api.subscribe(ViewSwitched, placement.on_shown)
         commands.register(api)
 
 

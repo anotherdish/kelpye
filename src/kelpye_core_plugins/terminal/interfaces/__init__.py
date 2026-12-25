@@ -29,14 +29,8 @@ first, then report prompts, commands, exit codes and the working directory
 
 The default terminal: ``terminal-default()`` goes to the one terminal every
 Client shares, starting it in the Workspace root if it isn't open and its
-shell again if it ended, and returns its name. Text below is a file, or a
-writable text Buffer that isn't empty (so not an untouched ``*scratch*``).
-
-- It opens in the main area, or in the bottom dock while the main area shows
-  text. Where a Client already shows it, it is focused there, except that it
-  returns from the bottom dock once the main area shows only empty text Buffers.
-- Text shown in the main area moves it from there to the bottom dock,
-  leaving focus as it was. Nothing else moves it.
+shell again if it ended, and returns its name. ``ConsolePlacement``
+(``console/interfaces``) says where it goes.
 
 Directory: the Buffer's ``directory`` starts as the directory the shell
 started in and follows the directory the program reports (OSC 7, through

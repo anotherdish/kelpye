@@ -9,8 +9,9 @@ from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.python import Evaluation, Failure, Result
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.console import Caret
-from kelpye.interfaces.ui.view import Direction, View
+from kelpye.interfaces.ui.view import View
 from kelpye.interfaces.ui.view_type import LIVE_INPUT
+from kelpye_core_plugins.console.interfaces import ConsolePlacement
 from kelpye_core_plugins.repl.implementations.console import PythonConsole
 from kelpye_core_plugins.repl.implementations.render import plain
 from kelpye.interfaces.ui.notification import Ack, Level
@@ -60,14 +61,7 @@ def register(api: PluginApi, console: PythonConsole) -> None:
 
     @implements(declared.repl)
     def open_console(ctx: CommandContext) -> None:
-        b = console.open()
-        tiled = ctx.layout.views()
-        v = next((v for v in tiled if v.buffer.id == b.id), None)
-        if v is None:
-            beside = ctx.view if any(t.id == ctx.view.id for t in tiled) else None  # not a float or the prompt
-            v = ctx.layout.open(b, beside=beside, side=Direction.DOWN)
-        else:
-            ctx.layout.focus(v)
+        v = api.service(ConsolePlacement).show(ctx.layout, console.open())
         console.need().before_type(v, Caret.END)
         v.enter(LIVE_INPUT)
 

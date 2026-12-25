@@ -454,7 +454,7 @@ One piece of code the Python Shell runs, numbered as `In [n]`, attributed to its
 _Avoid_: cell (a Cell is geometry), execution
 
 **Python Console**:
-The `*python*` Buffer, a Console: a transcript of every Evaluation, labelled by who ran it, above an editable input region.
+The `*python*` Buffer, a Console: a transcript of every Evaluation, labelled by who ran it, above an editable input region. It gives way to text in the main area as the Default terminal does.
 _Avoid_: REPL buffer, notebook, shell buffer
 
 ### Events
