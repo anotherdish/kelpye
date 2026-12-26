@@ -11,6 +11,7 @@ no text range), opened when the cursor enters an annotation
 
 from __future__ import annotations
 
+import itertools
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -104,11 +105,15 @@ class Renderer:
         self.store = store
         self.popups: dict[ClientId, Popup] = {}
         self._buffers: dict[tuple[str, ClientId], Buffer] = {}
+        self._children: dict[str, ChildRegistrar] = {}
+        self._numbers = itertools.count(1)
 
     def child(self, o: OriginRecord) -> ChildRegistrar:
-        if o.child is None:
-            o.child = self.api.child(f"origin-{o.number}", label=o.origin.label)
-        return o.child
+        """What is drawn for ``o`` is owned by, under its Origin's label."""
+        key = o.origin.key
+        if key not in self._children:
+            self._children[key] = self.api.child(f"origin-{next(self._numbers)}", label=o.origin.label)
+        return self._children[key]
 
     # --- layers -------------------------------------------------------------------------
 
@@ -120,7 +125,7 @@ class Renderer:
             drawn = 0
             for o in list(self.store.records.values()):
                 entries = [e for e in o.entries.values() if e.buffer == buffer.id and self.store.shown(e)]
-                if not entries and o.child is None:
+                if not entries and o.origin.key not in self._children:
                     continue
                 decorations = list(self._decorations(text, o, entries, mode))
                 drawn += len(entries)
@@ -170,7 +175,7 @@ class Renderer:
 
     def show(self, client: ClientContext, view: View, e: Entry, *, more: int = 0, focus: bool = False) -> View:
         """Show ``e``'s popup in ``client``, about ``view``."""
-        o = e.origin
+        o = self.store.records[e.key]
         child = self.child(o)
         key = (o.origin.key, client.client_id)
         with self.api.span("annotations.popup", kind=Label(e.annotation.selector.kind)), child.acting():
@@ -208,12 +213,14 @@ class Renderer:
             if p.entry in ids:
                 self.close(client)
 
-    def closed(self, o: OriginRecord) -> None:
-        """``o`` is going, its popup Buffers with it: forget them."""
-        mine = {self._buffers.pop(k).id for k in [k for k in self._buffers if k[0] == o.origin.key]}
+    def closed(self, key: str) -> None:
+        """The Origin ``key`` has no annotations left: drop what was drawn for it."""
+        mine = {self._buffers.pop(k).id for k in [k for k in self._buffers if k[0] == key]}
         for client, p in list(self.popups.items()):
             if p.float.buffer.id in mine:
                 self.close(client)
+        if (child := self._children.pop(key, None)) is not None:
+            child.close()
 
     def is_ours(self, view: View) -> bool:
         return view.prompt or view.buffer.type.is_a(OUTLINE) or any(b is view.buffer for b in self._buffers.values())

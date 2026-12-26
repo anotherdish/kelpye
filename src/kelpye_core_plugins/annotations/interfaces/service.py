@@ -11,8 +11,11 @@ follows that Buffer's edits. When its range collapses, can't be mapped, or
 no longer holds the quoted text, its Selector is resolved again; if that
 fails it is ``Stale``, drawn with ``annotation-stale`` while it still has a
 range. A terminal command's annotation is resolved again after every
-copy-mode snapshot. Annotations and the live Walkthrough are lost on a
-Reload.
+copy-mode snapshot.
+
+Annotations stay until they are removed or the core exits, also once their
+Agent Session has ended. They and the live Walkthrough survive a Reload, in
+memory only.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.agent_sessions import SessionId
 from kelpye.interfaces.runtime.events import Event, EventId
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.text.text import Range
@@ -31,7 +35,7 @@ from kelpye_core_plugins.annotations.interfaces.models import Annotation, Walkth
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.agent import ToolContext
-    from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo, SessionId
+    from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo
     from kelpye.interfaces.runtime.command import ClientContext, CommandContext
     from kelpye.interfaces.ui.view import View
 
@@ -119,8 +123,8 @@ class Placed:
 @dataclass(frozen=True, slots=True)
 class OriginState:
     """The annotations of one ``Origin.key``, under the Origin that placed
-    the newest: ``visible`` while drawn, ``ended`` once its Agent Session
-    stopped."""
+    the newest: ``visible`` while drawn, ``ended`` when its Agent Session
+    isn't live, which changes nothing else."""
 
     origin: Origin
     count: int
@@ -170,13 +174,7 @@ class Annotations(ABC):
 
     @abstractmethod
     def set_visible(self, key: str, visible: bool) -> None:
-        """Draw or hide ``key``'s annotations, an ended Origin's included.
-        Raises KeyError for an unknown Origin."""
-
-    @abstractmethod
-    def end(self, key: str) -> None:
-        """``key``'s session stopped: hide its annotations, but
-        keep them for ``set_visible`` (the newest ``MAX_ENDED`` ended)."""
+        """Draw or hide ``key``'s annotations. Raises KeyError for an unknown Origin."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,7 +277,6 @@ class WalkthroughStepped(Event):
 class WalkthroughEndReason(StrEnum):
     STOPPED = "stopped"  # annotations-walkthrough-stop, a tool, or activity-stop
     REPLACED = "replaced"  # another Walkthrough started
-    GONE = "gone"  # the Plugin unloaded
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -1,6 +1,6 @@
 """Drawing: each Origin's labelled layer, the label setting, popups opened by
 the cursor or ``annotations-show``, moving between annotations, hiding an
-Origin and an Agent Session going away."""
+Origin and clearing."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from kelpye_core_plugins.annotations.interfaces.commands import (
 )
 from kelpye_core_plugins.annotations.interfaces.service import Annotations, WalkthroughControl
 from tests.unit.interfaces.harness import async_test, screen
-from tests.unit.interfaces.ui.ui_helpers import client
+from tests.unit.interfaces.ui.ui_helpers import client, until
 from tests.unit.kelpye_core_plugins.annotations.helpers import ORIGIN, OTHER_ORIGIN, Env, draft, env, note, quote
 
 EVERYTHING = Range(Position(0, 0), Position(10**6, 0))
@@ -45,9 +45,8 @@ def store(e: Env) -> AnnotationsStore:
 
 
 def layer(e: Env, owner: str = ORIGIN.owner) -> list[object]:
-    o = store(e).records[owner]
-    assert o.child is not None
-    return list(o.child.decoration_layer(e.buffer, "annotations").query(EVERYTHING))
+    s = store(e)
+    return list(s.render.child(s.records[owner]).decoration_layer(e.buffer, "annotations").query(EVERYTHING))
 
 
 def popup_text(e: Env) -> str | None:
@@ -183,14 +182,24 @@ async def test_clear_removes_one_origins_annotations(tmp_path: Path) -> None:
 
 
 @async_test
-async def test_an_ended_origin_is_hidden_until_shown_again(tmp_path: Path) -> None:
+async def test_with_several_the_note_at_point_is_offered_first_and_all_last(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
-        await e.add()
-        e.annotations.end(ORIGIN.owner)
-        [state] = e.annotations.origins()
-        assert state.ended and not state.visible and layer(e) == []
-        await e.api.commands.run(annotations_toggle.with_args(origin=ORIGIN.label))
-        assert len(layer(e)) == 2
+        await e.add(note(quote("class A")))
+        await e.add(origin=OTHER_ORIGIN)
+        e.view.select(SelectionSet.cursor(Position(1, 6)))
+        for command, left in ((annotations_toggle, 2), (annotations_clear, 0)):
+            running = asyncio.create_task(e.api.commands.run(command, view=e.view))
+            await until(lambda: client(e.api).prompt.active is not None)
+            await until(lambda: " from 2" in screen(e.d))
+            shown = screen(e.d)
+            places = [shown.rindex(t) for t in (f"{OTHER_ORIGIN.label}  1", f"{ORIGIN.label}  1", "2 from 2")]
+            assert places == sorted(places)
+            await e.d.type("all")
+            await e.d.press("RET")
+            await running
+            assert len(e.annotations.placed()) == left and not any(o.visible for o in e.annotations.origins())
+            for o in e.annotations.origins():  # hidden, none is at point
+                e.annotations.set_visible(o.origin.key, True)
 
 
 @async_test

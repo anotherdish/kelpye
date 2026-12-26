@@ -12,14 +12,15 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from kelpye.interfaces.config.scope import GLOBAL_PATH
-from kelpye.interfaces.runtime.activity import ActivityRun, EndReason
+from kelpye.interfaces.runtime.activity import ActivityRun
 from kelpye.interfaces.runtime.command import ClientContext, CommandContext
-from kelpye.interfaces.runtime.events import ActivityEnded, EventRecord
+from kelpye.interfaces.runtime.events import ActivityEnded, EventRecord, LoadEnded
 from kelpye.interfaces.runtime.extension import ChildRegistrar
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position, Range, TextEdit
 from kelpye.interfaces.ui.cells import wrap
+from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.decoration import Span
 from kelpye.interfaces.ui.prompt import USER
 from kelpye.interfaces.ui.view import View
@@ -66,6 +67,19 @@ def place_text(p: Placed, root: PurePosixPath | None) -> str:
 def step_title(a: Annotation) -> str:
     """A step's title: its label, else its body's first line."""
     return a.label or a.body.strip().split("\n", 1)[0][:MAX_STEP_TEXT]
+
+
+@dataclass(frozen=True, slots=True)
+class SavedWalkthrough:
+    """The live Walkthrough over a Reload; ``shown``: the Clients whose Layout held its outline."""
+
+    origin: Origin
+    walkthrough: WalkthroughDraft
+    steps: tuple[str, ...]
+    current: int | None
+    file: Walkthrough | None
+    root: PurePosixPath | None
+    shown: tuple[ClientId, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,27 +229,61 @@ class WalkthroughsService(Walkthroughs):
                 await self._confirm(client, live, origin, walkthrough)
             items = await self.store.resolve(origin, walkthrough.steps, view, partial=file is not None,
                                              replay=file is not None)
+            self.store.check_room(origin, len(items), ending=self.runs)
             for old in list(self.runs.values()):
                 self.end(old, WalkthroughEndReason.REPLACED)
             run = self.api.begin(WALKTHROUGH)
             self.store.live.add(run.info.id)
             placed = self.store.place(origin, items, walkthrough=run.info.id)
             workspace = current_of(self.api, view)
-            w = WalkthroughRun(self, run, run.child("ui", label=origin.label), origin, walkthrough,
-                               tuple(p.id for p in placed), file, workspace.root.path if workspace else None)
-            self.runs[w.id] = w
-            run.provide(WalkthroughControl, w)
-            run.in_scope(w.outline).provide(WalkthroughControl, w)
-
-            async def step(_: LLMContextRequest) -> Items:
-                return walkthrough_step(self.api, w.state)
-
-            run.add_provider("walkthrough", LLMContextRequest.answered_by(step))
+            w = self._run(run, origin, walkthrough, tuple(p.id for p in placed), file,
+                          workspace.root.path if workspace else None)
             w.draw_outline()
             if client is not None:
                 w.show_outline(client, focus=False)
                 await w.go(client, 1)
             return w.state
+
+    def _run(self, run: ActivityRun, origin: Origin, walkthrough: WalkthroughDraft, steps: tuple[str, ...],
+             file: Walkthrough | None, root: PurePosixPath | None) -> WalkthroughRun:
+        w = WalkthroughRun(self, run, run.child("ui", label=origin.label), origin, walkthrough, steps, file, root)
+        self.runs[w.id] = w
+        run.provide(WalkthroughControl, w)
+        run.in_scope(w.outline).provide(WalkthroughControl, w)
+
+        async def step(_: LLMContextRequest) -> Items:
+            return walkthrough_step(self.api, w.state)
+
+        run.add_provider("walkthrough", LLMContextRequest.answered_by(step))
+        return w
+
+    # --- over a Reload ------------------------------------------------------------------
+
+    def saved(self) -> SavedWalkthrough | None:
+        w = self.live()
+        if w is None:
+            return None
+        shown = tuple(c.client_id for c in self.api.clients() if any(v.buffer is w.outline for v in c.layout.views()))
+        return SavedWalkthrough(w.origin, w.walkthrough, w.steps, w.current, w.file, w.root, shown)
+
+    def restore(self, s: SavedWalkthrough) -> None:
+        """Go on with the last load's Walkthrough, in a new run: the last one's ended with its Plugin."""
+        run = self.api.begin(WALKTHROUGH)
+        self.store.live.add(run.info.id)
+        for id in s.steps:
+            self.store.entries[id].walkthrough = run.info.id
+        w = self._run(run, s.origin, s.walkthrough, s.steps, s.file, s.root)
+        w.current = s.current
+        self.store.set_current(s.steps[s.current - 1] if s.current is not None else None)
+        w.draw_outline()
+
+        def loaded(_: EventRecord[LoadEnded]) -> None:  # by now ``ui.region`` is init.py's
+            once.cancel()
+            for client in self.api.clients():
+                if client.client_id in s.shown and self.runs.get(w.id) is w:
+                    w.show_outline(client, focus=False)
+
+        once = self.api.subscribe(LoadEnded, loaded)
 
     async def _confirm(self, client: ClientContext | None, live: WalkthroughRun, origin: Origin,
                        walkthrough: WalkthroughDraft) -> None:
@@ -253,8 +301,7 @@ class WalkthroughsService(Walkthroughs):
             w.finished(reason)
 
     def _ended(self, record: EventRecord[ActivityEnded]) -> None:
-        """Ended other than through ``end``: ``activity-stop``, or the Plugin going."""
+        """Ended other than through ``end``: ``activity-stop``."""
         w = self.runs.pop(record.event.run, None)
         if w is not None:
-            w.finished(WalkthroughEndReason.GONE if record.event.reason is EndReason.OWNER_GONE
-                       else WalkthroughEndReason.STOPPED)
+            w.finished(WalkthroughEndReason.STOPPED)

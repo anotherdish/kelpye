@@ -340,6 +340,9 @@ class PluginApiImpl(RegistrarImpl):
     def activities(self) -> ActivitiesImpl:
         return self._core.activities
 
+    def keep(self, save: Callable[[], bytes]) -> bytes | None:
+        return self._core.plugins.keep(self._owner, save)
+
     def add_middleware(self, middleware: Middleware) -> None:
         self._core.commands.add_middleware(middleware, self._owner)
 

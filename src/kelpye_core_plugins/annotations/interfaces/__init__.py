@@ -58,9 +58,9 @@ AGENT_WALKTHROUGH = "agent-annotations-walkthrough-start"
 
 MAX_PER_SESSION = 500
 """Live annotations one Origin may have, walkthrough steps included."""
-MAX_ENDED = 8
-"""Ended Origins (their Agent Session gone) kept for ``annotations-toggle``
-to show again; the oldest is forgotten past this."""
+MAX_ANNOTATIONS = 2000
+"""Annotations in all. Past it an add is refused, never an older note
+dropped: only the user clears those of ended sessions."""
 
 WALKTHROUGHS_DIR = ".kelpye/walkthroughs"
 """Where ``annotations-walkthrough-save`` writes, under the Workspace root."""

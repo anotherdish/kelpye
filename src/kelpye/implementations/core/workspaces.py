@@ -182,13 +182,13 @@ class WorkspacesImpl:
         dirs = {b.location.parent for b in self.core.buffers.all(unlisted=True) if b.location is not None}
         dirs |= set(self._open)
         again: set[Location] = set()
-        for d in sorted(dirs, key=lambda d: d.uri()):
+        for d in sorted(dirs, key=str):
             try:
                 async with self._looked(d, await self.core.hosts.get(d.host)):
                     await self._walk(d, again=again)
                     await self._open_nearest(d)
             except Exception:  # noqa: BLE001 - an unreachable Host must not stop the Reload
-                log.warning("couldn't read the config files above %s", d.uri(), exc_info=True)
+                log.warning("couldn't read the config files above %r", d, exc_info=True)
         for d in [d for d in self._files if d not in again]:
             self._drop(d)
 

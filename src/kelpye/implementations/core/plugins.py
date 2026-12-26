@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from kelpye.implementations.core.agent_permissions import check_rules
-from kelpye.implementations.core.owners import Owner, check_configuration_write, config_file, run_as
+from kelpye.implementations.core.owners import Owner, check_configuration_write, config_file, run_as, running
 from kelpye.implementations.core.registrar import PluginApiImpl, RegistrarImpl, UserApiImpl
 from kelpye.implementations.core.reload import (
     InitReport,
@@ -108,6 +108,8 @@ class PluginManager:
         self._enable_seq: dict[str, int] = {}  # each Plugin's latest activation, for ``rank``
         self._seq = itertools.count(1)
         self._activating: set[str] = set()
+        self._savers: dict[str, Callable[[], bytes]] = {}  # of the enabled Plugins (``keep``)
+        self._kept: dict[str, bytes] = {}  # what a Reload's unloaded Plugins saved, until they load again
         self._patches: list[Patch] = []
         self._init: Init | None = None
         self._config_dir: Path | None = None
@@ -313,7 +315,7 @@ class PluginManager:
         old_good, self._good = self._good, None
         old_classes = [cls for cls, _ in self._enabled.values()]
         with tracer.span("reload.teardown", owner="core"):
-            await self._reset_user()
+            await self._reset_user(save=True)
         with tracer.span("reload.activate", owner="core"):
             error = await self._activate(load)
         hashes = self._config_hashes(rule)
@@ -321,6 +323,7 @@ class PluginManager:
         not_reloaded = snapshot.not_reloaded
 
         if error is None:
+            self._forget_taken()
             self._good = load
             self._hashes = hashes
             libraries.track(rule, sys.modules)
@@ -342,6 +345,7 @@ class PluginManager:
                 await self._fallback("the previous configuration failed too" if old_good is not None
                                      else "init.py failed")
                 outcome = "starter"
+        self._forget_taken()
         return report(outcome, changed=changed, error=error, not_reloaded=not_reloaded)
 
     def changed_since_load(self) -> list[str]:
@@ -430,9 +434,9 @@ class PluginManager:
         if error is not None:
             log.error("the starter configuration failed:\n%s", error)
 
-    async def _reset_user(self) -> None:
+    async def _reset_user(self, *, save: bool = False) -> None:
         """Unload every Plugin and the ``user`` Plugin, and start a fresh one."""
-        await self.close()
+        await self.close(save=save)
         self.user = Owner("user", layer="user")
         self.user_api = UserApiImpl(self.core, self.user, GLOBAL)
 
@@ -674,15 +678,48 @@ class PluginManager:
         with self.core.view_types.held():
             owner.close()
 
-    async def close(self) -> None:
+    async def close(self, *, save: bool = False) -> None:
         """Unload every Plugin and the ``user`` Plugin: their tasks are
-        cancelled and awaited while all of them are still loaded, then they
-        are closed newest first, the ``user`` Plugin last."""
+        cancelled and awaited while all of them are still loaded, then with
+        ``save`` they save what they keep, then they are closed newest first,
+        the ``user`` Plugin last."""
         await self.core.stop_tasks([*(owner for _, owner in self._enabled.values()), self.user])
+        if save:
+            self._save_kept()
         for name in reversed(list(self._enabled)):
             _, owner = self._enabled.pop(name)
             owner.close()
         self.user.close()
+
+    # --- state kept over a Reload ------------------------------------------------
+
+    def keep(self, owner: Owner, save: Callable[[], bytes]) -> bytes | None:
+        """``PluginApi.keep``."""
+        name = owner.name
+        if name not in self._activating or running() is not owner or name in self._savers:
+            raise RuntimeError("keep is called once, from Plugin.activate")
+        self._savers[name] = save
+        owner.track(lambda: self._savers.pop(name, None))
+        return self._kept.get(name) if self._reloading else None
+
+    def _save_kept(self) -> None:
+        for name, save in self._savers.items():
+            _, owner = self._enabled[name]
+            self._kept.pop(name, None)
+            try:
+                with run_as(owner), self.core.tracer.span("plugin.keep", owner=name):
+                    value = save()
+                    if not isinstance(value, bytes):
+                        raise TypeError(f"keep takes bytes, not {type(value).__name__}")
+                    self._kept[name] = value
+            except Exception:  # noqa: BLE001 - one Plugin's state must not stop the Reload
+                log.exception("%s couldn't save its state", name)
+                self.core.notifications.notify(owner, "couldn't save its state, so this Reload loses it", Level.WARNING)
+
+    def _forget_taken(self) -> None:
+        """A Reload ended: the loaded Plugins have what was kept for them."""
+        for name in self._enabled:
+            self._kept.pop(name, None)
 
     # --- patches -----------------------------------------------------------------
 

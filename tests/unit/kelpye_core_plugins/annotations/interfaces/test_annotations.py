@@ -1,6 +1,6 @@
 """The ``Annotations`` service: placing (all or nothing), resolving each
-selector kind, the file policy, following edits, visibility, ending an
-Origin and the events it emits."""
+selector kind, the file policy, following edits, visibility, limits and the
+events it emits."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import pytest
 from kelpye.interfaces.runtime.agent_sessions import SessionId
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.text import Position, Range
+from kelpye_core_plugins.annotations.implementations import store
 from kelpye_core_plugins.annotations.interfaces import AGENT_FILES, FileScope
 from kelpye_core_plugins.annotations.interfaces.service import (
     AnnotationsChanged,
@@ -24,7 +25,7 @@ from kelpye_core_plugins.annotations.interfaces.service import (
 from kelpye_core_plugins.lang.interfaces.requests import Symbol, SymbolKind, Symbols
 from tests.unit.fakes.providers import FakeProvider
 from tests.unit.interfaces.harness import async_test, edit, logged
-from tests.unit.kelpye_core_plugins.annotations.helpers import ORIGIN, OTHER_ORIGIN, env, note, quote
+from tests.unit.kelpye_core_plugins.annotations.helpers import ORIGIN, OTHER_ORIGIN, draft, env, note, quote
 
 
 def rng(a: tuple[int, int], b: tuple[int, int]) -> Range:
@@ -239,34 +240,79 @@ async def test_remove_touches_only_that_owner(tmp_path: Path) -> None:
 
 
 @async_test
-async def test_annotations_stay_one_sessions_over_a_stop_and_resume(tmp_path: Path) -> None:
-    first, second = Origin("core:agent-1", "agent:a#1", session=SessionId("s1")), Origin("core:agent-2", "agent:a#2", session=SessionId("s1"))
-    assert first.key == second.key == "s1" and ORIGIN.key == ORIGIN.owner
+async def test_annotations_are_removed_by_their_sessions_key(tmp_path: Path) -> None:
+    mine = Origin("core:agent-1", "agent:a#1", session=SessionId("s1"))
     async with env(tmp_path) as e:
-        [a] = await e.add(origin=first)
-        [b] = await e.add(note(quote("def f")), origin=second)
+        [a] = await e.add(origin=mine)
         [state] = e.annotations.origins()
-        assert state.count == 2 and state.origin == second  # labelled as when it was last live
-        assert {p.id for p in e.annotations.placed(key="s1")} == {a.id, b.id}
-        assert e.annotations.remove(second.owner) == ()  # an owner isn't its session's key
-        e.annotations.end("s1")
-        assert e.annotations.origins()[0].ended
-        assert set(e.annotations.remove("s1")) == {a.id, b.id}
+        assert mine.key == "s1" and state.ended and state.visible  # no such session is live
+        assert e.annotations.remove(mine.owner) == () and e.annotations.remove("s1") == (a.id,)
 
 
 @async_test
-async def test_hiding_ending_and_showing_again(tmp_path: Path) -> None:
+async def test_hiding_and_showing_again(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         await e.add()
         e.annotations.set_visible(ORIGIN.owner, False)
         [state] = e.annotations.origins()
         assert not state.visible and state.count == 1
         e.annotations.set_visible(ORIGIN.owner, True)
-        e.annotations.end(ORIGIN.owner)
-        [state] = e.annotations.origins()
-        assert state.ended and not state.visible
-        e.annotations.set_visible(ORIGIN.owner, True)
         assert e.annotations.origins()[0].visible
+
+
+@pytest.mark.parametrize(("save", "found"), [(True, True), (False, False)])
+@async_test
+async def test_a_line_range_reopened_is_where_its_text_is_or_stale(tmp_path: Path, save: bool, found: bool) -> None:
+    async with env(tmp_path) as e:
+        await e.add(note({"kind": "range", "start_line": 2, "path": "m.py"}))
+        location = e.buffer.location
+        assert location is not None
+        edit(e.buffer, Position(0, 0), "# new\n")
+        await e.settle()
+        if save:
+            await e.api.buffers.save(e.buffer)
+        else:  # only the reopened file has other text on the line
+            Path(location.path).write_text("a\nb\nc\nd\n")
+        e.api.buffers.close(e.buffer)
+        again = await e.api.buffers.open(location)
+        await e.settle()
+        [p] = e.annotations.placed()
+        if found:
+            assert isinstance(p.resolution, Resolved) and p.resolution.range is not None
+            assert again.text.slice(p.resolution.range) == "    return x"
+        else:
+            assert isinstance(p.resolution, Stale) and p.resolution.reason is StaleReason.CHANGED
+
+
+@async_test
+async def test_adds_at_once_stay_within_the_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(store, "MAX_PER_SESSION", 3)
+    async with env(tmp_path) as e:
+        done = await asyncio.gather(*(e.add(note(), note(quote("class A"))) for _ in range(4)), return_exceptions=True)
+        assert len(e.annotations.placed()) == 2 and sum(isinstance(d, ValueError) for d in done) == 3
+
+
+@async_test
+async def test_a_walkthrough_counts_and_one_it_replaces_doesnt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(store, "MAX_PER_SESSION", 3)
+    async with env(tmp_path) as e:
+        await e.add()
+        for _ in range(2):
+            await e.walkthroughs.start(ORIGIN, draft(), client=None, view=e.view)
+        await e.add(origin=OTHER_ORIGIN)
+        with pytest.raises(ValueError, match="at most 3"):
+            await e.walkthroughs.start(ORIGIN, draft(note(), note(), note()), client=None, view=e.view)
+        assert len(e.annotations.placed()) == 4  # the live one is still there
+
+
+@async_test
+async def test_past_the_limit_new_ones_are_refused_and_none_dropped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(store, "MAX_ANNOTATIONS", 2)
+    async with env(tmp_path) as e:
+        kept = await e.add(note(), note(quote("class A")))
+        with pytest.raises(ValueError, match="at most 2"):
+            await e.add(origin=OTHER_ORIGIN)
+        assert {p.id for p in e.annotations.placed()} == {p.id for p in kept}
 
 
 @async_test

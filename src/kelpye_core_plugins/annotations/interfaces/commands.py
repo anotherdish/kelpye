@@ -29,12 +29,12 @@ def annotations_ask(question: str | None = None) -> None:
 
 @abstract_command("annotations-toggle", label="toggle annotations")
 def annotations_toggle(origin: str | None = None) -> None:
-    """Hide or show one Origin's annotations (an ended session's too)."""
+    """Hide or show one Origin's annotations, or everyone's."""
 
 
 @abstract_command("annotations-clear", label="clear annotations")
 def annotations_clear(origin: str | None = None) -> None:
-    """Remove one Origin's annotations (a live Walkthrough's steps stay)."""
+    """Remove one Origin's annotations, or everyone's (a live Walkthrough's steps stay)."""
 
 
 @abstract_command("annotations-popup-close", label="close annotation")

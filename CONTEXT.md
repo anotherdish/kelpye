@@ -198,7 +198,7 @@ _Avoid_: profile, variant
 _Avoid_: system init, default plugins, built-in config
 
 **Reload**:
-The `config-reload` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views, layout and Live terminals, their programs still running, survive; what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to kelpye itself or to third-party libraries need a restart. An Agent Session's Reload is checked as the `config-reload` Agent Permission.
+The `config-reload` Command bringing the running Configuration back in line with the files: it imports the installed Plugins' packages and the config directory's modules again and re-runs `init.py`. The new code is loaded before the old is torn down, and if anything fails the previous Configuration is restored. File Buffers, Views, layout, Live terminals, their programs still running, Annotations and the live Walkthrough survive, as does whatever else a Plugin keeps for its next load; the rest of what Plugins owned, and Settings or bindings changed at runtime, don't. Changes to kelpye itself or to third-party libraries need a restart. An Agent Session's Reload is checked as the `config-reload` Agent Permission.
 _Avoid_: hot reload, restart, refresh
 
 **Init Report**:
@@ -384,7 +384,7 @@ What an Agent Session may use, named by the Command or Agent Tool it guards (and
 _Avoid_: scope, capability, privilege
 
 **Annotation**:
-A Markdown note an agent anchors to code, a file, a directory or a terminal command's output by a Selector, drawn under its Origin's Owner Label and shown in a popup when the cursor reaches it. It follows edits; when its text is gone it goes stale rather than moving somewhere wrong. They can be hidden, and are when their Agent Session stops, staying re-showable; follow-ups about them are asked in its Harness, else in the Workspace's current one.
+A Markdown note an agent anchors to code, a file, a directory or a terminal command's output by a Selector, drawn under its Origin's Owner Label and shown in a popup when the cursor reaches it. It follows edits; when its text is gone it goes stale rather than moving somewhere wrong. They stay until you clear them or kelpye restarts, whether or not their Agent Session still runs, and can be hidden; follow-ups about them are asked in its Harness, else in the Workspace's current one.
 _Avoid_: comment, note, bookmark
 
 **Selector**:

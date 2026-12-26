@@ -107,7 +107,11 @@ async def anchored(ctx: ToolContext, items: Sequence[Annotation]) -> tuple[Annot
         full = directory.path / path
         root = next((r for r in roots if full.is_relative_to(r)), None)
         written = str(full.relative_to(root)) if root is not None else str(full)
-        return a.model_copy(update={"selector": a.selector.model_copy(update={"path": written})})
+        try:
+            selector = type(a.selector).model_validate({**a.selector.model_dump(), "path": written})
+        except ValidationError as e:
+            raise ValueError(f"{path:.200}: {describe(e)}") from None
+        return a.model_copy(update={"selector": selector})
 
     return tuple(one(a) for a in items)
 

@@ -267,6 +267,25 @@ class PluginApi(Registrar, Protocol):
         """Handle Host configs whose ``type`` is this value, e.g. ``"ssh"``."""
         ...
 
+    def keep(self, save: Callable[[], bytes]) -> bytes | None:
+        """Keep state over a Reload, in memory and never on disk. Returns what
+        this Plugin's previous load saved, None if nothing is kept; ``save``
+        is called for the next load, once, when a Reload unloads this one: its
+        tasks have ended and nothing it owns is closed yet. This load's modules
+        are out of ``sys.modules`` by then, so ``save`` imports nothing.
+
+        If the Reload rolls back, the restored load gets what it saved itself.
+        A Plugin the new configuration leaves out finds it when a later Reload
+        enables it again; ``UserApi.disable`` saves nothing. The value outlives
+        the code that wrote it, so check it as input: drop one that can't be
+        read, with a notification, rather than raise, which fails the Reload.
+        If ``save`` raises, the user is told and nothing is kept.
+
+        Call it once, from ``Plugin.activate``; RuntimeError anywhere else, so
+        neither ``init.py``, another Plugin nor an agent reads or replaces it.
+        """
+        ...
+
     # services
     @property
     def commands(self) -> Commands: ...
@@ -550,7 +569,7 @@ class Plugin(ABC):
       contributes happens in ``activate``, through the api, and is removed
       when it unloads.
     - Module-level state is rebuilt on each Reload; state that must outlive
-      one belongs outside the Plugin (in a file, or a Buffer).
+      one is handed to the next load (``PluginApi.keep``).
     - Objects of the previous load still reachable after a Reload (its
       modules or Plugin classes, kept by a cache, a thread or another
       module) are listed in the Init Report. Plugin classes from other

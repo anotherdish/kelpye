@@ -14,8 +14,9 @@ import importlib.metadata
 import os
 import sys
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from kelpye.interfaces.commands import init_report_close
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.core_settings import TAB_WIDTH
 from kelpye.interfaces.runtime.command import command
-from kelpye.interfaces.runtime.plugin import UserApi
+from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
 from kelpye.interfaces.ui.client import Core, start_core
 from kelpye.interfaces.ui.keymap import Key, KeyBind, Unbound, format_keys, parse_keys
 from kelpye_core_plugins import EvilPlugin
@@ -41,7 +42,7 @@ from tests.unit.interfaces.harness import (
     file,
     view,
 )
-from tests.unit.interfaces.runtime.test_plugin import reads_its_setting_on_cancel
+from tests.unit.interfaces.runtime.test_plugin import plugin, reads_its_setting_on_cancel
 from tests.unit.interfaces.runtime.trace_harness import named
 
 PLUGIN = '''
@@ -361,6 +362,86 @@ async def test_fed_keys_and_agent_calls_cant_answer_the_approval(no_plugins: Non
         await driver.press("C-g")
         with pytest.raises(ConfigurationRefused):
             await task
+
+
+# --- what a Plugin keeps -----------------------------------------------------------------
+
+
+@dataclass
+class Keeper:
+    """A Plugin that counts its loads in what it keeps. ``want``: whether
+    ``init.py`` enables it; ``fail``: how often ``init.py`` still fails."""
+
+    want: bool = True
+    fail: int = 0
+    save: Callable[[], bytes] | None = None
+    got: list[bytes | None] = field(default_factory=list)
+    apis: list[PluginApi] = field(default_factory=list)
+
+    def init(self, api: UserApi) -> None:
+        if self.want:
+            api.enable(plugin("keeper", self.activate))
+        if self.fail:
+            self.fail -= 1
+            raise RuntimeError("no")
+
+    def activate(self, api: PluginApi) -> None:
+        self.apis.append(api)
+        n = len(self.apis)
+        self.got.append(api.keep(self.save or (lambda: str(n).encode())))
+
+
+@async_test
+async def test_a_plugin_gets_what_its_last_load_kept(no_plugins: None) -> None:
+    k = Keeper()
+    async with core(k.init) as (api, _):
+        for _ in range(2):
+            await reload(api.core)
+        assert k.got == [None, b"1", b"2"]
+
+
+@async_test
+async def test_a_rolled_back_plugin_gets_its_own_and_not_the_failed_loads(no_plugins: None) -> None:
+    k = Keeper()
+    async with core(k.init) as (api, _):
+        k.fail = 1
+        await reload(api.core)
+        assert api.core.plugins.report.outcome == "rolled back" and k.got == [None, b"1", b"1"]
+
+
+@async_test
+async def test_one_left_out_finds_it_when_a_later_reload_enables_it(no_plugins: None) -> None:
+    k = Keeper()
+    async with core(k.init) as (api, _):
+        k.want = False
+        await reload(api.core)
+        await reload(api.core)
+        k.want = True
+        await reload(api.core)
+        assert k.got == [None, b"1"]
+
+
+@pytest.mark.parametrize("save", [lambda: 1 / 0, lambda: "text"])
+@async_test
+async def test_one_that_cant_save_is_reported_and_the_reload_goes_on(no_plugins: None, save: Any) -> None:
+    k = Keeper(save=save)
+    async with core(k.init) as (api, _):
+        await reload(api.core)
+        assert api.core.plugins.report.outcome == "ok" and k.got == [None, None]
+        assert any("couldn't save" in n.text for n in api.notifications.history())
+
+
+@pytest.mark.security
+@async_test
+async def test_only_a_plugins_own_activate_may_keep(no_plugins: None) -> None:
+    k = Keeper()
+    async with core(k.init) as (api, _):
+        for other in (api, k.apis[0]):
+            with pytest.raises(RuntimeError, match="activate"):
+                other.keep(lambda: b"")
+        twice = plugin("twice", lambda a: (a.keep(lambda: b""), a.keep(lambda: b"")))
+        with pytest.raises(RuntimeError, match="once"):
+            api.enable(twice)
 
 
 # --- input and re-entry -------------------------------------------------------------------

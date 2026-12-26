@@ -41,7 +41,7 @@ Each annotation is `{selector, body, label?, follow_ups?}`:
 
 Relative paths start in the directory you work in. You can only open files inside the user's Current Workspace, the one the user started you in from kelpye, or buffers already open. An add is all-or-nothing: if it fails, the error lists every failing index and why (e.g. "3 matches", nearby symbol names) — fix those and resend the whole batch.
 
-`agent-annotations-list` shows your notes as they are now (stale ones say why); `agent-annotations-clear` removes yours. Clear notes that no longer help instead of piling more on.
+`agent-annotations-list` shows your notes as they are now (stale ones say why); `agent-annotations-clear` removes yours. Your notes stay in the user's editor after your session ends, so clear those that no longer help instead of piling more on.
 
 ## Guided walkthroughs
 

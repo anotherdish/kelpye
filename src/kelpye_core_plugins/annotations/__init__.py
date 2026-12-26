@@ -77,6 +77,7 @@ class AnnotationsPlugin(Plugin):
         from kelpye.interfaces.ui.view import Region
         from kelpye.interfaces.ui.view_type import INPUT
         from kelpye_core_plugins.annotations.implementations import commands, llm_context
+        from kelpye_core_plugins.annotations.implementations.kept import keep
         from kelpye_core_plugins.annotations.implementations.resolve import Resolver
         from kelpye_core_plugins.annotations.implementations.store import AnnotationsStore
         from kelpye_core_plugins.annotations.implementations.tools import TOOLS
@@ -95,6 +96,7 @@ class AnnotationsPlugin(Plugin):
         outline.values.set(REGION, Region.RIGHT)
         store = AnnotationsStore(api, Resolver(api))
         walks = WalkthroughsService(api, store)
+        keep(api, store, walks)
         api.provide(Annotations, store)
         api.provide(Walkthroughs, walks)
         commands.register(api, store, walks)

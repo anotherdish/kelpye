@@ -22,7 +22,7 @@ from kelpye_core_plugins.annotations.interfaces import OUTLINE, WALKTHROUGH
 from kelpye_core_plugins.annotations.interfaces import commands as declared
 from kelpye_core_plugins.annotations.interfaces.follow_ups import NO_ASSISTANT, FollowUp
 from kelpye_core_plugins.annotations.interfaces.models import MAX_SUMMARY, Walkthrough
-from kelpye_core_plugins.annotations.interfaces.service import Origin, WalkthroughControl
+from kelpye_core_plugins.annotations.interfaces.service import Origin, OriginState, WalkthroughControl
 
 _LAST = 2**62
 
@@ -120,36 +120,46 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
         if question is None:
             question = await ctx.prompt.read_text("Ask about this: ")
         state = walks.runs[entry.walkthrough].state if entry.walkthrough in walks.runs else None
-        await follow_ups.ask(ctx, FollowUp(entry.origin.origin, question_text(question), store.placed_of(entry), state,
+        await follow_ups.ask(ctx, FollowUp(store.records[entry.key].origin, question_text(question), store.placed_of(entry), state,
                                       **asked_by(ctx)))
 
-    async def pick_origin(ctx: CommandContext, origin: str | None, label: str) -> str:
+    async def pick(ctx: CommandContext, origin: str | None, label: str) -> tuple[OriginState, ...]:
+        """The Origins a Command is about: the one named, the only one, or what the user picks: one, the note at
+        point's first, or all. An agent's are only its own."""
         agent = agent_of(api, ctx)
         states = [s for s in store.origins() if agent is None or s.origin.key == agent]
         if origin is not None:
-            found = next((s.origin.key for s in states if origin in (s.origin.key, s.origin.owner, s.origin.label)),
-                         None)
+            found = next((s for s in states if origin in (s.origin.key, s.origin.owner, s.origin.label)), None)
             if found is None:
                 raise ValueError(f"no annotations from {origin!r:.80}" + (" of yours" if agent else ""))
-            return found
+            return (found,)
         if not states:
             raise ValueError("there are no annotations")
         if len(states) == 1:
-            return states[0].origin.key
-        candidates = [Candidate(s.origin.label, s.origin.key,
-                                f"{s.count} {'shown' if s.visible else 'hidden'}{', ended' if s.ended else ''}")
-                      for s in states]
-        return await ctx.prompt.choose(label, candidates, answerer=USER if agent is None else agent)
+            return (states[0],)
+        here = next(iter(store.under(ctx.view.buffer, ctx.view.selections.main.head)), None) if ctx.has_client else None
+        states.sort(key=lambda s: here is None or s.origin.key != here.key)
+        candidates: list[Candidate[tuple[OriginState, ...]]] = [
+            Candidate(s.origin.label, (s,), f"{s.count} {'shown' if s.visible else 'hidden'}{', ended' if s.ended else ''}")
+            for s in states]
+        candidates.append(Candidate("all", tuple(states), f"{sum(s.count for s in states)} from {len(states)}"))
+        picked = await ctx.prompt.choose(label, candidates, answerer=USER)
+        assert not isinstance(picked, str)  # a match is required
+        store.check_current()
+        return picked
 
     @implements(declared.annotations_toggle)
     async def toggle(ctx: CommandContext, origin: str | None) -> None:
-        key = await pick_origin(ctx, origin, "Toggle the annotations of: ")
-        state = next(s for s in store.origins() if s.origin.key == key)
-        store.set_visible(key, not state.visible)
+        picked = await pick(ctx, origin, "Toggle the annotations of: ")
+        visible = not any(s.visible for s in picked)
+        for s in picked:
+            if s.origin.key in store.records:
+                store.set_visible(s.origin.key, visible)
 
     @implements(declared.annotations_clear)
     async def clear(ctx: CommandContext, origin: str | None) -> None:
-        store.remove(await pick_origin(ctx, origin, "Clear the annotations of: "))
+        for s in await pick(ctx, origin, "Clear the annotations of: "):
+            store.remove(s.origin.key)
 
     @implements(declared.annotations_popup_close)
     def popup_close(ctx: CommandContext) -> None:
@@ -196,7 +206,11 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
 
     @implements(declared.annotations_walkthrough_stop)
     def walkthrough_stop(ctx: CommandContext) -> None:
-        control(ctx).quit()
+        w = control(ctx)
+        agent = agent_of(api, ctx)
+        if agent is not None and w.state.origin.key != agent:
+            raise ValueError("another session's Walkthrough is running, and only the user can stop it")
+        w.quit()
 
     @implements(declared.annotations_walkthrough_save)
     async def walkthrough_save(ctx: CommandContext, name: Annotated[str, Ask("Save the Walkthrough as: ")]) -> str:

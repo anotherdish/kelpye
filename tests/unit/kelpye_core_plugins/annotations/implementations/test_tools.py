@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.ui.agent import AgentChannel, TextContent, ToolResult
+from kelpye_core_plugins.agent.interfaces import RUN_COMMAND
 from kelpye_core_plugins.annotations.implementations import store as store_module
 from kelpye_core_plugins.annotations.interfaces import AGENT_ADD, AGENT_CLEAR, AGENT_LIST, AGENT_WALKTHROUGH
 from kelpye_core_plugins.annotations.interfaces.commands import (
@@ -22,7 +23,7 @@ from kelpye_core_plugins.annotations.interfaces.commands import (
 )
 from kelpye_core_plugins.annotations.interfaces.models import MAX_PER_CALL
 from tests.unit.interfaces.harness import agent, async_test, session_owner
-from tests.unit.interfaces.ui.ui_helpers import client
+from tests.unit.interfaces.ui.ui_helpers import client, until
 from tests.unit.kelpye_core_plugins.annotations.helpers import OTHER_ORIGIN, Env, env
 
 QUOTE = {"kind": "quote", "exact": "return x", "path": "m.py"}
@@ -142,21 +143,32 @@ async def test_another_sessions_walkthrough_waits_for_the_user(tmp_path: Path) -
         assert got["current"] == 1
 
 
+@pytest.mark.security
 @async_test
-async def test_a_session_going_away_ends_its_origin(tmp_path: Path) -> None:
+async def test_only_its_own_session_may_stop_a_walkthrough(tmp_path: Path) -> None:
+    async with env(tmp_path) as e:
+        mine, theirs = [(await attach(e))[0] for _ in range(2)]
+        ok(await mine.call(AGENT_WALKTHROUGH, {"title": "T", "steps": [item()]}))
+        stop = {"command": annotations_walkthrough_stop.name}
+        assert "only the user" in ok(await theirs.call(RUN_COMMAND, stop))["error"]
+        assert len(e.annotations.placed()) == 1
+        ok(await mine.call(RUN_COMMAND, stop))
+        assert e.annotations.placed() == []
+
+
+@async_test
+async def test_a_sessions_annotations_stay_once_it_ends(tmp_path: Path) -> None:
     async with env(tmp_path) as e:
         channel, owner = await attach(e)
         ok(await channel.call(AGENT_ADD, {"annotations": [item()]}))
         await channel.close()
-        for _ in range(100):
-            states = e.annotations.origins()
-            if states and states[0].ended:
-                break
-            await asyncio.sleep(0.01)
+        await until(lambda: e.annotations.origins()[0].ended)
         [state] = e.annotations.origins()
-        assert state.origin.owner == owner and state.ended and not state.visible
-        e.annotations.set_visible(state.origin.key, True)
-        assert e.annotations.origins()[0].visible
+        assert state.origin.owner == owner and state.origin.label == channel.label
+        assert state.visible and len(e.annotations.placed()) == 1
+        other, _ = await attach(e)
+        assert ok(await other.call(AGENT_LIST, {}))["annotations"] == []  # nor may a later one clear them
+        assert ok(await other.call(AGENT_CLEAR, {}))["removed"] == [] and len(e.annotations.placed()) == 1
 
 
 def test_the_plugin_permissions() -> None:
