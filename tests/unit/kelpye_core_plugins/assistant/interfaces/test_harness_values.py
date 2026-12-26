@@ -35,11 +35,17 @@ def test_no_secret_is_in_an_argument_or_shown(harness: Harness) -> None:
 
 def test_claude_code_is_handed_every_server_in_a_file() -> None:
     c = ClaudeCode(("claude", "--add-dir", "lib")).command(start(prompt=" hi"))
-    assert c.args == ("--add-dir", "lib", "--mcp-config", "/p/mcp.json", "--", " hi")
+    assert c.args == ("--add-dir", "lib", "--plugin-dir", "/p/mod", "--mcp-config", "/p/mcp.json", "--", " hi")
     servers = json.loads(c.files["mcp.json"])["mcpServers"]
     assert servers["kelpye"]["env"] == dict(BRIDGE.env) and servers["play.wright"]["args"] == list(OTHER.args)
     assert c.servers == ("kelpye", "play.wright") and not c.env
     assert ClaudeCode().command(start(resume=True)).args[-1] == "--resume"
+
+
+def test_claude_codes_mod_can_be_left_out_and_needs_the_bridge() -> None:
+    assert ClaudeCode().command(start()).linked
+    for c in (ClaudeCode(mod=False).command(start()), ClaudeCode().command(HarnessStart(Path("/p"), (OTHER,)))):
+        assert not c.linked and "--plugin-dir" not in c.args and list(c.files) == ["mcp.json"]
 
 
 def test_codex_is_handed_every_server_in_options_and_the_environment() -> None:

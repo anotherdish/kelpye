@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -50,7 +51,7 @@ class Mod:
     async def of(cls, api: PluginApi, start: dict[str, Any]) -> Mod:
         return cls(await bind(api, token_of(start), start["pid"]))
 
-    async def sync(self, state: str = "idle", *, take: str | None = None, done: dict[str, bool] | None = None,
+    async def sync(self, state: str = "idle", *, take: str | None = None, done: Mapping[str, bool | None] | None = None,
                    **over: Any) -> dict[str, Any]:
         self.seq += 1
         result = await self.channel.call(HARNESS_SYNC, {

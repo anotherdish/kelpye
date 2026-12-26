@@ -60,6 +60,7 @@ class ClientState:
         """Why ``current`` is what it is."""
         self.size = (hello.width, hello.height)
         self.dark = hello.dark
+        self.window_focused = True  # until it says otherwise
         self.previous_command: str | None = None
         self.handled_seq = 0
         self.closed = False
@@ -236,6 +237,10 @@ class ClientContextImpl:
     @property
     def client_name(self) -> str:
         return self._client.hello.client_name
+
+    @property
+    def window_focused(self) -> bool:
+        return self._client.window_focused
 
     @property
     def frame(self) -> Frame | None:

@@ -167,7 +167,7 @@ class Bad(Harness):
 
 
 @pytest.mark.security
-@pytest.mark.parametrize("name", ["../x", "/x", "..", "a/b", ""])
+@pytest.mark.parametrize("name", ["../x", "/x", "..", "a/../../x", "a//b", "a/", ""])
 @async_test
 async def test_an_adapter_writes_only_in_its_own_directory(notes: Path, name: str) -> None:
     async with core(setup) as (api, _):

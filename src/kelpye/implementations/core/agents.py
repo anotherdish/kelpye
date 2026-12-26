@@ -419,6 +419,8 @@ class LiveSession:
     def open_channel(self) -> SessionChannel:
         channel = SessionChannel(self)
         self.channels.append(channel)
+        if self.link is not None:
+            self.link.connected()
         return channel
 
     def unbind(self, channel: SessionChannel) -> None:

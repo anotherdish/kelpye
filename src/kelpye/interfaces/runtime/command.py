@@ -162,6 +162,12 @@ class ClientContext(Protocol):
         ...
 
     @property
+    def window_focused(self) -> bool:
+        """Whether this Client's window has the desktop's keyboard focus, as it
+        last said; True until it says. Raises NoClient without a Client."""
+        ...
+
+    @property
     def frame(self) -> Frame | None:
         """The newest Frame built for this Client, before the Wire's
         text-safety rules. None before the first.

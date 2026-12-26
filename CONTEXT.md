@@ -363,6 +363,10 @@ _Avoid_: agent server, agent backend, provider
 A Buffer you type into and browse, of a Buffer Type under `console`: a terminal or the Python Console. Typing is the `live-input` View Type and browsing evil's `normal`; the `console` Plugin's keys for both apply in every Console, except that a terminal's typed keys go to its program first.
 _Avoid_: shell, REPL, comint
 
+**Harness Link**:
+How code an adapter runs inside a Harness talks to kelpye, through the MCP Bridge and hidden from the model. It says whether the Harness is working, idle or needs you, takes your questions into the Harness's own queue, and attaches where you are to each prompt you type there: the file, cursor and selected lines, never their text (`agent-prompt-context`). Claude Code has one, a mod kelpye loads for that launch alone. Without one, questions are pasted into the input for you to send. What it says is shown, never trusted.
+_Avoid_: hook, plugin, integration
+
 **Launch Token**:
 The secret a launched agent's MCP Bridge presents, through its environment, to bind to its Agent Session without the attach prompt. It lasts as long as the session, grants no Agent Permission, and on Linux only binds from a descendant of that process.
 _Avoid_: API key, session key

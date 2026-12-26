@@ -135,6 +135,44 @@ async def test_one_the_harness_drops_is_pasted_and_the_user_told(notes: Path) ->
 
 
 @async_test
+async def test_one_whose_outcome_the_adapter_cant_tell_is_reported_not_pasted(notes: Path) -> None:
+    async with linked(notes) as e:
+        waiting = asyncio.create_task(e.mod.take())
+        await asyncio.sleep(0.02)
+        asking = e.ask("why?")
+        question = await waiting
+        assert await asking is Delivery.QUEUED
+        polling = asyncio.create_task(e.mod.sync(done={question["id"]: None}))
+        await until(lambda: bool(e.told()))
+        assert "Can't tell" in e.told()[0] and "why?" in e.told()[0] and not e.typed()
+        polling.cancel()
+
+
+@pytest.mark.parametrize("stage", ["offered", "taken", "dropped"])
+@async_test
+async def test_one_the_session_ends_on_is_never_lost_in_silence(notes: Path, stage: str) -> None:
+    async with linked(notes) as e:
+        waiting = asyncio.create_task(e.mod.sync() if stage == "offered" else e.mod.take())
+        await asyncio.sleep(0.02)
+        asking = e.ask("why?")
+        got = await waiting
+        if stage == "dropped":
+            live = next(s for s in e.api.core.agents.sessions if s.id == e.session.id)
+            assert live.link is not None
+            live.link._settle(got["id"], entered=False)  # and before it can be pasted:
+        await e.api.agent_sessions.stop(e.session.id)
+        if stage == "offered":
+            with pytest.raises(ValueError, match="has ended"):
+                await asking
+            assert not e.told()
+        else:
+            assert await asking is Delivery.QUEUED
+            await until(lambda: bool(e.told()))
+            assert "ended before" in e.told()[0] and "why?" in e.told()[0]
+        assert not e.typed() and e.session.label not in {log.label for log in e.api.core.agents.logs()}
+
+
+@async_test
 async def test_an_answer_that_got_lost_is_given_again(notes: Path) -> None:
     async with linked(notes) as e:
         waiting = asyncio.create_task(e.mod.take())
@@ -157,7 +195,8 @@ async def test_one_taken_by_an_adapter_that_starts_again_is_reported_not_repeate
         polling = asyncio.create_task(again.sync())
         await until(lambda: bool(e.told()))
         assert "Can't tell" in e.told()[0] and "why?" in e.told()[0]
-        assert await e.mod.sync("working") == {"offer": None, "question": None}  # the old one says nothing now
+        with pytest.raises(AssertionError, match="taken over"):  # the old one says nothing now, and slows down
+            await e.mod.sync("working")
         assert e.state is HarnessState.IDLE and not e.typed()
         polling.cancel()
 
@@ -233,6 +272,35 @@ async def test_the_mode_line_shows_it(notes: Path) -> None:
         own = layout.open(terminal.buffer, focus=False)
         polling = asyncio.create_task(e.mod.sync("needs-you"))
         await until(lambda: f"[{name} needs you]" in shown(code.id) and "[needs you]" in shown(own.id))
+        polling.cancel()
+
+
+@pytest.mark.parametrize("calls", [False, True])
+@async_test
+async def test_an_adapter_that_never_calls_is_reported(notes: Path, monkeypatch: pytest.MonkeyPatch, calls: bool) -> None:
+    monkeypatch.setattr(harness_link, "SILENT_SECONDS", 0.1)
+    async with linked(notes) as e:
+        polling = asyncio.create_task(e.mod.sync()) if calls else None
+        await asyncio.sleep(0.2)
+        def warned(live: bool) -> bool:
+            return any("add-on" in n.text for n in e.api.notifications.history(live=live))
+
+        assert warned(live=False) is not calls
+        polling = polling or asyncio.create_task(e.mod.sync())
+        await until(lambda: not warned(live=True))  # it was only late
+        polling.cancel()
+
+
+@async_test
+async def test_one_still_in_its_list_of_conversations_is_not_reported(notes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(harness_link, "SILENT_SECONDS", 0.1)
+    async with linked(notes) as e:
+        polling = asyncio.create_task(e.mod.sync())
+        await asyncio.sleep(0.02)
+        _, start = await launched(e.api, notes, fake(notes, Linked), resume=True)
+        await Mod.of(e.api, start)
+        await asyncio.sleep(0.2)
+        assert not any("add-on" in n.text for n in e.api.notifications.history())
         polling.cancel()
 
 

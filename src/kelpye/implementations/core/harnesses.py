@@ -137,6 +137,7 @@ class HarnessLauncher:
             _write(start.dir, command)
             assert session.link is not None
             session.link.linked = command.linked
+            session.link.picking = resume
             session.mcp_servers = tuple(s.name for s in servers if s.name in command.servers and s.name != BRIDGE_NAME)
             launch = Launch((program.argv[0], *command.args), directory,
                             {**env, **harness.env, **command.env}, scrollback_lines)
@@ -183,9 +184,14 @@ class HarnessLauncher:
 
 def _write(directory: Path, command: HarnessCommand) -> None:
     for name, data in command.files.items():
-        if name in ("", ".", "..") or "/" in name or "\0" in name:
+        *folders, last = name.split("/")
+        if "\0" in name or any(part in ("", ".", "..") for part in (*folders, last)):
             raise ValueError(f"invalid file name {name!r:.80}")
-        fd = os.open(directory / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        folder = directory
+        for part in folders:  # made by us alone, in a directory only the user can write
+            folder /= part
+            folder.mkdir(0o700, exist_ok=True)
+        fd = os.open(folder / last, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(data)
 

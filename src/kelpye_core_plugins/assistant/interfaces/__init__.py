@@ -26,6 +26,9 @@ from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.harness import HARNESS_NAME, Harness
 
 PLUGIN = "assistant"
+PROMPT_CONTEXT = "agent-prompt-context"
+"""The Agent Tool a harness's adapter attaches to each prompt the user types there;
+its ``enabled`` Setting turns that off."""
 
 
 def _harnesses(value: Any) -> Mapping[str, Harness]:
@@ -50,6 +53,11 @@ DEFAULT_HARNESS: Setting[str] = Setting(
     f"{PLUGIN}.default_harness", str, "",
     "The assistant.harnesses name assistant-new and questions start; empty: the only one, else ask.",
     read_at="global")
-SETTINGS = (HARNESSES, DEFAULT_HARNESS)
+NOTIFY: Setting[bool] = Setting(
+    f"{PLUGIN}.notify", bool, True,
+    "Notify when an agent needs you, or finishes while you aren't looking at it. Only linked ones, such as "
+    "ClaudeCode(), say so.",
+    read_at="global")
+SETTINGS = (HARNESSES, DEFAULT_HARNESS, NOTIFY)
 
-__all__ = ["DEFAULT_HARNESS", "HARNESSES", "PLUGIN", "SETTINGS"]
+__all__ = ["DEFAULT_HARNESS", "HARNESSES", "NOTIFY", "PLUGIN", "PROMPT_CONTEXT", "SETTINGS"]

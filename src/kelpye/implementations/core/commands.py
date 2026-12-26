@@ -571,6 +571,10 @@ class CommandContextImpl:
         return self._need().context.client_name
 
     @property
+    def window_focused(self) -> bool:
+        return self._need().context.window_focused
+
+    @property
     def frame(self) -> Frame | None:
         return self._need().context.frame
 

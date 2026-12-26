@@ -51,8 +51,9 @@ class HarnessStart:
 @dataclass(frozen=True, slots=True)
 class HarnessCommand:
     """How to run it: the arguments after its program, which the core finds
-    from ``Harness.argv[0]``. ``files`` are written to ``HarnessStart.dir`` first,
-    readable by the user alone; ``servers`` names those it hands over. ``linked``: it also set the harness up to call
+    from ``Harness.argv[0]``. ``files`` are written to ``HarnessStart.dir``
+    first, by their paths in it, readable by the user alone; ``servers`` names
+    those it hands over. ``linked``: it also set the harness up to call
     ``HARNESS_SYNC`` through the MCP Bridge."""
 
     args: tuple[str, ...]

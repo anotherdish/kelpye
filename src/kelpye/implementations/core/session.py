@@ -394,7 +394,8 @@ class SessionImpl:
         client = self.client
         if not client.secret_active and not (isinstance(item.input, Mouse) and item.input.kind is MouseKind.RELEASE):
             self.core.notifications.input(client)  # not for the click's own end
-        self.core.clients.mark_active(client)
+        if not (isinstance(item.input, WindowFocus) and not item.input.focused):  # leaving it isn't using it
+            self.core.clients.mark_active(client)
         token = secret_input.set(client.secret_active)
         by_user = user_input.set(item.actor is None or item.actor.is_user)
         try:
@@ -488,6 +489,7 @@ class SessionImpl:
             self.core.invalidate()
         elif isinstance(input, WindowFocus):
             view = client.layout.active
+            client.window_focused = input.focused
             self.core.publish(WindowFocusChanged(scope=view.scope_path, view=view.id, focused=input.focused), source="user")
         elif isinstance(input, CloseRequested):
             name = self.core.settings.get(core_settings.CLOSE_COMMAND)
