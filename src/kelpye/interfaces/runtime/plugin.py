@@ -25,6 +25,7 @@ from kelpye.interfaces.runtime.command import ClientContext, Commands, Middlewar
 from kelpye.interfaces.runtime.declaration import CommandRef, NoArgs, bare
 from kelpye.interfaces.runtime.events import EventLog, Subscription
 from kelpye.interfaces.runtime.extension import ActivationRule, ChildRegistrar, Extension, Registrar, ScopeTarget
+from kelpye.interfaces.runtime.requirement import GlobalSettings, Requirement, Requirements
 from kelpye.interfaces.runtime.trace import Profile
 from kelpye.interfaces.hosts.host import Host, HostFactory
 from kelpye.interfaces.ui.keymap import (
@@ -347,6 +348,11 @@ class PluginApi(Registrar, Protocol):
         """Every Agent Session, live or kept (``runtime/agent_sessions.py``)."""
         ...
 
+    @property
+    def requirements(self) -> Requirements:
+        """What enabled Plugins need on this machine (``runtime/requirement.py``)."""
+        ...
+
     async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:
         """What one Embed instance shows, whoever owns it. A Browser is read
         from its Client (``client.EmbedCapture``). Raises ValueError for an
@@ -563,6 +569,16 @@ class Plugin(ABC):
     capabilities: ClassVar[frozenset[str]] = frozenset()
     keys: ClassVar[tuple[KeyOffer, ...]] = ()
     agent_permissions: ClassVar[Mapping[PermissionKey, Policy]] = MappingProxyType({})
+
+    @classmethod
+    def requirements(cls, settings: GlobalSettings) -> Sequence[Requirement]:
+        """What this Plugin needs under ``settings`` (``runtime/requirement.py``),
+        e.g. a package only while the feature using it is on. The core calls
+        it after each load and whenever a GLOBAL Setting changes, so it is
+        quick and has no side effects. If it raises, the error is reported
+        against the Plugin and its previous answer stands.
+        """
+        return ()
 
     @abstractmethod
     def activate(self, api: PluginApi) -> None:

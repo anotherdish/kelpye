@@ -70,6 +70,19 @@ def plugins_show() -> str:
     ...
 
 
+@abstract_command("requirements-list")
+def requirements_list() -> list[dict[str, Any]]:
+    """What enabled Plugins need on this machine: each Requirement's
+    status, versions, and which Plugin wants it and why."""
+    ...
+
+
+@abstract_command("requirements-review")
+def requirements_review() -> None:
+    """Approve or deny the packages Plugins want to install or update.
+    Only the user can answer."""
+
+
 @abstract_command("config-reload")
 def config_reload() -> str:
     """Load the configuration again: import the Plugins' packages and

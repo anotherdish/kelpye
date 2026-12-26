@@ -19,6 +19,7 @@ from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
 from kelpye.interfaces.runtime.agent_sessions import SERVER_NAME, AgentServer
 from kelpye.interfaces.runtime.provider import DisabledProvider
+from kelpye.interfaces.runtime.requirement import UpdatePolicy
 from kelpye.interfaces.runtime.trace import LABEL
 from kelpye.interfaces.ui.view import PLACEMENTS, Placement, Region, View, Wrap
 
@@ -567,6 +568,13 @@ AGENT_IDLE_SECONDS: Setting[int] = Setting(
     "Seconds a launched agent's process may sit idle before it is shut down, 0 for never. Only the process "
     "stops: its Agent Sessions stay live, grants included, and the next prompt starts it again.",
     read_at="global", validate=lambda v: _int_in(v, 0, 7 * 24 * 3600),
+)
+
+PLUGINS_UPDATES: Setting[UpdatePolicy] = Setting(
+    "plugins.updates", UpdatePolicy, UpdatePolicy.ASK,
+    "Whether a new version of a package a Plugin requires asks first (ask) or installs once it is a week old "
+    "(auto). A package's first install always asks.",
+    read_at="global", user_only=True, validate=UpdatePolicy,
 )
 
 FONT_FAMILY: Setting[str] = Setting(
