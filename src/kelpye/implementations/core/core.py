@@ -25,7 +25,6 @@ from kelpye.implementations.core import builtins, requirements, workspace_comman
 from kelpye.implementations.core.activities import ActivitiesImpl
 from kelpye.implementations.core.agent_permissions import AgentPermissionsImpl
 from kelpye.implementations.core.agents import AgentManager, SessionChannel
-from kelpye.implementations.core.browser_asks import BrowserAsks
 from kelpye.implementations.core.buffer_types import BufferTypesImpl
 from kelpye.implementations.core.buffers import Buffers
 from kelpye.implementations.core.clients import ClientRegistry
@@ -137,7 +136,6 @@ class Core:
         self.notifications = Notifications(self)
         self.decorations = DecorationRegistry(self)
         self.embeds = EmbedRegistry(self)
-        self.browser_asks = BrowserAsks(self)
         self.tunnels = TunnelManager(self)
         self.visits = Visits(self)
         self.frames = FrameBuilder(self)

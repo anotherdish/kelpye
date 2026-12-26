@@ -22,7 +22,7 @@ from kelpye.interfaces.ui.client import (
     Exit,
     Frame,
     Line,
-    OpenBrowser,
+    OpenScreencast,
     Rect,
     Run,
     ViewFrame,
@@ -141,7 +141,7 @@ def test_a_decode_failure_ends_every_instance() -> None:
 
 def test_a_kind_other_than_image_is_refused() -> None:
     s = new_screen()
-    s.apply(EmbedOpen(E, 1, "a page", OpenBrowser("https://example.com")))
+    s.apply(EmbedOpen(E, 1, "a cast", OpenScreencast()))
     assert s.apply(placed()) == [EmbedGone(E, V1, "unsupported")]
 
 

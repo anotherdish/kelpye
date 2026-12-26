@@ -30,8 +30,8 @@ exists.
   takes all the rest; a TABBED or STACKED one draws no tab or title rows.
 - A View showing a Terminal has no gutter: the screen fills its text area.
 - Header rows are drawn by the core at the top of a View, outside its text
-  and Embeds: the owner label of a View without a mode line, the
-  Pass-through row, and a Browser's address row. (A tree View with a mode
+  and Embeds: the owner label of a View without a mode line, and
+  the Pass-through row. (A tree View with a mode
   line shows its label at the start of it instead.)
 - Floats are as large as their content (gutter and header rows included)
   up to their maxima, plus twice their padding, up to the screen, or as
@@ -71,7 +71,7 @@ from kelpye.interfaces import core_settings
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.cells import cell_width, wrap_rows
 from kelpye.interfaces.ui.client import MAX_COLS, MAX_ROWS, Rect
-from kelpye.interfaces.ui.embed import Browser, Terminal
+from kelpye.interfaces.ui.embed import Terminal
 from kelpye.interfaces.ui.view import (
     AtCenter,
     AtCorner,
@@ -94,7 +94,7 @@ if TYPE_CHECKING:
     from kelpye.implementations.core.owners import Owner
     from kelpye.implementations.core.view import ViewImpl
 
-LABEL, PASS_THROUGH, BROWSER = "label", "pass-through", "browser"
+LABEL, PASS_THROUGH = "label", "pass-through"
 
 
 @dataclass(frozen=True, slots=True)
@@ -435,8 +435,6 @@ def headers_of(view: ViewImpl, *, is_float: bool) -> tuple[str, ...]:
     passing = view.client.keyboard.passing_through
     if passing is not None and passing.view == view.id:
         out.append(PASS_THROUGH)
-    if view.embed is not None and isinstance(view.embed.content, Browser):
-        out.append(BROWSER)
     return tuple(out)
 
 

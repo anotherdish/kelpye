@@ -12,7 +12,6 @@ class EmbedKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     EMBED_KIND_UNSPECIFIED: _ClassVar[EmbedKind]
     EMBED_KIND_IMAGE: _ClassVar[EmbedKind]
     EMBED_KIND_PAGE: _ClassVar[EmbedKind]
-    EMBED_KIND_BROWSER: _ClassVar[EmbedKind]
     EMBED_KIND_SCREENCAST: _ClassVar[EmbedKind]
     EMBED_KIND_TERMINAL: _ClassVar[EmbedKind]
 
@@ -35,21 +34,6 @@ class PointerKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     POINTER_KIND_RELEASE: _ClassVar[PointerKind]
     POINTER_KIND_WHEEL: _ClassVar[PointerKind]
 
-class BrowserAskKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    BROWSER_ASK_KIND_UNSPECIFIED: _ClassVar[BrowserAskKind]
-    BROWSER_ASK_KIND_DOWNLOAD: _ClassVar[BrowserAskKind]
-    BROWSER_ASK_KIND_PERMISSION: _ClassVar[BrowserAskKind]
-
-class BrowserAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    BROWSER_ACTION_UNSPECIFIED: _ClassVar[BrowserAction]
-    BROWSER_ACTION_NAVIGATE: _ClassVar[BrowserAction]
-    BROWSER_ACTION_BACK: _ClassVar[BrowserAction]
-    BROWSER_ACTION_FORWARD: _ClassVar[BrowserAction]
-    BROWSER_ACTION_RELOAD: _ClassVar[BrowserAction]
-    BROWSER_ACTION_STOP: _ClassVar[BrowserAction]
-
 class UnderlineStyle(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     UNDERLINE_STYLE_UNSPECIFIED: _ClassVar[UnderlineStyle]
@@ -65,7 +49,6 @@ class CursorShape(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
 EMBED_KIND_UNSPECIFIED: EmbedKind
 EMBED_KIND_IMAGE: EmbedKind
 EMBED_KIND_PAGE: EmbedKind
-EMBED_KIND_BROWSER: EmbedKind
 EMBED_KIND_SCREENCAST: EmbedKind
 EMBED_KIND_TERMINAL: EmbedKind
 MOUSE_KIND_UNSPECIFIED: MouseKind
@@ -81,15 +64,6 @@ POINTER_KIND_MOVE: PointerKind
 POINTER_KIND_PRESS: PointerKind
 POINTER_KIND_RELEASE: PointerKind
 POINTER_KIND_WHEEL: PointerKind
-BROWSER_ASK_KIND_UNSPECIFIED: BrowserAskKind
-BROWSER_ASK_KIND_DOWNLOAD: BrowserAskKind
-BROWSER_ASK_KIND_PERMISSION: BrowserAskKind
-BROWSER_ACTION_UNSPECIFIED: BrowserAction
-BROWSER_ACTION_NAVIGATE: BrowserAction
-BROWSER_ACTION_BACK: BrowserAction
-BROWSER_ACTION_FORWARD: BrowserAction
-BROWSER_ACTION_RELOAD: BrowserAction
-BROWSER_ACTION_STOP: BrowserAction
 UNDERLINE_STYLE_UNSPECIFIED: UnderlineStyle
 UNDERLINE_STYLE_STRAIGHT: UnderlineStyle
 UNDERLINE_STYLE_CURLY: UnderlineStyle
@@ -109,7 +83,7 @@ class Opening(_message.Message):
     def __init__(self, hello: _Optional[_Union[Hello, _Mapping]] = ..., agent_hello: _Optional[_Union[AgentHello, _Mapping]] = ..., visit: _Optional[_Union[Visit, _Mapping]] = ...) -> None: ...
 
 class ClientMsg(_message.Message):
-    __slots__ = ("hello", "key", "resize", "mouse", "text_input", "window_focus", "close_requested", "clipboard_text", "asset_request", "embed_ready", "embed_gone", "embed_message", "embed_link", "embed_input", "browser_report", "browser_ask", "tunnel_listening", "tunnel_connected", "tunnel_data", "tunnel_closed", "tunnel_ack", "embed_captured")
+    __slots__ = ("hello", "key", "resize", "mouse", "text_input", "window_focus", "close_requested", "clipboard_text", "asset_request", "embed_ready", "embed_gone", "embed_message", "embed_link", "embed_input", "tunnel_listening", "tunnel_connected", "tunnel_data", "tunnel_closed", "tunnel_ack")
     HELLO_FIELD_NUMBER: _ClassVar[int]
     KEY_FIELD_NUMBER: _ClassVar[int]
     RESIZE_FIELD_NUMBER: _ClassVar[int]
@@ -124,14 +98,11 @@ class ClientMsg(_message.Message):
     EMBED_MESSAGE_FIELD_NUMBER: _ClassVar[int]
     EMBED_LINK_FIELD_NUMBER: _ClassVar[int]
     EMBED_INPUT_FIELD_NUMBER: _ClassVar[int]
-    BROWSER_REPORT_FIELD_NUMBER: _ClassVar[int]
-    BROWSER_ASK_FIELD_NUMBER: _ClassVar[int]
     TUNNEL_LISTENING_FIELD_NUMBER: _ClassVar[int]
     TUNNEL_CONNECTED_FIELD_NUMBER: _ClassVar[int]
     TUNNEL_DATA_FIELD_NUMBER: _ClassVar[int]
     TUNNEL_CLOSED_FIELD_NUMBER: _ClassVar[int]
     TUNNEL_ACK_FIELD_NUMBER: _ClassVar[int]
-    EMBED_CAPTURED_FIELD_NUMBER: _ClassVar[int]
     hello: Hello
     key: KeyEvent
     resize: Resize
@@ -146,15 +117,12 @@ class ClientMsg(_message.Message):
     embed_message: EmbedMessage
     embed_link: EmbedLink
     embed_input: EmbedInputReport
-    browser_report: BrowserReport
-    browser_ask: BrowserAsk
     tunnel_listening: TunnelListening
     tunnel_connected: TunnelConnected
     tunnel_data: TunnelData
     tunnel_closed: TunnelClosed
     tunnel_ack: TunnelAck
-    embed_captured: EmbedCaptured
-    def __init__(self, hello: _Optional[_Union[Hello, _Mapping]] = ..., key: _Optional[_Union[KeyEvent, _Mapping]] = ..., resize: _Optional[_Union[Resize, _Mapping]] = ..., mouse: _Optional[_Union[MouseEvent, _Mapping]] = ..., text_input: _Optional[_Union[TextInput, _Mapping]] = ..., window_focus: _Optional[_Union[WindowFocus, _Mapping]] = ..., close_requested: _Optional[_Union[CloseRequested, _Mapping]] = ..., clipboard_text: _Optional[_Union[ClipboardText, _Mapping]] = ..., asset_request: _Optional[_Union[AssetRequest, _Mapping]] = ..., embed_ready: _Optional[_Union[EmbedReady, _Mapping]] = ..., embed_gone: _Optional[_Union[EmbedGone, _Mapping]] = ..., embed_message: _Optional[_Union[EmbedMessage, _Mapping]] = ..., embed_link: _Optional[_Union[EmbedLink, _Mapping]] = ..., embed_input: _Optional[_Union[EmbedInputReport, _Mapping]] = ..., browser_report: _Optional[_Union[BrowserReport, _Mapping]] = ..., browser_ask: _Optional[_Union[BrowserAsk, _Mapping]] = ..., tunnel_listening: _Optional[_Union[TunnelListening, _Mapping]] = ..., tunnel_connected: _Optional[_Union[TunnelConnected, _Mapping]] = ..., tunnel_data: _Optional[_Union[TunnelData, _Mapping]] = ..., tunnel_closed: _Optional[_Union[TunnelClosed, _Mapping]] = ..., tunnel_ack: _Optional[_Union[TunnelAck, _Mapping]] = ..., embed_captured: _Optional[_Union[EmbedCaptured, _Mapping]] = ...) -> None: ...
+    def __init__(self, hello: _Optional[_Union[Hello, _Mapping]] = ..., key: _Optional[_Union[KeyEvent, _Mapping]] = ..., resize: _Optional[_Union[Resize, _Mapping]] = ..., mouse: _Optional[_Union[MouseEvent, _Mapping]] = ..., text_input: _Optional[_Union[TextInput, _Mapping]] = ..., window_focus: _Optional[_Union[WindowFocus, _Mapping]] = ..., close_requested: _Optional[_Union[CloseRequested, _Mapping]] = ..., clipboard_text: _Optional[_Union[ClipboardText, _Mapping]] = ..., asset_request: _Optional[_Union[AssetRequest, _Mapping]] = ..., embed_ready: _Optional[_Union[EmbedReady, _Mapping]] = ..., embed_gone: _Optional[_Union[EmbedGone, _Mapping]] = ..., embed_message: _Optional[_Union[EmbedMessage, _Mapping]] = ..., embed_link: _Optional[_Union[EmbedLink, _Mapping]] = ..., embed_input: _Optional[_Union[EmbedInputReport, _Mapping]] = ..., tunnel_listening: _Optional[_Union[TunnelListening, _Mapping]] = ..., tunnel_connected: _Optional[_Union[TunnelConnected, _Mapping]] = ..., tunnel_data: _Optional[_Union[TunnelData, _Mapping]] = ..., tunnel_closed: _Optional[_Union[TunnelClosed, _Mapping]] = ..., tunnel_ack: _Optional[_Union[TunnelAck, _Mapping]] = ...) -> None: ...
 
 class Hello(_message.Message):
     __slots__ = ("protocol_version", "client_name", "width", "height", "cell_width", "cell_height", "scale", "dark", "embeds", "cwd", "visit", "wait")
@@ -328,48 +296,6 @@ class EmbedInputReport(_message.Message):
     pointer: Pointer
     def __init__(self, embed: _Optional[str] = ..., view: _Optional[str] = ..., key: _Optional[_Union[KeyEvent, _Mapping]] = ..., text: _Optional[str] = ..., pointer: _Optional[_Union[Pointer, _Mapping]] = ...) -> None: ...
 
-class BrowserState(_message.Message):
-    __slots__ = ("url", "title", "secure", "loading", "can_go_back", "can_go_forward")
-    URL_FIELD_NUMBER: _ClassVar[int]
-    TITLE_FIELD_NUMBER: _ClassVar[int]
-    SECURE_FIELD_NUMBER: _ClassVar[int]
-    LOADING_FIELD_NUMBER: _ClassVar[int]
-    CAN_GO_BACK_FIELD_NUMBER: _ClassVar[int]
-    CAN_GO_FORWARD_FIELD_NUMBER: _ClassVar[int]
-    url: str
-    title: str
-    secure: bool
-    loading: bool
-    can_go_back: bool
-    can_go_forward: bool
-    def __init__(self, url: _Optional[str] = ..., title: _Optional[str] = ..., secure: _Optional[bool] = ..., loading: _Optional[bool] = ..., can_go_back: _Optional[bool] = ..., can_go_forward: _Optional[bool] = ...) -> None: ...
-
-class BrowserReport(_message.Message):
-    __slots__ = ("embed", "view", "state")
-    EMBED_FIELD_NUMBER: _ClassVar[int]
-    VIEW_FIELD_NUMBER: _ClassVar[int]
-    STATE_FIELD_NUMBER: _ClassVar[int]
-    embed: str
-    view: str
-    state: BrowserState
-    def __init__(self, embed: _Optional[str] = ..., view: _Optional[str] = ..., state: _Optional[_Union[BrowserState, _Mapping]] = ...) -> None: ...
-
-class BrowserAsk(_message.Message):
-    __slots__ = ("request", "embed", "view", "kind", "origin", "detail")
-    REQUEST_FIELD_NUMBER: _ClassVar[int]
-    EMBED_FIELD_NUMBER: _ClassVar[int]
-    VIEW_FIELD_NUMBER: _ClassVar[int]
-    KIND_FIELD_NUMBER: _ClassVar[int]
-    ORIGIN_FIELD_NUMBER: _ClassVar[int]
-    DETAIL_FIELD_NUMBER: _ClassVar[int]
-    request: int
-    embed: str
-    view: str
-    kind: BrowserAskKind
-    origin: str
-    detail: str
-    def __init__(self, request: _Optional[int] = ..., embed: _Optional[str] = ..., view: _Optional[str] = ..., kind: _Optional[_Union[BrowserAskKind, str]] = ..., origin: _Optional[str] = ..., detail: _Optional[str] = ...) -> None: ...
-
 class TunnelListening(_message.Message):
     __slots__ = ("tunnel", "port")
     TUNNEL_FIELD_NUMBER: _ClassVar[int]
@@ -417,7 +343,7 @@ class TunnelClosed(_message.Message):
     def __init__(self, tunnel: _Optional[int] = ..., conn: _Optional[int] = ..., reset: _Optional[bool] = ...) -> None: ...
 
 class ServerMsg(_message.Message):
-    __slots__ = ("welcome", "frame", "clipboard", "exit", "clipboard_read", "embed_open", "embed_close", "asset_chunk", "asset_error", "embed_post", "screencast_frame", "browser_command", "browser_answer", "tunnel_listen", "tunnel_data", "tunnel_closed", "tunnel_stop", "tunnel_ack", "embed_capture", "visit_done")
+    __slots__ = ("welcome", "frame", "clipboard", "exit", "clipboard_read", "embed_open", "embed_close", "asset_chunk", "asset_error", "embed_post", "screencast_frame", "tunnel_listen", "tunnel_data", "tunnel_closed", "tunnel_stop", "tunnel_ack", "visit_done")
     WELCOME_FIELD_NUMBER: _ClassVar[int]
     FRAME_FIELD_NUMBER: _ClassVar[int]
     CLIPBOARD_FIELD_NUMBER: _ClassVar[int]
@@ -429,14 +355,11 @@ class ServerMsg(_message.Message):
     ASSET_ERROR_FIELD_NUMBER: _ClassVar[int]
     EMBED_POST_FIELD_NUMBER: _ClassVar[int]
     SCREENCAST_FRAME_FIELD_NUMBER: _ClassVar[int]
-    BROWSER_COMMAND_FIELD_NUMBER: _ClassVar[int]
-    BROWSER_ANSWER_FIELD_NUMBER: _ClassVar[int]
     TUNNEL_LISTEN_FIELD_NUMBER: _ClassVar[int]
     TUNNEL_DATA_FIELD_NUMBER: _ClassVar[int]
     TUNNEL_CLOSED_FIELD_NUMBER: _ClassVar[int]
     TUNNEL_STOP_FIELD_NUMBER: _ClassVar[int]
     TUNNEL_ACK_FIELD_NUMBER: _ClassVar[int]
-    EMBED_CAPTURE_FIELD_NUMBER: _ClassVar[int]
     VISIT_DONE_FIELD_NUMBER: _ClassVar[int]
     welcome: Welcome
     frame: Frame
@@ -449,16 +372,13 @@ class ServerMsg(_message.Message):
     asset_error: AssetError
     embed_post: EmbedPost
     screencast_frame: ScreencastFrame
-    browser_command: BrowserCommand
-    browser_answer: BrowserAnswer
     tunnel_listen: TunnelListen
     tunnel_data: TunnelData
     tunnel_closed: TunnelClosed
     tunnel_stop: TunnelStop
     tunnel_ack: TunnelAck
-    embed_capture: EmbedCapture
     visit_done: VisitDone
-    def __init__(self, welcome: _Optional[_Union[Welcome, _Mapping]] = ..., frame: _Optional[_Union[Frame, _Mapping]] = ..., clipboard: _Optional[_Union[Clipboard, _Mapping]] = ..., exit: _Optional[_Union[Exit, _Mapping]] = ..., clipboard_read: _Optional[_Union[ClipboardRead, _Mapping]] = ..., embed_open: _Optional[_Union[EmbedOpen, _Mapping]] = ..., embed_close: _Optional[_Union[EmbedClose, _Mapping]] = ..., asset_chunk: _Optional[_Union[AssetChunk, _Mapping]] = ..., asset_error: _Optional[_Union[AssetError, _Mapping]] = ..., embed_post: _Optional[_Union[EmbedPost, _Mapping]] = ..., screencast_frame: _Optional[_Union[ScreencastFrame, _Mapping]] = ..., browser_command: _Optional[_Union[BrowserCommand, _Mapping]] = ..., browser_answer: _Optional[_Union[BrowserAnswer, _Mapping]] = ..., tunnel_listen: _Optional[_Union[TunnelListen, _Mapping]] = ..., tunnel_data: _Optional[_Union[TunnelData, _Mapping]] = ..., tunnel_closed: _Optional[_Union[TunnelClosed, _Mapping]] = ..., tunnel_stop: _Optional[_Union[TunnelStop, _Mapping]] = ..., tunnel_ack: _Optional[_Union[TunnelAck, _Mapping]] = ..., embed_capture: _Optional[_Union[EmbedCapture, _Mapping]] = ..., visit_done: _Optional[_Union[VisitDone, _Mapping]] = ...) -> None: ...
+    def __init__(self, welcome: _Optional[_Union[Welcome, _Mapping]] = ..., frame: _Optional[_Union[Frame, _Mapping]] = ..., clipboard: _Optional[_Union[Clipboard, _Mapping]] = ..., exit: _Optional[_Union[Exit, _Mapping]] = ..., clipboard_read: _Optional[_Union[ClipboardRead, _Mapping]] = ..., embed_open: _Optional[_Union[EmbedOpen, _Mapping]] = ..., embed_close: _Optional[_Union[EmbedClose, _Mapping]] = ..., asset_chunk: _Optional[_Union[AssetChunk, _Mapping]] = ..., asset_error: _Optional[_Union[AssetError, _Mapping]] = ..., embed_post: _Optional[_Union[EmbedPost, _Mapping]] = ..., screencast_frame: _Optional[_Union[ScreencastFrame, _Mapping]] = ..., tunnel_listen: _Optional[_Union[TunnelListen, _Mapping]] = ..., tunnel_data: _Optional[_Union[TunnelData, _Mapping]] = ..., tunnel_closed: _Optional[_Union[TunnelClosed, _Mapping]] = ..., tunnel_stop: _Optional[_Union[TunnelStop, _Mapping]] = ..., tunnel_ack: _Optional[_Union[TunnelAck, _Mapping]] = ..., visit_done: _Optional[_Union[VisitDone, _Mapping]] = ...) -> None: ...
 
 class Welcome(_message.Message):
     __slots__ = ("protocol_version", "client_id")
@@ -516,25 +436,18 @@ class OpenPage(_message.Message):
     scripts: bool
     def __init__(self, entry: _Optional[str] = ..., assets: _Optional[_Iterable[_Union[AssetRef, _Mapping]]] = ..., scripts: _Optional[bool] = ...) -> None: ...
 
-class OpenBrowser(_message.Message):
-    __slots__ = ("url",)
-    URL_FIELD_NUMBER: _ClassVar[int]
-    url: str
-    def __init__(self, url: _Optional[str] = ...) -> None: ...
-
 class OpenScreencast(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
 class EmbedOpen(_message.Message):
-    __slots__ = ("embed", "revision", "alt", "label", "image", "page", "browser", "screencast")
+    __slots__ = ("embed", "revision", "alt", "label", "image", "page", "screencast")
     EMBED_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
     ALT_FIELD_NUMBER: _ClassVar[int]
     LABEL_FIELD_NUMBER: _ClassVar[int]
     IMAGE_FIELD_NUMBER: _ClassVar[int]
     PAGE_FIELD_NUMBER: _ClassVar[int]
-    BROWSER_FIELD_NUMBER: _ClassVar[int]
     SCREENCAST_FIELD_NUMBER: _ClassVar[int]
     embed: str
     revision: int
@@ -542,9 +455,8 @@ class EmbedOpen(_message.Message):
     label: str
     image: OpenImage
     page: OpenPage
-    browser: OpenBrowser
     screencast: OpenScreencast
-    def __init__(self, embed: _Optional[str] = ..., revision: _Optional[int] = ..., alt: _Optional[str] = ..., label: _Optional[str] = ..., image: _Optional[_Union[OpenImage, _Mapping]] = ..., page: _Optional[_Union[OpenPage, _Mapping]] = ..., browser: _Optional[_Union[OpenBrowser, _Mapping]] = ..., screencast: _Optional[_Union[OpenScreencast, _Mapping]] = ...) -> None: ...
+    def __init__(self, embed: _Optional[str] = ..., revision: _Optional[int] = ..., alt: _Optional[str] = ..., label: _Optional[str] = ..., image: _Optional[_Union[OpenImage, _Mapping]] = ..., page: _Optional[_Union[OpenPage, _Mapping]] = ..., screencast: _Optional[_Union[OpenScreencast, _Mapping]] = ...) -> None: ...
 
 class EmbedClose(_message.Message):
     __slots__ = ("embed", "view")
@@ -589,26 +501,6 @@ class ScreencastFrame(_message.Message):
     data: bytes
     media_type: str
     def __init__(self, embed: _Optional[str] = ..., data: _Optional[bytes] = ..., media_type: _Optional[str] = ...) -> None: ...
-
-class BrowserCommand(_message.Message):
-    __slots__ = ("embed", "view", "action", "url")
-    EMBED_FIELD_NUMBER: _ClassVar[int]
-    VIEW_FIELD_NUMBER: _ClassVar[int]
-    ACTION_FIELD_NUMBER: _ClassVar[int]
-    URL_FIELD_NUMBER: _ClassVar[int]
-    embed: str
-    view: str
-    action: BrowserAction
-    url: str
-    def __init__(self, embed: _Optional[str] = ..., view: _Optional[str] = ..., action: _Optional[_Union[BrowserAction, str]] = ..., url: _Optional[str] = ...) -> None: ...
-
-class BrowserAnswer(_message.Message):
-    __slots__ = ("request", "allow")
-    REQUEST_FIELD_NUMBER: _ClassVar[int]
-    ALLOW_FIELD_NUMBER: _ClassVar[int]
-    request: int
-    allow: bool
-    def __init__(self, request: _Optional[int] = ..., allow: _Optional[bool] = ...) -> None: ...
 
 class TunnelListen(_message.Message):
     __slots__ = ("tunnel",)
@@ -795,28 +687,6 @@ class Size(_message.Message):
     width: int
     height: int
     def __init__(self, width: _Optional[int] = ..., height: _Optional[int] = ...) -> None: ...
-
-class EmbedCapture(_message.Message):
-    __slots__ = ("request", "embed", "view")
-    REQUEST_FIELD_NUMBER: _ClassVar[int]
-    EMBED_FIELD_NUMBER: _ClassVar[int]
-    VIEW_FIELD_NUMBER: _ClassVar[int]
-    request: int
-    embed: str
-    view: str
-    def __init__(self, request: _Optional[int] = ..., embed: _Optional[str] = ..., view: _Optional[str] = ...) -> None: ...
-
-class EmbedCaptured(_message.Message):
-    __slots__ = ("request", "text", "image", "media_type")
-    REQUEST_FIELD_NUMBER: _ClassVar[int]
-    TEXT_FIELD_NUMBER: _ClassVar[int]
-    IMAGE_FIELD_NUMBER: _ClassVar[int]
-    MEDIA_TYPE_FIELD_NUMBER: _ClassVar[int]
-    request: int
-    text: str
-    image: bytes
-    media_type: str
-    def __init__(self, request: _Optional[int] = ..., text: _Optional[str] = ..., image: _Optional[bytes] = ..., media_type: _Optional[str] = ...) -> None: ...
 
 class AgentMsg(_message.Message):
     __slots__ = ("hello", "call", "cancel")

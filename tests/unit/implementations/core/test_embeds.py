@@ -19,9 +19,6 @@ from kelpye.interfaces.ui.client import (
     AssetChunk,
     AssetError,
     AssetRequest,
-    BrowserAnswer,
-    BrowserAsk,
-    BrowserAskKind,
     Clipboard,
     EmbedClose,
     EmbedGone,
@@ -390,20 +387,6 @@ async def test_assets_are_served_in_chunks() -> None:
         assert b"".join(c.data for c in chunks) == data
         await d.session.report(AssetRequest("0" * 64))
         await d.wait_for(lambda: bool(d.of(AssetError)))
-
-
-@async_test
-async def test_a_browser_ask_that_cannot_be_shown_safely_is_refused_at_once() -> None:
-    from kelpye.interfaces.ui.embed import Browser
-
-    async with client() as (api, d):
-        e = api.embed(Browser("https://example.com", "the web"))
-        v = view(api)
-        v.set_embed(e)
-        frame = await d.refresh()
-        assert any("NOT SECURE" in "".join(r.text for r in b.runs) for b in frame.bars)  # the address row
-        await d.session.report(BrowserAsk(7, e.id, v.id, BrowserAskKind.DOWNLOAD, "file:///etc", "f.zip"))
-        await d.wait_for(lambda: BrowserAnswer(7, False) in d.outputs)
 
 
 # --- EmbedBlocks -------------------------------------------------------------------------------------

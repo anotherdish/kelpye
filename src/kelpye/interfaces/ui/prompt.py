@@ -127,9 +127,7 @@ class Prompt(Protocol):
     - raise PromptCancelled on C-g or ``cancel``;
     - raise RuntimeError if this Client already has an active prompt,
       except that a prompt gives way, and its asker gets PromptCancelled,
-      when focus has left it and the new asker isn't an Agent Session; the
-      core's own question for a Browser (``embed.Browser``) gives way
-      always: it is put back to be asked again later;
+      when focus has left it and the new asker isn't an Agent Session;
     - raise ``Unattended`` in an unattended run (``Commands.run``).
 
     Focus may leave the prompt View (a click, ``view-focus``) and come

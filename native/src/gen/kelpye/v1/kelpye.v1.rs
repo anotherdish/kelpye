@@ -21,7 +21,7 @@ pub mod opening {
 
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClientMsg {
-    #[prost(oneof = "client_msg::Msg", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22")]
+    #[prost(oneof = "client_msg::Msg", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21")]
     pub msg: ::core::option::Option<client_msg::Msg>,
 }
 /// Nested message and enum types in `ClientMsg`.
@@ -58,10 +58,6 @@ pub mod client_msg {
         EmbedLink(super::EmbedLink),
         #[prost(message, tag = "14")]
         EmbedInput(super::EmbedInputReport),
-        #[prost(message, tag = "15")]
-        BrowserReport(super::BrowserReport),
-        #[prost(message, tag = "16")]
-        BrowserAsk(super::BrowserAsk),
         #[prost(message, tag = "17")]
         TunnelListening(super::TunnelListening),
         #[prost(message, tag = "18")]
@@ -72,8 +68,6 @@ pub mod client_msg {
         TunnelClosed(super::TunnelClosed),
         #[prost(message, tag = "21")]
         TunnelAck(super::TunnelAck),
-        #[prost(message, tag = "22")]
-        EmbedCaptured(super::EmbedCaptured),
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -261,47 +255,6 @@ pub mod embed_input_report {
         Pointer(super::Pointer),
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BrowserState {
-    #[prost(string, tag = "1")]
-    pub url: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub title: ::prost::alloc::string::String,
-    /// https with a valid certificate
-    #[prost(bool, tag = "3")]
-    pub secure: bool,
-    #[prost(bool, tag = "4")]
-    pub loading: bool,
-    #[prost(bool, tag = "5")]
-    pub can_go_back: bool,
-    #[prost(bool, tag = "6")]
-    pub can_go_forward: bool,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BrowserReport {
-    #[prost(string, tag = "1")]
-    pub embed: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub view: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "3")]
-    pub state: ::core::option::Option<BrowserState>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BrowserAsk {
-    #[prost(uint64, tag = "1")]
-    pub request: u64,
-    #[prost(string, tag = "2")]
-    pub embed: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub view: ::prost::alloc::string::String,
-    #[prost(enumeration = "BrowserAskKind", tag = "4")]
-    pub kind: i32,
-    #[prost(string, tag = "5")]
-    pub origin: ::prost::alloc::string::String,
-    /// the file name, or the permission's name
-    #[prost(string, tag = "6")]
-    pub detail: ::prost::alloc::string::String,
-}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TunnelListening {
     #[prost(uint64, tag = "1")]
@@ -351,7 +304,7 @@ pub struct TunnelClosed {
 
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ServerMsg {
-    #[prost(oneof = "server_msg::Msg", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20")]
+    #[prost(oneof = "server_msg::Msg", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 20")]
     pub msg: ::core::option::Option<server_msg::Msg>,
 }
 /// Nested message and enum types in `ServerMsg`.
@@ -380,10 +333,6 @@ pub mod server_msg {
         EmbedPost(super::EmbedPost),
         #[prost(message, tag = "11")]
         ScreencastFrame(super::ScreencastFrame),
-        #[prost(message, tag = "12")]
-        BrowserCommand(super::BrowserCommand),
-        #[prost(message, tag = "13")]
-        BrowserAnswer(super::BrowserAnswer),
         #[prost(message, tag = "14")]
         TunnelListen(super::TunnelListen),
         #[prost(message, tag = "15")]
@@ -394,8 +343,6 @@ pub mod server_msg {
         TunnelStop(super::TunnelStop),
         #[prost(message, tag = "18")]
         TunnelAck(super::TunnelAck),
-        #[prost(message, tag = "19")]
-        EmbedCapture(super::EmbedCapture),
         #[prost(message, tag = "20")]
         VisitDone(super::VisitDone),
     }
@@ -451,11 +398,6 @@ pub struct OpenPage {
     #[prost(bool, tag = "3")]
     pub scripts: bool,
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct OpenBrowser {
-    #[prost(string, tag = "1")]
-    pub url: ::prost::alloc::string::String,
-}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct OpenScreencast {
 }
@@ -469,7 +411,7 @@ pub struct EmbedOpen {
     pub alt: ::prost::alloc::string::String,
     #[prost(string, optional, tag = "4")]
     pub label: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(oneof = "embed_open::Content", tags = "5, 6, 7, 8")]
+    #[prost(oneof = "embed_open::Content", tags = "5, 6, 8")]
     pub content: ::core::option::Option<embed_open::Content>,
 }
 /// Nested message and enum types in `EmbedOpen`.
@@ -480,8 +422,6 @@ pub mod embed_open {
         Image(super::OpenImage),
         #[prost(message, tag = "6")]
         Page(super::OpenPage),
-        #[prost(message, tag = "7")]
-        Browser(super::OpenBrowser),
         #[prost(message, tag = "8")]
         Screencast(super::OpenScreencast),
     }
@@ -525,25 +465,6 @@ pub struct ScreencastFrame {
     /// image/png, image/jpeg or image/webp
     #[prost(string, tag = "3")]
     pub media_type: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BrowserCommand {
-    #[prost(string, tag = "1")]
-    pub embed: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub view: ::prost::alloc::string::String,
-    #[prost(enumeration = "BrowserAction", tag = "3")]
-    pub action: i32,
-    /// for NAVIGATE
-    #[prost(string, tag = "4")]
-    pub url: ::prost::alloc::string::String,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BrowserAnswer {
-    #[prost(uint64, tag = "1")]
-    pub request: u64,
-    #[prost(bool, tag = "2")]
-    pub allow: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TunnelListen {
@@ -726,28 +647,6 @@ pub struct Size {
     #[prost(uint32, tag = "2")]
     pub height: u32,
 }
-// --- Browser capture, for Agent Sessions ------------------------------------
-
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct EmbedCapture {
-    #[prost(uint64, tag = "1")]
-    pub request: u64,
-    #[prost(string, tag = "2")]
-    pub embed: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub view: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct EmbedCaptured {
-    #[prost(uint64, tag = "1")]
-    pub request: u64,
-    #[prost(string, optional, tag = "2")]
-    pub text: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(bytes = "vec", optional, tag = "3")]
-    pub image: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
-    #[prost(string, tag = "4")]
-    pub media_type: ::prost::alloc::string::String,
-}
 // --- agent → core ------------------------------------------------------------
 
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -924,7 +823,6 @@ pub enum EmbedKind {
     Unspecified = 0,
     Image = 1,
     Page = 2,
-    Browser = 3,
     Screencast = 4,
     /// drawn by the core; never in Hello.embeds
     Terminal = 5,
@@ -939,7 +837,6 @@ impl EmbedKind {
             Self::Unspecified => "EMBED_KIND_UNSPECIFIED",
             Self::Image => "EMBED_KIND_IMAGE",
             Self::Page => "EMBED_KIND_PAGE",
-            Self::Browser => "EMBED_KIND_BROWSER",
             Self::Screencast => "EMBED_KIND_SCREENCAST",
             Self::Terminal => "EMBED_KIND_TERMINAL",
         }
@@ -950,7 +847,6 @@ impl EmbedKind {
             "EMBED_KIND_UNSPECIFIED" => Some(Self::Unspecified),
             "EMBED_KIND_IMAGE" => Some(Self::Image),
             "EMBED_KIND_PAGE" => Some(Self::Page),
-            "EMBED_KIND_BROWSER" => Some(Self::Browser),
             "EMBED_KIND_SCREENCAST" => Some(Self::Screencast),
             "EMBED_KIND_TERMINAL" => Some(Self::Terminal),
             _ => None,
@@ -1033,73 +929,6 @@ impl PointerKind {
             "POINTER_KIND_PRESS" => Some(Self::Press),
             "POINTER_KIND_RELEASE" => Some(Self::Release),
             "POINTER_KIND_WHEEL" => Some(Self::Wheel),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum BrowserAskKind {
-    Unspecified = 0,
-    Download = 1,
-    Permission = 2,
-}
-impl BrowserAskKind {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "BROWSER_ASK_KIND_UNSPECIFIED",
-            Self::Download => "BROWSER_ASK_KIND_DOWNLOAD",
-            Self::Permission => "BROWSER_ASK_KIND_PERMISSION",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "BROWSER_ASK_KIND_UNSPECIFIED" => Some(Self::Unspecified),
-            "BROWSER_ASK_KIND_DOWNLOAD" => Some(Self::Download),
-            "BROWSER_ASK_KIND_PERMISSION" => Some(Self::Permission),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum BrowserAction {
-    Unspecified = 0,
-    Navigate = 1,
-    Back = 2,
-    Forward = 3,
-    Reload = 4,
-    Stop = 5,
-}
-impl BrowserAction {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "BROWSER_ACTION_UNSPECIFIED",
-            Self::Navigate => "BROWSER_ACTION_NAVIGATE",
-            Self::Back => "BROWSER_ACTION_BACK",
-            Self::Forward => "BROWSER_ACTION_FORWARD",
-            Self::Reload => "BROWSER_ACTION_RELOAD",
-            Self::Stop => "BROWSER_ACTION_STOP",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "BROWSER_ACTION_UNSPECIFIED" => Some(Self::Unspecified),
-            "BROWSER_ACTION_NAVIGATE" => Some(Self::Navigate),
-            "BROWSER_ACTION_BACK" => Some(Self::Back),
-            "BROWSER_ACTION_FORWARD" => Some(Self::Forward),
-            "BROWSER_ACTION_RELOAD" => Some(Self::Reload),
-            "BROWSER_ACTION_STOP" => Some(Self::Stop),
             _ => None,
         }
     }

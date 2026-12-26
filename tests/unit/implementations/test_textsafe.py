@@ -8,12 +8,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from kelpye.implementations.textsafe import joins_emoji, render_char, safe_output, sanitize, units
+from kelpye.implementations.textsafe import render_char, safe_output, sanitize
 from kelpye.interfaces.ui.cells import cell_width
 from kelpye.interfaces.ui.client import (
     AssetChunk,
     AssetRef,
-    BrowserCommand,
     Clipboard,
     EmbedOpen,
     EmbedPost,
@@ -27,7 +26,7 @@ from kelpye.interfaces.ui.client import (
     Run,
     ViewFrame,
 )
-from kelpye.interfaces.ui.embed import BrowserAction, EmbedId
+from kelpye.interfaces.ui.embed import EmbedId
 from kelpye.interfaces.ui.view import ViewId
 
 
@@ -101,8 +100,6 @@ def test_safe_output_covers_other_messages() -> None:
     assert isinstance(out.content, OpenPage)
     assert out.content.entry == out.content.assets[0].path == "in^Gdex"
     assert safe_output(Exit("bye\x1b")) == Exit("bye^[")
-    cmd = safe_output(BrowserCommand(EmbedId("e1"), ViewId("v1"), BrowserAction.NAVIGATE, "https://x/‮"))
-    assert isinstance(cmd, BrowserCommand) and cmd.url == "https://x/<U+202E>"
 
 
 def test_documented_exceptions_are_delivered_unchanged() -> None:

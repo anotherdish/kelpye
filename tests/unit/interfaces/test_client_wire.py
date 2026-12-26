@@ -40,7 +40,7 @@ DIFFERENCES = {
     "MouseEvent": ({"mods"}, {"modifiers"}),
     "Pointer": ({"mods"}, {"modifiers"}),
     "EmbedInputReport": ({"input"}, {"key", "text", "pointer"}),
-    "EmbedOpen": ({"content"}, {"image", "page", "browser", "screencast"}),
+    "EmbedOpen": ({"content"}, {"image", "page", "screencast"}),
     "ToolSpec": ({"input_schema"}, {"input_schema_json"}),
     "ToolResult": (set(), {"request"}),
 }
@@ -146,7 +146,7 @@ def through_bytes(frame: client.Frame) -> object:
 
 
 def test_protocol_version_is_9() -> None:
-    assert client.PROTOCOL_VERSION == 9
+    assert client.PROTOCOL_VERSION == 10
 
 
 def test_outline_text_and_backdrop_survive_the_wire() -> None:

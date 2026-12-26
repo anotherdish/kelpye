@@ -26,10 +26,9 @@ For each showing View, from ``top_line``/``top_row`` down (``geometry.walk``):
 - EmbedBlock rows below their line, highest priority first. A block from
   an owner with an Owner Label has a label row pinned to the top of its visible part,
   outside the Embed, and its gutter rows are marked in ``owner-label``
-  (widening an empty gutter to one cell). A Browser block's header row
-  shows its address instead. Where the Client can't draw the Embed, or it
-  is over ``embeds.max_web_views``, or the Client reported it gone, its
-  ``alt`` text fills the rows.
+  (widening an empty gutter to one cell). Where the Client can't draw the
+  Embed, or it is over ``embeds.max_web_views``, or the Client reported it
+  gone, its ``alt`` text fills the rows.
 - Header rows (see ``geometry``) and the mode line (``ui.mode_line``, or
   the Buffer's name, modified and read-only flags and its Buffer Type's label),
   which starts with the Owner Labels of whoever opened the View, made its
@@ -52,9 +51,8 @@ A View showing a Terminal Embed draws its screen instead of Buffer text
 clipped to the text area, with the screen's cursor when the View is active.
 Its styles come from ``StyleTable.terminal``.
 
-Core rows inside a tree View (labels, the Pass-through row, a Browser's
-address, block labels and alt text) are ``Bar``s. Inside a Floating View
-they are ``Line``s with ``number`` -1, because Bars are drawn beneath every
+Core rows inside a tree View (labels, the Pass-through row, block labels
+and alt text) are ``Bar``s. Inside a Floating View they are ``Line``s with ``number`` -1, because Bars are drawn beneath every
 float and a lower float could cover a higher float's label.
 
 Plugin code called here (mode lines, view titles, view decorators) runs
@@ -78,7 +76,6 @@ from kelpye.implementations.core.embeds import TerminalEmbedImpl
 from kelpye.implementations.core.faces import StyleTable, plain
 from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.implementations.core.geometry import (
-    BROWSER,
     LABEL,
     PASS_THROUGH,
     Geometry,
@@ -122,7 +119,7 @@ from kelpye.interfaces.ui.client import (
 )
 from kelpye.interfaces.ui.chrome import SEPARATOR
 from kelpye.interfaces.ui.decoration import GutterMark, OriginLabel, Placement, Span, VirtualText
-from kelpye.interfaces.ui.embed import Browser, TermStyle
+from kelpye.interfaces.ui.embed import TermStyle
 from kelpye.interfaces.ui.keymap import format_keys
 from kelpye.interfaces.ui.notification import Ack, Level
 from kelpye.interfaces.ui.style import Face, StyledRun
@@ -690,7 +687,7 @@ class _Build:
         embed = block.embed
         header = 1 if block.header else 0
         if header:
-            core_rows.add(screen_top, *self._block_header(view, block, path))
+            core_rows.add(screen_top, *self._block_header(block))
         if block.label is not None and gutter_width > 0:
             core_rows.gutter(screen_top, n, gutter_width, self.table.label_style())
         # Embed rows visible below the (pinned) header row, block-relative
@@ -713,11 +710,9 @@ class _Build:
             if index < len(alt):
                 core_rows.add(first_row + k, (Run(_fit(alt[index], width), base),), base, text=True)
 
-    def _block_header(self, view: ViewImpl, block: Block, path: ScopePath) -> tuple[tuple[Run, ...], int]:
-        if block.label is not None:
-            style = self.table.label_style()
-            return (Run(f" {block.label} ", style),), style
-        return self._address(block.embed, view, path)
+    def _block_header(self, block: Block) -> tuple[tuple[Run, ...], int]:
+        style = self.table.label_style()
+        return (Run(f" {block.label} ", style),), style
 
     # --- header rows, mode line, titles ----------------------------------------------------------
 
@@ -725,30 +720,10 @@ class _Build:
         if kind == LABEL:
             style = self.table.label_style()
             return (Run(label_text(view), style),), style
-        if kind == PASS_THROUGH:
-            style = self.table.style((), path, "mode-line")
-            keys = ", ".join(format_keys((c,)) for c in escape_chords(self.core))
-            return (Run(f" {keys}: back to the editor. Keys are going to the embedded content. ", style),), style
-        assert kind == BROWSER and view.embed is not None
-        return self._address(view.embed, view, path)
-
-    def _address(self, embed: Any, view: ViewImpl, path: ScopePath) -> tuple[tuple[Run, ...], int]:
+        assert kind == PASS_THROUGH
         style = self.table.style((), path, "mode-line")
-        state = self.core.embeds.browser_state(embed.id, view.id)
-        if state is None:
-            assert isinstance(embed.content, Browser)
-            url, secure = embed.content.url, False
-        else:
-            url, secure = state.url, state.secure
-        mark = "secure" if secure else "NOT SECURE"
-        mark_style = style if secure else self.table.unsafe_style((), path, "mode-line")
-        runs = [Run(f" {mark} ", mark_style)]
-        waiting = self.core.browser_asks.waiting(embed.id, view.id)
-        if waiting:  # before the address, so a long one can't push it out of sight
-            noun = "request" if waiting == 1 else "requests"
-            runs.append(Run(f" {waiting} {noun} waiting ", self.table.unsafe_style((), path, "mode-line")))
-        runs.append(Run(f" {sanitize(url)} ", style))
-        return tuple(runs), style
+        keys = ", ".join(format_keys((c,)) for c in escape_chords(self.core))
+        return (Run(f" {keys}: back to the editor. Keys are going to the embedded content. ", style),), style
 
     def _mode_line(self, view: ViewImpl, box: ViewBox, path: ScopePath) -> tuple[Run, ...]:
         face = "mode-line" if view is self.active else "mode-line-inactive"

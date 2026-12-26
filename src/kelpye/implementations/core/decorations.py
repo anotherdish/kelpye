@@ -46,7 +46,7 @@ from kelpye.interfaces.ui.decoration import (
     ViewDecorator,
     VirtualText,
 )
-from kelpye.interfaces.ui.embed import Browser, Terminal
+from kelpye.interfaces.ui.embed import Terminal
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
@@ -245,7 +245,7 @@ class Source:
 @dataclass(frozen=True, slots=True)
 class Block:
     """An EmbedBlock as drawn in one View. ``header`` is the row the core
-    draws above the Embed: the owner's label, or a Browser's address.
+    draws above the Embed, with the owner's label.
     """
 
     line: int
@@ -256,7 +256,7 @@ class Block:
 
     @property
     def header(self) -> bool:
-        return self.label is not None or isinstance(self.embed.content, Browser)
+        return self.label is not None
 
     @property
     def total(self) -> int:

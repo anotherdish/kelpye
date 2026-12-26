@@ -292,7 +292,7 @@ class ClientContext(Protocol):
 
     async def open_tunnel(self, host: HostId, port: int) -> Tunnel:
         """Open a Tunnel from this Client's machine to ``port`` on the
-        loopback interface of ``host``, so a Browser can reach a server
+        loopback interface of ``host``, so a web browser can reach a server
         running there, typically at ``http://127.0.0.1:{local_port}``. Each
         connection to it is carried through the core and
         ``Host.connect_tcp`` (see ``ui/client.py``).

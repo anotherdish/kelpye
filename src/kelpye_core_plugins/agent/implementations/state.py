@@ -23,7 +23,7 @@ from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import Json
 from kelpye.interfaces.ui.client import Frame, safe_text
-from kelpye.interfaces.ui.embed import Browser, Embed, EmbedKind, Image, Page
+from kelpye.interfaces.ui.embed import Embed, EmbedKind, Image, Page
 from kelpye.interfaces.ui.prompt import ActivePrompt
 from kelpye.interfaces.ui.view import Container, Layout, LayoutNode, View
 
@@ -48,8 +48,6 @@ def embed_kind(embed: Embed[Any]) -> str:
         return EmbedKind.IMAGE.value
     if isinstance(content, Page):
         return EmbedKind.PAGE.value
-    if isinstance(content, Browser):
-        return EmbedKind.BROWSER.value
     return EmbedKind.SCREENCAST.value
 
 

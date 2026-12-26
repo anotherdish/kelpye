@@ -55,7 +55,7 @@ connection, and neither side's memory grows past the window.
 Keys always come to the core first. During Pass-through
 (``Frame.pass_through``) the Client checks each key against the escape
 chords and sends a match to the core as a ``Key``; every other key goes to
-the Embed. Pointer input over a Page or a Browser goes to its web view, and
+the Embed. Pointer input over a Page goes to its web view, and
 a press is also sent as a ``Mouse`` so the core can focus the View.
 
 Text safety. Text can come from untrusted files, file names, web pages and
@@ -101,7 +101,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, NewType, Protocol
 
-from kelpye.interfaces.ui.embed import BrowserAction, BrowserState, EmbedId, EmbedInput, EmbedKind
+from kelpye.interfaces.ui.embed import EmbedId, EmbedInput, EmbedKind
 from kelpye.interfaces.ui.keymap import Key, KeyChord, Mod, check_text
 from kelpye.interfaces.ui.style import UnderlineStyle
 from kelpye.interfaces.ui.view import ViewId
@@ -111,7 +111,7 @@ if TYPE_CHECKING:
     from kelpye.interfaces.ui.agent import AgentChannel, AgentHello, Peer
     from kelpye.interfaces.ui.visit import Visit, Visiting
 
-PROTOCOL_VERSION = 9
+PROTOCOL_VERSION = 10
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 MAX_COLS, MAX_ROWS = 1024, 512
 """The largest window, in Cells. The core lays out no more than this
@@ -147,14 +147,6 @@ TUNNEL_LISTEN_SECONDS = 5.0
 """How long the core waits for ``TunnelListening``."""
 TUNNEL_CONNECT_SECONDS = 10.0
 """How long the core waits for ``Host.connect_tcp`` for one connection."""
-BROWSER_ASK_SECONDS = 60.0
-"""How long a ``BrowserAsk`` waits for its answer, from when the core
-receives it. Both sides then refuse it on their own."""
-BROWSER_PERMISSIONS = frozenset(
-    {"camera", "microphone", "camera-and-microphone", "location", "notifications", "clipboard-read", "screen-capture"}
-)
-"""The permissions a Browser can ask for. The core words the question
-itself; a page's own text never reaches it."""
 MAX_PENDING_EMBED_MESSAGES = 64
 """The most ``EmbedMessage`` reports a Client holds unsent for one instance."""
 MAX_PAGE_MEMORY_BYTES = 1024 * 1024 * 1024
@@ -378,44 +370,6 @@ class EmbedInputReport:
 
 
 @dataclass(frozen=True, slots=True)
-class BrowserReport:
-    """A Browser instance's state changed."""
-
-    embed: EmbedId
-    view: ViewId
-    state: BrowserState
-
-
-class BrowserAskKind(StrEnum):
-    DOWNLOAD = "download"
-    PERMISSION = "permission"
-
-
-@dataclass(frozen=True, slots=True)
-class BrowserAsk:
-    """A Browser instance wants to download a file or use a permission such
-    as the camera. ``request`` numbers the ask within the instance.
-    ``origin`` is the asking page's origin. ``detail`` is the suggested
-    file name for DOWNLOAD, and one of ``BROWSER_PERMISSIONS`` for
-    PERMISSION.
-
-    The Client waits for a ``BrowserAnswer`` and refuses by itself after
-    ``BROWSER_ASK_SECONDS``. The core refuses at once an ask it can't show
-    safely (an origin that isn't http or https, an unknown permission, too
-    many asks waiting, or the same ask refused within the last minute),
-    and asks the user only while the instance's View is active (see
-    ``embed.Browser``).
-    """
-
-    request: int
-    embed: EmbedId
-    view: ViewId
-    kind: BrowserAskKind
-    origin: str
-    detail: str
-
-
-@dataclass(frozen=True, slots=True)
 class TunnelListening:
     """The answer to a ``TunnelListen``. ``port`` is the port the Client is
     listening on at ``127.0.0.1``, or None if it couldn't listen. A port
@@ -482,29 +436,6 @@ class TunnelClosed:
     reset: bool = False
 
 
-MAX_CAPTURE_TEXT_BYTES = 256 * 1024
-MAX_CAPTURE_IMAGE_BYTES = 2 * 1024 * 1024
-CAPTURE_SECONDS = 5.0
-"""How long the core waits for an ``EmbedCaptured``."""
-
-
-@dataclass(frozen=True, slots=True)
-class EmbedCaptured:
-    """The answer to ``EmbedCapture``. ``text`` is the page's visible text,
-    at most ``MAX_CAPTURE_TEXT_BYTES``; ``image`` is a screenshot of the
-    instance, scaled down to at most ``MAX_CAPTURE_IMAGE_BYTES``. Either is
-    None if the Client couldn't get it, and a Client that can't capture
-    answers with both None. The core treats text over its cap, an image
-    over its cap, or a ``media_type`` outside ``embed.IMAGE_TYPES`` as
-    None.
-    """
-
-    request: int
-    text: str | None
-    image: bytes | None
-    media_type: str = "image/png"
-
-
 type ClientReport = (
     ClipboardText
     | AssetRequest
@@ -513,14 +444,11 @@ type ClientReport = (
     | EmbedMessage
     | EmbedLink
     | EmbedInputReport
-    | BrowserReport
-    | BrowserAsk
     | TunnelListening
     | TunnelConnected
     | TunnelData
     | TunnelAck
     | TunnelClosed
-    | EmbedCaptured
 )
 
 
@@ -658,8 +586,7 @@ class Cursor:
 @dataclass(frozen=True, slots=True)
 class Bar:
     """Something the core draws around Views: a separator line, a row of
-    tabs, a title row, an owner label, the Pass-through row, or a Browser's
-    address row. Fill
+    tabs, a title row, an owner label, or the Pass-through row. Fill
     ``area`` with ``Frame.styles[style]``, then draw ``runs`` from its
     top-left cell, clipped to ``area``.
     """
@@ -816,15 +743,6 @@ class OpenPage:
 
 
 @dataclass(frozen=True, slots=True)
-class OpenBrowser:
-    """``url`` is where a new instance starts. On a higher revision,
-    existing instances navigate to it.
-    """
-
-    url: str
-
-
-@dataclass(frozen=True, slots=True)
 class OpenScreencast:
     """Pictures arrive as ``ScreencastFrame``."""
 
@@ -847,7 +765,7 @@ class EmbedOpen:
     embed: EmbedId
     revision: int
     alt: str
-    content: OpenImage | OpenPage | OpenBrowser | OpenScreencast
+    content: OpenImage | OpenPage | OpenScreencast
     label: str | None = None
 
 
@@ -910,32 +828,6 @@ class ScreencastFrame:
 
 
 @dataclass(frozen=True, slots=True)
-class BrowserCommand:
-    """Act on one Browser instance. ``url`` is set for NAVIGATE."""
-
-    embed: EmbedId
-    view: ViewId
-    action: BrowserAction
-    url: str = ""
-
-
-@dataclass(frozen=True, slots=True)
-class BrowserAnswer:
-    """The answer to a ``BrowserAsk``. The Client ignores an answer for a
-    request or instance it no longer has. When ``allow`` is True:
-
-    - DOWNLOAD: the Client saves the file in its downloads directory under
-      the suggested name's last path component, never overwrites a file
-      (it adds a numbered suffix), and never opens it.
-    - PERMISSION: granted to that origin for that permission until the
-      Client process exits. Grants are never written to disk.
-    """
-
-    request: int
-    allow: bool
-
-
-@dataclass(frozen=True, slots=True)
 class TunnelListen:
     """Listen for a new Tunnel on ``127.0.0.1``, never another address, on
     a port the system picks; answered by ``TunnelListening``.
@@ -974,20 +866,6 @@ class VisitDone:
     ok: bool
 
 
-@dataclass(frozen=True, slots=True)
-class EmbedCapture:
-    """Ask what one Browser instance shows, for an Agent Session's
-    ``PluginApi.read_embed``. Answered by ``EmbedCaptured`` within
-    ``CAPTURE_SECONDS``; the core treats no answer as both None. This lets
-    the core, and so an Agent Session, read the user's Browser, which the
-    user chose knowingly (CONTEXT.md: Browser).
-    """
-
-    request: int
-    embed: EmbedId
-    view: ViewId
-
-
 type ServerOutput = (
     Frame
     | Clipboard
@@ -998,14 +876,11 @@ type ServerOutput = (
     | AssetError
     | EmbedPost
     | ScreencastFrame
-    | BrowserCommand
-    | BrowserAnswer
     | TunnelListen
     | TunnelData
     | TunnelAck
     | TunnelClosed
     | TunnelStop
-    | EmbedCapture
     | VisitDone
     | Exit
 )

@@ -20,8 +20,6 @@ what the desktop tells the core.
   who may read it belong at the agent boundary. Only the
   system clipboard is used, never the primary selection. Tunnels aren't
   offered by this Client: ``TunnelListen`` is refused.
-- This Client shows no Browser, so ``EmbedCapture`` is answered with
-  nothing captured.
 - With ``wait``, the first ``Hello`` asks for ``VisitDone``; on it the
   window records ``visit_ok`` and closes.
 
@@ -62,8 +60,6 @@ from kelpye.interfaces.ui.client import (
     ClipboardRead,
     ClipboardText,
     CloseRequested,
-    EmbedCapture,
-    EmbedCaptured,
     Exit,
     Frame,
     Hello,
@@ -227,8 +223,6 @@ class MainWindow(QWidget):
                     reports.append(ClipboardText(msg.request, _clipboard_text()))
                 elif isinstance(msg, TunnelListen):
                     reports.append(TunnelListening(msg.tunnel, None))
-                elif isinstance(msg, EmbedCapture):
-                    reports.append(EmbedCaptured(msg.request, None, None))
                 elif isinstance(msg, VisitDone):
                     self.visit_ok = msg.ok
                     self.close()

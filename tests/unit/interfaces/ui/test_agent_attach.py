@@ -117,6 +117,22 @@ async def test_no_is_selected_first() -> None:
         await refused(attach)
 
 
+@async_test
+async def test_accepting_before_the_delay_does_nothing_and_typing_restarts_it() -> None:
+    async with core(tooled) as (api, d):
+        assert d is not None
+        attach = start(api)
+        await asked(api, attach)
+        await d.press("RET")
+        assert not attach.done() and client(api).prompt.active is not None
+        await asyncio.sleep(APPROVAL_DELAY)
+        await d.type("e")  # "yes" is now selected, and the delay starts again
+        await d.press("RET")
+        assert not attach.done() and client(api).prompt.active is not None
+        await d.press("C-g")
+        await refused(attach)
+
+
 # --- refusals ---------------------------------------------------------------------
 
 

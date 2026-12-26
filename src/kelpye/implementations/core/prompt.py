@@ -7,13 +7,10 @@ candidates are re-ranked in batches at most every ``STREAM_INTERVAL``
 seconds. Marks and the selection are kept by source candidate, so they
 survive re-ranking.
 
-The core's own Browser questions (browser_asks.py) ask with ``yields``:
-another ask then ends theirs with ``Preempted`` instead of raising
-RuntimeError, and waits for it to clear. They also ask with
-``accept_delay``: ``accept`` does nothing until that many seconds after
-the prompt appeared or its input or selection last changed, so keys meant
-for a page can't answer it. The core's Agent Session asks (agents.py) use
-it too, with ``answerer=USER``; it isn't part of the ``Prompt`` contract.
+The core's Agent Session asks (agents.py) use ``accept_delay``: ``accept``
+does nothing until that many seconds after the prompt appeared or its input
+or selection last changed, so keys meant for something else can't answer
+it. It isn't part of the ``Prompt`` contract.
 
 ``answerer`` (``Prompt``) is enforced in two places: the keyboard drops
 fed keys and submits while a ``USER`` prompt is active
@@ -53,15 +50,10 @@ STREAM_INTERVAL = 0.05
 _NONE: Any = object()  # no ``selected`` value to restore
 
 
-class Preempted(Exception):
-    """A yielding prompt gave way to another ask."""
-
-
 class _State:
     def __init__(self, label: str, secret: bool, source: Candidates[Any] | None, require_match: bool,
                  future: asyncio.Future[Pick[Any] | type[Exception]], *, multi: bool = False, actions: Collection[str] = (),
                  filter: bool = True, marked: Sequence[Any] = (), selected: Any = _NONE) -> None:
-        self.yields = False
         self.answerer: Answerer = ANYONE
         self.answering: Owner | None = None  # the Agent Session an owner ``answerer`` names
         self.accept_delay = 0.0
@@ -108,7 +100,7 @@ class PromptImpl:
         self.core = core
         self.client = client
         self._state: _State | None = None
-        self._waiting = 0  # asks waiting for a yielding prompt to clear
+        self._waiting = 0  # asks waiting for a prompt that focus left to clear
 
     @property
     def free(self) -> bool:
@@ -180,28 +172,18 @@ class PromptImpl:
                                selected=_NONE if selected is None else selected, answerer=answerer,
                                accept_delay=accept_delay)
 
-    async def ask_yielding(self, label: str, candidates: Candidates[Any], *, accept_delay: float) -> Any:
-        """``choose`` for the core's own questions: gives way to any other
-        ask (raises Preempted), and accepts only after ``accept_delay``.
-        """
-        if self._waiting:
-            raise Preempted()
-        pick = await self._ask(label, initial="", secret=False, source=candidates, require_match=True,
-                               yields=True, accept_delay=accept_delay)
-        return pick.values[0] if pick.values else pick.query
-
     async def _ask(self, label: str, *, initial: str, secret: bool, source: Candidates[Any] | None,
-                   require_match: bool, yields: bool = False, accept_delay: float = 0.0, answerer: Answerer = ANYONE,
+                   require_match: bool, accept_delay: float = 0.0, answerer: Answerer = ANYONE,
                    multi: bool = False, actions: Collection[str] = (), filter: bool = True,
                    marked: Sequence[Any] = (), selected: Any = _NONE) -> Pick[Any]:
         check_may_ask()
-        self._answering(answerer)  # raises before waiting for a yielding prompt
+        self._answering(answerer)  # raises before waiting
         while self._state is not None:
             current = self._state
-            if yields or not (current.yields or self._left(current)):
+            if not self._left(current):
                 raise RuntimeError("this Client already has an active prompt")
             if not current.future.done():
-                current.future.set_result(Preempted if current.yields else PromptCancelled)
+                current.future.set_result(PromptCancelled)
             self._waiting += 1
             try:
                 await current.cleared.wait()
@@ -213,7 +195,7 @@ class PromptImpl:
         future: asyncio.Future[Pick[Any] | type[Exception]] = asyncio.get_running_loop().create_future()
         state = _State(label, secret, source, require_match, future, multi=multi, actions=actions,
                        filter=filter, marked=marked, selected=selected)
-        state.yields, state.accept_delay = yields, accept_delay
+        state.accept_delay = accept_delay
         state.answerer, state.answering = answerer, answering
         state.accept_at = asyncio.get_running_loop().time() + accept_delay
         self._state = state

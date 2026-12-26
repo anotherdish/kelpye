@@ -900,8 +900,8 @@ class Keyboard(Protocol):
         press in the instance's View keeps it; keys fed with ``feed`` are
         dropped, since the core never routes keys into an Embed.
 
-        Where the keys go depends on the Embed: into the web view of a Page
-        or Browser, or to ``ScreencastHandler.on_input`` for a Screencast.
+        Where the keys go depends on the Embed: into the web view of a Page,
+        or to ``ScreencastHandler.on_input`` for a Screencast.
 
         While it lasts, the core draws a title row on the instance's View
         saying that keys are going to the Embed and which chord ends it.

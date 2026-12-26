@@ -38,8 +38,8 @@ agent-buffer-read       buffer (id or name), start_line?,       text, start, end
                         end_line?                               (at most 2000 lines)
 agent-embed-read        embed, view?                            ``PluginApi.read_embed``: an Image; a
                                                                 Page's entry HTML and file list; a
-                                                                Screencast's newest frame; a Browser's
-                                                                url, title, page text and screenshot
+                                                                Screencast's newest frame; a Terminal's
+                                                                screen as text
 agent-commands-list     query?, unavailable=false, (targets)    the Commands available at the target
                                                                 View (``Commands.unavailable``): name,
                                                                 label, first doc line, keys, policy (its

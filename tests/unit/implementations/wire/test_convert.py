@@ -17,7 +17,7 @@ from kelpye.implementations.wire.convert import Welcome, decode_client, decode_s
 from kelpye.implementations.wire.framing import ProtocolError
 from kelpye.interfaces.ui import agent as a
 from kelpye.interfaces.ui import client as c
-from kelpye.interfaces.ui.embed import BrowserAction, BrowserState, EmbedId, EmbedKind, Pointer, PointerKind
+from kelpye.interfaces.ui.embed import EmbedId, EmbedKind, Pointer, PointerKind
 from kelpye.interfaces.ui.keymap import Key, KeyChord, Mod
 from kelpye.interfaces.ui.style import UnderlineStyle
 from kelpye.interfaces.ui.view import ViewId
@@ -75,17 +75,11 @@ CLIENT: dict[type, st.SearchStrategy[Any]] = {
     c.EmbedMessage: st.builds(c.EmbedMessage, embed_ids, view_ids, text),
     c.EmbedLink: st.builds(c.EmbedLink, embed_ids, view_ids, text),
     c.EmbedInputReport: st.builds(c.EmbedInputReport, embed_ids, view_ids, keys | text | pointers),
-    c.BrowserReport: st.builds(
-        c.BrowserReport, embed_ids, view_ids,
-        st.builds(BrowserState, text, text, st.booleans(), st.booleans(), st.booleans(), st.booleans()),
-    ),
-    c.BrowserAsk: st.builds(c.BrowserAsk, u64, embed_ids, view_ids, st.sampled_from(c.BrowserAskKind), text, text),
     c.TunnelListening: st.builds(c.TunnelListening, u64.map(c.TunnelId), st.none() | u32),
     c.TunnelConnected: st.builds(c.TunnelConnected, u64.map(c.TunnelId), u64),
     c.TunnelData: st.builds(c.TunnelData, u64.map(c.TunnelId), u64, st.binary(max_size=16)),
     c.TunnelClosed: st.builds(c.TunnelClosed, u64.map(c.TunnelId), u64, st.booleans()),
     c.TunnelAck: st.builds(c.TunnelAck, u64.map(c.TunnelId), u64, u64),
-    c.EmbedCaptured: st.builds(c.EmbedCaptured, u64, st.none() | text, st.none() | st.binary(max_size=16), text),
 }
 
 
@@ -138,7 +132,6 @@ SERVER: dict[type, st.SearchStrategy[Any]] = {
         st.one_of(
             st.builds(c.OpenImage, asset_refs),
             st.builds(c.OpenPage, text, st.lists(asset_refs, max_size=2).map(tuple), st.booleans()),
-            st.builds(c.OpenBrowser, text),
             st.just(c.OpenScreencast()),
         ),
         st.none() | text,
@@ -148,14 +141,11 @@ SERVER: dict[type, st.SearchStrategy[Any]] = {
     c.AssetError: st.builds(c.AssetError, hashes, text),
     c.EmbedPost: st.builds(c.EmbedPost, embed_ids, view_ids, text),
     c.ScreencastFrame: st.builds(c.ScreencastFrame, embed_ids, st.binary(max_size=16), text),
-    c.BrowserCommand: st.builds(c.BrowserCommand, embed_ids, view_ids, st.sampled_from(BrowserAction), text),
-    c.BrowserAnswer: st.builds(c.BrowserAnswer, u64, st.booleans()),
     c.TunnelListen: st.builds(c.TunnelListen, u64.map(c.TunnelId)),
     c.TunnelData: CLIENT[c.TunnelData],
     c.TunnelClosed: CLIENT[c.TunnelClosed],
     c.TunnelAck: CLIENT[c.TunnelAck],
     c.TunnelStop: st.builds(c.TunnelStop, u64.map(c.TunnelId)),
-    c.EmbedCapture: st.builds(c.EmbedCapture, u64, embed_ids, view_ids),
     c.VisitDone: st.builds(c.VisitDone, st.booleans()),
     c.Exit: st.builds(c.Exit, text, st.booleans()),
     Welcome: st.builds(Welcome, u32, text.map(c.ClientId)),
@@ -249,8 +239,6 @@ def frame(**fields: Any) -> pb.ServerMsg:
         pb.ClientMsg(mouse=pb.MouseEvent(kind=8)),
         pb.ClientMsg(embed_input=pb.EmbedInputReport(embed="e", view="v")),
         pb.ClientMsg(embed_input=pb.EmbedInputReport(pointer=pb.Pointer(kind=1, x=float("nan")))),
-        pb.ClientMsg(browser_report=pb.BrowserReport(embed="e", view="v")),
-        pb.ClientMsg(browser_ask=pb.BrowserAsk(kind=0)),
         hello(cwd="/home/u", visit=["f"] * (c.MAX_VISIT + 1)),
         hello(cwd="/home/u", visit=["x" * (c.MAX_PATH_BYTES + 1)]),
         hello(cwd="/home/u", visit=["a\0b"]),
@@ -286,7 +274,6 @@ def test_the_core_refuses(msg: pb.ClientMsg) -> None:
         frame(pass_through=pb.PassThrough(escape=[pb.KeyEvent(key="Bad Key")])),
         pb.ServerMsg(embed_open=pb.EmbedOpen(embed="e")),
         pb.ServerMsg(embed_open=pb.EmbedOpen(embed="e", image=pb.OpenImage())),
-        pb.ServerMsg(browser_command=pb.BrowserCommand(action=6)),
         frame(initial_size=None),
         frame(initial_size=pb.Size(width=0, height=24)),
         frame(initial_size=pb.Size(width=80, height=c.MAX_ROWS + 1)),

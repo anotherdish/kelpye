@@ -362,8 +362,7 @@ class PluginApi(Registrar, Protocol):
         ...
 
     async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:
-        """What one Embed instance shows, whoever owns it. A Browser is read
-        from its Client (``client.EmbedCapture``). Raises ValueError for an
+        """What one Embed instance shows, whoever owns it. Raises ValueError for an
         instance that doesn't exist: an instance exists while its Embed is
         placed in that View, whether or not the Client has reported it
         ready.

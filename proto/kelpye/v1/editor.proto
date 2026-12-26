@@ -86,14 +86,11 @@ message ClientMsg {
     EmbedMessage embed_message = 12;
     EmbedLink embed_link = 13;
     EmbedInputReport embed_input = 14;
-    BrowserReport browser_report = 15;
-    BrowserAsk browser_ask = 16;
     TunnelListening tunnel_listening = 17;
     TunnelConnected tunnel_connected = 18;
     TunnelData tunnel_data = 19;
     TunnelClosed tunnel_closed = 20;
     TunnelAck tunnel_ack = 21;
-    EmbedCaptured embed_captured = 22;
   }
   reserved 64 to 127;  // AgentMsg's fields, see Opening
   reserved 128 to 191;  // Opening.visit
@@ -103,7 +100,6 @@ enum EmbedKind {
   EMBED_KIND_UNSPECIFIED = 0;
   EMBED_KIND_IMAGE = 1;
   EMBED_KIND_PAGE = 2;
-  EMBED_KIND_BROWSER = 3;
   EMBED_KIND_SCREENCAST = 4;
   EMBED_KIND_TERMINAL = 5;  // drawn by the core; never in Hello.embeds
 }
@@ -229,36 +225,6 @@ message EmbedInputReport {
   }
 }
 
-message BrowserState {
-  string url = 1;
-  string title = 2;
-  bool secure = 3;  // https with a valid certificate
-  bool loading = 4;
-  bool can_go_back = 5;
-  bool can_go_forward = 6;
-}
-
-message BrowserReport {
-  string embed = 1;
-  string view = 2;
-  BrowserState state = 3;
-}
-
-enum BrowserAskKind {
-  BROWSER_ASK_KIND_UNSPECIFIED = 0;
-  BROWSER_ASK_KIND_DOWNLOAD = 1;
-  BROWSER_ASK_KIND_PERMISSION = 2;
-}
-
-message BrowserAsk {
-  uint64 request = 1;
-  string embed = 2;
-  string view = 3;
-  BrowserAskKind kind = 4;
-  string origin = 5;
-  string detail = 6;  // the file name, or the permission's name
-}
-
 message TunnelListening {
   uint64 tunnel = 1;
   optional uint32 port = 2;
@@ -306,14 +272,11 @@ message ServerMsg {
     AssetError asset_error = 9;
     EmbedPost embed_post = 10;
     ScreencastFrame screencast_frame = 11;
-    BrowserCommand browser_command = 12;
-    BrowserAnswer browser_answer = 13;
     TunnelListen tunnel_listen = 14;
     TunnelData tunnel_data = 15;
     TunnelClosed tunnel_closed = 16;
     TunnelStop tunnel_stop = 17;
     TunnelAck tunnel_ack = 18;
-    EmbedCapture embed_capture = 19;
     VisitDone visit_done = 20;
   }
 }
@@ -353,10 +316,6 @@ message OpenPage {
   bool scripts = 3;
 }
 
-message OpenBrowser {
-  string url = 1;
-}
-
 message OpenScreencast {}
 
 message EmbedOpen {
@@ -367,7 +326,6 @@ message EmbedOpen {
   oneof content {
     OpenImage image = 5;
     OpenPage page = 6;
-    OpenBrowser browser = 7;
     OpenScreencast screencast = 8;
   }
 }
@@ -397,27 +355,6 @@ message ScreencastFrame {
   string embed = 1;
   bytes data = 2;
   string media_type = 3;  // image/png, image/jpeg or image/webp
-}
-
-enum BrowserAction {
-  BROWSER_ACTION_UNSPECIFIED = 0;
-  BROWSER_ACTION_NAVIGATE = 1;
-  BROWSER_ACTION_BACK = 2;
-  BROWSER_ACTION_FORWARD = 3;
-  BROWSER_ACTION_RELOAD = 4;
-  BROWSER_ACTION_STOP = 5;
-}
-
-message BrowserCommand {
-  string embed = 1;
-  string view = 2;
-  BrowserAction action = 3;
-  string url = 4;  // for NAVIGATE
-}
-
-message BrowserAnswer {
-  uint64 request = 1;
-  bool allow = 2;
 }
 
 message TunnelListen {
@@ -542,21 +479,6 @@ message Frame {
 message Size {
   uint32 width = 1;
   uint32 height = 2;
-}
-
-// --- Browser capture, for Agent Sessions ------------------------------------
-
-message EmbedCapture {
-  uint64 request = 1;
-  string embed = 2;
-  string view = 3;
-}
-
-message EmbedCaptured {
-  uint64 request = 1;
-  optional string text = 2;
-  optional bytes image = 3;
-  string media_type = 4;
 }
 
 // --- agent → core ------------------------------------------------------------

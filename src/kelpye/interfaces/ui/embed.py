@@ -59,7 +59,6 @@ MAX_TERMINAL_STYLES = 4096  # distinct TermStyles in one TermScreen
 class EmbedKind(StrEnum):
     IMAGE = "image"
     PAGE = "page"
-    BROWSER = "browser"
     SCREENCAST = "screencast"
     TERMINAL = "terminal"
 
@@ -123,43 +122,10 @@ class Page:
 
 
 @dataclass(frozen=True, slots=True)
-class Browser:
-    """The live web, for the user's own browsing.
-
-    It uses the Client's persistent browsing profile and has no message
-    channel: Plugins can't drive it. What it shows (address, title, text, a
-    screenshot) can be read through ``PluginApi.read_embed``, which Agent
-    Sessions use. Its traffic leaves from the Client's machine; reach a port on
-    a remote Host through ``ClientContext.open_tunnel``.
-
-    The core draws a title row on every View showing a Browser, with the
-    address, whether the connection is secure, and the profile name. A
-    Plugin can't change or hide that row.
-
-    Downloads and permission requests (``client.BrowserAsk``) are answered
-    by the user through the core's Prompt; Plugins don't see them. A page
-    can't open a Prompt while the user is elsewhere: an ask is shown only
-    while its View is active and no other prompt is, one at a time, with
-    "deny" selected first, and accepting does nothing until one second
-    after the prompt appears or its input or selection last changed. Until
-    then the address row says how many requests are waiting. The question
-    names the origin in punycode and only the file name's last component,
-    never page text. An answer lasts for the Client process's life, per
-    origin; asks a user refused aren't asked again for a minute.
-
-    ``url`` is where a new instance starts. Raises ValueError unless its
-    scheme is ``http`` or ``https``.
-    """
-
-    url: str
-    alt: str
-
-
-@dataclass(frozen=True, slots=True)
 class Screencast:
-    """A live picture of something running elsewhere, such as the Agent
-    Browser. The owner supplies frames with ``ScreencastEmbed.push``; the Client shows
-    the newest one, scaled to fit with its aspect ratio kept.
+    """A live picture of something running elsewhere, such as a
+    simulator. The owner supplies frames with ``ScreencastEmbed.push``; the
+    Client shows the newest one, scaled to fit with its aspect ratio kept.
 
     While the user is in Pass-through into a Screencast, their keys, text
     and pointer input go to ``ScreencastHandler.on_input``. Otherwise it gets no
@@ -246,7 +212,7 @@ class TermScreen:
             raise ValueError(f"terminal screen {self.cols}x{len(self.rows)} isn't within 1..{PTY_MAX}")
 
 
-type EmbedContent = Image | Page | Browser | Screencast | Terminal
+type EmbedContent = Image | Page | Screencast | Terminal
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,10 +220,8 @@ class EmbedSnapshot:
     """What one Embed instance shows (``PluginApi.read_embed``). Fields that
     don't apply are None.
 
-    - ``image``: an Image's data, a Screencast's newest frame, or a Browser
-      screenshot.
+    - ``image``: an Image's data, or a Screencast's newest frame.
     - ``page``: a Page's content as given.
-    - ``browser`` and ``text``: a Browser's state and visible text.
     - ``text``: a Terminal's screen as text, one line per row, trailing
       blanks removed.
     """
@@ -267,7 +231,6 @@ class EmbedSnapshot:
     alt: str
     image: Image | None = None
     page: Page | None = None
-    browser: BrowserState | None = None
     text: str | None = None
 
 
@@ -307,26 +270,6 @@ class Pointer:
 
 type EmbedInput = Key | str | Pointer
 """A key, committed text from an input method, or pointer input."""
-
-
-class BrowserAction(StrEnum):
-    NAVIGATE = "navigate"
-    BACK = "back"
-    FORWARD = "forward"
-    RELOAD = "reload"
-    STOP = "stop"
-
-
-@dataclass(frozen=True, slots=True)
-class BrowserState:
-    """What one Browser instance is showing, as reported by the Client."""
-
-    url: str
-    title: str
-    secure: bool  # https with a valid certificate
-    loading: bool
-    can_go_back: bool
-    can_go_forward: bool
 
 
 class EmbedHandler:
@@ -389,11 +332,6 @@ class TerminalHandler(EmbedHandler):
 TERMINAL_RESIZE_DELAY = 0.05
 
 
-class BrowserHandler(EmbedHandler):
-    def on_navigated(self, instance: EmbedInstance, state: BrowserState) -> None | Awaitable[None]:
-        """A Browser instance's state changed."""
-
-
 class Embed[C: EmbedContent](Protocol):
     """The owner's handle on one Embed. It is closed when its owner goes
     away (see ``Registrar``). An Image needs nothing more than this; the
@@ -412,8 +350,7 @@ class Embed[C: EmbedContent](Protocol):
     def update(self, content: C) -> None:
         """Replace the content in every instance. An Image is redrawn. A
         Page is reloaded, losing its script state: its instances stop being
-        ready until ``on_ready`` is called again. A Browser navigates to
-        the new ``url``.
+        ready until ``on_ready`` is called again.
 
         Raises ValueError for the reasons the content's type gives.
         """
@@ -449,19 +386,6 @@ class ScreencastEmbed(Embed[Screencast], Protocol):
         slow Client skips to the newest. Raises ValueError for a type
         outside ``IMAGE_TYPES``.
         """
-        ...
-
-
-class BrowserEmbed(Embed[Browser], Protocol):
-    def browse(self, action: BrowserAction, url: str | None = None, *, to: EmbedInstance | None = None) -> None:
-        """Act on one instance, or on every instance when ``to`` is None.
-        ``url`` is required for NAVIGATE and must be ``http`` or ``https``
-        (ValueError otherwise).
-        """
-        ...
-
-    def state(self, instance: EmbedInstance) -> BrowserState | None:
-        """The instance's latest reported state, or None before the first report."""
         ...
 
 

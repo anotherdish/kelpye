@@ -4,7 +4,7 @@ core over its Unix socket (ui/client.py ``connect``).
 Before anything is sent, the socket, its directory and the directories
 above it pass the same checks as in ``serve``, and the process listening
 must belong to this user: a fake core could otherwise ask for the
-clipboard or drive a Browser.
+clipboard.
 
 Writes go straight to the socket, one at a time, inputs ahead of any
 reports waiting for their turn; ``send`` and ``report`` return once the

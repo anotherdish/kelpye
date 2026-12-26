@@ -167,16 +167,3 @@ def test_resize_is_sent_only_when_something_changed(make, qtbot: QtBot) -> None:
     w.resize(round(90 * m.cell_w), round(30 * m.cell_h))
     qtbot.waitUntil(lambda: bool(sent), timeout=WAIT)
     assert isinstance(sent[-1], Resize) and (sent[-1].width, sent[-1].height) == (90, 30)
-
-
-def test_a_capture_is_answered_with_nothing_captured(make, qtbot: QtBot, monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    from kelpye.interfaces.ui.client import EmbedCapture, EmbedCaptured
-    from kelpye.interfaces.ui.embed import EmbedId
-    from kelpye.interfaces.ui.view import ViewId
-
-    w, _ = make()
-    sent: list[object] = []
-    monkeypatch.setattr(w.wire, "take", lambda: [EmbedCapture(7, EmbedId("e"), ViewId("v"))])
-    monkeypatch.setattr(w.wire, "report", sent.append)
-    w._drain()
-    assert sent == [EmbedCaptured(7, None, None)]

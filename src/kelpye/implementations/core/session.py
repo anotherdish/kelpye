@@ -74,7 +74,6 @@ from kelpye.interfaces.ui.client import (
     ClientReport,
     ClipboardText,
     CloseRequested,
-    EmbedCaptured,
     EmbedClose,
     EmbedOpen,
     Exit,
@@ -327,9 +326,7 @@ class SessionImpl:
     async def report(self, report: ClientReport) -> None:
         if self._closed:
             return
-        if isinstance(report, EmbedCaptured):
-            self.client.capture_answer(report)
-        elif isinstance(report, ClipboardText):
+        if isinstance(report, ClipboardText):
             self.client.clipboard_answer(report.request, report.text)
         elif isinstance(report, _TUNNEL_REPORTS):
             self.core.tunnels.report(self.client, report)
@@ -665,7 +662,6 @@ class SessionImpl:
         self.client.close()
         self.core.tunnels.detached(self.client)
         self.core.embeds.detached(self.client)
-        self.core.browser_asks.detached(self.client)
         self.core.clients.detached(self.client)
         self.core.notifications.detached(self.client)
         self.core.publish(ClientDetached(scope=GLOBAL_PATH, client=self.client.id, reason=reason))

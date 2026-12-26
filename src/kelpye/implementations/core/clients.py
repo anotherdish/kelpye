@@ -24,19 +24,15 @@ from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.workspace import CurrentReason, Workspace
 from kelpye.interfaces.runtime.events import ClientAttached, CurrentWorkspaceChanged
 from kelpye.interfaces.text.buffer_type import PROMPT
-from kelpye.interfaces.ui import client as ui_client
 from kelpye.interfaces.ui.client import (
     MAX_CLIPBOARD_BYTES,
     Clipboard,
     ClientId,
     ClipboardRead,
-    EmbedCapture,
-    EmbedCaptured,
     Exit,
     Frame,
     Hello,
 )
-from kelpye.interfaces.ui.embed import EmbedId
 from kelpye.interfaces.runtime.declaration import as_call
 from kelpye.interfaces.ui.keymap import ArgValue
 from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
@@ -74,8 +70,6 @@ class ClientState:
         self._signal = asyncio.Event()
         self._clipboard_ids = count(1)
         self._clipboard_reads: dict[int, asyncio.Future[str | None]] = {}
-        self._capture_ids = count(1)
-        self._captures: dict[int, asyncio.Future[EmbedCaptured | None]] = {}
         self.frame: Frame | None = None
         """The newest Frame built for this Client (``ClientContext.frame``)."""
         self.layout = LayoutImpl(core, self)
@@ -212,40 +206,16 @@ class ClientState:
         self.output(ClipboardRead(request))
         return await fut
 
-    # --- Browser capture -------------------------------------------------------------
-
-    async def capture(self, embed: EmbedId, view: ViewId) -> EmbedCaptured | None:
-        """Ask the Client what one Browser instance shows; None without an
-        answer within ``CAPTURE_SECONDS``."""
-        if self.closed:
-            return None
-        request = next(self._capture_ids)
-        fut: asyncio.Future[EmbedCaptured | None] = asyncio.get_running_loop().create_future()
-        self._captures[request] = fut
-        self.output(EmbedCapture(request, embed, view))
-        try:
-            return await asyncio.wait_for(fut, ui_client.CAPTURE_SECONDS)
-        except TimeoutError:
-            return None
-        finally:
-            self._captures.pop(request, None)
-
-    def capture_answer(self, report: EmbedCaptured) -> None:
-        fut = self._captures.pop(report.request, None) if isinstance(report.request, int) else None
-        if fut is not None and not fut.done():
-            fut.set_result(report)
-
     def output(self, message: Any) -> None:
         if self.session is not None:
             self.session.queue(message)
 
     def close(self) -> None:
         self.closed = True
-        for fut in [*self._clipboard_reads.values(), *self._captures.values()]:
+        for fut in self._clipboard_reads.values():
             if not fut.done():
                 fut.set_result(None)
         self._clipboard_reads.clear()
-        self._captures.clear()
         self.keyboard.close_all()
         self.prompt.quit()
         for t in self.runs:

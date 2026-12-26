@@ -43,11 +43,6 @@ from kelpye.interfaces.ui.client import (
     AssetRef,
     AssetRequest,
     Bar,
-    BrowserAnswer,
-    BrowserAsk,
-    BrowserAskKind,
-    BrowserCommand,
-    BrowserReport,
     ClientId,
     ClientInput,
     ClientReport,
@@ -57,8 +52,6 @@ from kelpye.interfaces.ui.client import (
     CloseRequested,
     Cursor,
     CursorShape,
-    EmbedCapture,
-    EmbedCaptured,
     EmbedClose,
     EmbedGone,
     EmbedInputReport,
@@ -75,7 +68,6 @@ from kelpye.interfaces.ui.client import (
     Line,
     Mouse,
     MouseKind,
-    OpenBrowser,
     OpenImage,
     OpenPage,
     OpenScreencast,
@@ -113,8 +105,6 @@ from kelpye.interfaces.ui.agent import (
     ToolSpec,
 )
 from kelpye.interfaces.ui.embed import (
-    BrowserAction,
-    BrowserState,
     EmbedId,
     EmbedKind,
     Pointer,
@@ -193,8 +183,6 @@ def _enum[E: Enum](pb_enum: Any, py_enum: type[E]) -> tuple[dict[int, E], dict[E
 _MOUSE = _enum(pb.MouseKind, MouseKind)
 _EMBED_KIND = _enum(pb.EmbedKind, EmbedKind)
 _POINTER = _enum(pb.PointerKind, PointerKind)
-_ASK = _enum(pb.BrowserAskKind, BrowserAskKind)
-_ACTION = _enum(pb.BrowserAction, BrowserAction)
 _SHAPE = _enum(pb.CursorShape, CursorShape)
 _UNDERLINE = _enum(pb.UnderlineStyle, UnderlineStyle)
 
@@ -348,12 +336,6 @@ def _embed_input_in(m: pb.EmbedInputReport) -> EmbedInputReport:
     return EmbedInputReport(EmbedId(m.embed), ViewId(m.view), value)
 
 
-def _browser_report_in(m: pb.BrowserReport) -> BrowserReport:
-    s = _has(m, "state")
-    state = BrowserState(s.url, s.title, s.secure, s.loading, s.can_go_back, s.can_go_forward)
-    return BrowserReport(EmbedId(m.embed), ViewId(m.view), state)
-
-
 _CLIENT_IN: dict[str, Callable[[Any], Hello | ClientInput | ClientReport]] = {
     "hello": _hello_in,
     "key": _key_in,
@@ -369,16 +351,11 @@ _CLIENT_IN: dict[str, Callable[[Any], Hello | ClientInput | ClientReport]] = {
     "embed_message": lambda m: EmbedMessage(EmbedId(m.embed), ViewId(m.view), m.json),
     "embed_link": lambda m: EmbedLink(EmbedId(m.embed), ViewId(m.view), m.url),
     "embed_input": _embed_input_in,
-    "browser_report": _browser_report_in,
-    "browser_ask": lambda m: BrowserAsk(
-        m.request, EmbedId(m.embed), ViewId(m.view), _member(_ASK, m.kind, "BrowserAskKind"), m.origin, m.detail
-    ),
     "tunnel_listening": lambda m: TunnelListening(TunnelId(m.tunnel), _opt(m, "port")),
     "tunnel_connected": lambda m: TunnelConnected(TunnelId(m.tunnel), m.conn),
     "tunnel_data": _tunnel_data_in,
     "tunnel_closed": _tunnel_closed_in,
     "tunnel_ack": _tunnel_ack_in,
-    "embed_captured": lambda m: EmbedCaptured(m.request, _opt(m, "text"), _opt(m, "image"), m.media_type),
 }
 
 
@@ -455,17 +432,6 @@ def _client_out(x: Hello | ClientInput | ClientReport) -> pb.ClientMsg:
             return pb.ClientMsg(embed_link=pb.EmbedLink(embed=x.embed, view=x.view, url=x.url))
         case EmbedInputReport():
             return pb.ClientMsg(embed_input=_embed_input_out(x))
-        case BrowserReport():
-            s = x.state
-            state = pb.BrowserState(
-                url=s.url, title=s.title, secure=s.secure, loading=s.loading,
-                can_go_back=s.can_go_back, can_go_forward=s.can_go_forward,
-            )
-            return pb.ClientMsg(browser_report=pb.BrowserReport(embed=x.embed, view=x.view, state=state))
-        case BrowserAsk():
-            return pb.ClientMsg(browser_ask=pb.BrowserAsk(
-                request=x.request, embed=x.embed, view=x.view, kind=_ASK[1][x.kind], origin=x.origin, detail=x.detail
-            ))
         case TunnelListening():
             return pb.ClientMsg(tunnel_listening=pb.TunnelListening(tunnel=x.tunnel, port=x.port))
         case TunnelConnected():
@@ -476,10 +442,6 @@ def _client_out(x: Hello | ClientInput | ClientReport) -> pb.ClientMsg:
             return pb.ClientMsg(tunnel_closed=pb.TunnelClosed(tunnel=x.tunnel, conn=x.conn, reset=x.reset))
         case TunnelAck():
             return pb.ClientMsg(tunnel_ack=pb.TunnelAck(tunnel=x.tunnel, conn=x.conn, bytes=x.bytes))
-        case EmbedCaptured():
-            return pb.ClientMsg(embed_captured=pb.EmbedCaptured(
-                request=x.request, text=x.text, image=x.image, media_type=x.media_type
-            ))
     raise ProtocolError(f"not a client message: {type(x).__name__}")
 
 
@@ -573,11 +535,9 @@ def _asset_ref_in(m: pb.AssetRef) -> AssetRef:
 def _embed_open_in(m: pb.EmbedOpen) -> EmbedOpen:
     kind = m.WhichOneof("content")
     if kind == "image":
-        content: OpenImage | OpenPage | OpenBrowser | OpenScreencast = OpenImage(_asset_ref_in(_has(m.image, "image")))
+        content: OpenImage | OpenPage | OpenScreencast = OpenImage(_asset_ref_in(_has(m.image, "image")))
     elif kind == "page":
         content = OpenPage(m.page.entry, tuple(_asset_ref_in(a) for a in m.page.assets), m.page.scripts)
-    elif kind == "browser":
-        content = OpenBrowser(m.browser.url)
     elif kind == "screencast":
         content = OpenScreencast()
     else:
@@ -597,16 +557,11 @@ _SERVER_IN: dict[str, Callable[[Any], ServerOutput | Welcome]] = {
     "asset_error": lambda m: AssetError(m.sha256, m.reason),
     "embed_post": lambda m: EmbedPost(EmbedId(m.embed), ViewId(m.view), m.json),
     "screencast_frame": lambda m: ScreencastFrame(EmbedId(m.embed), m.data, m.media_type),
-    "browser_command": lambda m: BrowserCommand(
-        EmbedId(m.embed), ViewId(m.view), _member(_ACTION, m.action, "BrowserAction"), m.url
-    ),
-    "browser_answer": lambda m: BrowserAnswer(m.request, m.allow),
     "tunnel_listen": lambda m: TunnelListen(TunnelId(m.tunnel)),
     "tunnel_data": _tunnel_data_in,
     "tunnel_closed": _tunnel_closed_in,
     "tunnel_ack": _tunnel_ack_in,
     "tunnel_stop": lambda m: TunnelStop(TunnelId(m.tunnel)),
-    "embed_capture": lambda m: EmbedCapture(m.request, EmbedId(m.embed), ViewId(m.view)),
     "visit_done": lambda m: VisitDone(m.ok),
 }
 
@@ -674,8 +629,6 @@ def _embed_open_out(e: EmbedOpen) -> pb.EmbedOpen:
             out.page.CopyFrom(pb.OpenPage(
                 entry=e.content.entry, assets=[_asset_ref_out(a) for a in e.content.assets], scripts=e.content.scripts
             ))
-        case OpenBrowser():
-            out.browser.url = e.content.url
         case OpenScreencast():
             out.screencast.SetInParent()
     return out
@@ -705,12 +658,6 @@ def _server_out(x: ServerOutput | Welcome) -> pb.ServerMsg:
             return pb.ServerMsg(embed_post=pb.EmbedPost(embed=x.embed, view=x.view, json=x.json))
         case ScreencastFrame():
             return pb.ServerMsg(screencast_frame=pb.ScreencastFrame(embed=x.embed, data=x.data, media_type=x.media_type))
-        case BrowserCommand():
-            return pb.ServerMsg(browser_command=pb.BrowserCommand(
-                embed=x.embed, view=x.view, action=_ACTION[1][x.action], url=x.url
-            ))
-        case BrowserAnswer():
-            return pb.ServerMsg(browser_answer=pb.BrowserAnswer(request=x.request, allow=x.allow))
         case TunnelListen():
             return pb.ServerMsg(tunnel_listen=pb.TunnelListen(tunnel=x.tunnel))
         case TunnelData():
@@ -721,8 +668,6 @@ def _server_out(x: ServerOutput | Welcome) -> pb.ServerMsg:
             return pb.ServerMsg(tunnel_ack=pb.TunnelAck(tunnel=x.tunnel, conn=x.conn, bytes=x.bytes))
         case TunnelStop():
             return pb.ServerMsg(tunnel_stop=pb.TunnelStop(tunnel=x.tunnel))
-        case EmbedCapture():
-            return pb.ServerMsg(embed_capture=pb.EmbedCapture(request=x.request, embed=x.embed, view=x.view))
         case VisitDone():
             return pb.ServerMsg(visit_done=pb.VisitDone(ok=x.ok))
     raise ProtocolError(f"not a core message: {type(x).__name__}")

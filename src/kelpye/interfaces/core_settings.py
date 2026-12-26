@@ -641,7 +641,7 @@ EMBEDS_MAX_WEB_VIEWS: Setting[int] = Setting(
     "embeds.max_web_views",
     int,
     16,
-    "The most Page and Browser instances a Client shows at once. The rest show their text alternative.",
+    "The most Page instances a Client shows at once. The rest show their text alternative.",
     read_at="global",
 )
 EMBEDS_MESSAGE_RATE: Setting[int] = Setting(

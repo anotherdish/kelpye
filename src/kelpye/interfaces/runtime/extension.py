@@ -38,9 +38,6 @@ from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.decoration import DecorationLayer, ViewDecorator
 from kelpye.interfaces.ui.embed import (
-    Browser,
-    BrowserEmbed,
-    BrowserHandler,
     Embed,
     EmbedHandler,
     Image,
@@ -151,9 +148,7 @@ class Registrar(Protocol):
     @overload
     def embed(self, content: Screencast, handler: ScreencastHandler | None = None) -> ScreencastEmbed: ...
     @overload
-    def embed(self, content: Terminal, handler: TerminalHandler | None = None) -> TerminalEmbed: ...
-    @overload
-    def embed(self, content: Browser, handler: BrowserHandler | None = None) -> BrowserEmbed:
+    def embed(self, content: Terminal, handler: TerminalHandler | None = None) -> TerminalEmbed:
         """Create an Embed owned by this owner (see ui/embed.py). It shows
         nothing until it is placed with ``View.set_embed`` or a
         ``decoration.EmbedBlock``.

@@ -1,11 +1,10 @@
 """Embeds, core side (ui/embed.py, ui/client.py).
 
 Handles: ``EmbedImpl`` for Images, and ``PageEmbedImpl``,
-``ScreencastEmbedImpl``, ``BrowserEmbedImpl`` and ``TerminalEmbedImpl`` for
-the kinds with their own methods. Content is validated on ``create`` and
-``update``; Image data is checked structurally (type, header, dimensions)
-and never decoded in the core, since decoding untrusted images belongs to
-the Client.
+``ScreencastEmbedImpl`` and ``TerminalEmbedImpl`` for the kinds with their
+own methods. Content is validated on ``create`` and ``update``; Image data
+is checked structurally (type, header, dimensions) and never decoded in
+the core, since decoding untrusted images belongs to the Client.
 
 A Terminal is drawn by the core (frame.py), so it never reaches a Client:
 its instances exist only in the core, ready as soon as they are placed,
@@ -19,8 +18,8 @@ Lifecycle, per Client (``sync``, run before every Frame is built):
   EmbedBlock in a layer drawn there, wherever the View is scrolled and
   even behind a tab. Each placed (Embed, View) pair is one instance.
 - Not every placement gets an instance: not a kind the Client can't draw
-  (``Hello.embeds``), not one the Client reported gone, and not a Page or
-  Browser past ``embeds.max_web_views``. Those show their text alternative.
+  (``Hello.embeds``), not one the Client reported gone, and not a Page
+  past ``embeds.max_web_views``. Those show their text alternative.
 - ``EmbedOpen`` is queued before the Frame for an Embed placed for the
   first time, or whose revision changed (``update``). ``EmbedClose`` for
   one View when an instance's placement goes away, and for every View
@@ -41,9 +40,7 @@ Assets are served by hash in ``CHUNK_BYTES`` chunks through the Session's
 bulk queue, only for the current revision of an Embed opened for that
 Client.
 
-A ``BrowserAsk`` for an instance this Client has goes to
-``core.browser_asks`` (browser_asks.py), which ``sync`` also lets show the
-next waiting ask. Tunnel reports go to ``core.tunnels`` from the Session.
+Tunnel reports go to ``core.tunnels`` from the Session.
 """
 
 from __future__ import annotations
@@ -69,15 +66,10 @@ from kelpye.implementations.core.owners import Owner
 from kelpye.implementations.textsafe import joins_emoji, render_char, sanitize
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.ui.client import (
-    MAX_CAPTURE_IMAGE_BYTES,
-    MAX_CAPTURE_TEXT_BYTES,
     MAX_MESSAGE_BYTES,
     AssetError,
     AssetRef,
     AssetRequest,
-    BrowserAsk,
-    BrowserCommand,
-    BrowserReport,
     ClientReport,
     EmbedClose,
     EmbedGone,
@@ -87,7 +79,6 @@ from kelpye.interfaces.ui.client import (
     EmbedOpen,
     EmbedPost,
     EmbedReady,
-    OpenBrowser,
     OpenImage,
     OpenPage,
     OpenScreencast,
@@ -103,9 +94,6 @@ from kelpye.interfaces.ui.embed import (
     MAX_OWNER_EMBED_BYTES,
     MAX_TERMINAL_STYLES,
     TERMINAL_RESIZE_DELAY,
-    Browser,
-    BrowserAction,
-    BrowserState,
     EmbedId,
     EmbedInstance,
     EmbedKind,
@@ -214,10 +202,6 @@ def validate(content: Any) -> int:
         if size > MAX_EMBED_BYTES:
             raise ValueError("a Page larger than MAX_EMBED_BYTES")
         return size
-    if isinstance(content, Browser):
-        if not _http(content.url):
-            raise ValueError("a Browser url must be http or https")
-        return 0
     if isinstance(content, (Screencast, Terminal)):
         return 0
     raise TypeError(f"not Embed content: {type(content).__name__}")
@@ -228,8 +212,6 @@ def _kind(content: Any) -> EmbedKind:
         return EmbedKind.IMAGE
     if isinstance(content, Page):
         return EmbedKind.PAGE
-    if isinstance(content, Browser):
-        return EmbedKind.BROWSER
     if isinstance(content, Terminal):
         return EmbedKind.TERMINAL
     return EmbedKind.SCREENCAST
@@ -263,8 +245,6 @@ class EmbedImpl:
         elif isinstance(content, Page):
             refs = [self._asset(path, a.data, a.media_type) for path, a in content.files.items()]
             self.open_content = OpenPage(content.entry, tuple(refs), content.scripts)
-        elif isinstance(content, Browser):
-            self.open_content = OpenBrowser(content.url)
         elif isinstance(content, Terminal):
             self.open_content = None  # drawn by the core, never opened in a Client
         else:
@@ -345,21 +325,6 @@ class ScreencastEmbedImpl(EmbedImpl):
             return
         self.latest = ScreencastFrame(self.id, bytes(frame), media_type)
         self._registry.pushed(self)
-
-
-class BrowserEmbedImpl(EmbedImpl):
-    """Implements ``BrowserEmbed``."""
-
-    def browse(self, action: BrowserAction, url: str | None = None, *, to: EmbedInstance | None = None) -> None:
-        action = BrowserAction(action)
-        if action is BrowserAction.NAVIGATE:
-            if not _http(url):
-                raise ValueError("NAVIGATE needs an http or https url")
-        self._registry.browse(self, action, url or "", to)
-
-    def state(self, instance: EmbedInstance) -> BrowserState | None:
-        inst = self._registry.instance(instance)
-        return inst.browser if inst is not None and inst.embed is self else None
 
 
 MAX_CLUSTER_CHARS = 32
@@ -517,7 +482,6 @@ _HANDLES: dict[type[Any], type[EmbedImpl]] = {
     Image: EmbedImpl,
     Page: PageEmbedImpl,
     Screencast: ScreencastEmbedImpl,
-    Browser: BrowserEmbedImpl,
     Terminal: TerminalEmbedImpl,
 }
 
@@ -532,7 +496,6 @@ class _Instance:
     client: ClientState
     ready: int = 0  # the revision it reported ready for, 0 before
     gone: bool = False
-    browser: BrowserState | None = None
     calls: deque[tuple[str, tuple[Any, ...]]] = field(default_factory=deque)
     running: bool = False
 
@@ -632,7 +595,7 @@ class EmbedRegistry:
                 continue
             if embed.kind not in drawable or key in state.refused:
                 continue
-            if embed.kind in (EmbedKind.PAGE, EmbedKind.BROWSER):
+            if embed.kind is EmbedKind.PAGE:
                 if web >= web_cap:
                     continue
                 web += 1
@@ -673,7 +636,6 @@ class EmbedRegistry:
             (passing.embed, passing.view) not in state.instances or client.layout.active.id != passing.view
         ):
             client.keyboard.end_pass_through()
-        self.core.browser_asks.pump(client)
         self._terminal_sizes()
 
     def _terminal_sizes(self) -> None:
@@ -724,9 +686,7 @@ class EmbedRegistry:
     # --- reading what an instance shows -------------------------------------------------------
 
     async def snapshot(self, ref: EmbedInstance) -> EmbedSnapshot:
-        """``PluginApi.read_embed``. A Browser is captured from its Client;
-        what the Client sends over a cap, or of another image type, is None.
-        """
+        """``PluginApi.read_embed``."""
         embed = self.get(ref.embed)
         view = self.core.clients.view(ref.view)
         if embed is None or view is None or not self._shows(view, embed):
@@ -740,14 +700,8 @@ class EmbedRegistry:
         if isinstance(embed, ScreencastEmbedImpl):
             latest = embed.latest
             return replace(snap, image=Image(latest.data, latest.media_type, embed.alt) if latest else None)
-        if isinstance(embed, TerminalEmbedImpl):
-            return replace(snap, text=embed.text())
-        state = self.browser_state(embed.id, view.id)
-        captured = await view.client.capture(embed.id, view.id)
-        if captured is None:
-            return replace(snap, browser=state)
-        return replace(snap, browser=state, text=_captured_text(captured.text),
-                       image=_captured_image(captured.image, captured.media_type, embed.alt))
+        assert isinstance(embed, TerminalEmbedImpl)
+        return replace(snap, text=embed.text())
 
     def _shows(self, view: ViewImpl, embed: EmbedImpl) -> bool:
         """``embed`` is placed in ``view``: over it, or in rows between its lines."""
@@ -772,15 +726,10 @@ class EmbedRegistry:
     def ready_instances(self, embed: EmbedImpl) -> list[EmbedInstance]:
         return [i.ref for i in self._instances_of(embed) if i.ready == embed.revision]
 
-    def browser_state(self, embed: EmbedId, view: ViewId) -> BrowserState | None:
-        inst = self.instance(EmbedInstance(embed, view))
-        return inst.browser if inst is not None else None
-
     def _gone(self, inst: _Instance, reason: str) -> None:
         if inst.gone:
             return
         inst.gone = True
-        self.core.browser_asks.instance_gone(inst)
         passing = inst.client.keyboard.passing_through
         if passing is not None and passing == inst.ref:
             inst.client.keyboard.end_pass_through()
@@ -806,11 +755,6 @@ class EmbedRegistry:
             if state is not None and state.opened.get(embed.id) == embed.revision:
                 client.output(embed.latest)
 
-    def browse(self, embed: EmbedImpl, action: BrowserAction, url: str, to: EmbedInstance | None) -> None:
-        for inst in self._instances_of(embed):
-            if to is None or to == inst.ref:
-                inst.client.output(BrowserCommand(embed.id, inst.view.id, action, url))
-
     # --- reports --------------------------------------------------------------------------------
 
     def report(self, client: ClientState, report: ClientReport) -> None:
@@ -818,12 +762,7 @@ class EmbedRegistry:
         if isinstance(report, AssetRequest):
             self._asset_request(client, report)
             return
-        if isinstance(report, BrowserAsk):
-            inst = self._reported(client, report.embed, report.view)
-            if inst is not None:
-                self.core.browser_asks.ask(client, inst, report)
-            return
-        if not isinstance(report, (EmbedReady, EmbedGone, EmbedMessage, EmbedLink, EmbedInputReport, BrowserReport)):
+        if not isinstance(report, (EmbedReady, EmbedGone, EmbedMessage, EmbedLink, EmbedInputReport)):
             return
         inst = self._reported(client, report.embed, report.view)
         if inst is None:
@@ -847,12 +786,6 @@ class EmbedRegistry:
                 self._call(inst, "on_link", inst.ref, report.url)
         elif isinstance(report, EmbedInputReport):
             self._input(inst, report)
-        elif isinstance(report, BrowserReport):
-            state = _browser_state(report.state)
-            if isinstance(embed, BrowserEmbedImpl) and state is not None:
-                inst.browser = state
-                self._call(inst, "on_navigated", inst.ref, state)
-                self.core.invalidate()
 
     def _reported(self, client: ClientState, embed: Any, view: Any) -> _Instance | None:
         state = self._clients.get(client.id)
@@ -956,33 +889,5 @@ class EmbedRegistry:
             raise ValueError("this Embed doesn't take keys")
 
 
-def _captured_text(text: Any) -> str | None:
-    if not isinstance(text, str) or len(text.encode("utf-8", "surrogatepass")) > MAX_CAPTURE_TEXT_BYTES:
-        return None
-    return text
-
-
-def _captured_image(data: Any, media_type: Any, alt: str) -> Image | None:
-    if not isinstance(data, bytes) or len(data) > MAX_CAPTURE_IMAGE_BYTES or not isinstance(media_type, str):
-        return None
-    try:
-        _check_image(data, media_type)
-    except ValueError:
-        return None
-    return Image(data, media_type, alt)
-
-
 def _text(value: Any) -> str:
     return sanitize(value[:200]) if isinstance(value, str) else ""
-
-
-def _browser_state(state: Any) -> BrowserState | None:
-    if not isinstance(state, BrowserState) or not isinstance(state.url, str) or not isinstance(state.title, str):
-        return None
-    if len(state.url) > MAX_REPORT_TEXT or len(state.title) > MAX_REPORT_TEXT:
-        return None
-    flags = (state.secure, state.loading, state.can_go_back, state.can_go_forward)
-    if not all(isinstance(f, bool) for f in flags):
-        return None
-    return state
-

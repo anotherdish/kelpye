@@ -88,12 +88,8 @@ _Avoid_: widget, webview, xwidget, attachment
 An Embed of HTML and its assets, with no network access. If its owner allows scripts, it can exchange messages with that owner.
 _Avoid_: webview, iframe, panel
 
-**Browser**:
-An Embed showing the live web for the user's own browsing, with its own profile. Plugins can't drive it, but can read what it shows (address, title, text, a screenshot), and so can Agent Sessions, a risk the user accepted: the agent sees the user's signed-in pages, and any page's text can try to steer it.
-_Avoid_: web view, tab
-
 **Screencast**:
-An Embed showing a live picture of something running elsewhere, such as the Agent Browser, which can also take the user's input.
+An Embed showing a live picture of something running elsewhere, such as a simulator, which can also take the user's input.
 _Avoid_: stream, remote view, mirror
 
 **Pass-through**:
@@ -346,7 +342,7 @@ What decides which code loads and how it behaves: Setting values, Keymaps, enabl
 _Avoid_: settings layer, preferences
 
 **Runtime**:
-Everything a running core does with its Configuration: Buffers, edits and saves, Views, Commands, Services, prompts, Embeds, the Browser, processes on Hosts, Workspace Trust and profiling. Agent Sessions can do everything here that the user can.
+Everything a running core does with its Configuration: Buffers, edits and saves, Views, Commands, Services, prompts, Embeds, processes on Hosts, Workspace Trust and profiling. Agent Sessions can do everything here that the user can.
 _Avoid_: session state, live layer
 
 ### Agents
@@ -434,14 +430,6 @@ _Avoid_: transcript, audit log
 **LLM Context**:
 The editor state sent to an LLM with one question: Items that Providers of the LLM Context Request contribute along the target View's Scope path. Each is included, linked (title only) or excluded by the asking Agent Session's Permissions, then redacted and fit to a token budget. `llmcontext-show` shows what was sent and why.
 _Avoid_: context (alone; that is Scope), prompt context, RAG
-
-**Agent Browser**:
-The automated browser an Agent Session drives, with a profile separate from the user's Browser. The user watches it through a Screencast.
-_Avoid_: headless browser, bot browser
-
-**Takeover**:
-The period in which the user controls the Agent Browser and the agent is paused.
-_Avoid_: intervention, manual mode
 
 ### Python
 
