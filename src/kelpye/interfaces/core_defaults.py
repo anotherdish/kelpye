@@ -13,14 +13,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from kelpye.interfaces.commands import command_execute, workspace_favorite_list, workspace_list
-from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, ATTACH, PermissionKey, Policy
-from kelpye.interfaces.runtime.plugin import KeyOffer
-from kelpye.interfaces.ui.keymap import KeyBind, KeyBindGroup
 from kelpye.interfaces.commands import (
     buffer_show,
     buffer_workspace_describe,
     buffer_workspace_set,
+    command_execute,
     config_open,
     config_reload,
     init_report_close,
@@ -36,19 +33,24 @@ from kelpye.interfaces.commands import (
     plugins_show,
     providers_describe,
     requirements_list,
+    requirements_review,
     session_log_show,
     session_stop,
     view_chrome_set,
     view_wrap_toggle,
     workspace_current_from_buffer,
+    workspace_favorite_list,
     workspace_favorite_toggle,
+    workspace_list,
     workspace_open,
     workspace_select,
     workspace_trust,
     workspace_untrust,
     workspaces_show,
 )
-
+from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, ATTACH, PermissionKey, Policy
+from kelpye.interfaces.runtime.plugin import KeyOffer
+from kelpye.interfaces.ui.keymap import KeyBind, KeyBindGroup
 
 LEADER = KeyBindGroup("leader", "leader", "Everything else, by topic: the keys init.py places under SPC and M-SPC.")
 FILE = KeyBindGroup("file", "file", "Files: find, save, write, revert.")
@@ -95,6 +97,7 @@ CORE_AGENT_PERMISSIONS: Mapping[PermissionKey, Policy] = MappingProxyType({
     session_log_show: "allow",
     plugins_show: "allow",
     requirements_list: "allow",
+    requirements_review: "deny",    # approving what runs as you is yours alone
     providers_describe: "allow",
     keys_show: "allow",
     command_execute: "allow",  # M-x: the Command picked is checked itself

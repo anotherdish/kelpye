@@ -14,7 +14,8 @@ import pytest
 
 from kelpye.interfaces.commands import requirements_list, requirements_review
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.core_settings import PLUGINS_UPDATES, WORKSPACE_MARKERS
+from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, PLUGINS_UPDATES, WORKSPACE_MARKERS
 from kelpye.interfaces.runtime.events import LoadEnded
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.runtime.requirement import (
@@ -322,7 +323,15 @@ async def test_a_denied_package_is_not_offered_again_but_can_be_approved(npm: Fa
 
 @pytest.mark.security
 @async_test
-async def test_an_agent_session_cannot_approve(npm: FakeNpm, tmp_path: Path) -> None:
+async def test_by_default_agents_may_list_but_not_review() -> None:
+    async with core(lambda api: api.values.update(AGENT_PERMISSIONS, CORE_AGENT_PERMISSIONS)) as (api, _):
+        assert api.agent_permissions.decide(requirements_list.name).policy == "allow"
+        assert api.agent_permissions.decide(requirements_review.name).policy == "deny"
+
+
+@pytest.mark.security
+@async_test
+async def test_an_agent_session_cannot_approve_even_when_allowed(npm: FakeNpm, tmp_path: Path) -> None:
     npm.publish(TOOL.name, "1.0.0")
 
     def init(api: UserApi) -> None:
