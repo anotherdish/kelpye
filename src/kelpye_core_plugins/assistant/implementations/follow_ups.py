@@ -26,6 +26,4 @@ class SessionFollowUps(FollowUps):
                     await h.start(ctx, name, view=follow_up.view, compose=lambda d: questions.follow_up(self.api, follow_up, d))
                 return
             session, terminal = found
-            if ctx.has_client:
-                h.show(ctx, terminal)
-            await h.paste(terminal, questions.follow_up(self.api, follow_up, session.directory))
+            await h.put(ctx, session.id, terminal, questions.follow_up(self.api, follow_up, session.directory))

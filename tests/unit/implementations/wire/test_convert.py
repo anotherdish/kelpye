@@ -402,7 +402,7 @@ def test_an_exit_reads_the_same_as_server_msg_and_agent_reply() -> None:
 
 
 def spec(**fields: Any) -> pb.ToolSpec:
-    return pb.ToolSpec(**{"name": "t", "input_schema_json": '{"type":"object","properties":{}}', **fields})
+    return pb.ToolSpec(**{"name": "t", "audience": pb.AUDIENCE_MODEL, "input_schema_json": '{"type":"object","properties":{}}', **fields})
 
 
 @pytest.mark.security

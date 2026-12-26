@@ -26,7 +26,8 @@ Flow:
    ``notifications/tools/list_changed``; ``Exit``, or a refused attach,
    ends the bridge.
 
-The bridge knows no tool by name, so adding a tool changes neither the
+The bridge marks a tool for ``Audience.HARNESS`` as one the host shows no model
+(``_meta.ui.visibility``). It knows no tool by name, so adding a tool changes neither the
 bridge nor the proto.
 
 An agent kelpye launched (``runtime/agent_sessions.py``) starts the bridge
@@ -53,6 +54,7 @@ import json
 import re
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Protocol
 
 from kelpye.interfaces.ui.client import MAX_MESSAGE_BYTES, Exit
@@ -139,6 +141,15 @@ class Peer:
     ancestors: tuple[int, ...] | None = None
 
 
+class Audience(StrEnum):
+    """Who calls a tool."""
+
+    MODEL = "model"
+    HARNESS = "harness"
+    """What an adapter runs inside a harness (``runtime/harness.py``). The model
+    isn't told of it, and only a session with such an adapter can call it."""
+
+
 @dataclass(frozen=True, slots=True)
 class ToolSpec:
     """One Agent Tool as advertised. ``name`` matches ``[a-z][a-z0-9-]{0,63}`` (the AgentTool's name);
@@ -151,6 +162,7 @@ class ToolSpec:
     description: str
     input_schema: JsonObject
     read_only: bool = False
+    audience: Audience = Audience.MODEL
 
     def __post_init__(self) -> None:
         if not _TOOL_NAME.fullmatch(self.name):

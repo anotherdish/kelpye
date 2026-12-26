@@ -22,6 +22,10 @@ from kelpye.interfaces.runtime.agent_sessions import BRIDGE_NAME, McpServer
 
 HARNESS_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,31}")
 """It becomes the Owner Label ``agent:<name>#<n>``."""
+HARNESS_SYNC = "agent-harness-sync"
+"""The tool a ``linked`` adapter calls over and over from inside its harness, with
+what the harness is doing. The core answers it with the user's next question,
+which the adapter puts in the harness's own queue (``AgentSessions.ask``)."""
 MAX_PROMPT = 32_000
 """Characters of a first question; Linux takes at most 128 KiB in one argument."""
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -48,12 +52,14 @@ class HarnessStart:
 class HarnessCommand:
     """How to run it: the arguments after its program, which the core finds
     from ``Harness.argv[0]``. ``files`` are written to ``HarnessStart.dir`` first,
-    readable by the user alone; ``servers`` names those it hands over."""
+    readable by the user alone; ``servers`` names those it hands over. ``linked``: it also set the harness up to call
+    ``HARNESS_SYNC`` through the MCP Bridge."""
 
     args: tuple[str, ...]
     env: Mapping[str, str] = field(default_factory=dict, repr=False)
     files: Mapping[str, bytes] = field(default_factory=dict, repr=False)
     servers: tuple[str, ...] = ()
+    linked: bool = False
 
 
 @dataclass(frozen=True, repr=False)
@@ -97,4 +103,4 @@ class Harness:
         return (start.prompt,) if start.prompt is not None and self.takes_prompt else ()
 
 
-__all__ = ["HARNESS_NAME", "MAX_PROMPT", "Harness", "HarnessCommand", "HarnessStart"]
+__all__ = ["HARNESS_NAME", "HARNESS_SYNC", "MAX_PROMPT", "Harness", "HarnessCommand", "HarnessStart"]

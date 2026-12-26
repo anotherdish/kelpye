@@ -35,6 +35,7 @@ from kelpye.interfaces.runtime import agent as runtime_agent
 from kelpye.interfaces.runtime.agent_permissions import ATTACH, MAX_CONSEQUENCE
 from kelpye.interfaces.runtime.events import EventId, ExtensionAttached, ExtensionDetached
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension, ScopeTarget
+from kelpye.interfaces.runtime.harness import HARNESS_SYNC
 from kelpye.interfaces.ui.keymap import check_text
 
 if TYPE_CHECKING:
@@ -132,8 +133,8 @@ class ExtensionManager:
             runtime_agent.tool_spec(cls)  # raises ValueError for a tool the core can't advertise
             if cls.consequence:
                 check_text(cls.consequence, MAX_CONSEQUENCE)
-            if name == ATTACH.name or self.core.commands.get(name) is not None:
-                raise ValueError(f"{name!r} is a Command's or the attach Permission's name")
+            if name in (ATTACH.name, HARNESS_SYNC) or self.core.commands.get(name) is not None:
+                raise ValueError(f"{name!r} is a Command's name or the core's own")
         config = getattr(cls, "Config", None)
         if config is None or not dataclasses.is_dataclass(config):
             raise ValueError(f"{name}.Config must be a dataclass")

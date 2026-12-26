@@ -15,7 +15,16 @@ import mcp_types as types
 from kelpye.__main__ import main, take_token
 from kelpye.implementations.mcp import bridge
 from kelpye.implementations.mcp.bridge import agent_name, agent_version, hello_from, to_result, to_tool
-from kelpye.interfaces.ui.agent import TOKEN_BYTES, TOKEN_ENV, AgentHello, ImageContent, TextContent, ToolResult, ToolSpec
+from kelpye.interfaces.ui.agent import (
+    TOKEN_BYTES,
+    TOKEN_ENV,
+    AgentHello,
+    Audience,
+    ImageContent,
+    TextContent,
+    ToolResult,
+    ToolSpec,
+)
 
 SCHEMA = {"type": "object", "properties": {"x": {"type": "string"}}, "additionalProperties": False}
 
@@ -52,6 +61,8 @@ def test_a_tool_spec_becomes_an_mcp_tool_with_its_read_only_hint() -> None:
     tool = to_tool(ToolSpec("look", "Look.", SCHEMA, read_only=True))
     assert (tool.name, tool.description, tool.input_schema) == ("look", "Look.", SCHEMA)
     assert tool.annotations is not None and tool.annotations.read_only_hint is True
+    assert tool.meta is None
+    assert to_tool(ToolSpec("sync", "", SCHEMA, audience=Audience.HARNESS)).meta == {"ui": {"visibility": ["app"]}}
     assert to_tool(ToolSpec("edit", "", SCHEMA)).annotations == types.ToolAnnotations(read_only_hint=False)
 
 

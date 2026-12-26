@@ -106,11 +106,11 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, Literal, Protocol
 
 from kelpye.interfaces.config.settings import ReadAt
-from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo, SessionId
+from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo, HarnessState, SessionId
 from kelpye.interfaces.runtime.command import NoClient
 from kelpye.interfaces.runtime.events import Event, EventId, EventRecord
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
-from kelpye.interfaces.ui.agent import JsonObject, ToolResult, ToolSpec
+from kelpye.interfaces.ui.agent import Audience, JsonObject, ToolResult, ToolSpec
 from kelpye.interfaces.ui.client import ClientId
 from kelpye.interfaces.ui.view import ViewId
 
@@ -184,6 +184,14 @@ class AgentDetached(AgentEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class HarnessStateChanged(AgentEvent):
+    """What a harness reports it is doing. None: nothing is known but that it runs."""
+
+    state: HarnessState | None
+    previous: HarnessState | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class AgentPermissionChanged(AgentEvent):
     """The user's answer to a Permission ask, or a revoke (``runtime/agent_permissions.py``).
     A session's grants ending with it publish nothing beyond
@@ -245,6 +253,8 @@ class AgentTool(Extension):
       past ``MAX_CONSEQUENCE`` or with a control character.
     - ``input_schema`` follows ``ui.agent.check_schema`` and doesn't
       declare ``client`` or ``view`` while ``targets`` is set.
+    - ``audience`` HARNESS is for what an adapter runs inside a harness: its
+      Permission at ``prompt`` refuses instead of asking.
     - ``read_only`` is advertised to the agent host and isn't enforced.
 
     ``register_extension`` builds ``tool_spec(cls)`` and raises its
@@ -264,6 +274,7 @@ class AgentTool(Extension):
     input_schema: ClassVar[JsonObject] = NO_ARGS
     read_only: ClassVar[bool] = False
     targets: ClassVar[bool] = True
+    audience: ClassVar[Audience] = Audience.MODEL
     consequence: ClassVar[str] = ""  # "": the first line of ``description``
     Config: ClassVar[type] = AgentToolConfig
     read_at: ClassVar[ReadAt] = "global"
@@ -293,6 +304,6 @@ def tool_spec(cls: type[AgentTool]) -> ToolSpec:
 __all__ = [
     "LOG_ENTRY_BYTES", "MAX_WAIT_SECONDS", "NO_ARGS", "TOOL_PREFIX", "AgentAttached", "AgentDetached",
     "AgentEvent", "AgentPermissionChanged", "AgentTool", "AgentToolCalled",
-    "AgentToolConfig", "DetachReason", "EventFeed", "FeedPage", "ToolContext",
+    "AgentToolConfig", "DetachReason", "EventFeed", "FeedPage", "HarnessStateChanged", "ToolContext",
     "tool_spec",
 ]

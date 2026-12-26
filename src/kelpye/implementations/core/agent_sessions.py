@@ -3,6 +3,7 @@ offer those it launches."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -16,6 +17,7 @@ from kelpye.interfaces.runtime.agent import DetachReason
 from kelpye.interfaces.runtime.agent_sessions import (
     AgentSessionInfo,
     AgentSessions,
+    Delivery,
     HarnessSession,
     McpOffer,
     McpServer,
@@ -57,6 +59,19 @@ class AgentSessionsImpl(AgentSessions):
             name, harness, directory=directory, prompt=prompt, resume=resume, env=env,
             scrollback_lines=scrollback_lines, size=size)
         return HarnessSession(session.info, terminal)
+
+    async def ask(self, id: SessionId, text: str) -> Delivery:
+        found = next((s for s in self.core.agents.sessions if s.id == id and s.link is not None), None)
+        if found is None or found.link is None:
+            raise KeyError(f"no harness {id!r:.40} is running")
+        who = actor()
+        with self.core.tracer.span("agent.ask", owner="core", event=None) as span:
+            # On its own, so a Reload or a cancelled Command can't lose a question half way.
+            asking = self.core.spawn_detached(found.link.ask(text, direct=who is None or not who.agent_session),
+                                              name=f"ask {found.label}")
+            delivery: Delivery = await asyncio.shield(asking)
+            span.set_core("kelpye.agent.outcome", delivery.value)
+        return delivery
 
     async def stop(self, id: SessionId) -> None:
         who = actor()

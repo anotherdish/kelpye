@@ -10,8 +10,9 @@ The **current session** of a View is the one it shows; else, among those
 started where a new one from that View would start (``ConsoleStart``), one
 shown in the same Client, else the newest.
 
-A question goes to the current session as text in its input, never sent: the
-user reads it there and presses Enter. With no session it is the first
+A question goes into the current session's own queue where its adapter can put
+it there; else as text in its input, never sent: the user reads it there and
+presses Enter. With no session it is the first
 question of a new one. The Plugin provides ``FollowUps`` for annotations.
 """
 

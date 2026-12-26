@@ -51,7 +51,7 @@ class SessionsPicker(Picker[Value]):
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[Value]]:
         for s in reversed(ctx.api.agent_sessions.live()):
-            how = "running" if s.launched else "attached from outside"
+            how = state_of(s) if s.launched else "attached from outside"
             yield Entry(s.label, s.id, detail=clean_title(f"{how} · {where(s.directory)}"))
         for name, harness in ctx.api.settings.get(HARNESSES).items():
             if harness.resume is not None:
@@ -85,12 +85,18 @@ class SessionsPicker(Picker[Value]):
         return action == "stop"
 
 
+def state_of(info: AgentSessionInfo) -> str:
+    return info.state.value.replace("-", " ") if info.state is not None else "running"
+
+
 def described(info: AgentSessionInfo) -> list[str]:
     """What the preview says of ``info``."""
     outside = "" if info.launched else " (self-reported)"
     lines = [info.label, "", f"Name: {clean_title(info.name)}{outside}"]
     if not info.launched:
         lines.append(f"Version: {clean_title(info.version) or '-'}{outside}")
+    else:
+        lines.append(f"State: {state_of(info)}")
     lines.append(f"Directory: {clean_title(where(info.directory))}")
     if (peer := info.peer) is not None:
         lines.append(f"Pid: {peer.pid} (reported)")

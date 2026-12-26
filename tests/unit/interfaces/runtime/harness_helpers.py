@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.agent_sessions import HarnessSession
-from kelpye.interfaces.runtime.harness import Harness, HarnessCommand, HarnessStart
+from kelpye.interfaces.runtime.harness import HARNESS_SYNC, Harness, HarnessCommand, HarnessStart
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.ui.agent import AgentHello, Peer
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION
@@ -28,6 +28,42 @@ class Adapter(Harness):
         given = {s.name: dict(s.env) for s in start.servers}
         return HarnessCommand((*self.argv[1:], "--config", "x", *self.ending(start)), {"T_DIR": str(start.dir)},
                               {"mcp.json": json.dumps(given).encode()}, tuple(given))
+
+
+@dataclass(frozen=True, repr=False)
+class Linked(Adapter):
+    """One whose harness also calls ``HARNESS_SYNC``; ``Mod`` plays that part."""
+
+    def command(self, start: HarnessStart) -> HarnessCommand:
+        return replace(super().command(start), linked=True)
+
+
+@dataclass
+class Mod:
+    """What an adapter runs inside its harness."""
+
+    channel: Any
+    load: str = "l1"
+    seq: int = 0
+
+    @classmethod
+    async def of(cls, api: PluginApi, start: dict[str, Any]) -> Mod:
+        return cls(await bind(api, token_of(start), start["pid"]))
+
+    async def sync(self, state: str = "idle", *, take: str | None = None, done: dict[str, bool] | None = None,
+                   **over: Any) -> dict[str, Any]:
+        self.seq += 1
+        result = await self.channel.call(HARNESS_SYNC, {
+            "load": self.load, "seq": self.seq, "state": state, "take": take,
+            "done": [{"id": i, "entered": e} for i, e in (done or {}).items()], **over})
+        assert not result.is_error, result
+        return json.loads(result.content[0].text)
+
+    async def take(self, state: str = "idle") -> dict[str, str]:
+        """Wait for a question and take it."""
+        offer = (await self.sync(state))["offer"]
+        assert offer is not None
+        return (await self.sync(state, take=offer))["question"]
 
 
 def fake(notes: Path, kind: type[Harness] = Adapter, **kw: Any) -> Harness:

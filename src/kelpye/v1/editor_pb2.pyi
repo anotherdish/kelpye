@@ -1,9 +1,13 @@
-from google.protobuf.internal import containers as _containers
-from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
+from collections.abc import Iterable as _Iterable
+from collections.abc import Mapping as _Mapping
+from typing import ClassVar as _ClassVar
+from typing import Optional as _Optional
+from typing import Union as _Union
+
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
-from collections.abc import Iterable as _Iterable, Mapping as _Mapping
-from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
+from google.protobuf.internal import containers as _containers
+from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
@@ -46,6 +50,12 @@ class CursorShape(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CURSOR_SHAPE_BLOCK: _ClassVar[CursorShape]
     CURSOR_SHAPE_BAR: _ClassVar[CursorShape]
     CURSOR_SHAPE_UNDERLINE: _ClassVar[CursorShape]
+
+class Audience(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    AUDIENCE_UNSPECIFIED: _ClassVar[Audience]
+    AUDIENCE_MODEL: _ClassVar[Audience]
+    AUDIENCE_HARNESS: _ClassVar[Audience]
 EMBED_KIND_UNSPECIFIED: EmbedKind
 EMBED_KIND_IMAGE: EmbedKind
 EMBED_KIND_PAGE: EmbedKind
@@ -71,6 +81,9 @@ CURSOR_SHAPE_UNSPECIFIED: CursorShape
 CURSOR_SHAPE_BLOCK: CursorShape
 CURSOR_SHAPE_BAR: CursorShape
 CURSOR_SHAPE_UNDERLINE: CursorShape
+AUDIENCE_UNSPECIFIED: Audience
+AUDIENCE_MODEL: Audience
+AUDIENCE_HARNESS: Audience
 
 class Opening(_message.Message):
     __slots__ = ("hello", "agent_hello", "visit")
@@ -749,16 +762,18 @@ class AgentWelcome(_message.Message):
     def __init__(self, protocol_version: _Optional[int] = ..., label: _Optional[str] = ..., tools: _Optional[_Iterable[_Union[ToolSpec, _Mapping]]] = ...) -> None: ...
 
 class ToolSpec(_message.Message):
-    __slots__ = ("name", "description", "input_schema_json", "read_only")
+    __slots__ = ("name", "description", "input_schema_json", "read_only", "audience")
     NAME_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
     INPUT_SCHEMA_JSON_FIELD_NUMBER: _ClassVar[int]
     READ_ONLY_FIELD_NUMBER: _ClassVar[int]
+    AUDIENCE_FIELD_NUMBER: _ClassVar[int]
     name: str
     description: str
     input_schema_json: str
     read_only: bool
-    def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., input_schema_json: _Optional[str] = ..., read_only: _Optional[bool] = ...) -> None: ...
+    audience: Audience
+    def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., input_schema_json: _Optional[str] = ..., read_only: _Optional[bool] = ..., audience: _Optional[_Union[Audience, str]] = ...) -> None: ...
 
 class ToolsChanged(_message.Message):
     __slots__ = ("tools",)

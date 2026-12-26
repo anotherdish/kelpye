@@ -135,6 +135,8 @@ class HarnessLauncher:
             start = HarnessStart(self._private_dir(session), servers, prompt, resume)
             command = harness.command(start)
             _write(start.dir, command)
+            assert session.link is not None
+            session.link.linked = command.linked
             session.mcp_servers = tuple(s.name for s in servers if s.name in command.servers and s.name != BRIDGE_NAME)
             launch = Launch((program.argv[0], *command.args), directory,
                             {**env, **harness.env, **command.env}, scrollback_lines)

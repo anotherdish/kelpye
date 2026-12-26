@@ -14,7 +14,7 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,23 +76,13 @@ FAILING = INIT + "    raise RuntimeError('activate failed')\n"
 
 
 @pytest.fixture
-def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reloads_plugins: None) -> Path:
     isolate_home(monkeypatch, tmp_path)
     isolate_state(monkeypatch, tmp_path)
     directory = tmp_path / "config"
     directory.mkdir(mode=0o700)
     write(directory / "init.py", INIT)
-
-    def bundled() -> dict[str, object]:
-        return {n: m for n, m in sys.modules.items() if n.partition(".")[0] == "kelpye_core_plugins"}
-
-    before = bundled()
-    try:
-        yield directory
-    finally:  # other tests in this process hold classes of the load before
-        for name in bundled():
-            del sys.modules[name]
-        sys.modules.update(before)  # type: ignore[arg-type]
+    return directory
 
 
 @dataclass

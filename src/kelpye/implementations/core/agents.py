@@ -34,6 +34,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.agent_permissions import Answer, Use, shown_args, tool_consequence
+from kelpye.implementations.core.harness_link import SYNC, HarnessLink
 from kelpye.implementations.core.owners import Owner, acting, run_as
 from kelpye.implementations.core.registrar import PluginApiImpl
 from kelpye.interfaces import core_settings
@@ -50,6 +51,7 @@ from kelpye.interfaces.runtime.agent import (
     AgentToolCalled,
     DetachReason,
     FeedPage,
+    HarnessStateChanged,
     ToolContext,
 )
 from kelpye.interfaces.runtime.agent_permissions import ATTACH, PermissionDenied, PermissionInfo, PermissionKind
@@ -65,6 +67,7 @@ from kelpye.interfaces.runtime.events import (
     KeyInput,
     KeyPending,
 )
+from kelpye.interfaces.runtime.harness import HARNESS_SYNC
 from kelpye.interfaces.text.buffer_type import HARNESS
 from kelpye.interfaces.ui import agent as ui_agent
 from kelpye.interfaces.ui import prompt as ui_prompt
@@ -72,6 +75,7 @@ from kelpye.interfaces.ui.agent import (
     AgentHello,
     AgentRefused,
     AgentUpdate,
+    Audience,
     ImageContent,
     JsonObject,
     Peer,
@@ -137,7 +141,7 @@ class EventFeedImpl:
         event = record.event
         if isinstance(event, (KeyInput, KeyPending)):
             return
-        if isinstance(event, AgentToolCalled) and event.session == self._session:
+        if isinstance(event, (AgentToolCalled, HarnessStateChanged)) and event.session == self._session:
             return
         if isinstance(event, CommandInvoked) and event.keys:
             record = EventRecord(record.id, replace(event, keys=()), record.cause, record.source)
@@ -315,14 +319,14 @@ class SessionChannel:
         self.tasks: set[asyncio.Task[ToolResult]] = set()
         self._updates: asyncio.Queue[AgentUpdate | None] = asyncio.Queue()
         self._iterated = False
-        self.sent: tuple[ToolSpec, ...] = tuple(session.manager.specs())
+        self.sent: tuple[ToolSpec, ...] = tuple(session.specs())
 
     @property
     def label(self) -> str:
         return self.session.label
 
     def tools(self) -> Sequence[ToolSpec]:
-        return self.session.manager.specs()
+        return self.session.specs()
 
     async def call(self, tool: str, args: JsonObject) -> ToolResult:
         if self.closed:
@@ -358,7 +362,7 @@ class SessionChannel:
         self._updates.put_nowait(None)
 
     def tools_changed(self) -> None:
-        specs = tuple(self.session.manager.specs())
+        specs = tuple(self.session.specs())
         if specs != self.sent and not self.closed:
             self.sent = specs
             self._updates.put_nowait(ToolsChanged(specs))
@@ -386,6 +390,7 @@ class LiveSession:
         self.starting: asyncio.Future[int | None] | None = None
         """A harness's process id, once it runs (``terminals.py``)."""
         self.mcp_servers: tuple[str, ...] = ()
+        self.link = HarnessLink(self) if launched else None
         self.channels: list[SessionChannel] = []
         self.feed = EventFeedImpl(self._core, id)
         self.log = AgentLog(self._core, id, label)
@@ -397,7 +402,17 @@ class LiveSession:
     @property
     def info(self) -> AgentSessionInfo:
         return AgentSessionInfo(self.id, self.name, self.label, self.owner.name, self.directory, self.attached_at,
-                                self.launched, self.version, self.peer, self.grants, self.mcp_servers)
+                                self.launched, self.version, self.peer, self.grants, self.mcp_servers,
+                                self.link.state if self.link is not None else None)
+
+    @property
+    def linked(self) -> bool:
+        return self.link is not None and self.link.linked
+
+    def specs(self) -> list[ToolSpec]:
+        """What its connections list: tools for a harness only when one is linked."""
+        found = self.manager.specs()
+        return [SYNC, *found] if self.linked else [s for s in found if s.audience is Audience.MODEL]
 
     # --- channels -----------------------------------------------------------------------
 
@@ -414,6 +429,8 @@ class LiveSession:
         if channel in self.channels:
             self.channels.remove(channel)
             channel.finish(None)
+            if self.link is not None:
+                self.link.release(channel)
             self.log.note(f"a connection closed; {len(self.channels)} remain")
 
     def tools_changed(self) -> None:
@@ -437,6 +454,8 @@ class LiveSession:
         for task in self._tasks:
             if task is not current:
                 task.cancel()
+        if self.link is not None:
+            self.link.close()
         self.feed.close()
         self.owner.close()
         self.manager.ended(self)
@@ -455,6 +474,11 @@ class LiveSession:
             raise RuntimeError(f"more than {ui_agent.MAX_PENDING_CALLS} unfinished calls")
         self._pending += 1
         try:
+            if tool == HARNESS_SYNC and self.link is not None and self.link.linked:
+                try:  # held for long, and no call of the agent's: no slot, no Event, no log entry
+                    return await self.link.sync(args, via)
+                except ValueError as e:
+                    return error(str(e))
             async with self._slots:
                 await self._core.plugins.idle.wait()  # calls start only while no Reload runs
                 if self.closed or via.closed:
@@ -502,7 +526,7 @@ class LiveSession:
         if len(encoded.encode("utf-8", "surrogatepass")) > ui_agent.MAX_ARGS_BYTES:
             return error("the arguments are larger than MAX_ARGS_BYTES")
         found = self.manager.tool(tool)
-        if found is None:
+        if found is None or found[0].audience is Audience.HARNESS and not self.linked:
             return error(f"no enabled tool named {tool!r:.70}")
         cls, plugin, registration = found
         try:
@@ -516,7 +540,8 @@ class LiveSession:
         use = Use(PermissionInfo(cls.name, tool_consequence(cls), PermissionKind.TOOL, Provenance(plugin.name, GLOBAL)), registration,
                   lambda: self.manager.registration(cls.name), given)
         try:
-            await core.agent_permissions.check(self.owner, use, client=client or core.clients.active(), unattended=False)
+            await core.agent_permissions.check(self.owner, use, client=client or core.clients.active(),
+                                               unattended=cls.audience is Audience.HARNESS)
         except PermissionDenied as e:
             return error(str(e))
         with acting(self.owner):
@@ -601,6 +626,11 @@ class AgentManager:
         """The enabled tool ``name``, denied or not: a denied call is refused by its Permission check."""
         return next((t for t in self.core.extensions.agent_tools() if t[0].name == name), None)
 
+    def harness_in(self, buffer: BufferImpl) -> LiveSession | None:
+        """The session whose harness runs in ``buffer``."""
+        terminal = self.core.terminals.get(buffer)
+        return terminal.harness if terminal is not None else None
+
     def registration(self, name: str) -> object | None:
         found = self.tool(name)
         return found[2] if found is not None else None
@@ -618,7 +648,7 @@ class AgentManager:
         """``Core.attach_agent`` without a token, once the protocol version
         matched: the ``agent-attach`` Permission decides, asking yes or no
         under ``prompt``."""
-        if not self.specs():
+        if not any(s.audience is Audience.MODEL for s in self.specs()):
             raise AgentRefused("no Agent Tool is enabled and allowed by agent.permissions")
         if len(self.sessions) >= ui_agent.MAX_SESSIONS:
             raise AgentRefused(f"{ui_agent.MAX_SESSIONS} Agent Sessions are already attached")

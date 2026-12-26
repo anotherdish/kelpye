@@ -359,4 +359,4 @@ def tool_spec(cls: type[AgentTool]) -> ToolSpec:
         if taken := set(_TARGETS) & set(properties):
             raise ValueError(f"AgentTool {cls.name!r:.70} declares {sorted(taken)}, which targets adds")
         schema = {**schema, "properties": {**properties, **_TARGETS}}
-    return ToolSpec(name, description, schema, read_only=cls.read_only is True)
+    return ToolSpec(name, description, schema, read_only=cls.read_only is True, audience=cls.audience)

@@ -1,6 +1,6 @@
 """What a harness is asked, as text: the user's words after the place they are
 about. File names, annotations and code are untrusted, so secrets are taken
-out of them; the core and ``Harnesses.ask`` drop control characters."""
+out of them; the core drops control characters."""
 
 from __future__ import annotations
 

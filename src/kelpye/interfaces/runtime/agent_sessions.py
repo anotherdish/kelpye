@@ -54,6 +54,20 @@ SessionId = NewType("SessionId", str)
 """One Agent Session, minted by the core and never used again."""
 
 
+class HarnessState(StrEnum):
+    """What a harness says it is doing, for the user to see: the agent could
+    make it say anything, so nothing is decided by it."""
+
+    WORKING = "working"
+    IDLE = "idle"
+    NEEDS_YOU = "needs-you"
+
+
+class Delivery(StrEnum):
+    QUEUED = "queued"  # the harness took it, into the running turn if there is one
+    PASTED = "pasted"  # it is in the input, for the user to send
+
+
 class LaunchRefusal(StrEnum):
     NOT_FOUND = "not-found"  # its program isn't on this machine
     UNTRUSTED_DECLINED = "untrusted-declined"  # it would run in, or from, an untrusted Workspace; the user said don't
@@ -167,7 +181,8 @@ class AgentSessionInfo:
 
     ``launched``: kelpye started it, so ``name`` is the one the user configured
     and ``mcp_servers`` names the offered servers it was handed. Otherwise
-    ``name`` and ``version`` are self-reported, and ``peer`` is who connected."""
+    ``name`` and ``version`` are self-reported, and ``peer`` is who connected.
+    ``state`` is None when all that is known is that it runs."""
 
     id: SessionId
     name: str
@@ -180,6 +195,7 @@ class AgentSessionInfo:
     peer: Peer | None = None
     grants: frozenset[str] = frozenset()
     mcp_servers: tuple[str, ...] = ()
+    state: HarnessState | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +239,14 @@ class AgentSessions(ABC):
         first. Raises LaunchRefused."""
 
     @abstractmethod
+    async def ask(self, id: SessionId, text: str) -> Delivery:
+        """Put the user's question to a harness: in its own queue if its adapter
+        can (``HARNESS_SYNC``) and takes it at once, else pasted into its input,
+        unsent. What an Agent Session asks is always pasted, as only the user
+        speaks as the user. A queued one the harness then drops is pasted, and the user told.
+        Raises KeyError for a session that isn't a live harness, ValueError once its program has ended."""
+
+    @abstractmethod
     async def stop(self, id: SessionId) -> None:
         """End it, with the program of one kelpye launched; one from outside is
         disconnected. An Agent Session may stop only itself (PermissionError).
@@ -233,7 +257,9 @@ __all__ = [
     "BRIDGE_NAME",
     "AgentSessionInfo",
     "AgentSessions",
+    "Delivery",
     "HarnessSession",
+    "HarnessState",
     "LaunchRefusal",
     "LaunchRefused",
     "McpOffer",

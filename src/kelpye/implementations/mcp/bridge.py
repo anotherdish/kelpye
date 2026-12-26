@@ -38,7 +38,16 @@ from mcp.server.stdio import stdio_server
 from mcp.server.subscriptions import InMemorySubscriptionBus, ListenHandler
 from mcp.shared.subscriptions import ToolsListChanged
 
-from kelpye.interfaces.ui.agent import AgentChannel, AgentHello, AgentRefused, ImageContent, ToolResult, ToolSpec, ToolsChanged
+from kelpye.interfaces.ui.agent import (
+    AgentChannel,
+    AgentHello,
+    AgentRefused,
+    Audience,
+    ImageContent,
+    ToolResult,
+    ToolsChanged,
+    ToolSpec,
+)
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION, connect
 
 WAITING = "waiting for approval in kelpye"
@@ -84,6 +93,7 @@ def to_tool(spec: ToolSpec) -> types.Tool:
         description=spec.description,
         input_schema=dict(spec.input_schema),
         annotations=types.ToolAnnotations(read_only_hint=spec.read_only),
+        _meta={"ui": {"visibility": ["app"]}} if spec.audience is Audience.HARNESS else None,
     )
 
 

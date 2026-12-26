@@ -35,6 +35,17 @@ from typing import Any
 from google.protobuf.message import Message
 
 from kelpye.implementations.wire.framing import ProtocolError
+from kelpye.interfaces.ui.agent import (
+    AgentHello,
+    Audience,
+    Content,
+    ImageContent,
+    Json,
+    TextContent,
+    ToolResult,
+    ToolsChanged,
+    ToolSpec,
+)
 from kelpye.interfaces.ui.client import (
     MAX_COLS,
     MAX_ROWS,
@@ -93,17 +104,6 @@ from kelpye.interfaces.ui.client import (
     VisitDone,
     WindowFocus,
 )
-from kelpye.interfaces.ui.visit import Visit
-from kelpye.interfaces.ui.agent import (
-    AgentHello,
-    Content,
-    ImageContent,
-    Json,
-    TextContent,
-    ToolResult,
-    ToolsChanged,
-    ToolSpec,
-)
 from kelpye.interfaces.ui.embed import (
     EmbedId,
     EmbedKind,
@@ -113,6 +113,7 @@ from kelpye.interfaces.ui.embed import (
 from kelpye.interfaces.ui.keymap import Key, KeyChord, Mod
 from kelpye.interfaces.ui.style import UnderlineStyle
 from kelpye.interfaces.ui.view import ViewId
+from kelpye.interfaces.ui.visit import Visit
 from kelpye.v1 import editor_pb2 as pb
 
 MAX_METRIC = 10_000.0
@@ -793,18 +794,29 @@ def encode_agent(x: AgentMsg) -> pb.AgentMsg:
     return _encoded(x, lambda: _agent_out(x))  # type: ignore[return-value]
 
 
+_AUDIENCES = {Audience.MODEL: pb.AUDIENCE_MODEL, Audience.HARNESS: pb.AUDIENCE_HARNESS}
+
+
+def _audience_in(m: int) -> Audience:
+    found = next((a for a, value in _AUDIENCES.items() if value == m), None)
+    if found is None:
+        raise ProtocolError("a ToolSpec without an audience")
+    return found
+
+
 def _spec_in(m: pb.ToolSpec) -> ToolSpec:
     try:
         schema = parse_json(m.input_schema_json)
     except ValueError:
         raise ProtocolError("a ToolSpec's input_schema_json isn't JSON") from None
     _check(isinstance(schema, dict), "a ToolSpec's input_schema_json isn't a JSON object")
-    return _build(ToolSpec, m.name, m.description, schema, m.read_only)
+    return _build(ToolSpec, m.name, m.description, schema, m.read_only, _audience_in(m.audience))
 
 
 def _spec_out(s: ToolSpec) -> pb.ToolSpec:
     return pb.ToolSpec(
-        name=s.name, description=s.description, input_schema_json=dump_json(s.input_schema), read_only=s.read_only
+        name=s.name, description=s.description, input_schema_json=dump_json(s.input_schema), read_only=s.read_only,
+        audience=_AUDIENCES[s.audience],
     )
 
 

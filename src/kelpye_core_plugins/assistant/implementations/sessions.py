@@ -1,15 +1,15 @@
 """The harnesses running now: which is current, starting and showing one, and
-putting a question in its input. Nothing is kept: the core's live sessions and
+putting a question to it. Nothing is kept: the core's live sessions and
 their terminals are all there is, so a Reload loses nothing."""
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_sessions import (
     AgentSessionInfo,
+    Delivery,
     HarnessSession,
     LaunchRefusal,
     LaunchRefused,
@@ -17,9 +17,9 @@ from kelpye.interfaces.runtime.agent_sessions import (
 )
 from kelpye.interfaces.runtime.command import ClientContext, CommandContext
 from kelpye.interfaces.runtime.events import EventRecord, TerminalEnded
-from kelpye.interfaces.runtime.harness import MAX_PROMPT, Harness
+from kelpye.interfaces.runtime.harness import Harness
 from kelpye.interfaces.runtime.plugin import PluginApi
-from kelpye.interfaces.runtime.terminal import LiveTerminal, TerminalState, display
+from kelpye.interfaces.runtime.terminal import LiveTerminal, TerminalState
 from kelpye.interfaces.text.buffer_type import HARNESS
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import Region, View
@@ -27,9 +27,6 @@ from kelpye_core_plugins.assistant.interfaces import DEFAULT_HARNESS, HARNESSES
 from kelpye_core_plugins.console.interfaces import ConsoleStart
 from kelpye_core_plugins.terminal.interfaces import SCROLLBACK_LINES
 from kelpye_core_plugins.terminal.interfaces.environment import environment
-
-PASTE_SECONDS = 5.0
-"""How long a harness that is still starting has to turn bracketed paste on."""
 
 type Compose = Callable[[Location], str]
 """A question for a session working in that directory."""
@@ -114,22 +111,28 @@ class Harnesses:
         if ctx.has_client:
             self.show(ctx, made.terminal)
         if question is not None and not harness.takes_prompt:
-            await self.paste(made.terminal, question)
+            await self.put(ctx, made.session.id, made.terminal, question)
         return made
 
     async def ask(self, ctx: CommandContext, compose: Compose) -> None:
-        """Put a question in the current session's input, or start one with it."""
+        """Put a question to the current session, or start one with it."""
         found = await self.current(ctx)
         if found is None:
             await self.start(ctx, compose=compose)
             return
         session, terminal = found
-        question = compose(session.directory)
-        self.show(ctx, terminal)
-        await self.paste(terminal, question)
+        await self.put(ctx, session.id, terminal, compose(session.directory))
 
-    def show(self, client: ClientContext, terminal: LiveTerminal) -> View:
-        """Focus ``terminal`` where it is shown, else in the dock View that shows another agent, else in a
+    async def put(self, ctx: CommandContext, id: SessionId, terminal: LiveTerminal, question: str) -> None:
+        """Ask ``question``, showing the harness. The user stays where they are,
+        unless it is theirs to send."""
+        if ctx.has_client:
+            self.show(ctx, terminal, focus=False)
+        if await self.api.agent_sessions.ask(id, question) is Delivery.PASTED and ctx.has_client:
+            self.show(ctx, terminal)
+
+    def show(self, client: ClientContext, terminal: LiveTerminal, *, focus: bool = True) -> View:
+        """Show ``terminal``, and focus it if ``focus``: where it is shown, else in the dock View that shows another agent, else in a
         new View in its ``ui.region``."""
         layout = client.layout
         views = [*layout.views(), *layout.floats()]
@@ -138,25 +141,11 @@ class Harnesses:
             view = next((v for v in views if v.buffer.type.is_a(HARNESS)
                          and layout.region_of(v) not in (Region.MAIN, None)), None)
             if view is None:
-                return layout.open(terminal.buffer)
+                return layout.open(terminal.buffer, focus=focus)
             view.show(terminal.buffer)
-        layout.focus(view)
+        if focus:
+            layout.focus(view)
         return view
-
-    async def paste(self, terminal: LiveTerminal, text: str) -> None:
-        """Type ``text`` into the harness as a paste, never with Enter. One that
-        never turns bracketed paste on gets it on one line, as each newline
-        would be an Enter to it."""
-        with self.api.span("assistant.paste"):
-            clean = display(text, MAX_PROMPT, keep="\n\t")
-            for _ in range(int(PASTE_SECONDS / 0.05)):
-                if (r := terminal.reader) is not None and r.modes.bracketed_paste:
-                    break
-                await asyncio.sleep(0.05)
-            reader = terminal.reader
-            if reader is None or terminal.state is not TerminalState.RUNNING:
-                raise ValueError(f"{terminal.buffer.name} has ended")
-            terminal.send(reader.encode_paste(clean if reader.modes.bracketed_paste else " ".join(clean.split())))
 
     # --- ending --------------------------------------------------------------------------------------
 

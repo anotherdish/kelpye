@@ -24,7 +24,7 @@ from kelpye_core_plugins.assistant.interfaces import HARNESSES
 from kelpye_core_plugins.assistant.interfaces.commands import assistant_new
 from tests.unit.interfaces.harness import Driver, isolate_home, isolate_state
 from tests.unit.interfaces.harness import permissions as rules_of
-from tests.unit.interfaces.runtime.harness_helpers import fake, noted, serving
+from tests.unit.interfaces.runtime.harness_helpers import Adapter, Linked, fake, noted, serving
 from tests.unit.interfaces.ui.ui_helpers import client, until
 from tests.unit.kelpye_core_plugins.annotations import helpers as annotating
 
@@ -62,14 +62,14 @@ class Env:
 
 @asynccontextmanager
 async def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, permissions: Mapping[str, Policy] | None = None,
-              harnesses: Mapping[str, Harness] | None = None,
+              harnesses: Mapping[str, Harness] | None = None, linked: bool = False,
               then: Callable[[UserApi], None] | None = None) -> AsyncIterator[Env]:
     isolate_home(monkeypatch, tmp_path)
     isolate_state(monkeypatch, tmp_path)
     notes = tmp_path / "notes"
 
     def setup(api: UserApi) -> None:
-        api.values.set(HARNESSES, {"fake": fake(notes)} if harnesses is None else harnesses)
+        api.values.set(HARNESSES, {"fake": fake(notes, Linked if linked else Adapter)} if harnesses is None else harnesses)
         api.values.update(AGENT_PERMISSIONS, rules_of({"agent-attach": "allow", **(permissions or {})}))
         if then is not None:
             then(api)

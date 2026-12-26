@@ -529,11 +529,18 @@ message AgentWelcome {
   repeated ToolSpec tools = 3;
 }
 
+enum Audience {
+  AUDIENCE_UNSPECIFIED = 0;
+  AUDIENCE_MODEL = 1;
+  AUDIENCE_HARNESS = 2;  // hidden from the model
+}
+
 message ToolSpec {
   string name = 1;
   string description = 2;
   string input_schema_json = 3;
   bool read_only = 4;
+  Audience audience = 5;
 }
 
 message ToolsChanged {

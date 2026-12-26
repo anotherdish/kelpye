@@ -98,6 +98,8 @@ from kelpye.interfaces.config.scope import GLOBAL_PATH, ScopePath
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.host import ChangeKind
 from kelpye.interfaces.hosts.workspace import WorkspaceReasonKind
+from kelpye.interfaces.runtime.agent_sessions import HarnessState
+from kelpye.interfaces.text.buffer_type import HARNESS
 from kelpye.interfaces.text.selection import Selection
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.cells import cell_width, graphemes
@@ -731,6 +733,7 @@ class _Build:
         if view is self.active:
             self._transient_indicator(clip, path, face)
             self._activity_indicator(clip, path, face)
+        self._harness_indicator(clip, view, path, face)
         runs = self._call(core_settings.MODE_LINE, view, "frame.mode-line") or _default_mode_line(view)
         self._styled(clip, runs, path, face)
         return clip.result()
@@ -760,6 +763,18 @@ class _Build:
             if run.actor_label is not None:
                 clip.put(sanitize(f" {run.actor_label} "), self.table.label_style())
             clip.put(sanitize(f" [{run.activity.label}] "), self.table.style((), path, face))
+
+    def _harness_indicator(self, clip: _Clip, view: ViewImpl, path: ScopePath, face: Face) -> None:
+        """A harness's own state in its Views, and in the active one each other that needs the user."""
+        for s in self.core.agents.sessions:
+            state = s.link.state if s.link is not None else None
+            if state is None:
+                continue
+            own = view.buffer.type.is_a(HARNESS) and s is self.core.agents.harness_in(view.buffer)
+            if own:
+                clip.put(sanitize(f" [{state.value.replace('-', ' ')}] "), self.table.style((), path, face))
+            elif view is self.active and state is HarnessState.NEEDS_YOU:
+                clip.put(sanitize(f" [{s.label.removeprefix('agent:')} needs you] "), self.table.style((), path, face))
 
     def _styled(self, clip: _Clip, runs: Sequence[StyledRun], path: ScopePath, base_face: Face) -> None:
         for run in runs:

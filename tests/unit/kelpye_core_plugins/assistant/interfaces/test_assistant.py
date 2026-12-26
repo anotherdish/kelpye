@@ -26,7 +26,7 @@ from kelpye_core_plugins.assistant.interfaces.commands import (
     assistant_new,
 )
 from tests.unit.interfaces.harness import async_test
-from tests.unit.interfaces.runtime.harness_helpers import fake
+from tests.unit.interfaces.runtime.harness_helpers import Mod, fake
 from tests.unit.interfaces.ui.ui_helpers import client, until
 from tests.unit.kelpye_core_plugins.assistant.helpers import Env, env
 
@@ -84,7 +84,7 @@ async def test_a_first_question_goes_with_the_launch_and_the_next_waits_unsent(
 
 @async_test
 async def test_a_harness_without_bracketed_paste_gets_one_line(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("kelpye_core_plugins.assistant.implementations.sessions.PASTE_SECONDS", 0.1)
+    monkeypatch.setattr("kelpye.implementations.core.harness_link.PASTE_SECONDS", 0.1)
     notes = tmp_path / "notes"
     plain = fake(notes)
     object.__setattr__(plain, "env", {**plain.env, "T_PLAIN": "1"})
@@ -144,6 +144,20 @@ async def test_the_middle_of_a_secret_is_left_out(monkeypatch: pytest.MonkeyPatc
 
 
 @async_test
+async def test_one_put_in_its_queue_leaves_the_user_in_the_code(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async with env(monkeypatch, tmp_path, linked=True) as e:
+        _, t = await e.new()
+        mod, layout = await Mod.of(e.api, e.starts()[0]), client(e.api).layout
+        layout.close(layout.active)
+        layout.focus(e.code)
+        taking = asyncio.create_task(mod.take())
+        await asyncio.sleep(0.02)
+        await e.run(assistant_ask.name, e.code, question="why?")
+        assert (await taking)["text"].endswith("why?") and not pasted(e)
+        assert layout.active is e.code and t.buffer in [v.buffer for v in layout.views()]
+
+
+@async_test
 async def test_a_clean_exit_closes_its_tab_and_a_failure_stays(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path) as e:
         layout = client(e.api).layout
@@ -158,6 +172,7 @@ async def test_a_clean_exit_closes_its_tab_and_a_failure_stays(monkeypatch: pyte
         assert not bad.buffer.closed and layout.active.buffer is bad.buffer
 
 
+@pytest.mark.usefixtures("reloads_plugins")
 @async_test
 async def test_hiding_it_leaves_it_running_and_a_reload_does_too(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path) as e:
