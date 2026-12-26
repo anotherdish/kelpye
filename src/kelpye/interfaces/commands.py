@@ -78,9 +78,10 @@ def requirements_list() -> list[dict[str, Any]]:
 
 
 @abstract_command("requirements-review")
-def requirements_review() -> None:
+def requirements_review() -> str:
     """Approve or deny the packages Plugins want to install or update.
-    Only the user can answer."""
+    Only the user can answer. Returns what was decided."""
+    ...
 
 
 @abstract_command("config-reload")

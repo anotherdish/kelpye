@@ -32,6 +32,7 @@ from kelpye.interfaces.runtime.extension import ActivationRule, Extension, Scope
 from kelpye.interfaces.runtime.plugin import KeyConflict, Patch, Plugin
 from kelpye.interfaces.runtime.provider import Asking, BufferRequest, Handler, ProviderInfo, ProviderRef, Request
 from kelpye.interfaces.runtime.service import interface_name
+from kelpye.interfaces.runtime.requirement import Requirements
 from kelpye.interfaces.runtime.trace import Cost, Span, SpanId, SpanRecord, SpanValue
 from kelpye.interfaces.text.buffer import Buffer, Buffers
 from kelpye.interfaces.text.buffer_type import BufferTypes
@@ -397,6 +398,10 @@ class PluginApiImpl(RegistrarImpl):
     @property
     def agent_sessions(self) -> AgentSessions:
         return self._core.agent_sessions
+
+    @property
+    def requirements(self) -> Requirements:
+        return self._core.requirements
 
     async def read_embed(self, instance: EmbedInstance) -> EmbedSnapshot:
         return await self._core.embeds.snapshot(instance)

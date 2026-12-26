@@ -16,10 +16,11 @@ is refused whatever its Agent Permissions allow.
 - An approval names one ``PackageTree``, dependencies included: exactly
   that tree is installed, from the npm registry, with no install scripts run.
 - A package's first install always asks. After that ``plugins.updates``
-  decides: ``ASK`` asks for each new tree, ``AUTO`` takes trees whose every
-  package is at least ``AUTO_MIN_AGE`` old.
+  decides: ``ASK`` asks for each new version, ``AUTO`` takes a newer version
+  once every package in its tree is at least ``AUTO_MIN_AGE`` old. New
+  versions are looked for after each load.
 - A denial is remembered: of the package when none is installed, else of
-  that one tree. The user can approve it later from the same list.
+  that one version. The user can approve it later from the same list.
 
 An update never takes away what works: until a new tree is in place, and if
 it fails or is denied, the installed one stays ready. A running process
@@ -121,7 +122,7 @@ class RequirementPhase(StrEnum):
     INSTALLING = "installing"
     DENIED = "denied"
     MISSING = "missing"  # a Program that isn't on PATH
-    FAILED = "failed"  # tried again at the next reconcile, as when offline
+    FAILED = "failed"  # tried again after the next load, as when offline
 
 
 @dataclass(frozen=True, slots=True)

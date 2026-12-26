@@ -185,6 +185,10 @@ _Avoid_: dangerous setting, safe setting
 A unit of trusted Python code that is installed and enabled explicitly. It registers Commands, Settings, Event types and Extension classes. Configuration enables a Plugin by importing its class and passing it to `api.enable`; installed Plugins are listed by name through their entry points without being imported. Its `name` identifies it once enabled and prefixes its Settings. Importing its modules does nothing by itself; everything it registers happens in `activate`, so a Reload can import it again.
 _Avoid_: package, module, mode
 
+**Requirement**:
+Something a Plugin says it needs on this machine: an npm package, which kelpye installs once the user approves its exact contents, or a program on PATH, which it only checks. Kelpye reconciles them in the background after each load and when a GLOBAL Setting changes. `requirements-list` shows them and `requirements-review` approves or denies.
+_Avoid_: dependency (what a Plugin's own package needs), prerequisite
+
 **Preset**:
 A Plugin's child owner (`api.preset`) for values the user chose from that Plugin, such as a Theme or a prettyview preset: its Setting values and Keymaps are in the `configured` Layer, so they beat every Plugin's defaults and lose to the user's. Switching presets closes one and makes another.
 _Avoid_: profile, variant

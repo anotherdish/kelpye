@@ -35,6 +35,7 @@ from kelpye.interfaces.commands import (
     notifications_show,
     plugins_show,
     providers_describe,
+    requirements_list,
     session_log_show,
     session_stop,
     view_chrome_set,
@@ -93,6 +94,7 @@ CORE_AGENT_PERMISSIONS: Mapping[PermissionKey, Policy] = MappingProxyType({
     session_stop: "allow",          # stops only the agent itself
     session_log_show: "allow",
     plugins_show: "allow",
+    requirements_list: "allow",
     providers_describe: "allow",
     keys_show: "allow",
     command_execute: "allow",  # M-x: the Command picked is checked itself

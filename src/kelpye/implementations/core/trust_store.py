@@ -2,32 +2,23 @@
 ``workspaces.json`` in the state directory, one record per ``(host, root)``
 holding its trust, whether it is a favorite and when it was last visited.
 
-The file is read whole (``load``) and never watched. Each ``update`` takes
-an ``flock`` on ``workspaces.json.lock``, reads the file again, changes one
-record and replaces the file atomically, so concurrent cores keep each
-other's records. The directory is made 0700 and the file 0600; the file and
-its lock are never opened through a symlink. A file that can't be read or
-parsed counts as holding no records: the problem is reported, not raised,
-and the next ``update`` moves it aside to ``workspaces.json.unreadable``.
+The file is read whole (``load``) and never watched; ``state_file.py`` says
+how it is locked, replaced and kept private.
 """
 
 from __future__ import annotations
 
-import fcntl
-import json
-import os
-import secrets
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from kelpye.implementations.state_file import StateFile
 from kelpye.interfaces.hosts.location import Location, host_id
 from kelpye.interfaces.hosts.workspace import TrustRecord, TrustSource, WorkspaceRecord
 
 FILE = "workspaces.json"
 VERSION = 1
-MAX_BYTES = 4 * 1024 * 1024
 
 
 type Records = dict[Location, WorkspaceRecord]
@@ -39,72 +30,31 @@ class TrustStore:
     def __init__(self, dir: Path | None, report: Callable[[str], None]) -> None:
         self.dir = dir
         self.records: Records = {}
-        self._report = report
+        self._file = None if dir is None else StateFile[Records](
+            dir / FILE, decode=lambda raw: _decode(raw, report), encode=_encode, empty=dict,
+            consequence="no Workspace is trusted", report=report)
 
     def read(self) -> Records:
         """The file's records now; none when it is missing or unreadable."""
-        return self._read()[0]
+        return dict(self.records) if self._file is None else self._file.read()
 
     def load(self) -> None:
         self.records = self.read()
-
-    def _read(self) -> tuple[Records, bool]:
-        """The records, and False when a file is there but unreadable."""
-        if self.dir is None:
-            return dict(self.records), True
-        path = self.dir / FILE
-        try:
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-        except FileNotFoundError:
-            return {}, True
-        except OSError as e:  # ELOOP for a symlink
-            self._report(f"couldn't read {path}, so no Workspace is trusted: {e.strerror or e}")
-            return {}, False
-        try:
-            with os.fdopen(fd, "rb") as f:
-                data = f.read(MAX_BYTES + 1)
-            if len(data) > MAX_BYTES:
-                raise ValueError(f"it is over {MAX_BYTES} bytes")
-            return _decode(json.loads(data), self._report), True
-        except (OSError, ValueError, TypeError, KeyError) as e:  # JSONDecodeError and UnicodeDecodeError included
-            self._report(f"ignored the unreadable {path}, so no Workspace is trusted: {e}")
-            return {}, False
 
     def update(self, root: Location, change: Callable[[WorkspaceRecord], WorkspaceRecord]) -> WorkspaceRecord:
         """Apply ``change`` to ``root``'s record, in the file (read again
         under the lock) and in ``records``. Raises OSError when it can't be
         saved, changing nothing."""
         record = change(self.records.get(root, WorkspaceRecord()))
-        if self.dir is not None:
-            self.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-            lock = os.open(self.dir / (FILE + ".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                current, readable = self._read()
-                if not readable:  # kept for the user to look at, never followed
-                    os.replace(self.dir / FILE, self.dir / (FILE + ".unreadable"))
-                    self._report(f"moved the unreadable {self.dir / FILE} aside to {FILE}.unreadable")
-                _put(current, root, change(current.get(root, WorkspaceRecord())))
-                self._write(current)
-            finally:
-                os.close(lock)  # releases the flock
+
+        def apply(current: Records) -> Records:
+            _put(current, root, change(current.get(root, WorkspaceRecord())))
+            return current
+
+        if self._file is not None:
+            self._file.update(apply)
         _put(self.records, root, record)
         return record
-
-    def _write(self, records: Records) -> None:
-        assert self.dir is not None
-        temp = self.dir / f".{FILE}.{secrets.token_hex(6)}.tmp"
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                os.fchmod(fd, 0o600)
-                json.dump(_encode(records), f, indent=1, ensure_ascii=False)
-                f.flush()
-                os.fsync(fd)
-            os.replace(temp, self.dir / FILE)  # a symlink there is replaced, never followed
-        except BaseException:
-            temp.unlink(missing_ok=True)
-            raise
 
 
 def _put(records: Records, root: Location, record: WorkspaceRecord) -> None:

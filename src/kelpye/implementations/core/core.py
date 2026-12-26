@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from kelpye._native import RopeStorage
-from kelpye.implementations.core import builtins, workspace_commands
+from kelpye.implementations.conversations.manager import AgentSessionsImpl
+from kelpye.implementations.core import builtins, requirements, workspace_commands
 from kelpye.implementations.core.activities import ActivitiesImpl
 from kelpye.implementations.core.agent_permissions import AgentPermissionsImpl
 from kelpye.implementations.core.agents import AgentManager, SessionChannel
@@ -44,16 +45,16 @@ from kelpye.implementations.core.notifications import SETTINGS as NOTIFICATION_S
 from kelpye.implementations.core.notifications import Notifications
 from kelpye.implementations.core.owners import Owner, actor, actor_name, command_body, run_as, secret_input
 from kelpye.implementations.core.plugins import PluginManager
-from kelpye.implementations.core.python_shell import PythonShellImpl
-from kelpye.implementations.core.scopes import ScopeTargets
 from kelpye.implementations.core.providers import Providers
+from kelpye.implementations.core.python_shell import PythonShellImpl
+from kelpye.implementations.core.requirements import RequirementsImpl
+from kelpye.implementations.core.scopes import ScopeTargets
 from kelpye.implementations.core.services import Services
 from kelpye.implementations.core.settings import SettingsStore
 from kelpye.implementations.core.tunnels import TunnelManager
 from kelpye.implementations.core.view_types import ViewTypesImpl
 from kelpye.implementations.core.visits import VisitingImpl, Visits
 from kelpye.implementations.core.workspaces import WorkspacesImpl
-from kelpye.implementations.conversations.manager import AgentSessionsImpl
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.runtime.events import Event, EventId, PromptChanged
 from kelpye.interfaces.runtime.plugin import UserApi
@@ -143,12 +144,14 @@ class Core:
         self.python = PythonShellImpl(self)
         """The Python Shell; IPython itself is created on first use."""
         self.agent_sessions = AgentSessionsImpl(self)
+        self.requirements = RequirementsImpl(self)
 
         for setting in (*_core_settings(), *NOTIFICATION_SETTINGS):
             self.settings.declare(setting, None)
         self.buffer_types.install_core_values()
         builtins.register(self)
         workspace_commands.register(self)
+        requirements.register(self)
 
     # --- the user Plugin -------------------------------------------------------
 

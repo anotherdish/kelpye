@@ -175,6 +175,10 @@ class PluginManager:
         """The enabled Plugin class named ``name``; KeyError if it isn't enabled."""
         return self._enabled[name][0]
 
+    def owner(self, name: str) -> Owner:
+        """The enabled Plugin's owner; KeyError if it isn't enabled."""
+        return self._enabled[name][1]
+
     def describe(self, name: str) -> str:
         """Where a Plugin comes from: its class if enabled, else its entry point."""
         ep = self._entry_points.get(name)
