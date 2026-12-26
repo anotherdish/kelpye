@@ -54,8 +54,8 @@ if TYPE_CHECKING:
     from kelpye.interfaces.hosts.location import HostId
     from kelpye.interfaces.hosts.workspace import Workspaces
     from kelpye.interfaces.runtime.agent_sessions import AgentSessions, McpOffer
-    from kelpye.interfaces.runtime.terminal import LiveTerminals
     from kelpye.interfaces.runtime.python import PythonShell
+    from kelpye.interfaces.runtime.terminal import LiveTerminals
     from kelpye.interfaces.ui.faces import Faces
 
 _FAMILY_BASES = (Event, _events.BufferEvent, _events.ViewEvent, _events.HostEvent)

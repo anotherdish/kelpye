@@ -15,7 +15,6 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from kelpye.interfaces.runtime.command import Ask, command
 from kelpye.interfaces.runtime.plugin import UserApi
-
 from tests.unit.interfaces.runtime.trace_harness import core, records, run
 
 

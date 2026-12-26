@@ -263,6 +263,10 @@ class LocalPty:
 
     # --- PtyProcess --------------------------------------------------------------
 
+    @property
+    def pid(self) -> int | None:
+        return self._pid
+
     async def read(self, max_bytes: int) -> bytes:
         if max_bytes < 1:
             raise ValueError("max_bytes must be at least 1")

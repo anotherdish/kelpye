@@ -4,8 +4,6 @@ driven through a core started with ``start_core(init=...)``.
 
 from __future__ import annotations
 
-from kelpye.interfaces.ui.keymap import KeyBind
-
 import asyncio
 from collections.abc import Callable
 from typing import Annotated, Any, ClassVar
@@ -31,10 +29,10 @@ from kelpye.interfaces.runtime.events import (
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.prompt import PromptCancelled
 from kelpye.interfaces.ui.view import View
 from tests.unit.interfaces.harness import NORMAL, async_test, cmd, core, edit, editing, logged, register, view, within
-
 
 ORIGIN = Position(0, 0)
 

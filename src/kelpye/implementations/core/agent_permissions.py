@@ -22,13 +22,13 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from kelpye.implementations.core.owners import Owner, actor
-from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS
 from kelpye.interfaces import core_settings
+from kelpye.interfaces.commands import config_reload
 from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.config.settings import ConfigurationRefused
+from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS
 from kelpye.interfaces.runtime.agent import AgentPermissionChanged
 from kelpye.interfaces.runtime.agent_permissions import (
-    ACP_PERMISSIONS,
     ATTACH,
     MAX_CONSEQUENCE,
     Decision,
@@ -43,8 +43,8 @@ from kelpye.interfaces.runtime.agent_permissions import (
 )
 from kelpye.interfaces.runtime.declaration import CommandRef
 from kelpye.interfaces.ui import agent as ui_agent
-from kelpye.interfaces.ui.prompt import ANYONE, USER as USER_ANSWERS, Answerer
-from kelpye.interfaces.commands import config_reload
+from kelpye.interfaces.ui.prompt import ANYONE, Answerer
+from kelpye.interfaces.ui.prompt import USER as USER_ANSWERS
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState
@@ -56,11 +56,6 @@ WAIT_POLL_SECONDS = 0.05
 """Characters of a call's arguments an ask shows."""
 
 type Answer = Literal["no", "once", "session"]
-
-ACP_PROVIDER = object()
-"""What a grant of an ``ACP_PERMISSIONS`` Permission holds: the core provides
-them for its life, so a Reload never makes such a grant stale."""
-_ACP_NAMES = frozenset(p.name for p in ACP_PERMISSIONS)
 
 approval: ContextVar[str | None] = ContextVar("kelpye.agent_permission_approval", default=None)
 """How the Permission of the Command run in progress let its agent-marked source
@@ -166,7 +161,6 @@ class AgentPermissionsImpl:
         out.extend(PermissionInfo(cls.name, tool_consequence(cls), PermissionKind.TOOL, prov)
                    for cls, prov in core.extensions.tool_permissions())
         out.append(ATTACH)
-        out.extend(ACP_PERMISSIONS)
         return out
 
     def decide(self, permission: str) -> Decision:
@@ -204,7 +198,7 @@ class AgentPermissionsImpl:
         root = self._session_owner(session)
         provider = self.provider(permission)
         if provider is None:
-            raise KeyError(f"no Command, Agent Tool or ACP Permission named {permission!r:.80}")
+            raise KeyError(f"no Command or Agent Tool named {permission!r:.80}")
         if self.holds(root, permission, provider):
             return
         self._hold(root, permission, provider)
@@ -220,10 +214,7 @@ class AgentPermissionsImpl:
 
     def provider(self, permission: str) -> object | None:
         """What a grant of ``permission`` made now holds: the Command's
-        registration, else the Agent Tool's, else ``ACP_PROVIDER`` for an
-        ACP Permission; None for none of them (``ATTACH`` included)."""
-        if permission in _ACP_NAMES:
-            return ACP_PROVIDER
+        registration, else the Agent Tool's; None for neither (``ATTACH`` included)."""
         return self.core.commands.provider(permission) or self.core.extensions.tool_provider(permission)
 
     def _session_owner(self, session: str) -> Owner:

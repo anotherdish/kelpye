@@ -1,5 +1,5 @@
-"""The sessions picker over agents attached from outside: what they say of
-themselves is marked and can't forge a line, and what it runs is checked."""
+"""The sessions picker: what agents attached from outside say of themselves is
+marked and can't forge a line, and what it runs is checked."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ import pytest
 from kelpye.implementations.core.owners import acting
 from kelpye.interfaces.commands import session_log_show
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
+from kelpye.interfaces.hosts.location import LOCAL
 from kelpye.interfaces.runtime.agent_permissions import PermissionDenied
 from kelpye.interfaces.ui.agent import Peer
 from kelpye.interfaces.ui.keymap import KeyBind
-from kelpye_core_plugins.assistant.implementations.picker import SessionsPicker
+from kelpye_core_plugins.assistant.implementations.picker import Resume, SessionsPicker, Value
 from kelpye_core_plugins.assistant.interfaces.commands import assistant_sessions_pick
 from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext
 from tests.unit.interfaces.harness import agent, async_test, session_owner
-from tests.unit.interfaces.runtime.sessions_harness import CWD
 from tests.unit.interfaces.ui.ui_helpers import client, until
 from tests.unit.kelpye_core_plugins.assistant.helpers import Env, env
 
@@ -30,11 +30,11 @@ def picker() -> SessionsPicker:
 
 
 async def context(e: Env) -> FindContext:
-    return FindContext(e.api, e.code, await e.api.host(CWD.host), CWD.path)
+    return FindContext(e.api, e.code, await e.api.host(LOCAL), e.root)
 
 
-async def found(p: SessionsPicker, ctx: FindContext) -> list[Entry[object]]:
-    return [x async for x in p.find("", ctx) if isinstance(x.value, str)]
+async def found(p: SessionsPicker, ctx: FindContext) -> list[Entry[Value]]:
+    return [x async for x in p.find("", ctx) if not isinstance(x.value, Resume)]
 
 
 @pytest.mark.security
@@ -55,28 +55,32 @@ async def test_reported_facts_are_marked_and_cant_forge_a_line(monkeypatch: pyte
 
 
 @async_test
-async def test_one_from_outside_shows_its_log_is_never_current_and_stops(
+async def test_one_from_outside_shows_its_log_and_one_of_ours_its_terminal(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path) as e:
-        channel = await agent(e.api, e.d, peer=Peer(4242, cwd="/ws"))
-        assert await e.assistant.current(e.code) is None
-        p, ctx = picker(), await context(e)
-        [x] = await found(p, ctx)
-        assert await p.act("stop", [x], ctx) and not e.sessions.live()
-        assert p.preview(x, ctx) is None and await found(p, ctx) == []
         channel = await agent(e.api, e.d)
+        p, ctx = picker(), await context(e)
         assert await p.act("default", await found(p, ctx), ctx) is False
-        assert e.code.buffer.name == f"*{channel.label}*"
+        assert client(e.api).layout.active.buffer.name == f"*{channel.label}*"
+        info, terminal = await e.new()
+        client(e.api).layout.focus(e.code)
+        ctx = await context(e)
+        ours = [x for x in await found(p, ctx) if x.value == info.id]
+        await p.act("default", ours, ctx)
+        assert client(e.api).layout.active.buffer is terminal.buffer
+        for _ in range(2):  # stopping one already stopped is harmless
+            assert await p.act("stop", ours, ctx)
+        assert info.id not in {s.id for s in e.api.agent_sessions.live()}
 
 
 @async_test
-async def test_stopping_one_already_stopped_is_harmless(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+async def test_resuming_opens_the_harnesss_own_list(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async with env(monkeypatch, tmp_path) as e:
-        id = await e.new()
         p, ctx = picker(), await context(e)
-        for _ in range(2):
-            assert await p.act("stop", await found(p, ctx), ctx)
-        assert e.info(id).live is None
+        [x] = [x async for x in p.find("", ctx)]
+        await p.act("default", [x], ctx)
+        await until(lambda: len(e.starts()) == 1)
+        assert e.starts()[0]["argv"][-1] == "--resume"
 
 
 @pytest.mark.security

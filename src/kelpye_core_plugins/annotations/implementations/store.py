@@ -176,8 +176,7 @@ class AnnotationsStore(Annotations):
     def _works_in(self, origin: Origin) -> Workspace | None:
         """The Workspace the user started ``origin``'s session in; None for an agent from outside, which chose its own."""
         info = self.api.agent_sessions.get(origin.session) if origin.session is not None else None
-        return self.api.workspaces.workspace_of(info.directory) if info is not None and info.conversation is not None \
-            else None
+        return self.api.workspaces.workspace_of(info.directory) if info is not None and info.launched else None
 
     async def resolve(self, origin: Origin, items: Sequence[Annotation], view: View | None, *, partial: bool,
                       replay: bool = False) -> list[Item]:
@@ -212,7 +211,7 @@ class AnnotationsStore(Annotations):
             self._origins += 1
             o = self.records[origin.key] = OriginRecord(origin, self._origins)
         elif o.ended:
-            o.ended, o.visible = False, True  # it is back: a resumed session, or a replayed file loaded again
+            o.ended, o.visible = False, True  # a replayed file loaded again
             self._ended.remove(origin.key)
         o.origin = origin
         added: list[Entry] = []
@@ -313,8 +312,7 @@ class AnnotationsStore(Annotations):
             self._forget(oldest)
 
     def _detached(self, record: EventRecord[AgentDetached]) -> None:
-        """A session stopped: so did its Origin, unless it was resumed since and
-        placed more as another owner. Its process exiting ends nothing."""
+        """A session ended: so did its Origin."""
         for key in [k for k, o in self.records.items() if o.origin.owner == record.source]:
             self.end(key)
 

@@ -11,8 +11,15 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, ClassVar
 
-from kelpye.interfaces.core_settings import FOCUSABLE
 from kelpye.interfaces.config.scope import GLOBAL
+from kelpye.interfaces.core_settings import FOCUSABLE
+from kelpye.interfaces.runtime.activity import ActivityRun
+from kelpye.interfaces.runtime.command import CommandContext
+from kelpye.interfaces.runtime.events import BufferClosed, EventRecord
+from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
+from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.text.buffer import Buffer, BufferId
+from kelpye.interfaces.ui.view import Direction, View
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.findandpick.interfaces import (
     RESULTS,
@@ -24,13 +31,6 @@ from kelpye_core_plugins.findandpick.interfaces import (
     go_to,
     keys_field,
 )
-from kelpye.interfaces.runtime.activity import ActivityRun
-from kelpye.interfaces.runtime.command import CommandContext
-from kelpye.interfaces.runtime.events import BufferClosed, EventRecord
-from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
-from kelpye.interfaces.runtime.plugin import PluginApi
-from kelpye.interfaces.text.buffer import Buffer, BufferId
-from kelpye.interfaces.ui.view import Direction, View
 from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_result_goto
 
 MAX_NAME_QUERY = 40

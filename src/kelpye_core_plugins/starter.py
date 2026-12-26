@@ -38,11 +38,22 @@ from kelpye.interfaces.core_defaults import (
     VIEW,
     WINDOW,
 )
-from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, AGENT_SERVERS  # noqa: F401
-from kelpye.interfaces.runtime.agent_sessions import AgentServer  # noqa: F401
+
+# For the dock lines in activate:
+from kelpye.interfaces.core_settings import (  # noqa: F401
+    AGENT_PERMISSIONS,  # noqa: F401
+    DOCK_RIGHT_SIZE,
+    REGION,
+)
+from kelpye.interfaces.runtime.harness import Harness  # noqa: F401
 from kelpye.interfaces.runtime.plugin import UserApi
-from kelpye.interfaces.text.buffer_type import PROMPT
+from kelpye.interfaces.text.buffer_type import (
+    HARNESS,  # noqa: F401
+    PROMPT,
+)
 from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye.interfaces.ui.view import Region  # noqa: F401
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins import (
     AgentPlugin,
     AnnotationsPlugin,
@@ -53,8 +64,8 @@ from kelpye_core_plugins import (
     ConsolePlugin,
     EditingPlugin,
     EvilPlugin,
-    FileSyncPlugin,
     FiledialPlugin,
+    FileSyncPlugin,
     FindAndPickPlugin,
     ImagePlugin,
     LangPlugin,
@@ -69,17 +80,14 @@ from kelpye_core_plugins import (
     WhichKeyPlugin,
 )
 from kelpye_core_plugins.annotations.interfaces import ANNOTATIONS, WALKTHROUGH_KEYS
+from kelpye_core_plugins.assistant.interfaces import HARNESSES  # noqa: F401
+from kelpye_core_plugins.assistant.interfaces.harnesses import ClaudeCode, Codex  # noqa: F401
 from kelpye_core_plugins.evil.interfaces import CTL_X, EMACS, INSERT, NORMAL, VISUAL
-from kelpye.interfaces.ui.view_type import LIVE_INPUT
-from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_ESCAPE
 
 # For the language-server lines in activate:
 from kelpye_core_plugins.lang.interfaces.buffer_types import CPP, GO, JAVASCRIPT, PYTHON, RUST, TYPESCRIPT, C  # noqa: F401
 from kelpye_core_plugins.lsp.interfaces import LANGUAGE_SERVERS  # noqa: F401
-# For the dock lines in activate:
-from kelpye.interfaces.core_settings import DOCK_RIGHT_SIZE, REGION  # noqa: F401
-from kelpye.interfaces.ui.view import Region  # noqa: F401
-from kelpye_core_plugins.assistant.interfaces import ASSISTANT  # noqa: F401
+from kelpye_core_plugins.terminal.interfaces import TERMINAL, TERMINAL_ESCAPE
 
 PLUGINS = (
     EditingPlugin,      # editing commands; q closes Plugin-owned Buffers (image, review)
@@ -96,11 +104,11 @@ PLUGINS = (
     AnnotationsPlugin,  # agents' notes on code and guided walkthroughs (SPC a)
     LLMContextPlugin,   # what an assistant is sent with a question (llmcontext-show)
     FileSyncPlugin,     # files changed outside kelpye
-    AssistantPlugin,    # talk to the agents in agent.servers, one buffer per session (SPC a)
     ReplPlugin,         # the Python Console and eval commands
     ImagePlugin,        # image-show
     BrowserPlugin,      # your browser: links open in it, and agents can control it (browser-show)
     TerminalPlugin,     # terminals (SPC o t; SPC o T the default one)
+    AssistantPlugin,    # your coding agents in the side panel (SPC a)
     BufferlinePlugin,   # a row of tabs
     PrettyviewPlugin,   # View chrome presets
     ThemePlugin,        # colours (theme.name, default gruvbox-dark)
@@ -131,21 +139,20 @@ def activate(api: UserApi) -> None:
     # api.in_scope(TYPESCRIPT).values.set(LANGUAGE_SERVERS, ("typescript-language-server",))
     # api.in_scope(JAVASCRIPT).values.set(LANGUAGE_SERVERS, ("typescript-language-server",))
 
-    # Agents the assistant launches over ACP (SPC a n). Each is a program you install and log in
-    # to yourself; these commands change between releases, so verify the command for your install
-    # before uncommenting. With more than one, api.enable(AssistantPlugin, default_agent="claude")
-    # picks which SPC a n and SPC a q start.
-    # api.values.set(AGENT_SERVERS, {
-    #     "claude": AgentServer(("claude-agent-acp",)),  # Claude Code's ACP adapter (agentclientprotocol/claude-agent-acp)
-    #     "gemini": AgentServer(("gemini", "--experimental-acp")),  # Gemini CLI
-    #     "copilot": AgentServer(("copilot", "--acp")),  # GitHub Copilot CLI
+    # The coding agents SPC a n opens: programs you install and log in to yourself. With more than one,
+    # api.enable(AssistantPlugin, default_harness="claude") picks which. ClaudeCode and Codex are handed
+    # kelpye's tools; any other command runs too, without them.
+    # api.values.set(HARNESSES, {
+    #     "claude": ClaudeCode(),
+    #     "codex": Codex(),
+    #     "other": Harness(("some-cli",)),
     # })
 
     # Docks: Agent Sessions and Walkthrough outlines open in the right dock, everything
     # else in the main area (ui.region at each Buffer Type); the default terminal (SPC o T) and
     # the Python Console (SPC o r) move to the bottom dock while the main area shows text. C-w d (SPC v d)
     # toggles, focuses and moves between them. Sizes are Cells, drawn at most 40% of the window.
-    # api.in_scope(ASSISTANT).values.set(REGION, Region.LEFT)
+    # api.in_scope(HARNESS).values.set(REGION, Region.LEFT)
     # api.values.set(DOCK_RIGHT_SIZE, 100)
 
     # Keys: what the core and each Plugin offer, a later Plugin's winning where two offer the same

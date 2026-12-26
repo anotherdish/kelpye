@@ -41,6 +41,7 @@ from kelpye.implementations.core.interfaces.terminal_engine import (
 from kelpye.implementations.core.owners import actor, run_as, session_of
 from kelpye.interfaces.hosts.host import Foreground, HostUnavailable, PtyProcess, PtySize
 from kelpye.interfaces.hosts.location import LOCAL, Location
+from kelpye.interfaces.runtime.agent import DetachReason
 from kelpye.interfaces.runtime.events import TerminalEnded
 from kelpye.interfaces.runtime.terminal import (
     MAX_CLIPBOARD_BYTES,
@@ -60,6 +61,7 @@ from kelpye.interfaces.ui.view_type import INPUT, LIVE_INPUT
 from kelpye.interfaces.ui.visit import TERMINAL_ENV
 
 if TYPE_CHECKING:
+    from kelpye.implementations.core.agents import LiveSession
     from kelpye.implementations.core.buffer import BufferImpl
     from kelpye.implementations.core.core import Core
     from kelpye.implementations.core.view import ViewImpl
@@ -138,18 +140,22 @@ class LiveTerminalImpl:
     """Implements ``LiveTerminal``."""
 
     def __init__(self, core: Core, buffer: BufferImpl, launch: Launch, *, size: tuple[int, int],
-                 root: Location | None, session: SessionId | None, agent: str | None) -> None:
+                 root: Location | None, session: SessionId | None, agent: str | None,
+                 harness: LiveSession | None) -> None:
         self.core = core
         self.buffer = buffer
         self.start = launch.cwd
         self.root = root
         self.session = session
         self.started_by = agent
-        self.agents: frozenset[str] = frozenset({agent}) if agent is not None else frozenset()
+        driver = harness.label if harness is not None else agent
+        self.agents: frozenset[str] = frozenset({driver}) if driver is not None else frozenset()
         self.size = size
         embed = core.embeds.create(core.owner, Terminal(f"terminal {buffer.name}"), _Handler(self))
         assert isinstance(embed, TerminalEmbedImpl)
         self.embed = embed
+        self.harness = harness
+        """The Agent Session whose harness runs here; they end together."""
         self.integrated = launch.integrated
         self.state = TerminalState.STARTING
         self.exit_code: int | None = None
@@ -218,7 +224,7 @@ class LiveTerminalImpl:
             host = await self.core.hosts.get(launch.cwd.host)
             cols, rows = self.size
             engine = FACTORY(cols, rows, launch.scrollback_lines)
-            env = {**launch.env, TERMINAL_ENV: str(self.buffer.id)}
+            env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", **launch.env, TERMINAL_ENV: str(self.buffer.id)}
             pty = await host.spawn_pty(launch.argv, size=PtySize(cols, rows), cwd=launch.cwd.path, env=env)
             span.set("integrated", int(launch.integrated))
         try:
@@ -232,6 +238,8 @@ class LiveTerminalImpl:
     async def _begin(self, launch: Launch, pty: PtyProcess, engine: TerminalEngine, home: PurePosixPath,
                      started_at: tuple[int, int]) -> None:
         self.start, self.integrated, self.home = launch.cwd, launch.integrated, home
+        if self.harness is not None and self.harness.starting is not None and not self.harness.starting.done():
+            self.harness.starting.set_result(pty.pid)
         self._engine, self._pty, self._screen = engine, pty, None
         self.state, self.exit_code, self.title = TerminalState.RUNNING, None, ""
         self.cwd, self.cwd_host = str(launch.cwd.path), ""
@@ -254,6 +262,8 @@ class LiveTerminalImpl:
     async def restart(self, launch: Launch) -> None:
         if self.closed or self.state is not TerminalState.ENDED:
             raise ValueError(f"{self.buffer.name}: its program is still running")
+        if self.harness is not None:
+            raise ValueError(f"{self.buffer.name}: its Agent Session has ended; start a new one")
         if launch.cwd.host != self.start.host:
             raise ValueError(f"{self.buffer.name} is on {self.start.host}")
         self._driven()
@@ -409,6 +419,8 @@ class LiveTerminalImpl:
         self._prompt.set()
         self.core.publish(TerminalEnded(scope=self.buffer.scope_path, buffer=self.buffer.id, exit_code=status),
                           source=self.core.owner.name)
+        if self.harness is not None:
+            self.harness.end(DetachReason.HARNESS_EXITED)
 
     def _stop_run(self, why: str) -> None:
         if self._run is not None and not self._run.done.done():
@@ -481,6 +493,8 @@ class LiveTerminalImpl:
             return Foreground(busy=None)
 
     async def close_reason(self, _buffer: Buffer) -> str | None:
+        if self.harness is not None and self.state is not TerminalState.ENDED:
+            return f"{self.harness.name} is running"
         now = await self.foreground()
         if now.busy and now.command:
             return f"{display(now.command, 64)} is running"
@@ -613,6 +627,8 @@ class LiveTerminalImpl:
         self._prompt.set()
         self._stop_run("the terminal was closed")
         self.embed.close()
+        if self.harness is not None:
+            self.harness.end(DetachReason.HARNESS_EXITED)
 
 
 class LiveTerminalsImpl:
@@ -642,16 +658,21 @@ class LiveTerminalsImpl:
             raise ValueError(f"{type} isn't a kind of terminal")
         if session is not None and all(s.id != session for s in self.core.agents.sessions):
             raise ValueError("the Agent Session has ended")
-        agent = _agent()  # before the core's own code runs below
+        t = self.create(launch, name=name, type=type, size=size, root=root, session=session, agent=_agent())
+        await t.launch(launch)
+        return t
+
+    def create(self, launch: Launch, *, name: str, type: BufferType, size: tuple[int, int] | None,
+               session: SessionId | None, agent: str | None, root: Location | None = None,
+               harness: LiveSession | None = None) -> LiveTerminalImpl:
+        """The terminal and its Buffer, before ``launch`` runs in it."""
         b = self.core.buffers.create_for(self.core.owner, name, type=type, read_only=True, directory=launch.cwd)
         with run_as(self.core.owner):
             t = LiveTerminalImpl(self.core, b, launch, size=size or DEFAULT_SIZE, root=root, session=session,
-                                 agent=agent)
+                                 agent=agent, harness=harness)
             self._terminals[b.id] = t
             self.core.buffers.guard_close(b, t.close_reason)
             self.core.scopes.own(None, b.scope, lambda: self._closed(t))
-
-        await t.launch(launch)
         return t
 
     def _closed(self, t: LiveTerminalImpl) -> None:
@@ -672,7 +693,7 @@ class LiveTerminalsImpl:
     def session_ended(self, session: SessionId) -> None:
         for t in self.all():
             if t.session == session:
-                t.session = None  # a resumed session starts its own
+                t.session = None
                 self.core.spawn_detached(t.kill(), name=f"terminal {t.buffer.name} kill")
 
     def sync(self, view: ViewImpl) -> None:

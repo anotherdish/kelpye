@@ -12,6 +12,8 @@ from typing import Any, ClassVar
 
 from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.hosts.location import HostId, Location
+from kelpye.interfaces.text.text import Position, Range
+from kelpye_core_plugins.findandpick.implementations.search import Hit, find_files, grep, search_options
 from kelpye_core_plugins.findandpick.interfaces import (
     Entry,
     FindContext,
@@ -22,8 +24,6 @@ from kelpye_core_plugins.findandpick.interfaces import (
     Reroot,
     keys_field,
 )
-from kelpye.interfaces.text.text import Position, Range
-from kelpye_core_plugins.findandpick.implementations.search import Hit, find_files, grep, search_options
 from kelpye_core_plugins.findandpick.interfaces.commands import (
     findandpick_files,
     findandpick_grep_word,

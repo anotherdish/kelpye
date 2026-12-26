@@ -35,7 +35,16 @@ from kelpye.interfaces.runtime.events import PromptChanged
 from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
-from kelpye.interfaces.ui.prompt import ANYONE, USER, ActivePrompt, Answerer, Candidate, Candidates, Pick, PromptCancelled
+from kelpye.interfaces.ui.prompt import (
+    ANYONE,
+    USER,
+    ActivePrompt,
+    Answerer,
+    Candidate,
+    Candidates,
+    Pick,
+    PromptCancelled,
+)
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl

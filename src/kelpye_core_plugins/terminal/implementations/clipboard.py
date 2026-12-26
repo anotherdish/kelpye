@@ -7,9 +7,9 @@ from __future__ import annotations
 import time
 from weakref import WeakKeyDictionary, WeakSet
 
+from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.terminal import LiveTerminal, TerminalClipboard
-from kelpye.interfaces.runtime.command import ClientContext
 from kelpye.interfaces.ui.prompt import USER, Candidate
 from kelpye_core_plugins.terminal.interfaces import CLIPBOARD_READ, CLIPBOARD_WRITE, Permission
 

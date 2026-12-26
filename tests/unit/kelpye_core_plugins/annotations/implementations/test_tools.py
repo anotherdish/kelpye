@@ -23,7 +23,7 @@ from kelpye_core_plugins.annotations.interfaces.commands import (
 from kelpye_core_plugins.annotations.interfaces.models import MAX_PER_CALL
 from tests.unit.interfaces.harness import agent, async_test, session_owner
 from tests.unit.interfaces.ui.ui_helpers import client
-from tests.unit.kelpye_core_plugins.annotations.helpers import OTHER_ORIGIN, Env, env, note
+from tests.unit.kelpye_core_plugins.annotations.helpers import OTHER_ORIGIN, Env, env
 
 QUOTE = {"kind": "quote", "exact": "return x", "path": "m.py"}
 

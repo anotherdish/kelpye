@@ -10,18 +10,17 @@ from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, Literal
 
-from kelpye.interfaces.text.buffer import Buffer
-from kelpye.interfaces.ui.style import HEX_COLOUR, PALETTE_KEY, PaletteKey, Style, StyledRun
-from kelpye.interfaces.ui.keymap import parse_keys
-from kelpye.interfaces.ui.view_type import INPUT, ViewType
-from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy
-from kelpye.interfaces.runtime.agent_sessions import SERVER_NAME, AgentServer
 from kelpye.interfaces.runtime.provider import DisabledProvider
 from kelpye.interfaces.runtime.requirement import UpdatePolicy
 from kelpye.interfaces.runtime.trace import LABEL
+from kelpye.interfaces.text.buffer import Buffer
+from kelpye.interfaces.ui.keymap import parse_keys
+from kelpye.interfaces.ui.prompt import Candidate
+from kelpye.interfaces.ui.style import HEX_COLOUR, PALETTE_KEY, PaletteKey, Style, StyledRun
 from kelpye.interfaces.ui.view import PLACEMENTS, Placement, Region, View, Wrap
+from kelpye.interfaces.ui.view_type import INPUT, ViewType
 
 type ModeLine = Callable[[View], tuple[StyledRun, ...]]
 type ViewTitle = Callable[[View], tuple[StyledRun, ...]]
@@ -532,43 +531,6 @@ AGENT_PERMISSIONS: Setting[Mapping[PermissionKey, Policy]] = Setting(
     read_at="global", user_only=True, validate=_permission_rules, merge=True,
 )
 
-
-def _agent_servers(value: Any) -> Mapping[str, AgentServer]:
-    if not isinstance(value, Mapping):
-        raise ValueError("agent.servers is a table of server names to AgentServer")
-    out: dict[str, AgentServer] = {}
-    for name, server in value.items():
-        if not isinstance(name, str) or not SERVER_NAME.fullmatch(name):
-            raise ValueError(f"invalid agent.servers name {name!r:.40}: 1-32 of [a-z0-9._-]")
-        if not isinstance(server, AgentServer):
-            raise ValueError(f"agent.servers[{name!r}] must be an AgentServer")
-        out[name] = server
-    return MappingProxyType(out)
-
-
-AGENT_SERVERS: Setting[Mapping[str, AgentServer]] = Setting(
-    "agent.servers", Mapping, MappingProxyType({}),
-    "Agent Servers kelpye may launch (runtime/agent_sessions.py): names, which label their sessions "
-    "agent:<name>#<n>, mapped to AgentServer(argv, env). A launched agent attaches without asking, so only "
-    "init.py sets it. Environment values are never shown.",
-    read_at="global", user_only=True, validate=_agent_servers, merge=True,
-)
-AGENT_KEEP_SESSIONS: Setting[bool] = Setting(
-    "agent.keep_sessions", bool, True, "Whether launched Agent Sessions are kept to resume after kelpye restarts.",
-    read_at="global",
-)
-AGENT_CHECKPOINT_MB: Setting[int] = Setting(
-    "agent.checkpoint_mb", int, 1024,
-    "How many MiB of file checkpoints kelpye keeps for each directory launched agents work in, the oldest going "
-    "first; 0 takes none. They hold every file Git wouldn't ignore, readable only by you.",
-    read_at="global", validate=lambda v: _int_in(v, 0, 1024 * 1024),
-)
-AGENT_IDLE_SECONDS: Setting[int] = Setting(
-    "agent.idle_seconds", int, 300,
-    "Seconds a launched agent's process may sit idle before it is shut down, 0 for never. Only the process "
-    "stops: its Agent Sessions stay live, grants included, and the next prompt starts it again.",
-    read_at="global", validate=lambda v: _int_in(v, 0, 7 * 24 * 3600),
-)
 
 PLUGINS_UPDATES: Setting[UpdatePolicy] = Setting(
     "plugins.updates", UpdatePolicy, UpdatePolicy.ASK,

@@ -16,7 +16,18 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.client import Key
 from kelpye.interfaces.ui.embed import Asset, EmbedInstance, EmbedKind, Page
 from kelpye.interfaces.ui.keymap import KeyBind, Pending, parse_keys
-from tests.unit.interfaces.harness import HELLO, Driver, async_test, clients_core, cmd, core, editing, logged, register, view
+from tests.unit.interfaces.harness import (
+    HELLO,
+    Driver,
+    async_test,
+    clients_core,
+    cmd,
+    core,
+    editing,
+    logged,
+    register,
+    view,
+)
 from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
 
 EMBEDS = dataclasses.replace(HELLO, embeds=frozenset(EmbedKind) - {EmbedKind.TERMINAL})  # the core draws Terminals

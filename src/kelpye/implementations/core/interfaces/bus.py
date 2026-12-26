@@ -15,8 +15,8 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
-from kelpye.interfaces.runtime.events import Callback, Event, EventId, EventLog, Subscription
 from kelpye.interfaces.config.scope import AnyOf, Scope
+from kelpye.interfaces.runtime.events import Callback, Event, EventId, EventLog, Subscription
 
 
 class EventBus(EventLog, Protocol):

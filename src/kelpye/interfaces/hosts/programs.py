@@ -1,5 +1,5 @@
 """Which program runs for a command line kelpye starts on a Host, such as a
-language server or an Agent Server. In an untrusted Workspace a repository
+language server or a Harness. In an untrusted Workspace a repository
 mustn't choose it quietly: ``PATH`` entries inside the Workspace are skipped,
 and a program that still resolves inside it is reported so the user can be
 warned."""

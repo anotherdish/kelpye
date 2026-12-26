@@ -26,8 +26,8 @@ from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.core_settings import face
 from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.text.buffer_type import SPECIAL, BufferType
-from kelpye.interfaces.ui.style import Style, UnderlineStyle
 from kelpye.interfaces.ui.keymap import KeyBindGroup
+from kelpye.interfaces.ui.style import Style, UnderlineStyle
 
 PLUGIN = "annotations"
 

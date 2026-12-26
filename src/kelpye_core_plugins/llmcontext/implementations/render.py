@@ -9,8 +9,8 @@ from dataclasses import dataclass
 
 import regex
 
-from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Priority, Reason, TextOrigin
 from kelpye.interfaces.runtime.content import Capabilities, LinkPart, Part, ResourcePart, TextPart
+from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Priority, Reason, TextOrigin
 
 _ORDER = {r: i for i, r in enumerate(Reason)}
 _WEIGHT = {Priority.LOW: 0.25, Priority.NORMAL: 0.5, Priority.HIGH: 0.75, Priority.REQUIRED: 1.0}

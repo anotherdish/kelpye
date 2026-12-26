@@ -114,13 +114,13 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
             entry = under[0] if under else None
         if entry is None:
             raise ValueError("no annotation here")
-        follow_ups = follow_ups_for(api, entry.origin.origin)
+        follow_ups = follow_ups_for(api)
         if follow_ups is None:
             raise ValueError(NO_ASSISTANT)
         if question is None:
             question = await ctx.prompt.read_text("Ask about this: ")
         state = walks.runs[entry.walkthrough].state if entry.walkthrough in walks.runs else None
-        await follow_ups.ask(FollowUp(entry.origin.origin, question_text(question), store.placed_of(entry), state,
+        await follow_ups.ask(ctx, FollowUp(entry.origin.origin, question_text(question), store.placed_of(entry), state,
                                       **asked_by(ctx)))
 
     async def pick_origin(ctx: CommandContext, origin: str | None, label: str) -> str:
@@ -188,7 +188,7 @@ def register(api: PluginApi, store: AnnotationsStore, walks: WalkthroughsService
     @implements(declared.annotations_walkthrough_ask)
     async def walkthrough_ask(ctx: CommandContext, question: str | None) -> None:
         c = control(ctx)
-        if follow_ups_for(api, c.state.origin) is None:
+        if follow_ups_for(api) is None:
             raise ValueError(NO_ASSISTANT)
         if question is None:
             question = await ctx.prompt.read_text("Ask about this step: ")

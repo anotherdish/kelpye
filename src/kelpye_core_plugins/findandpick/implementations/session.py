@@ -30,9 +30,23 @@ from typing import Annotated, Any
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.command import CommandContext, PendingArg, RootArg, command
+from kelpye.interfaces.runtime.declaration import implements
+from kelpye.interfaces.runtime.events import EventRecord, PromptChanged, ViewTypesChanged
+from kelpye.interfaces.runtime.extension import Attachment, ChildRegistrar
+from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.keymap import MAX_LABEL
+from kelpye.interfaces.ui.notification import Level
+from kelpye.interfaces.ui.prompt import ActivePrompt, Candidate, Pick
+from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.view_type import ViewType
+from kelpye_core_plugins.findandpick.implementations import settings as S
+from kelpye_core_plugins.findandpick.implementations.export import Exports
+from kelpye_core_plugins.findandpick.implementations.search import check_query, parse_cwd
+from kelpye_core_plugins.findandpick.implementations.ui import PickerUI
 from kelpye_core_plugins.findandpick.interfaces import (
     DEFAULT_LIMIT,
-    Pickers,
     NAVIGATION,
     OPEN_ACTIONS,
     RESULTS,
@@ -41,6 +55,7 @@ from kelpye_core_plugins.findandpick.interfaces import (
     FindContext,
     FindOptions,
     Picker,
+    Pickers,
     Preview,
     Reroot,
     ResultMove,
@@ -49,21 +64,6 @@ from kelpye_core_plugins.findandpick.interfaces import (
     bind_keys,
     entry_row,
 )
-from kelpye.interfaces.runtime.declaration import implements
-from kelpye.interfaces.runtime.command import CommandContext, PendingArg, RootArg, command
-from kelpye.interfaces.runtime.events import EventRecord, ViewTypesChanged, PromptChanged
-from kelpye.interfaces.runtime.extension import Attachment, ChildRegistrar
-from kelpye.interfaces.runtime.plugin import PluginApi
-from kelpye.interfaces.text.text import Position, Range, TextEdit
-from kelpye.interfaces.ui.keymap import MAX_LABEL
-from kelpye.interfaces.ui.view_type import ViewType
-from kelpye.interfaces.ui.prompt import ActivePrompt, Candidate, Pick
-from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.findandpick.implementations import settings as S
-from kelpye_core_plugins.findandpick.implementations.export import Exports
-from kelpye_core_plugins.findandpick.implementations.search import check_query, parse_cwd
-from kelpye_core_plugins.findandpick.implementations.ui import PickerUI
-from kelpye.interfaces.ui.notification import Level
 from kelpye_core_plugins.findandpick.interfaces import commands as declared
 
 log = logging.getLogger("kelpye.findandpick")

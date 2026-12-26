@@ -1,5 +1,5 @@
 """The annotations Plugin's LLM Context sources: shown annotations in view
-(another session's only linked), a question about one annotation, and the
+(another session's only linked), and the
 live Walkthrough's current step."""
 
 from __future__ import annotations
@@ -8,11 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from kelpye_core_plugins.agent.interfaces import READ_BUFFER
+from kelpye.interfaces.runtime.content import TextPart
 from kelpye_core_plugins.annotations.interfaces import AGENT_LIST
-from kelpye_core_plugins.annotations.interfaces.follow_ups import AnnotationAbout, FollowUp
 from kelpye_core_plugins.llmcontext.interfaces.models import (
-    About,
     Inclusion,
     LLMContext,
     LLMContextRequest,
@@ -21,15 +19,14 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     TextOrigin,
     Why,
 )
-from kelpye.interfaces.runtime.content import TextPart
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 from tests.unit.interfaces.harness import async_test
 from tests.unit.kelpye_core_plugins.annotations.helpers import ORIGIN, OTHER_ORIGIN, Env, draft, env, note, quote
 from tests.unit.kelpye_core_plugins.llmcontext.helpers import SESSION
 
 
-async def build(e: Env, about: About | None = None) -> LLMContext:
-    return await e.api.service(LLMContextBuilder).build(Question("q", e.view, about=about), SESSION)
+async def build(e: Env) -> LLMContext:
+    return await e.api.service(LLMContextBuilder).build(Question("q", e.view), SESSION)
 
 
 def sent(c: LLMContext) -> str:
@@ -63,22 +60,6 @@ async def test_hidden_origins_are_not_sent(tmp_path: Path) -> None:
         e.annotations.set_visible(ORIGIN.owner, False)
         c = await build(e)
         assert not [x for x in c.entries if x.reason is Reason.ANNOTATIONS]
-
-
-@async_test
-async def test_a_question_about_an_annotation_sends_its_anchor_and_thread(tmp_path: Path) -> None:
-    async with env(tmp_path) as e:
-        [p] = await e.add(note(body="why return x", follow_ups=("what calls f?",)))
-        follow = FollowUp(ORIGIN, "and then?", p, view=e.view, client=None, cause=None)
-        assert follow.about == AnnotationAbout(p.id)
-        c = await build(e, about=follow.about)
-        [anchor] = [x for x in c.entries if x.reason is Reason.ANCHOR]
-        [thread] = [x for x in c.entries if x.reason is Reason.ABOUT]
-        assert anchor.permission == READ_BUFFER and anchor.text_origin is TextOrigin.FILE
-        assert thread.inclusion is Inclusion.INCLUDED
-        assert not [x for x in c.entries if x.reason is Reason.ANNOTATIONS]  # not twice
-        text = sent(c)
-        assert "return x" in text and "why return x" in text and "what calls f?" in text
 
 
 @async_test

@@ -8,15 +8,17 @@ from pathlib import Path
 
 import pytest
 
+from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.runtime.service import ServiceUnavailable
 from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
+from kelpye_core_plugins import AssistantPlugin
 from kelpye_core_plugins.annotations import AnnotationsPlugin
 from kelpye_core_plugins.annotations.interfaces import WALKTHROUGH
 from kelpye_core_plugins.annotations.interfaces.commands import annotations_ask, annotations_walkthrough_ask
 from kelpye_core_plugins.annotations.interfaces.follow_ups import NO_ASSISTANT, FollowUp, FollowUps
-from kelpye_core_plugins.annotations.interfaces.service import Annotations, Origin, WalkthroughControl
+from kelpye_core_plugins.annotations.interfaces.service import Annotations, WalkthroughControl
 from tests.unit.interfaces.harness import async_test
 from tests.unit.interfaces.runtime.trace_harness import named
 from tests.unit.interfaces.ui.ui_helpers import client
@@ -27,16 +29,13 @@ class Assistant(FollowUps):
     def __init__(self) -> None:
         self.asked: list[FollowUp] = []
 
-    def handles(self, origin: Origin) -> bool:
-        return origin.owner == ORIGIN.owner
-
-    async def ask(self, follow_up: FollowUp) -> None:
+    async def ask(self, ctx: CommandContext, follow_up: FollowUp) -> None:
         self.asked.append(follow_up)
 
 
 @async_test
 async def test_without_an_assistant_follow_ups_are_left_out(tmp_path: Path) -> None:
-    async with env(tmp_path) as e:
+    async with env(tmp_path, lambda api: api.disable(AssistantPlugin)) as e:
         await e.add(note(follow_ups=["Why x?"]))
         e.view.select(SelectionSet.cursor(Position(1, 6)))
         await asyncio.sleep(0.05)

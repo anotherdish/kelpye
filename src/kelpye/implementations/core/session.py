@@ -54,8 +54,9 @@ from kelpye.implementations.core.owners import Owner, secret_input
 from kelpye.implementations.core.pointer import Pointer
 from kelpye.implementations.textsafe import safe_output
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.runtime.command import MouseTarget, MouseRegion
+from kelpye.interfaces.commands import files_visit
 from kelpye.interfaces.config.scope import GLOBAL_PATH
+from kelpye.interfaces.runtime.command import MouseRegion, MouseTarget
 from kelpye.interfaces.runtime.events import (
     AppearanceChanged,
     ClientDetached,
@@ -95,7 +96,6 @@ from kelpye.interfaces.ui.client import (
     WindowFocus,
 )
 from kelpye.interfaces.ui.keymap import C_G, MAX_FEED, Key, KeyChord
-from kelpye.interfaces.commands import files_visit
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState

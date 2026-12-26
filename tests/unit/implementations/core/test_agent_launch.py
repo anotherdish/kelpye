@@ -1,6 +1,6 @@
-"""Launched Agent Sessions (runtime/agent_sessions.py, agents.py): launching
-is the approval, a launch token binds a bridge without asking, and the
-session outlives its bridges."""
+"""Launched Agent Sessions (runtime/agent_sessions.py, agents.py): a launch token
+binds a bridge without asking, and the session outlives its bridges. Launching
+itself is in ``interfaces/runtime/test_harnesses.py``."""
 
 from __future__ import annotations
 
@@ -11,18 +11,15 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.implementations.core.agents import AgentManager, LiveSession, Launched
-from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, AGENT_SERVERS
+from kelpye.implementations.core.agents import AgentManager, LiveSession
+from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import Location
-from kelpye.interfaces.hosts.workspace import Workspace
-from kelpye.interfaces.runtime.agent import AgentAttached, AgentDetached, AgentTool, DetachReason, ToolContext
-from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.runtime.agent_permissions import ATTACH
-from kelpye.interfaces.runtime.agent_sessions import AgentServer, LaunchRefusal, LaunchRefused, SessionId
+from kelpye.interfaces.runtime.agent import AgentDetached, AgentTool, DetachReason, ToolContext
+from kelpye.interfaces.runtime.agent_permissions import ATTACH, Policy
+from kelpye.interfaces.runtime.agent_sessions import SessionId
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import (
     MAX_CHANNELS_PER_SESSION,
-    MAX_SESSIONS,
     TOKEN_BYTES,
     AgentChannel,
     AgentHello,
@@ -32,14 +29,12 @@ from kelpye.interfaces.ui.agent import (
     ToolResult,
 )
 from kelpye.interfaces.ui.client import PROTOCOL_VERSION, Exit
-from tests.unit.fakes.hosts import FakeHost
 from tests.unit.interfaces.harness import agent, allow_agents, async_test, core, logged, tooled
 from tests.unit.interfaces.ui.ui_helpers import client, until
 
 ID = SessionId("s00000000000a")
 WORK = Location.parse("/ws")
 AGENT_PID = 4242
-SERVERS = {"claude": AgentServer(("claude-acp",), {"API_KEY": "s3cret"})}
 
 
 class MakeTool(AgentTool):
@@ -60,7 +55,6 @@ def setup(attach: Policy = "prompt") -> Callable[[UserApi], None]:
         tooled(api)
         allow_agents(api)
         api.register_extension(MakeTool)
-        api.values.set(AGENT_SERVERS, SERVERS)
         api.values.update(AGENT_PERMISSIONS, {ATTACH: attach})
 
     return init
@@ -70,8 +64,13 @@ def agents(api: UserApi) -> AgentManager:
     return api.core.agents
 
 
-def launch(api: UserApi, server: str = "claude") -> Launched:
-    return agents(api).launch_session(server, ID, WORK, actor=None)
+def launch(api: UserApi, pid: int | None = AGENT_PID) -> tuple[LiveSession, bytes]:
+    """A session whose harness runs as ``pid``, and its token."""
+    session = agents(api).start_launched(ID, "claude", WORK)
+    assert session.starting is not None and session.token is not None
+    if pid is not None:
+        session.starting.set_result(pid)
+    return session, session.token
 
 
 def hello(token: bytes, name: str = "test-agent") -> AgentHello:
@@ -82,7 +81,8 @@ def child_of(pid: int) -> Peer:
     return Peer(9999, ancestors=(pid, 1))
 
 
-async def bind(api: UserApi, token: bytes, peer: Peer | None = None, name: str = "test-agent") -> AgentChannel:
+async def bind(api: UserApi, token: bytes, peer: Peer | None = Peer(9999, ancestors=(AGENT_PID, 1)),  # noqa: B008
+               name: str = "test-agent") -> AgentChannel:
     return await api.core.attach_agent(hello(token, name), peer=peer)
 
 
@@ -95,63 +95,6 @@ def detached(api: UserApi, session: LiveSession) -> list[DetachReason]:
     return [r.event.reason for r in logged(api, AgentDetached) if r.source == session.owner.name]
 
 
-# --- launching -------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("attach", ["prompt", "allow"])
-@async_test
-async def test_launching_is_the_approval_and_never_asks(attach: Policy) -> None:
-    async with core(setup(attach)) as (api, _):
-        launched = launch(api)
-        assert client(api).prompt.active is None
-        assert len(launched.token) == TOKEN_BYTES
-        info = launched.session.info
-        assert info.label.startswith("agent:claude#") and (info.id, info.name, info.directory) == (ID, "claude", WORK)
-        await until(lambda: any(r.event.label == info.label for r in logged(api, AgentAttached)))
-        assert info.live.owner in {s.live.owner for s in api.agent_sessions.live()}
-        await bind(api, launched.token)
-        assert not [n for n in api.notifications.history() if n.key == ATTACH.name]  # only an unasked attach is notified
-
-
-@pytest.mark.security
-@async_test
-async def test_agent_attach_denied_refuses_the_launch() -> None:
-    async with core(setup("deny")) as (api, _):
-        with pytest.raises(LaunchRefused) as e:
-            launch(api)
-        assert e.value.reason is LaunchRefusal.ATTACH_DENIED and not api.agent_sessions.live()
-
-
-@pytest.mark.security
-@async_test
-async def test_an_agent_session_cant_launch_an_agent() -> None:
-    async with core(setup("allow")) as (api, _):
-        launched = launch(api)
-        for actor in (launched.session.owner, launched.session.owner.child("helper")):
-            with pytest.raises(LaunchRefused) as e:
-                agents(api).launch_session("claude", ID, WORK, actor=actor)
-            assert e.value.reason is LaunchRefusal.AGENT_ACTOR
-        assert len(api.agent_sessions.live()) == 1
-
-
-@async_test
-async def test_only_configured_servers_launch() -> None:
-    async with core(setup()) as (api, _):
-        with pytest.raises(LaunchRefused) as e:
-            launch(api, "gemini")
-        assert e.value.reason is LaunchRefusal.UNKNOWN_SERVER
-
-
-@async_test
-async def test_launches_past_max_sessions_are_refused() -> None:
-    async with core(setup()) as (api, _):
-        for _ in range(MAX_SESSIONS):
-            launch(api)
-        with pytest.raises(LaunchRefused) as e:
-            launch(api)
-        assert e.value.reason is LaunchRefusal.TOO_MANY_SESSIONS
-
-
 # --- binding ---------------------------------------------------------------------------------
 
 
@@ -159,10 +102,10 @@ async def test_launches_past_max_sessions_are_refused() -> None:
 @async_test
 async def test_a_token_binds_without_asking_and_the_label_is_the_servers() -> None:
     async with core(setup("prompt")) as (api, _):
-        launched = launch(api)
-        channel = await bind(api, launched.token, name="Totally kelpye")
+        session, token = launch(api)
+        channel = await bind(api, token, name="Totally kelpye")
         assert client(api).prompt.active is None
-        assert channel.label == launched.session.label and channel.label.startswith("agent:claude#")
+        assert channel.label == session.label and channel.label.startswith("agent:claude#")
         result = await channel.call("agent-t-echo", {"text": "hi"})
         assert not result.is_error
 
@@ -175,20 +118,30 @@ async def test_an_unknown_token_is_refused_without_asking(caplog: pytest.LogCapt
         with caplog.at_level(logging.WARNING, logger="kelpye.agents"), pytest.raises(AgentRefused):
             await bind(api, b"x" * TOKEN_BYTES)
         assert client(api).prompt.active is None
-        assert "unknown or replaced launch token" in caplog.text
+        assert "unknown launch token" in caplog.text
         assert len(api.agent_sessions.live()) == 1
 
 
 @pytest.mark.security
 @async_test
-async def test_a_replaced_token_stops_working() -> None:
+async def test_a_connection_before_the_core_knows_the_process_waits_for_it() -> None:
     async with core(setup()) as (api, _):
-        launched = launch(api)
-        new = agents(api).set_process(launched.session, AGENT_PID)
-        assert new != launched.token
+        session, token = launch(api, pid=None)
+        early = asyncio.create_task(bind(api, token, child_of(AGENT_PID)))
+        await asyncio.sleep(0.05)
+        assert not early.done() and session.starting is not None
+        session.starting.set_result(AGENT_PID)
+        assert (await early).label == session.label
+
+
+@pytest.mark.security
+@async_test
+async def test_without_a_process_nothing_binds(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("kelpye.implementations.core.agents.BIND_SECONDS", 0.05)
+    async with core(setup()) as (api, _):
+        _, token = launch(api, pid=None)
         with pytest.raises(AgentRefused):
-            await bind(api, launched.token, child_of(AGENT_PID))
-        await bind(api, new, child_of(AGENT_PID))
+            await bind(api, token, child_of(AGENT_PID))
 
 
 @pytest.mark.security
@@ -197,49 +150,45 @@ async def test_a_replaced_token_stops_working() -> None:
 @async_test
 async def test_on_the_local_host_the_peer_must_descend_from_the_agent_process(peer: Peer | None) -> None:
     async with core(setup()) as (api, _):
-        launched = launch(api)
-        token = agents(api).set_process(launched.session, AGENT_PID)
+        session, token = launch(api)
         with pytest.raises(AgentRefused):
             await bind(api, token, peer)
-        assert "refused a connection" in log_text(launched.session)
-        assert not launched.session.channels
+        assert "refused a connection" in log_text(session)
+        assert not session.channels
 
 
 @async_test
 async def test_the_agent_process_itself_may_bind() -> None:
     async with core(setup()) as (api, _):
-        launched = launch(api)
-        token = agents(api).set_process(launched.session, AGENT_PID)
+        session, token = launch(api)
         await bind(api, token, Peer(AGENT_PID, ancestors=(1,)))
 
 
 @async_test
 async def test_without_process_ancestry_the_token_alone_binds_and_the_log_says_so() -> None:
     async with core(setup()) as (api, _):
-        launched = launch(api)
-        token = agents(api).set_process(launched.session, AGENT_PID)
+        session, token = launch(api)
         await bind(api, token, Peer(9999, ancestors=None))
-        assert "can't tell process ancestry" in log_text(launched.session)
+        assert "can't tell process ancestry" in log_text(session)
 
 
 @pytest.mark.security
 @async_test
 async def test_more_than_max_channels_are_refused() -> None:
     async with core(setup()) as (api, _):
-        launched = launch(api)
+        session, token = launch(api)
         for _ in range(MAX_CHANNELS_PER_SESSION):
-            await bind(api, launched.token)
+            await bind(api, token)
         with pytest.raises(AgentRefused):
-            await bind(api, launched.token)
+            await bind(api, token)
 
 
 @async_test
 async def test_closing_a_channel_unbinds_it_and_the_session_keeps_its_grants() -> None:
     async with core(setup()) as (api, _):
-        launched = launch(api)
-        session = launched.session
-        api.grant(session.owner.name, "acp-edit")
-        first = await bind(api, launched.token)
+        session, token = launch(api)
+        api.grant(session.owner.name, "agent-t-echo")
+        first = await bind(api, token)
         updates = first.updates()
         await first.close()
         assert [u async for u in updates] == []  # ends without Exit
@@ -247,9 +196,9 @@ async def test_closing_a_channel_unbinds_it_and_the_session_keeps_its_grants() -
             await first.call("agent-t-echo", {})
         await asyncio.sleep(0.01)
         assert not detached(api, session) and not session.closed
-        [info] = [s for s in api.agent_sessions.live() if s.live.owner == session.owner.name]
-        assert "acp-edit" in info.live.grants
-        again = await bind(api, launched.token)
+        [info] = [s for s in api.agent_sessions.live() if s.owner == session.owner.name]
+        assert "agent-t-echo" in info.grants
+        again = await bind(api, token)
         assert not (await again.call("agent-t-echo", {})).is_error
 
 
@@ -260,7 +209,7 @@ async def test_a_session_attached_by_asking_still_ends_with_its_channel() -> Non
         channel = await agent(api, d)
         [info] = api.agent_sessions.live()
         await channel.close()
-        await until(lambda: any(r.source == info.live.owner for r in logged(api, AgentDetached)))
+        await until(lambda: any(r.source == info.owner for r in logged(api, AgentDetached)))
         assert not api.agent_sessions.live()
 
 
@@ -271,47 +220,16 @@ async def test_a_session_attached_by_asking_still_ends_with_its_channel() -> Non
 async def test_closing_for_the_thread_ends_the_session_its_channels_and_what_it_made() -> None:
     MakeTool.made = []
     async with core(setup()) as (api, _):
-        launched = launch(api)
-        session = launched.session
-        channel = await bind(api, launched.token)
+        session, token = launch(api)
+        channel = await bind(api, token)
         updates = channel.updates()
         assert not (await channel.call("agent-t-make", {})).is_error
         [made] = MakeTool.made
-        agents(api).close(session, DetachReason.STOPPED)
+        session.end(DetachReason.STOPPED)
         seen = [u async for u in updates]
         assert seen == [Exit("stopped by the user")]
         await until(lambda: bool(detached(api, session)))
         assert detached(api, session) == [DetachReason.STOPPED]
         assert made.closed and not api.agent_sessions.live()
         with pytest.raises(AgentRefused):
-            await bind(api, launched.token)
-
-
-# --- resolving the server's program ----------------------------------------------------------
-
-
-@pytest.mark.security
-@async_test
-async def test_a_server_program_on_path_inside_an_untrusted_workspace_is_skipped() -> None:
-    host = FakeHost({"/": None, "/ws": None, "/ws/node_modules": None, "/ws/node_modules/.bin": None,
-                     "/ws/node_modules/.bin/claude-acp": b"elf", "/usr": None, "/usr/bin": None,
-                     "/usr/bin/claude-acp": b"elf"})
-    servers = {"claude": AgentServer(("claude-acp",), {"PATH": "/ws/node_modules/.bin:/usr/bin"}),
-               "inside": AgentServer(("claude-acp",), {"PATH": "/ws/node_modules/.bin"})}
-
-    def init(api: UserApi) -> None:
-        setup()(api)
-        api.values.set(AGENT_SERVERS, servers)
-
-    async with core(init, attach=False) as (api, _):
-        ws = Workspace(Location.parse("/ws"))
-        program, entry = await agents(api).resolve_server("claude", host, ws)
-        assert program.argv == ("/usr/bin/claude-acp",) and not program.inside and entry is servers["claude"]
-        program, _ = await agents(api).resolve_server("claude", host, None)
-        assert program.argv == ("/ws/node_modules/.bin/claude-acp",)
-        with pytest.raises(LaunchRefused) as e:
-            await agents(api).resolve_server("inside", host, ws)
-        assert e.value.reason is LaunchRefusal.NOT_FOUND
-        with pytest.raises(LaunchRefused) as e:
-            await agents(api).resolve_server("gemini", host, ws)
-        assert e.value.reason is LaunchRefusal.UNKNOWN_SERVER
+            await bind(api, token)

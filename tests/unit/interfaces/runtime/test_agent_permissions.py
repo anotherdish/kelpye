@@ -172,7 +172,7 @@ class GrantTool(AgentTool):
     got: ClassVar[list[BaseException | None]] = []
 
     async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
-        session = str(args.get("session", ctx.session.live.owner))
+        session = str(args.get("session", ctx.session.owner))
         try:
             if args["op"] == "grant":
                 ctx.api.grant(session, str(args["permission"]))
@@ -345,7 +345,7 @@ def text_of(result: ToolResult) -> str:
 
 
 def info(api: PluginApi, owner: str) -> AgentSessionInfo:
-    [found] = [s for s in api.agent_sessions.live() if s.live.owner == owner]
+    [found] = [s for s in api.agent_sessions.live() if s.owner == owner]
     return found
 
 
@@ -930,7 +930,7 @@ async def test_once_runs_this_call_only_and_publishes_agent_permission_changed_o
         await answer(d, "once")
         assert not (await finished(first)).is_error and CountTool.runs == ["first"]
         assert changes(api, "agent-t-count") == [(owner, "once")]
-        assert "agent-t-count" not in info(api, owner).live.grants
+        assert "agent-t-count" not in info(api, owner).grants
         second = calling(channel, "agent-t-count", {"text": "second"})
         await ask(api)
         await still_waiting(second)
@@ -950,7 +950,7 @@ async def test_for_this_session_grants_the_permission_and_later_calls_run_withou
         await answer(cast(Driver, d), "session")
         assert not (await finished(first)).is_error
         assert [what for _, what in changes(api, "agent-t-count")] == ["session"]
-        assert "agent-t-count" in info(api, owner).live.grants
+        assert "agent-t-count" in info(api, owner).grants
         assert not (await channel.call("agent-t-count", {"text": "second"})).is_error
         assert CountTool.runs == ["first", "second"] and client(api).prompt.active is None
 
@@ -1037,7 +1037,7 @@ async def test_a_plugin_grants_a_permission_as_for_this_session() -> None:
         channel = await attached(api, d)
         owner = await session_owner(api, channel)
         api.grant(owner, "agent-t-count")
-        assert "agent-t-count" in info(api, owner).live.grants
+        assert "agent-t-count" in info(api, owner).grants
         assert changes(api, "agent-t-count") == [(owner, "session")]
         assert not (await channel.call("agent-t-count", {})).is_error
         assert client(api).prompt.active is None
@@ -1061,7 +1061,7 @@ async def test_revoking_makes_later_uses_ask_again_and_publishes_revoked() -> No
         owner = await session_owner(api, channel)
         api.grant(owner, "agent-t-count")
         api.revoke(owner, "agent-t-count")
-        assert "agent-t-count" not in info(api, owner).live.grants
+        assert "agent-t-count" not in info(api, owner).grants
         assert [what for _, what in changes(api, "agent-t-count")] == ["session", "revoked"]
         call = calling(channel, "agent-t-count")
         await ask(api)
@@ -1121,7 +1121,7 @@ async def test_an_agent_session_cant_grant_or_revoke(op: str) -> None:
         owner = await session_owner(api, channel)
         await channel.call("agent-t-grant", {"op": op, "permission": "agent-t-count"})
         assert [type(e) for e in GrantTool.got] == [PermissionError]
-        assert "agent-t-count" not in info(api, owner).live.grants
+        assert "agent-t-count" not in info(api, owner).grants
 
 
 @pytest.mark.security
@@ -1160,7 +1160,7 @@ async def test_ending_the_session_ends_its_grants_publishing_only_agent_detached
         await channel.close()
         await until(lambda: any(r.source == owner for r in logged(api, AgentDetached)))
         assert [what for _, what in changes(api, "agent-t-count")] == ["session"]
-        assert all(s.live.owner != owner for s in api.agent_sessions.live())
+        assert all(s.owner != owner for s in api.agent_sessions.live())
 
 
 # --- attaching without asking -------------------------------------------------------------------

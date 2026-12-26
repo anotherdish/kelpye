@@ -153,11 +153,13 @@ SPECIAL = BufferType("special", "Special", doc="Content a Plugin generates and w
                      "listing, a transcript or an image. The base of owned types.")
 PROMPT = BufferType("prompt", "Prompt", doc="The one-line input of a Prompt.")
 CONSOLE = BufferType("console", "Console", parent=SPECIAL, doc="Something you type into and browse: a terminal, "
-                     "the Python Console, an Assistant Buffer.")
+                     "the Python Console.")
 TERMINAL = BufferType("terminal", "Terminal", parent=CONSOLE, doc="A terminal emulator; its text is the screen and "
                       "scrollback as of the last copy mode.")
+HARNESS = BufferType("harness", "Agent", parent=TERMINAL, doc="A terminal running a coding agent the user launched, "
+                     "one Agent Session.")
 
-CORE_TYPES: tuple[BufferType, ...] = (TEXT, SPECIAL, PROMPT, CONSOLE, TERMINAL)
+CORE_TYPES: tuple[BufferType, ...] = (TEXT, SPECIAL, PROMPT, CONSOLE, TERMINAL, HARNESS)
 """Registered by the core before any Plugin activates; their names can't be
 registered again. The core sets ``ui.initial_view_types`` to ``{INPUT: None}``
 at ``SPECIAL`` and ``PROMPT``, below every owner's value there, so Views of

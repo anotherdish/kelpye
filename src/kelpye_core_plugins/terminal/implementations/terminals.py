@@ -7,22 +7,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import shlex
-import shutil
 from collections.abc import Iterator
 from pathlib import PurePosixPath
 
 from kelpye.interfaces.hosts.host import Host, HostError
-from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
+from kelpye.interfaces.hosts.location import HostId, Location
 from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo, SessionId
 from kelpye.interfaces.runtime.plugin import PluginApi
 from kelpye.interfaces.runtime.terminal import Launch, LiveTerminal, TerminalState, display
+from kelpye.interfaces.text.buffer_type import HARNESS
 from kelpye.interfaces.ui.console import Caret, Console
 from kelpye.interfaces.ui.view import View
 from kelpye.interfaces.ui.view_type import INPUT, LIVE_INPUT
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.implementations import copy_mode, shell
-from kelpye_core_plugins.terminal.interfaces import EDITOR, ENV, SCROLLBACK_LINES, SHELL, SHELL_INTEGRATION
+from kelpye_core_plugins.terminal.interfaces import SCROLLBACK_LINES, SHELL, SHELL_INTEGRATION
+from kelpye_core_plugins.terminal.interfaces.environment import environment
 
 log = logging.getLogger(__name__)
 
@@ -85,9 +85,7 @@ class Terminals(Console):
         if not configured and login is not None:
             kind = shell.shell_kind((login.path,))
         directory = await self._integration(host) if get(SHELL_INTEGRATION, start) and kind is not None else None
-        editor = _editor(get(EDITOR, start)) if start.host == LOCAL else {}
-        env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", **editor, **get(ENV, start)}
-        argv, env, integrated = shell.wrapped(configured, login, env, directory)
+        argv, env, integrated = shell.wrapped(configured, login, environment(self.api, start), directory)
         return Launch(argv, start, env, get(SCROLLBACK_LINES, start), integrated)
 
     # --- terminals -----------------------------------------------------------------------------------
@@ -118,11 +116,10 @@ class Terminals(Console):
     def owned(self, session: AgentSessionInfo) -> LiveTerminal | None:
         """The Agent Session's own terminal, if it has a live one."""
         return next((t for t in self.api.terminals.all()
-                     if t.session == session.id and t.state is not TerminalState.ENDED), None)
+                     if t.session == session.id and not t.buffer.type.is_a(HARNESS) and t.state is not TerminalState.ENDED), None)
 
     async def own(self, session: AgentSessionInfo) -> LiveTerminal:
         """That one, started if need be."""
-        session.need_live()
         async with self._own.setdefault(session.id, asyncio.Lock()):
             return self.owned(session) or await self.start(session.directory, session=session.id)
 
@@ -168,14 +165,3 @@ class Terminals(Console):
                 copy_mode.enter(t, view)
         elif not any(v.is_a(INPUT) for v in view.types):
             view.enter(LIVE_INPUT)
-
-
-def _editor(editor: str) -> dict[str, str]:
-    """``EDITOR`` and ``VISUAL`` as ``editor``, if its program is on this core's ``PATH``."""
-    try:
-        program = shlex.split(editor)[:1]
-    except ValueError:
-        return {}
-    if not program or shutil.which(program[0]) is None:
-        return {}
-    return {"EDITOR": editor, "VISUAL": editor}

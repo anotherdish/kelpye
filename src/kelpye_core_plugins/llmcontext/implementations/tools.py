@@ -6,10 +6,10 @@ from __future__ import annotations
 from typing import ClassVar
 
 from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
+from kelpye.interfaces.runtime.content import Capabilities, Part, ResourcePart, TextPart
 from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
 from kelpye_core_plugins.llmcontext.interfaces import AGENT_GET
 from kelpye_core_plugins.llmcontext.interfaces.models import Question
-from kelpye.interfaces.runtime.content import Capabilities, Part, ResourcePart, TextPart
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 
 

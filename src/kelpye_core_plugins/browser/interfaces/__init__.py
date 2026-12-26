@@ -54,6 +54,6 @@ DEFAULT: Setting[BrowserChoice] = Setting(
 MCP: Setting[bool] = Setting(
     f"{PLUGIN}.mcp", bool, False,
     f"Whether agents kelpye launches get your browser. On, it {CONSEQUENCE}, without kelpye asking or logging. "
-    "Running agents change only when restarted (session-restart).",
+    "A running agent keeps what it was started with.",
     read_at="global", user_only=True)
 SETTINGS: tuple[Setting[BrowserChoice] | Setting[bool], ...] = (DEFAULT, MCP)

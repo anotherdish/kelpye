@@ -62,10 +62,8 @@ def register(api: PluginApi) -> None:
         def names(sessions: list[AgentSessionInfo]) -> str:
             return ", ".join(s.label for s in sessions) or "none"
 
-        have = [s for s in api.agent_sessions.live()
-                if s.conversation is not None and MCP_SERVER in s.conversation.mcp_servers]
-        lines += [f"Running with access: {names(have)}",
-                  f"Out of date until session-restart: {names(list(api.agent_sessions.outdated()))}"]
+        have = [s for s in api.agent_sessions.live() if MCP_SERVER in s.mcp_servers]
+        lines += [f"Running with access: {names(have)}"]
         return "\n".join(lines) + "\n"
 
     @implements(declared.browser_show)

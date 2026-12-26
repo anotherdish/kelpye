@@ -74,7 +74,6 @@ from typing import TYPE_CHECKING, Any
 from kelpye.implementations.core.decorations import Block, Source
 from kelpye.implementations.core.embeds import TerminalEmbedImpl
 from kelpye.implementations.core.faces import StyleTable, plain
-from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.implementations.core.geometry import (
     LABEL,
     PASS_THROUGH,
@@ -95,13 +94,14 @@ from kelpye.implementations.core.keyboard import escape_chords
 from kelpye.implementations.core.owners import run_as
 from kelpye.implementations.textsafe import TAB, sanitize, units
 from kelpye.interfaces import core_settings
-from kelpye.interfaces.config.scope import ScopePath
+from kelpye.interfaces.config.scope import GLOBAL_PATH, ScopePath
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.host import ChangeKind
 from kelpye.interfaces.hosts.workspace import WorkspaceReasonKind
 from kelpye.interfaces.text.selection import Selection
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.cells import cell_width, graphemes
+from kelpye.interfaces.ui.chrome import SEPARATOR
 from kelpye.interfaces.ui.client import (
     Bar,
     Cursor,
@@ -117,7 +117,6 @@ from kelpye.interfaces.ui.client import (
     Size,
     ViewFrame,
 )
-from kelpye.interfaces.ui.chrome import SEPARATOR
 from kelpye.interfaces.ui.decoration import GutterMark, OriginLabel, Placement, Span, VirtualText
 from kelpye.interfaces.ui.embed import TermStyle
 from kelpye.interfaces.ui.keymap import format_keys

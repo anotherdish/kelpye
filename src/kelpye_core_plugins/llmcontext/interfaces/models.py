@@ -19,7 +19,7 @@ from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye.interfaces.runtime.agent import AgentSessionInfo
 from kelpye.interfaces.runtime.agent_permissions import Decision
-from kelpye.interfaces.runtime.content import Lines, Mention, Part
+from kelpye.interfaces.runtime.content import Lines, Part
 from kelpye.interfaces.runtime.events import EventId
 from kelpye.interfaces.runtime.provider import Miss, Request
 from kelpye.interfaces.text.buffer import Buffer, BufferId
@@ -43,9 +43,6 @@ class Reason(StrEnum):
     DIAGNOSTICS = "diagnostics"
     ACTIVE_VIEW = "active-view"
     SELECTION = "selection"
-    MENTION = "mention"  # the user named it in the question
-    ANCHOR = "anchor"
-    ABOUT = "about"
     OTHER = "other"
 
 
@@ -79,14 +76,12 @@ class Inclusion(StrEnum):
 class Why(StrEnum):
     ALLOWED = "allowed"  # its Permission is allow, or it needs none
     GRANTED = "granted"  # prompt, and the session holds it
-    MENTIONED = "mentioned"  # the user named it, which only a denied Permission overrides
     NEEDS_ASK = "needs-ask"  # prompt, not held: linked, never asked at question time
     DENIED = "denied"
     TITLE_DENIED = "title-denied"  # TITLE_PERMISSION is denied
     OTHER_AUTHOR = "other-author"  # another session wrote it
     OUTSIDE_WORKSPACE = "outside-workspace"  # not the asked-about Buffer, and in no Workspace
     PROMPT_BUFFER = "prompt-buffer"
-    REMOVED = "removed"  # the user took it out of this question
     SECRET_PROMPT = "secret-prompt"  # a secret prompt is active on the Client
     OVER_BUDGET = "over-budget"
     CUT = "cut"  # sent, its text cut to llmcontext.max_item_lines
@@ -161,21 +156,6 @@ class Target:
         return f"buffer-{self.buffer}"
 
 
-@dataclass(frozen=True, slots=True)
-class ItemRef:
-    """The same Item from one build to the next, whatever lines of it are on screen."""
-
-    provider: str
-    reason: Reason
-    place: Location | BufferId
-
-
-@dataclass(frozen=True)
-class About:
-    """What a question is about, beyond its View. Subclasses live with the
-    Plugin that owns the thing (the annotations Plugin's ``AnnotationAbout``)."""
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class LLMContextItem:
     """One thing a source offers. ``permission`` is the Agent Permission that
@@ -207,8 +187,7 @@ class LLMContextItem:
 
 @dataclass(frozen=True, kw_only=True)
 class LLMContextRequest(Request[tuple[LLMContextItem, ...]]):
-    """What a source offers for a question about ``view`` (and ``about``)
-    that names ``mentions``, for an agent on Host ``reader`` working in ``directory``.
+    """What a source offers for a question about ``view``, for an agent working in ``directory``.
     Never asked for or of an Agent Session: only the builder asks it."""
 
     name: ClassVar[str] = "llm-context"
@@ -216,26 +195,19 @@ class LLMContextRequest(Request[tuple[LLMContextItem, ...]]):
     labelled_providers: ClassVar[bool] = False
 
     view: View
-    about: About | None = None
-    mentions: tuple[Mention, ...] = ()
-    reader: HostId = LOCAL
     directory: Location | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Question:
     """One question: ``text`` ("" when an agent asks for the context alone)
-    about ``view``, from ``client``, for an agent on Host ``reader``. ``cause`` is the Command run or tool call
-    that asked (``CommandContext.invocation``, ``ToolContext.cause``). ``without``: Items the user took out."""
+    about ``view``, from ``client``. ``cause`` is the Command run or tool call
+    that asked (``CommandContext.invocation``, ``ToolContext.cause``)."""
 
     text: str
     view: View
     client: ClientContext | None = None
-    about: About | None = None
     cause: EventId | None = None
-    mentions: tuple[Mention, ...] = ()
-    reader: HostId = LOCAL
-    without: frozenset[ItemRef] = frozenset()
 
 
 LLMContextId = NewType("LLMContextId", str)
@@ -265,16 +237,6 @@ class Entry:
     bytes: int = 0
     tokens: int = 0
     fingerprint: str = ""
-
-    @property
-    def ref(self) -> ItemRef:
-        return ref_of(self.provider, self.reason, self.target)
-
-
-def ref_of(provider: str, reason: Reason, target: Target) -> ItemRef:
-    place = target.location if target.location is not None else target.buffer
-    assert place is not None  # Target's invariant
-    return ItemRef(provider, reason, place)
 
 
 @dataclass(frozen=True, slots=True)

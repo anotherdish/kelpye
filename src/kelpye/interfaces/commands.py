@@ -134,19 +134,9 @@ def view_wrap_toggle(mode: str | None = None) -> str:
 @abstract_command("session-stop")
 def session_stop(session: str | None = None) -> str:
     """Stop a live Agent Session, chosen by its label or named by label or id:
-    its Permissions held end. One kelpye launched is kept, and a message
-    resumes it; one from outside is disconnected, its process going on. An
-    Agent Session may stop only itself. Returns the label."""
-    ...
-
-
-@abstract_command("session-restart")
-def session_restart(session: str | None = None) -> str:
-    """Restart an agent kelpye launched, named by label or id, so it has the
-    MCP servers now turned on and no others; the conversation goes on. With
-    none named, restart every one that is out of date. Those sharing its
-    process restart too. One still working is left alone. Only the user can.
-    Returns which restarted and which were left."""
+    its Permissions held end, and so does the program of one kelpye launched;
+    one from outside is disconnected, its process going on. An Agent Session
+    may stop only itself. Returns the label."""
     ...
 
 

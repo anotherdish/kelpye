@@ -30,7 +30,7 @@ from kelpye.interfaces.config.scope import GLOBAL, At, Scope
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent import AgentAttached, AgentTool, ToolContext
-from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, ATTACH, Glob, PermissionKey, Policy, Tool
+from kelpye.interfaces.runtime.agent_permissions import ATTACH, Glob, PermissionKey, Policy, Tool
 from kelpye.interfaces.runtime.command import Command, CommandContext, command
 from kelpye.interfaces.runtime.declaration import CommandCall, abstract_command
 from kelpye.interfaces.runtime.events import Event, EventRecord
@@ -256,8 +256,7 @@ def permissions(table: Mapping[str, Policy]) -> dict[PermissionKey, Policy]:
     def key(text: str) -> PermissionKey:
         if text.endswith("*"):
             return Glob(text)
-        core = next((p for p in (ATTACH, *ACP_PERMISSIONS) if p.name == text), None)
-        return core or (Tool(text) if text.startswith("agent-") else cmd(text))
+        return ATTACH if text == ATTACH.name else (Tool(text) if text.startswith("agent-") else cmd(text))
 
     return {key(text): policy for text, policy in table.items()}
 

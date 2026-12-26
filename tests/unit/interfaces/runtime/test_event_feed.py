@@ -16,8 +16,17 @@ from kelpye.interfaces.runtime.events import CommandInvoked, Event, EventId, Key
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import AgentChannel, JsonObject, ToolResult
 from kelpye.interfaces.ui.keymap import KeyBind
-from tests.unit.interfaces.harness import Driver, agent, allow_agents, async_test, cmd, core, register, session_owner, tooled
-
+from tests.unit.interfaces.harness import (
+    Driver,
+    agent,
+    allow_agents,
+    async_test,
+    cmd,
+    core,
+    register,
+    session_owner,
+    tooled,
+)
 
 
 @dataclass(frozen=True, kw_only=True)

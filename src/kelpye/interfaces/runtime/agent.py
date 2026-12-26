@@ -41,8 +41,8 @@ Sessions:
 - ``session-stop`` ends a session, chosen from those
   attached; an Agent Session may stop only itself.
 - A session kelpye launched (``runtime/agent_sessions.py``) attaches without
-  the prompt above and is labelled with its ``agent.servers`` name. It
-  outlives its connections: it ends only when closed, stopped, or at exit.
+  the prompt above and is labelled with the name the user configured. It
+  outlives its connections: it ends with its terminal, when stopped, or at exit.
 - ``session-log-show`` opens a session's Agent Log
   ``*<label>*``, e.g. ``*agent:claude-code#3*``, asking which session only
   when there is more than one: an unlisted Buffer, read-only, owned by the core. Once shown it
@@ -106,7 +106,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, Literal, Protocol
 
 from kelpye.interfaces.config.settings import ReadAt
-from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo, SessionId, StopReason, TurnId
+from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo, SessionId
 from kelpye.interfaces.runtime.command import NoClient
 from kelpye.interfaces.runtime.events import Event, EventId, EventRecord
 from kelpye.interfaces.runtime.extension import Extension, Registrar, ScopeTarget
@@ -158,8 +158,7 @@ class EventFeed(Protocol):
 
 @dataclass(frozen=True, kw_only=True)
 class AgentEvent(Event):
-    """Scope ``GLOBAL_PATH``. ``source`` is the session's ``Live.owner``: compare
-    that, not ``session``, which one resumed since shares."""
+    """Scope ``GLOBAL_PATH``. ``source`` is the session's ``owner``."""
 
     session: SessionId
 
@@ -173,6 +172,7 @@ class DetachReason(StrEnum):
     STOPPED = "stopped"  # AgentSessions.stop, session-stop
     DISCONNECTED = "disconnected"  # an asked-for session's connection closed, or AgentChannel.close
     EXIT = "exit"  # the core shut down
+    HARNESS_EXITED = "harness-exited"  # the program it ran in ended, or its terminal was closed
     LAUNCH_FAILED = "launch-failed"  # its agent couldn't be started
 
 
@@ -198,28 +198,11 @@ class AgentPermissionChanged(AgentEvent):
 class AgentToolCalled(AgentEvent):
     """One tool call, the Cause of everything the call does. It carries no
     arguments, which can hold Buffer text; those are in the Agent Log.
-    ``turn`` is the prompt turn the call was made in, if known.
     """
 
     tool: str
     client: ClientId | None = None
     view: ViewId | None = None
-    turn: TurnId | None = None
-
-
-@dataclass(frozen=True, kw_only=True)
-class TurnStarted(AgentEvent):
-    """A turn began (``runtime/agent_sessions.py``); its Cause is the
-    Event that submitted it. ``context`` is the LLM Context id sent with it."""
-
-    turn: TurnId
-    context: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True)
-class TurnEnded(AgentEvent):
-    turn: TurnId
-    stop: StopReason
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,7 +212,6 @@ class ToolContext:
     session's. ``client`` and ``view`` are the resolved targets: None
     without ``targets`` or when no Client is attached. ``cause`` is this
     call's ``AgentToolCalled``. ``feed`` is the session's Event Feed.
-    ``turn`` is ``AgentToolCalled.turn``.
     """
 
     api: PluginApi
@@ -238,7 +220,6 @@ class ToolContext:
     feed: EventFeed
     client: ClientContext | None = None
     view: View | None = None
-    turn: TurnId | None = None
 
     def need_client(self) -> ClientContext:
         """``client``, or raise NoClient."""
@@ -312,6 +293,6 @@ def tool_spec(cls: type[AgentTool]) -> ToolSpec:
 __all__ = [
     "LOG_ENTRY_BYTES", "MAX_WAIT_SECONDS", "NO_ARGS", "TOOL_PREFIX", "AgentAttached", "AgentDetached",
     "AgentEvent", "AgentPermissionChanged", "AgentTool", "AgentToolCalled",
-    "AgentToolConfig", "DetachReason", "EventFeed", "FeedPage", "ToolContext", "TurnEnded", "TurnStarted",
+    "AgentToolConfig", "DetachReason", "EventFeed", "FeedPage", "ToolContext",
     "tool_spec",
 ]

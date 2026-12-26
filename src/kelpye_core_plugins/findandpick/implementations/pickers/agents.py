@@ -7,11 +7,12 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Sequence
 from typing import ClassVar
 
-from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker, Preview
 from kelpye.interfaces.runtime.agent_permissions import Decision, PermissionKind
 from kelpye.interfaces.ui.prompt import USER, Answerer
 from kelpye_core_plugins.findandpick.implementations.search import clean
+from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picker, Preview
 from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_agent_permissions
+
 
 def _decided(d: Decision) -> str:
     if d.key is None:
@@ -21,8 +22,7 @@ def _decided(d: Decision) -> str:
     return f"{d.policy} by {d.key!r}{where}"
 
 
-_KINDS = {PermissionKind.COMMAND: "A Command", PermissionKind.TOOL: "An Agent Tool",
-          PermissionKind.ACP: "A launched agent's own tool kind (advisory)"}
+_KINDS = {PermissionKind.COMMAND: "A Command", PermissionKind.TOOL: "An Agent Tool"}
 
 
 class AgentPermissionsPicker(Picker[str]):
@@ -36,8 +36,7 @@ class AgentPermissionsPicker(Picker[str]):
     answerer: ClassVar[Answerer] = USER
 
     def _holders(self, ctx: FindContext, permission: str) -> list[tuple[str, str]]:
-        return [(live.owner, live.label) for s in ctx.api.agent_sessions.live()
-                if (live := s.live) is not None and permission in live.grants]
+        return [(s.owner, s.label) for s in ctx.api.agent_sessions.live() if permission in s.grants]
 
     async def find(self, query: str, ctx: FindContext) -> AsyncIterator[Entry[str]]:
         permissions = ctx.api.agent_permissions

@@ -28,4 +28,4 @@ LINE_KEYS: tuple[KeyBind, ...] = (
     *(KeyBind(k, clipboard_paste) for k in ("C-v", "s-v")),
 )
 """Readline's keys and paste, for a Plugin's own typing Buffers, such as the Python
-Console's and the assistant's."""
+Console's."""

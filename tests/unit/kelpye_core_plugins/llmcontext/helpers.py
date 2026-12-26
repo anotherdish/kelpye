@@ -13,7 +13,8 @@ from typing import Any
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_permissions import Policy
-from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo, Live, SessionId, SessionState
+from kelpye.interfaces.runtime.agent_sessions import AgentSessionInfo, SessionId
+from kelpye.interfaces.runtime.content import Capabilities
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.view import View
@@ -26,18 +27,17 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     Reason,
     Target,
 )
-from kelpye.interfaces.runtime.content import Capabilities
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder
 from tests import own_init
-from tests.unit.interfaces.harness import permissions as rules_of
 from tests.unit.interfaces.harness import Driver, core, file, view, workspace
+from tests.unit.interfaces.harness import permissions as rules_of
 
 CODE = "def f(x):\n    return x\n\n\nclass A:\n    pass\n"
 
 
 def _session(id: str, name: str, n: int) -> AgentSessionInfo:
-    return AgentSessionInfo(SessionId(id), name, Location.parse("/t-work"), SessionState.ATTACHED, 0.0, 0.0,
-                            version="1", live=Live(f"core:agent-{n}", f"agent:{name}#{n}", 0.0))
+    return AgentSessionInfo(SessionId(id), name, f"agent:{name}#{n}", f"core:agent-{n}", Location.parse("/t-work"), 0.0,
+                            version="1")
 
 
 SESSION = _session("t-agent", "t", 901)
@@ -45,7 +45,7 @@ OTHER_SESSION = _session("t-agent-2", "u", 902)
 
 
 def granted(*permissions: str) -> AgentSessionInfo:
-    return replace(SESSION, live=replace(SESSION.need_live(), grants=frozenset(permissions)))
+    return replace(SESSION, grants=frozenset(permissions))
 
 
 @dataclass

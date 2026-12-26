@@ -1,11 +1,8 @@
-"""What is sent to an agent: content blocks one-to-one with the Agent Client
-Protocol's ``text``, ``resource`` (embedded) and ``resource_link``."""
+"""What is sent to an agent: text, embedded resources and links to them."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-from kelpye.interfaces.hosts.location import Location
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,19 +55,4 @@ class Lines:
             raise ValueError(f"bad lines {self.first}-{self.last}")
 
 
-@dataclass(frozen=True, slots=True)
-class Mention:
-    """A file or directory the user named in their message, at ``[start,
-    end)`` of its text (code points)."""
-
-    start: int
-    end: int
-    location: Location
-    lines: Lines | None = None
-
-    def __post_init__(self) -> None:
-        if not 0 <= self.start < self.end:
-            raise ValueError(f"bad mention [{self.start}, {self.end})")
-
-
-__all__ = ["Capabilities", "Lines", "LinkPart", "Mention", "Part", "ResourcePart", "TextPart"]
+__all__ = ["Capabilities", "Lines", "LinkPart", "Part", "ResourcePart", "TextPart"]

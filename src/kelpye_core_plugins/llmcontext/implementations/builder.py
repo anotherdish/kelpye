@@ -37,7 +37,6 @@ from kelpye_core_plugins.llmcontext.interfaces.models import (
     Question,
     SourceMiss,
     Why,
-    ref_of,
 )
 from kelpye_core_plugins.llmcontext.interfaces.redact import Redactor
 from kelpye_core_plugins.llmcontext.interfaces.service import LLMContextBuilder, LLMContextBuilt
@@ -136,10 +135,6 @@ class Builder(LLMContextBuilder):
             missed=len(a.misses), tokens=a.tokens, redactions=a.redactions))
         return context
 
-    async def preview(self, question: Question, session: AgentSessionInfo,
-                      capabilities: Capabilities = Capabilities()) -> Sequence[Entry]:
-        return (await self._assemble(question, session, capabilities, None)).entries
-
     async def _assemble(self, question: Question, session: AgentSessionInfo, capabilities: Capabilities,
                         max_tokens: int | None) -> _Assembled:
         api = self.api
@@ -171,15 +166,12 @@ class Builder(LLMContextBuilder):
     async def _gate(self, question: Question, session: AgentSessionInfo) -> tuple[list[_Gated], tuple[SourceMiss, ...]]:
         api = self.api
         view = question.view
-        asking = api.ask(LLMContextRequest(view=view, about=question.about, mentions=question.mentions,
-                                           reader=question.reader, directory=session.directory), at=view, timeout=ASK_SECONDS)
+        asking = api.ask(LLMContextRequest(view=view, directory=session.directory), at=view, timeout=ASK_SECONDS)
         answers = await asking.collect()
         misses = tuple(SourceMiss(p.name, p.provenance, m) for p, m in asking.misses.items())
         permissions = api.agent_permissions
         now = api.agent_sessions.get(session.id)
-        live = now.live if now is not None and session.live is not None and now.live is not None \
-            and now.live.owner == session.live.owner else session.live
-        grants = live.grants if live is not None else frozenset()
+        grants = (now or session).grants
         title = permissions.decide(TITLE_PERMISSION)
         client = question.client or api.client_for(view)
         active = client.prompt.active if client is not None else None
@@ -205,11 +197,9 @@ class Builder(LLMContextBuilder):
                     outside_workspace=it.permission is not None and outside
                     and (buffer is None or buffer.id != view.buffer.id))
                 inclusion, why = gate(it, facts)
-                if ref_of(answer.provider.name, it.reason, t) in question.without:
-                    inclusion, why = Inclusion.EXCLUDED, Why.REMOVED
                 out.append(_Gated(answer.provider, it, inclusion, why,
                                   title if why is Why.TITLE_DENIED else decision, untrusted(it.text_origin, trusted),
-                                  it.target.uri(question.reader)))
+                                  it.target.uri()))
         return out, misses
 
     def _redact(self, gated: list[_Gated]) -> int:

@@ -97,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
 
 async def _serve(args: argparse.Namespace) -> int:
     from kelpye.implementations.core.core import start_core
+    from kelpye.interfaces.ui.agent import TOKEN_ENV
     from kelpye.interfaces.ui.client import default_socket, default_state_dir, serve
     from kelpye.interfaces.ui.visit import SOCKET_ENV, TERMINAL_ENV
 
@@ -111,6 +112,7 @@ async def _serve(args: argparse.Namespace) -> int:
         # started from isn't one of its own.
         os.environ[SOCKET_ENV] = str(server.socket)
         os.environ.pop(TERMINAL_ENV, None)
+        os.environ.pop(TOKEN_ENV, None)  # started from an agent's terminal: that Agent Session isn't this core's
         try:
             loop = asyncio.get_running_loop()
             for sig in (signal.SIGTERM, signal.SIGINT):
@@ -156,8 +158,12 @@ def _mcp(args: argparse.Namespace) -> int:
         return 1
     from kelpye.implementations.mcp.bridge import serve_stdio
     from kelpye.interfaces.ui.client import default_socket
+    from kelpye.interfaces.ui.visit import SOCKET_ENV
 
-    ended = asyncio.run(serve_stdio((args.socket or default_socket()).absolute(), token))
+    # The kelpye whose terminal this runs in, else the default one.
+    inherited = os.environ.get(SOCKET_ENV)
+    socket = args.socket or (Path(inherited) if inherited else default_socket())
+    ended = asyncio.run(serve_stdio(socket.absolute(), token))
     if ended is None:
         return 0
     (log.error if ended.error else log.info)("%s", ended.reason)

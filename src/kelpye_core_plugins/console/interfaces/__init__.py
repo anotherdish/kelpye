@@ -1,5 +1,5 @@
 """The ``console`` Plugin's contract: what every Console (``CONSOLE``: a
-terminal, the Python Console, an Assistant Buffer) shares.
+terminal, the Python Console) shares.
 
 Views start in ``LIVE_INPUT``, typing. ``console-browse`` leaves it for
 evil's ``NORMAL``, to move through, search and copy the whole Buffer, and

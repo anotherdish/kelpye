@@ -178,14 +178,14 @@ class WalkthroughRun(WalkthroughControl):
             return self.store.placed_of(e)
 
     async def ask(self, ctx: CommandContext, question: str) -> None:
-        follow_ups = follow_ups_for(self.api, self.origin)
+        follow_ups = follow_ups_for(self.api)
         if follow_ups is None:
             raise ValueError(NO_ASSISTANT)
         state = self.state
         step = state.steps[state.current - 1] if state.current is not None else None
         client = ctx if ctx.has_client else None
         view = self.store.render.work_view(ctx) if client is not None else ctx.view
-        await follow_ups.ask(FollowUp(self.origin, question, step, state, view=view, client=client,
+        await follow_ups.ask(ctx, FollowUp(self.origin, question, step, state, view=view, client=client,
                                       cause=ctx.invocation))
 
     def quit(self) -> None:

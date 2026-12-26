@@ -37,8 +37,6 @@ from kelpye.implementations.core.owners import Owner, run_as
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH
 from kelpye.interfaces.hosts import host as host_api
-from kelpye.interfaces.runtime.events import HostConnected, HostDisconnected
-from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.hosts.host import (
     ChangeKind,
     DirEntry,
@@ -55,6 +53,8 @@ from kelpye.interfaces.hosts.host import (
     WriteConflict,
 )
 from kelpye.interfaces.hosts.location import LOCAL, HostId
+from kelpye.interfaces.runtime.events import HostConnected, HostDisconnected
+from kelpye.interfaces.ui.notification import Level
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core

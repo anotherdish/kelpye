@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import re
 
+from kelpye.interfaces.runtime.content import Capabilities, LinkPart, ResourcePart, TextPart
 from kelpye_core_plugins.llmcontext.implementations.render import Sendable, fence, render
 from kelpye_core_plugins.llmcontext.interfaces.models import Inclusion, Priority, Reason, TextOrigin
-from kelpye.interfaces.runtime.content import Capabilities, LinkPart, ResourcePart, TextPart
 
 EMBEDDED = Capabilities(embedded_context=True)
 

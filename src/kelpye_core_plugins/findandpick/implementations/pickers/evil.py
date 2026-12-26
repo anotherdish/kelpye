@@ -8,7 +8,11 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
+from kelpye.interfaces.runtime.service import ServiceUnavailable
+from kelpye.interfaces.text.buffer import BufferId
 from kelpye_core_plugins.evil.interfaces import NORMAL, Evil
+from kelpye_core_plugins.evil.interfaces.commands import evil_paste
+from kelpye_core_plugins.findandpick.implementations.search import MAX_TEXT, clean
 from kelpye_core_plugins.findandpick.interfaces import (
     Entry,
     FindContext,
@@ -19,10 +23,6 @@ from kelpye_core_plugins.findandpick.interfaces import (
     go_to,
     keys_field,
 )
-from kelpye.interfaces.runtime.service import ServiceUnavailable
-from kelpye.interfaces.text.buffer import BufferId
-from kelpye_core_plugins.findandpick.implementations.search import MAX_TEXT, clean
-from kelpye_core_plugins.evil.interfaces.commands import evil_paste
 from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_marks, findandpick_registers
 
 

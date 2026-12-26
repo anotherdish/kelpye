@@ -6,7 +6,10 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
+from kelpye.interfaces.text.buffer import Buffer, BufferId
+from kelpye.interfaces.ui.view import Direction, View
 from kelpye_core_plugins.evil.interfaces import INSERT, NORMAL
+from kelpye_core_plugins.findandpick.implementations.search import MAX_TEXT, clean
 from kelpye_core_plugins.findandpick.interfaces import (
     OPEN_ACTIONS,
     Entry,
@@ -18,9 +21,6 @@ from kelpye_core_plugins.findandpick.interfaces import (
     go_to,
     keys_field,
 )
-from kelpye.interfaces.text.buffer import Buffer, BufferId
-from kelpye.interfaces.ui.view import Direction, View
-from kelpye_core_plugins.findandpick.implementations.search import MAX_TEXT, clean
 from kelpye_core_plugins.findandpick.interfaces.commands import findandpick_buffers, findandpick_lines
 
 

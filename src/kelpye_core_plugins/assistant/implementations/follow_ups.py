@@ -1,33 +1,31 @@
-"""``FollowUps`` for annotations placed by a session with a conversation: asked
-there, resuming it if it was stopped, with the annotation as the question's ``about``."""
+"""``FollowUps``: a question about a note goes to the session that placed it
+while that runs, else to the current one, else to a new one if the user agrees."""
 
 from __future__ import annotations
 
+from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.plugin import PluginApi
-from kelpye_core_plugins.annotations.interfaces.follow_ups import NO_ASSISTANT, FollowUp, FollowUps
-from kelpye_core_plugins.annotations.interfaces.service import Origin
-from kelpye_core_plugins.assistant.implementations import asking
-from kelpye_core_plugins.assistant.implementations.buffer import Assistant
-from kelpye_core_plugins.llmcontext.interfaces.models import Question
+from kelpye_core_plugins.annotations.interfaces.follow_ups import FollowUp, FollowUps
+from kelpye_core_plugins.assistant.implementations import questions
+from kelpye_core_plugins.assistant.implementations.sessions import Harnesses
 
 
 class SessionFollowUps(FollowUps):
-    def __init__(self, api: PluginApi, assistant: Assistant) -> None:
+    def __init__(self, api: PluginApi, harnesses: Harnesses) -> None:
         self.api = api
-        self.assistant = assistant
+        self.harnesses = harnesses
 
-    def handles(self, origin: Origin) -> bool:
-        info = self.api.agent_sessions.get(origin.session) if origin.session is not None else None
-        return info is not None and info.conversation is not None
-
-    async def ask(self, follow_up: FollowUp) -> None:
-        origin = follow_up.origin
-        if origin.session is None or not self.handles(origin):
-            raise ValueError(NO_ASSISTANT)
-        id = origin.session
+    async def ask(self, ctx: CommandContext, follow_up: FollowUp) -> None:
         with self.api.span("assistant.follow-up"):
-            if follow_up.client is not None:
-                asking.show(self.assistant, follow_up.client, id, focus=False)
-            question = Question(follow_up.question, follow_up.view, follow_up.client, follow_up.about,
-                                follow_up.cause)
-            await asking.submit(self.api, self.assistant, id, question)
+            h = self.harnesses
+            found = next(((s, t) for s, t in h.live() if s.id == follow_up.origin.session), None) \
+                or await h.current(ctx, follow_up.view)
+            if found is None:
+                name, _ = await h.named(ctx, "")
+                if await ctx.prompt.confirm(f"No agent is running here. Start {name} with this question? "):
+                    await h.start(ctx, name, view=follow_up.view, compose=lambda d: questions.follow_up(self.api, follow_up, d))
+                return
+            session, terminal = found
+            if ctx.has_client:
+                h.show(ctx, terminal)
+            await h.paste(terminal, questions.follow_up(self.api, follow_up, session.directory))

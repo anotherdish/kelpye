@@ -133,10 +133,10 @@ def workspace_binding(w: WorkspaceBinding | None) -> Json:
 def session(s: AgentSessionInfo, own: bool) -> Json:
     """``directory`` and ``peer`` only for the calling session's own."""
     out: dict[str, Json] = {"label": s.label, "name": s.name, "version": s.version,
-                            "attached_at": s.need_live().attached_at, "you": own}
+                            "attached_at": s.attached_at, "you": own}
     if own:
         out["directory"] = safe_text(s.directory.uri())
-    if own and (p := s.need_live().peer) is not None:
+    if own and (p := s.peer) is not None:
         out["peer"] = {"pid": p.pid, "cwd": p.cwd, "parent_pid": p.parent_pid, "parent_command": list(p.parent_command)}
     return out
 

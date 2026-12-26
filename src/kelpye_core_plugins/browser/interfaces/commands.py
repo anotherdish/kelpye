@@ -27,6 +27,5 @@ def browser_open(url: str = ASKED) -> str:
 def browser_show() -> str:
     """Show, and return, how agents and the browser are connected: which browser
     ``browser.default`` means here, whether agents get it and if not what is
-    missing, which running agents have it, and which need a
-    ``session-restart``. Never says what is open in the browser."""
+    missing, and which running agents have it. Never says what is open in the browser."""
     ...

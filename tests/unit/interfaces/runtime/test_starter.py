@@ -16,22 +16,22 @@ import pytest
 
 from kelpye.implementations.core.plugins import STARTER
 from kelpye.interfaces import commands
-from kelpye.interfaces.runtime.declaration import AbstractCommand
 from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYS, FILE
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.agent_permissions import ATTACH, Glob, key_text
 from kelpye.interfaces.runtime.command import CommandContext, command
+from kelpye.interfaces.runtime.declaration import AbstractCommand
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.client import start_core
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye_core_plugins import EditingPlugin, starter
+from kelpye_core_plugins.editing.interfaces.commands import buffer_save, buffers_save, undo
 from kelpye_core_plugins.lsp.interfaces import CATALOGUE, LANGUAGE_SERVERS
 from kelpye_core_plugins.lsp.interfaces.client import Clients, NotStarted
-from kelpye_core_plugins.editing.interfaces.commands import buffer_save, buffers_save, undo
-from tests.unit.interfaces.harness import permissions as rules_of
 from tests.unit.interfaces.harness import async_test, core
+from tests.unit.interfaces.harness import permissions as rules_of
 from tests.unit.interfaces.ui.ui_helpers import until
 
 BUNDLED = {p.name for p in starter.PLUGINS}

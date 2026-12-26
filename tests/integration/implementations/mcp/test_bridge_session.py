@@ -27,12 +27,12 @@ from mcp.shared.exceptions import MCPError
 from mcp.shared.memory import create_client_server_memory_streams
 
 from kelpye.implementations.mcp.bridge import WAITING, Ended, serve
+from kelpye.interfaces.commands import session_stop
 from kelpye.interfaces.runtime.agent import AgentAttached, AgentDetached, AgentTool, DetachReason, ToolContext
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import JsonObject, ToolResult
 from kelpye.interfaces.ui.client import Core, connect, start_core
 from kelpye.interfaces.ui.client import serve as serve_core
-from kelpye.interfaces.commands import session_stop
 from tests.unit.interfaces.harness import (
     APPROVAL_DELAY,
     HELLO,

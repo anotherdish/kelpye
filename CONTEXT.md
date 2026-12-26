@@ -65,7 +65,7 @@ Where a tree View sits: the main area (MAIN), freely tiled, or one of the Docks.
 _Avoid_: area, zone
 
 **Dock**:
-A fixed-size Region beside (LEFT, RIGHT) or under (BOTTOM) the main area, sized by its Setting and holding a flat list of Views, such as Assistant Buffers. It exists while it holds a View and can be hidden.
+A fixed-size Region beside (LEFT, RIGHT) or under (BOTTOM) the main area, sized by its Setting and holding a flat list of Views, such as terminals. It exists while it holds a View and can be hidden.
 _Avoid_: sidebar, panel, drawer
 
 **Live terminal**:
@@ -352,51 +352,19 @@ _Avoid_: session state, live layer
 ### Agents
 
 **Agent Session**:
-One LLM agent working with kelpye, live or kept, in a directory. One kelpye launched from an Agent Server has a conversation: entries (messages, thoughts, tool calls, plans, Permission asks, notices) and Turns, kept under `$XDG_STATE_HOME/kelpye/sessions/` unless `agent.keep_sessions` is off. One that attached from outside through the MCP Bridge has none, and is gone once it is stopped or disconnects. While live it has an Owner Label, so everything it does or shows is attributed to it, and the Permissions the user let it hold. Stopping ends those for good: resuming keeps the session and its history, under a new label and holding nothing. Its bridges' connections and its process (restarted, or shut down when idle) come and go without ending it. The core owns it, so it survives a Reload. It acts on the user's own Clients through Agent Tools and has none of its own; each Command and Agent Tool it uses is checked against its Agent Permissions, and it never changes the running Configuration. Only the user starts, prompts, cancels or resumes one; an agent may stop only itself. A launched one works where the user started it (`console.start`, as a terminal does); starting in an untrusted Workspace that isn't the Current one asks first, and so does resuming where trust was revoked since. One from outside works in the directory its process was started in, else the Current Workspace. That directory is where its relative paths and its terminal start; it grants nothing.
-_Avoid_: thread, agent, bot, chat, conversation (what one may have)
+One LLM agent working with kelpye, live, in a directory: a Harness the user launched, or an agent that attached from outside through the MCP Bridge. It has an Owner Label, so everything it does or shows is attributed to it, and the Permissions the user let it hold; both end with it. A launched one lasts as long as its Harness runs, whatever its bridges' connections do; one from outside ends when it disconnects. The core owns it, so it survives a Reload, and nothing of it is kept: what was said is the Harness's own to keep and resume. It acts on the user's own Clients through Agent Tools and has none of its own; each Command and Agent Tool it uses is checked against its Agent Permissions, and it never changes the running Configuration. Only the user launches one; an agent may stop only itself. A launched one works where the user started it (`console.start`, as a terminal does), and starting in an untrusted Workspace that isn't the Current one asks first. One from outside works in the directory its process was started in, else the Current Workspace. That directory is where its relative paths and its terminal start; it grants nothing.
+_Avoid_: thread, agent, bot, chat, conversation (what a Harness keeps)
 
-**Agent Server**:
-An agent program the user names in `init.py` (`agent.servers`) for kelpye to launch over ACP. Its sessions are labelled with that name, never with what the agent says about itself, and launching it is the approval to attach; `deny` of `agent-attach` still refuses it.
-_Avoid_: agent backend, provider
-
-**Assistant Buffer**:
-The `*assistant:<server>*` Buffer of one Agent Session with a conversation, drawn by the `assistant` Plugin: a read-only transcript of its entries above an input region for the next prompt, which is sent with the LLM Context of the View you asked from. You type in the input as in a shell; ESC browses the whole Buffer with evil's keys, read-only. `assistant-explain-at-point` asks it about the selection or word at point and places the answer there as an Annotation. Who wrote each entry is drawn as Virtual Text and gutter marks, never as Buffer text. Closing it stops the session, which is kept.
-_Avoid_: chat buffer, chat window
+**Harness**:
+A coding agent's own terminal program, such as Claude Code or Codex, that the user names in `init.py` (`assistant.harnesses`) for kelpye to open in a Live terminal. It keeps its conversations, approvals and settings, and governs its own tools; kelpye hands it the MCP Bridge for that launch alone and never edits its configuration. Its session is labelled with the user's name for it, and launching it is the approval to attach; `deny` of `agent-attach` still refuses it.
+_Avoid_: agent server, agent backend, provider
 
 **Console**:
-A Buffer you type into and browse, of a Buffer Type under `console`: a terminal, the Python Console or an Assistant Buffer. Typing is the `live-input` View Type and browsing evil's `normal`; the `console` Plugin's keys for both apply in every Console, except that a terminal's typed keys go to its program first.
+A Buffer you type into and browse, of a Buffer Type under `console`: a terminal or the Python Console. Typing is the `live-input` View Type and browsing evil's `normal`; the `console` Plugin's keys for both apply in every Console, except that a terminal's typed keys go to its program first.
 _Avoid_: shell, REPL, comint
 
-**Mention**:
-A file or directory named in a message to an Agent Session as `@path`, relative to the directory the session works in, optionally with lines (`@app.py#L10-20`). It is one only if the path exists. The agent gets a link to its absolute path, and its text too when it can't read that from disk: unsaved edits, or a file on another Host.
-_Avoid_: attachment, reference, file link
-
-**Queued Message**:
-A message sent to an Agent Session while a Turn runs. It waits, with the LLM Context it was asked with, until that Turn ends normally; a Turn stopped any other way holds the queue until the user sends the next one. "Send now" puts one into the running Turn where the agent takes that, else cancels the Turn first. None outlives the session being live, whose Permissions chose its context: what wasn't sent is named in a notice.
-_Avoid_: pending prompt, steering message
-
-**Agent Command**:
-A `/name` the agent offers, such as `/compact`, sent as a message of its own without an LLM Context. `/clear` is kelpye's: it starts a new Agent Session. Not a Command.
-_Avoid_: slash command (in code), skill
-
-**Turn**:
-One prompt in an Agent Session and the agent's work answering it, until the agent stops, is cancelled or its process ends. A session runs one at a time; an Agent Tool called during it knows its Turn.
-_Avoid_: exchange, request
-
-**Branch**:
-One path through a conversation's Turns, from the start to a Turn nothing follows. Going back to an earlier Turn and sending a message starts another; the old one is kept and can be gone forward to. The agent's own session is forked for it where the agent allows that. The files can go along, by their File Checkpoints, or stay.
-_Avoid_: fork, checkpoint
-
-**File Checkpoint**:
-The files of an Agent Session's directory (its repository, if it lies in one) as a Turn started and as it ended, kept in a Git store of kelpye's own until the session is deleted or `agent.checkpoint_mb` is reached. It holds what Git would not ignore, so not nested repositories, nor untracked files over 2 MiB; the home directory and above have none. Restoring puts back only paths the Turns in between changed: the user's changes since are merged in, or left to review where they overlap.
-_Avoid_: snapshot, backup
-
-**Agent Connection**:
-One running process of an Agent Server on one Host, shared by that server's live Agent Sessions there and stopped when none uses it or it has been idle for `agent.idle_seconds`.
-_Avoid_: agent process, backend
-
 **Launch Token**:
-The secret a launched agent's MCP Bridge presents, through its environment, to bind to its Agent Session without the attach prompt. It is replaced for each process started, grants no Agent Permission, and on Linux only binds from a descendant of that process.
+The secret a launched agent's MCP Bridge presents, through its environment, to bind to its Agent Session without the attach prompt. It lasts as long as the session, grants no Agent Permission, and on Linux only binds from a descendant of that process.
 _Avoid_: API key, session key
 
 **MCP Bridge**:
@@ -408,11 +376,11 @@ A named operation an Agent Session calls with JSON arguments, advertised by the 
 _Avoid_: MCP tool, function
 
 **Agent Permission**:
-What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching, and `acp-<kind>` for a launched agent's own tools, which is advisory: the agent runs as the user, so deny is no sandbox). The user's `agent.permissions` Setting maps Commands, Agent Tools (`Tool`) and prefixes (`Glob`) to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `command-execute` or `:w`) is checked as itself. Not a configuration Scope.
+What an Agent Session may use, named by the Command or Agent Tool it guards (and `agent-attach`, for attaching). It doesn't cover a Harness's own tools, which run as the user: deny is no sandbox. The user's `agent.permissions` Setting maps Commands, Agent Tools (`Tool`) and prefixes (`Glob`) to allow, prompt or deny; at prompt the user answers no, once, or for this session, and can revoke a session's grant. A Command an agent runs through another (a dispatcher such as `command-execute` or `:w`) is checked as itself. Not a configuration Scope.
 _Avoid_: scope, capability, privilege
 
 **Annotation**:
-A Markdown note an agent anchors to code, a file, a directory or a terminal command's output by a Selector, drawn under its Origin's Owner Label and shown in a popup when the cursor reaches it. It follows edits; when its text is gone it goes stale rather than moving somewhere wrong. They belong to the Agent Session, so they outlast its process. They can be hidden, and are when it stops, staying re-showable; follow-ups about them are asked in it, if it has a conversation.
+A Markdown note an agent anchors to code, a file, a directory or a terminal command's output by a Selector, drawn under its Origin's Owner Label and shown in a popup when the cursor reaches it. It follows edits; when its text is gone it goes stale rather than moving somewhere wrong. They can be hidden, and are when their Agent Session stops, staying re-showable; follow-ups about them are asked in its Harness, else in the Workspace's current one.
 _Avoid_: comment, note, bookmark
 
 **Selector**:

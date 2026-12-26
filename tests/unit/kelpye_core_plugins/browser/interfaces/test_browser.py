@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.runtime.agent_sessions import Notice
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.runtime.requirement import NpmPackage, RequirementPhase
 from kelpye_core_plugins.browser import BrowserPlugin
@@ -19,7 +18,7 @@ from kelpye_core_plugins.browser.interfaces import MCP_SERVER, PLAYWRIGHT, REMOT
 from kelpye_core_plugins.browser.interfaces.commands import browser_open, browser_show, browser_start
 from tests.unit.fakes.npm import FakeNpm
 from tests.unit.interfaces.harness import async_test, core
-from tests.unit.interfaces.runtime.sessions_harness import CWD, SERVER, sessions_core
+from tests.unit.interfaces.runtime.harness_helpers import launched
 from tests.unit.interfaces.ui.ui_helpers import until
 
 URL = "https://example.com/a?b=1#c"
@@ -157,37 +156,35 @@ async def test_playwright_is_required_only_once_agents_can_use_chrome(
 async def test_an_agent_gets_chrome_once_the_package_is_approved(
         opened: Callable[[], list[str]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("KELPYE_OFFLINE", "1")
-    async with sessions_core(monkeypatch, tmp_path, setup=enabled(mcp=True, default="chrome")) as t:
-        info = await t.sessions.start(SERVER, directory=CWD)
-        got = t.sessions.read(info.id)
-        assert got is not None
-        assert any(isinstance(e.body, Notice) and PLAYWRIGHT.name in e.body.text for e in got.entries)
+    async with core(enabled(mcp=True, default="chrome"), attach=False) as (api, _):
+        made, _ = await launched(api, tmp_path / "notes")
+        assert made.session.mcp_servers == ()
+        assert any(PLAYWRIGHT.name in n.text for n in api.notifications.history())
 
         def command(requirement: NpmPackage, *args: str) -> tuple[str, ...]:
             assert requirement == PLAYWRIGHT
             return ("/t/python", *args)
 
-        monkeypatch.setattr(t.api.core.requirements, "command", command)
-        assert [i.id for i in t.sessions.outdated()] == [info.id]
-        await t.sessions.restart(info.id)
-        entry = next(e for e in list(t.agent.mcp.values())[-1] if e.name == MCP_SERVER)
-        assert entry.command == "/t/python" and "--cdp-endpoint=remote-debugging://chrome" in entry.args
-        [output] = [Path(a.partition("=")[2]) for a in entry.args if a.startswith("--output-dir=")]
-        assert output.stat().st_mode & 0o777 == 0o700 and not output.is_relative_to("/ws")
-        shown = str(await t.api.commands.run(browser_show))
-        assert f"Running with access: {info.label}" in shown and REMOTE_DEBUGGING_PAGE in shown
+        monkeypatch.setattr(api.core.requirements, "command", command)
+        [server], _ = api.core.agent_sessions.offered()
+        assert server.name == MCP_SERVER and server.command == "/t/python"
+        assert "--cdp-endpoint=remote-debugging://chrome" in server.args
+        [output] = [Path(a.partition("=")[2]) for a in server.args if a.startswith("--output-dir=")]
+        assert output.stat().st_mode & 0o777 == 0o700
+        made, _ = await launched(api, tmp_path / "notes")
+        shown = str(await api.commands.run(browser_show))
+        assert f"Running with access: {made.session.label}" in shown and REMOTE_DEBUGGING_PAGE in shown
 
 
 @async_test
-async def test_with_another_browser_the_agent_is_told_what_to_set(
-        opened: Callable[[], list[str]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    async with sessions_core(monkeypatch, tmp_path, setup=enabled(mcp=True, default="firefox")) as t:
-        info = await t.sessions.start(SERVER, directory=CWD)
-        got = t.sessions.read(info.id)
-        assert got is not None and info.need_conversation().mcp_servers == ()
-        [notice] = [e.body.text for e in got.entries if isinstance(e.body, Notice)]
-        assert "Firefox" in notice and "browser.default" in notice
-        assert "browser.default" in str(await t.api.commands.run(browser_show))
+async def test_with_another_browser_the_user_is_told_what_to_set(
+        opened: Callable[[], list[str]], tmp_path: Path) -> None:
+    async with core(enabled(mcp=True, default="firefox"), attach=False) as (api, _):
+        made, _ = await launched(api, tmp_path / "notes")
+        assert made.session.mcp_servers == ()
+        [notice] = [n.text for n in api.notifications.history() if "Firefox" in n.text]
+        assert "browser.default" in notice
+        assert "browser.default" in str(await api.commands.run(browser_show))
 
 
 @async_test

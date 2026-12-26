@@ -1,127 +1,54 @@
-"""The bundled ``assistant`` Plugin's contract: one Buffer per Agent Session
-with a conversation (``runtime/agent_sessions.py``), the Commands that start, prompt and
-manage them, and the ``AssistantSessions`` Service.
+"""The bundled ``assistant`` Plugin's contract: the harnesses the user runs as
+Agent Sessions (``runtime/harness.py``), and the Commands that open them and
+put questions to them.
 
-An **Assistant Buffer** (``ASSISTANT``) is drawn from ``AgentSessions.watch``,
-so a Reload rebuilds it: a read-only transcript of the session's entries above
-an editable input region (``InputConsole``). Everything the agent sends is
-untrusted text in the transcript; who wrote what is drawn by the Plugin as
-Virtual Text and gutter marks, which no agent text can produce.
+A harness is the user's own coding agent CLI in a terminal of kelpye's. It
+keeps its conversations, approvals and settings; kelpye keeps nothing of it but
+the live Agent Session.
 
-It is a ``CONSOLE``: you type in it or browse it as in any other
-(``console/interfaces``), with ``TYPING_KEYS`` and ``BROWSE_KEYS`` besides.
+The **current session** of a View is the one it shows; else, among those
+started where a new one from that View would start (``ConsoleStart``), one
+shown in the same Client, else the newest.
 
-A message, wherever it is asked from, may mention files (``@src/app.py``,
-``@"a b.md"``, ``@app.py#L10-20``), relative to the directory the session
-works in. Those that exist are sent as links to their absolute paths, with
-their text when the agent can't read it from disk; typing ``@`` in the input
-completes them, and RET on one in the transcript opens it.
-
-A message that is one of the agent's commands (``/compact``) is sent as it
-is, without an LLM Context; ``/clear`` starts a new session instead, unless
-the agent has its own. Typing ``/`` first in the input completes them.
-
-A message sent while a turn runs waits below the transcript until the turn
-ends (``AgentSessions.submit``); ``<up>`` in an empty input takes the last
-one back to edit it.
-
-A session's Turns are a tree. Going back to one (``assistant-rewind-pick``, ``assistant-turn-goto``)
-drops nothing: the next message starts a branch there, and what followed
-stays one, to go forward to again. A **Branches Buffer** (``BRANCHES``)
-shows the tree, and each Turn's conversation unfolded. The files go too, if
-the user wants: those the Turns in between changed are put back, with the
-user's own changes since merged in or, where they overlap, reviewed
-(file-sync's ``DiskReviews``). What was done is told in the transcript.
-
-The current session of a View is that of the assistant (or Branches) Buffer it shows,
-else the most recently updated one, with a conversation, that works where a new one
-from that View would start (``ConsoleStart``, ``console/interfaces``).
-
-The Plugin provides ``FollowUps`` for the annotations a session places: one is
-asked in that session, resuming it if it was stopped.
+A question goes to the current session as text in its input, never sent: the
+user reads it there and presses Enter. With no session it is the first
+question of a new one. The Plugin provides ``FollowUps`` for annotations.
 """
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Any
 
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.core_settings import face
-from kelpye.interfaces.runtime.agent_sessions import SessionId
-from kelpye.interfaces.text.buffer import Buffer
-from kelpye.interfaces.text.buffer_type import CONSOLE, SPECIAL, BufferType
-from kelpye.interfaces.ui.style import Style
-from kelpye.interfaces.ui.view import View
-from kelpye_core_plugins.llmcontext.interfaces.models import Entry, ItemRef
+from kelpye.interfaces.runtime.harness import HARNESS_NAME, Harness
 
 PLUGIN = "assistant"
 
-ASSISTANT = BufferType("assistant", "Assistant", parent=CONSOLE,
-                       doc="An agent session: its transcript and an input region for the next prompt.")
 
-BRANCHES = BufferType("assistant-branches", "Assistant branches", parent=SPECIAL,
-                      doc="An agent session's Turns as a tree, one line each; RET continues from one.")
-
-
-class AssistantSessions(ABC):
-    """A Service at GLOBAL: which session a View's questions go to."""
-
-    @abstractmethod
-    async def current(self, view: View) -> SessionId | None:
-        """The session of the assistant Buffer ``view`` shows, else the most
-        recently updated one with a conversation, live or kept, that works
-        where a new one from ``view`` starts (``ConsoleStart.root``)."""
-
-    @abstractmethod
-    def buffer_of(self, session: SessionId) -> Buffer | None:
-        """``session``'s assistant Buffer, if it is open."""
-
-    @abstractmethod
-    async def context(self, view: View) -> Sequence[Entry]:
-        """What the input of ``view``'s current session would be sent with now,
-        what was left out included, by the Permissions it holds: none while
-        it isn't live. Raises ValueError without one."""
-
-    @abstractmethod
-    async def leave_out(self, view: View, item: ItemRef, out: bool = True) -> None:
-        """Take ``item`` out of that session's next message, or put it back."""
+def _harnesses(value: Any) -> Mapping[str, Harness]:
+    if not isinstance(value, Mapping):
+        raise ValueError("assistant.harnesses is a table of names to Harness")
+    for name, harness in value.items():
+        if not isinstance(name, str) or not HARNESS_NAME.fullmatch(name):
+            raise ValueError(f"invalid assistant.harnesses name {name!r:.40}: 1-32 of [a-z0-9._-]")
+        if not isinstance(harness, Harness):
+            raise ValueError(f"assistant.harnesses[{name!r}] must be a Harness, such as ClaudeCode()")
+    return MappingProxyType(dict(value))
 
 
-# --- settings --------------------------------------------------------------------------
-
-
-DEFAULT_AGENT: Setting[str] = Setting(
-    f"{PLUGIN}.default_agent", str, "",
-    "The agent.servers name assistant-new and assistant-ask start; empty: the only one, else ask.",
-    read_at="global")
-SETTINGS = (DEFAULT_AGENT,)
-
-# --- faces -----------------------------------------------------------------------------
-
-YOU = "assistant-you"
-AGENT = "assistant-agent"
-FOLDED = "assistant-folded"
-TOOL = "assistant-tool"
-WAITING = "assistant-waiting"
-PROMPT = "assistant-prompt"
-HERE = "assistant-here"
-MENTION = "assistant-mention"
-
-FACES = (
-    face(YOU, Style(inherit=("accent",), reverse=True, bold=True), "The You header of your messages."),
-    face(AGENT, Style(reverse=True, bold=True),
-         "The agent's header before each of its entries, and the gutter mark on every line it wrote."),
-    face(FOLDED, Style(inherit=("muted",), italic=True), "Thoughts, and the context line of your messages."),
-    face(TOOL, Style(inherit=("info",)), "An agent's tool call line."),
-    face(WAITING, Style(inherit=("warning",), bold=True), "A Permission ask waiting for you."),
-    face(HERE, Style(inherit=("accent",), bold=True), "The Turn the conversation stands after, among its branches."),
-    face(MENTION, Style(inherit=("accent",), underline=True), "A file mentioned in your message (@path)."),
-    face(PROMPT, Style(inherit=("accent",), bold=True), "The input region's prompt."),
+HARNESSES: Setting[Mapping[str, Harness]] = Setting(
+    f"{PLUGIN}.harnesses", Mapping, MappingProxyType({}),
+    "The coding agents SPC a n opens: names, which label their sessions agent:<name>#<n>, mapped to ClaudeCode(), "
+    "Codex() or Harness(argv) (assistant/interfaces/harnesses.py). One attaches without asking, so only init.py "
+    "sets it. Environment values are never shown.",
+    read_at="global", user_only=True, validate=_harnesses, merge=True,
 )
+DEFAULT_HARNESS: Setting[str] = Setting(
+    f"{PLUGIN}.default_harness", str, "",
+    "The assistant.harnesses name assistant-new and questions start; empty: the only one, else ask.",
+    read_at="global")
+SETTINGS = (HARNESSES, DEFAULT_HARNESS)
 
-__all__ = [
-    "AGENT", "ASSISTANT", "BRANCHES", "DEFAULT_AGENT", "FACES", "FOLDED",
-    "HERE", "MENTION", "PLUGIN", "PROMPT", "SETTINGS", "TOOL", "WAITING", "YOU",
-    "AssistantSessions",
-]
+__all__ = ["DEFAULT_HARNESS", "HARNESSES", "PLUGIN", "SETTINGS"]

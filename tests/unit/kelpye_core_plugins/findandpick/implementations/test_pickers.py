@@ -235,9 +235,9 @@ async def test_agent_permissions_lists_policy_and_holders_and_revokes_but_not_fo
         sub = api.child("t-agent", agent_session=True)
         with sub.acting(), pytest.raises(PermissionError):
             await picker.act("default", [entries["agent-repl-eval"]], ctx)
-        assert all(s.live.grants == {"agent-repl-eval"} for s in api.agent_sessions.live())
+        assert all(s.grants == {"agent-repl-eval"} for s in api.agent_sessions.live())
         assert await picker.act("default", [entries["agent-repl-eval"]], ctx) is True
-        assert all(not s.live.grants for s in api.agent_sessions.live())
+        assert all(not s.grants for s in api.agent_sessions.live())
 
 
 @pytest.mark.security
@@ -256,9 +256,9 @@ async def test_agent_permissions_picked_by_the_user_revokes_and_by_an_agents_key
         await channel.call("agent-command-run", {"command": "prompt-accept"})  # dropped too
         await asyncio.sleep(0.05)
         assert not task.done() and client.prompt.active is not None
-        assert all(s.live.grants for s in api.agent_sessions.live())
+        assert all(s.grants for s in api.agent_sessions.live())
         await d.press("RET")
-        await until(lambda: all(not s.live.grants for s in api.agent_sessions.live()))
+        await until(lambda: all(not s.grants for s in api.agent_sessions.live()))
         task.cancel()
 
 

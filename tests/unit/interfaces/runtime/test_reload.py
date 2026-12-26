@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from kelpye.interfaces.commands import init_report_close
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.core_settings import TAB_WIDTH
 from kelpye.interfaces.runtime.command import command
@@ -28,13 +29,12 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.client import Core, start_core
 from kelpye.interfaces.ui.keymap import Key, KeyBind, Unbound, format_keys, parse_keys
 from kelpye_core_plugins import EvilPlugin
-from kelpye.interfaces.commands import init_report_close
 from tests.unit.interfaces.harness import (
-    cmd,
     HELLO,
     Driver,
     approve,
     async_test,
+    cmd,
     core,
     deny,
     editing,
@@ -43,7 +43,6 @@ from tests.unit.interfaces.harness import (
 )
 from tests.unit.interfaces.runtime.test_plugin import reads_its_setting_on_cancel
 from tests.unit.interfaces.runtime.trace_harness import named
-
 
 PLUGIN = '''
 from dataclasses import dataclass

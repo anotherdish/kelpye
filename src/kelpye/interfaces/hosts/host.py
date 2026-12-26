@@ -161,6 +161,11 @@ class PtyProcess(Protocol):
     the like are bytes written to it, which the terminal turns into signals.
     """
 
+    @property
+    def pid(self) -> int | None:
+        """The process's id on this machine, None on another Host."""
+        ...
+
     async def read(self, max_bytes: int) -> bytes:
         """1..``max_bytes`` bytes of output, waiting for some. Empty once the
         process has exited and its output is drained, even if a background

@@ -6,8 +6,6 @@ through ``api.profile``, so any conforming implementation passes.
 
 from __future__ import annotations
 
-from kelpye.interfaces.ui.keymap import KeyBind
-
 import asyncio
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -23,8 +21,9 @@ from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.runtime.trace import CORE_TEXT_ATTRS, LABEL, Label, SpanRecord
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.text import Position, Range, TextEdit
+from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view import View
-
+from tests.unit.interfaces.harness import cmd
 from tests.unit.interfaces.runtime.trace_harness import (
     ancestors,
     core,
@@ -33,7 +32,6 @@ from tests.unit.interfaces.runtime.trace_harness import (
     records,
     run,
 )
-from tests.unit.interfaces.harness import cmd
 
 
 @dataclass(frozen=True, kw_only=True)

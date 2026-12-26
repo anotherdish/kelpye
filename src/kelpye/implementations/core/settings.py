@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.geometry import owners_of
 from kelpye.implementations.core.owners import STACK_ORDER, Owner, check_configuration_write, config_file, running
-from kelpye.interfaces import core_settings
 from kelpye.implementations.core.scopes import ScopeTable, refuse_view_types
+from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import (
     GLOBAL,
     At,

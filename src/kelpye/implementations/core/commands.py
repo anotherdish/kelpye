@@ -17,8 +17,8 @@ from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from kelpye.implementations.core.edits import edit_scope
 from kelpye.implementations.core.agent_permissions import Use, approval, consequence_line
+from kelpye.implementations.core.edits import edit_scope
 from kelpye.implementations.core.owners import (
     STACK_ORDER,
     Owner,
@@ -33,10 +33,10 @@ from kelpye.implementations.core.owners import (
     unattended_ctx,
 )
 from kelpye.implementations.core.params import command_params, implementation_params
-from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, At, Provenance
-from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, ATTACH, PermissionInfo, PermissionKind
 from kelpye.interfaces import core_settings
+from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, At, Provenance
 from kelpye.interfaces.hosts.location import Location
+from kelpye.interfaces.runtime.agent_permissions import ATTACH, PermissionInfo, PermissionKind
 from kelpye.interfaces.runtime.command import (
     Command,
     CommandParam,
@@ -50,11 +50,11 @@ from kelpye.interfaces.runtime.command import (
 )
 from kelpye.interfaces.runtime.declaration import AbstractCommand, CommandRef, as_call, implemented_by
 from kelpye.interfaces.runtime.events import CommandCompleted, CommandFailed, CommandInvoked, EventId
-from kelpye.interfaces.ui.keymap import ArgValue, Bound, Key, KeySequence
-from kelpye.interfaces.ui.prompt import Candidate, PromptCancelled
 from kelpye.interfaces.text.buffer_type import BufferType
-from kelpye.interfaces.ui.view import View
+from kelpye.interfaces.ui.keymap import ArgValue, Bound, Key, KeySequence
 from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
+from kelpye.interfaces.ui.prompt import Candidate, PromptCancelled
+from kelpye.interfaces.ui.view import View
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState
@@ -112,7 +112,7 @@ class CommandRegistry:
             raise ValueError(f"{getattr(fn, '__name__', fn)!r} isn't an @command or marked with @implements")
         mark, declaration = command.mark, command if isinstance(command, AbstractCommand) else None
         fn = command.fn if declaration is None else fn
-        if (mark.name == ATTACH.name or any(p.name == mark.name for p in ACP_PERMISSIONS)
+        if (mark.name == ATTACH.name
                 or self.core.extensions.tool_provider(mark.name) is not None):
             raise ValueError(f"{mark.name!r} is an Agent Tool's or one of the core's own Permissions' name")
         for e in self._stacks.get(mark.name, []):

@@ -5,17 +5,11 @@ Every Command and every Agent Tool is a Permission named by its own name
 (``agent-attach``). A name is never both a Command and an Agent Tool:
 registering one that the other registry holds raises ValueError.
 
-The core also provides one Permission per ACP tool kind (``ACP_PERMISSIONS``,
-``acp-read`` ... ``acp-other``), asked when an agent kelpye launched asks
-to act through its own tools (ACP ``session/request_permission``). These
-answers are advisory: the agent's process runs as the user, so ``deny``
-only refuses what the agent asks about; it is not a sandbox.
-
 The Setting ``agent.permissions`` (``core_settings.AGENT_PERMISSIONS``) maps keys to
 a ``Policy`` and is the one place that decides what agents may do:
 
 - A key is a ``PermissionKey``: a Command (``buffer_save``), a ``Tool``, one
-  of the core's own Permissions (``ATTACH``, ``ACP_PERMISSIONS``), or a
+  of the core's own Permissions (``ATTACH``), or a
   ``Glob`` (``Glob("evil-*")``, ``Glob("*")``). Anything else,
   two keys of one name, and a policy other than "allow", "prompt" or
   "deny" raise ValueError. A key naming one Permission beats
@@ -138,7 +132,6 @@ MAX_CONSEQUENCE = 120
 class PermissionKind(StrEnum):
     COMMAND = "command"
     TOOL = "tool"  # an Agent Tool
-    ACP = "acp"  # an ACP tool kind a launched agent acts through (advisory)
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,27 +187,6 @@ ATTACH = PermissionInfo(
 )
 """Attaching an Agent Session, provided by the core. Its ask is yes/no."""
 
-_ADVISORY = " (advisory: the agent runs as you, so no is not a sandbox)"
-
-ACP_PERMISSIONS: tuple[PermissionInfo, ...] = tuple(
-    PermissionInfo(f"acp-{kind}", what + _ADVISORY, PermissionKind.ACP, _CORE)
-    for kind, what in (
-        ("read", "read files with its own tools"),
-        ("edit", "edit files with its own tools"),
-        ("delete", "delete files with its own tools"),
-        ("move", "move or rename files with its own tools"),
-        ("search", "search files with its own tools"),
-        ("execute", "run commands or programs with its own tools"),
-        ("think", "think or plan"),
-        ("fetch", "fetch from the network with its own tools"),
-        ("switch-mode", "switch its own mode, such as leaving plan mode"),
-        ("other", "use one of its own tools of no listed kind"),
-    )
-)
-"""One Permission per ACP ``ToolKind`` (``switch_mode`` is ``acp-switch-mode``),
-provided by the core. Answers are advisory (see the module docstring)."""
-
-
 @dataclass(frozen=True, slots=True)
 class Decision:
     """The configured policy for a Permission, without session grants. ``key``
@@ -231,7 +203,7 @@ class AgentPermissions(Protocol):
     """``PluginApi.agent_permissions``."""
 
     def all(self) -> Sequence[PermissionInfo]:
-        """Every registered Command and Agent Tool, ``ATTACH`` and ``ACP_PERMISSIONS``."""
+        """Every registered Command and Agent Tool, and ``ATTACH``."""
         ...
 
     def decide(self, permission: str) -> Decision:
@@ -248,6 +220,6 @@ class AgentPermissions(Protocol):
 
 
 __all__ = [
-    "ACP_PERMISSIONS", "ATTACH", "MAX_CONSEQUENCE", "AgentPermissions", "Decision", "Glob", "HasPermission", "PermissionDenied",
+    "ATTACH", "MAX_CONSEQUENCE", "AgentPermissions", "Decision", "Glob", "HasPermission", "PermissionDenied",
     "PermissionInfo", "PermissionKey", "PermissionKind", "Policy", "Tool", "key_text",
 ]

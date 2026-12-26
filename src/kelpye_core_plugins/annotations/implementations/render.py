@@ -31,13 +31,12 @@ from kelpye.interfaces.ui.view import AtCorner, AtPosition, Corner, Region, Side
 from kelpye_core_plugins.annotations.interfaces import (
     LABEL_TEXT,
     OUTLINE,
-    POPUP_BUFFER,
     POPUP,
+    POPUP_BUFFER,
     POPUP_ON_CURSOR,
     LabelText,
 )
 from kelpye_core_plugins.annotations.interfaces.follow_ups import FollowUps
-from kelpye_core_plugins.annotations.interfaces.service import Origin
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.plugin import PluginApi
@@ -82,13 +81,12 @@ def wrap_markdown(text: str, width: int) -> str:
     return "\n".join(out)
 
 
-def follow_ups_for(api: PluginApi, origin: Origin) -> FollowUps | None:
-    """The assistant handling ``origin``'s follow-ups, if any."""
+def follow_ups_for(api: PluginApi) -> FollowUps | None:
+    """The assistant that takes follow-ups, if any."""
     try:
-        provider = api.service(FollowUps)
+        return api.service(FollowUps)
     except ServiceUnavailable:
         return None
-    return provider if provider.handles(origin) else None
 
 
 @dataclass(eq=False)
@@ -160,7 +158,7 @@ class Renderer:
         if e.stale is not None:
             lines += ["", *wrap_markdown(f"_stale ({e.stale.reason}): {e.stale.detail}_", MAX_WIDTH).split("\n")]
         asks: dict[int, str] = {}
-        if a.follow_ups and follow_ups_for(self.api, e.origin.origin) is not None:
+        if a.follow_ups and follow_ups_for(self.api) is not None:
             lines += ["", "Ask (RET on a line):"]
             for q in a.follow_ups:
                 for row in wrap(f"{FOLLOW_UP}{q}", MAX_WIDTH, " " * len(FOLLOW_UP)):

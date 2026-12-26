@@ -41,28 +41,26 @@ class Origin:
     """Who placed annotations: ``owner`` (an Agent Session's owner, or
     ``walkthrough:<name>`` for a replayed file), drawn under ``label``, its
     Owner Label. ``cause`` is the Event that placed them (a tool call's
-    ``AgentToolCalled``), ``session`` the Agent Session, and ``turn`` its Turn then."""
+    ``AgentToolCalled``), ``session`` the Agent Session."""
 
     owner: str
     label: str
     cause: EventId | None = None
     session: SessionId | None = None
-    turn: str | None = None
 
     @property
     def key(self) -> str:
         """What its annotations are grouped, listed, cleared and ended by:
-        its session, which keeps its id when it is stopped and resumed, else ``owner``."""
+        its session, else ``owner``."""
         return self.session or self.owner
 
     @classmethod
-    def of_session(cls, session: AgentSessionInfo, *, cause: EventId | None = None,
-                   turn: str | None = None) -> Origin:
-        return cls(session.need_live().owner, session.label, cause, session.id, turn)
+    def of_session(cls, session: AgentSessionInfo, *, cause: EventId | None = None) -> Origin:
+        return cls(session.owner, session.label, cause, session.id)
 
     @classmethod
     def of_tool_call(cls, ctx: ToolContext) -> Origin:
-        return cls.of_session(ctx.session, cause=ctx.cause, turn=ctx.turn)
+        return cls.of_session(ctx.session, cause=ctx.cause)
 
     @classmethod
     def of_file(cls, name: str) -> Origin:

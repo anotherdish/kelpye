@@ -9,10 +9,9 @@ finish or park on the user.
 from __future__ import annotations
 
 import asyncio
-from pathlib import PurePosixPath
-from collections.abc import Awaitable, Coroutine
-from collections.abc import Mapping
+from collections.abc import Awaitable, Coroutine, Mapping
 from itertools import count
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.keyboard import KeyboardImpl, check_not_secret
@@ -22,18 +21,18 @@ from kelpye.implementations.core.prompt import PromptImpl
 from kelpye.interfaces.config.scope import GLOBAL_PATH
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.workspace import CurrentReason, Workspace
+from kelpye.interfaces.runtime.declaration import as_call
 from kelpye.interfaces.runtime.events import ClientAttached, CurrentWorkspaceChanged
 from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.ui.client import (
     MAX_CLIPBOARD_BYTES,
-    Clipboard,
     ClientId,
+    Clipboard,
     ClipboardRead,
     Exit,
     Frame,
     Hello,
 )
-from kelpye.interfaces.runtime.declaration import as_call
 from kelpye.interfaces.ui.keymap import ArgValue
 from kelpye.interfaces.ui.notification import Ack, Body, Level, Notification
 from kelpye.interfaces.ui.view import DOCKS, View, ViewId

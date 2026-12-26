@@ -35,7 +35,6 @@ from kelpye.interfaces.commands import (
     requirements_list,
     requirements_review,
     session_log_show,
-    session_restart,
     session_stop,
     view_chrome_set,
     view_wrap_toggle,
@@ -49,7 +48,7 @@ from kelpye.interfaces.commands import (
     workspace_untrust,
     workspaces_show,
 )
-from kelpye.interfaces.runtime.agent_permissions import ACP_PERMISSIONS, ATTACH, PermissionKey, Policy
+from kelpye.interfaces.runtime.agent_permissions import ATTACH, PermissionKey, Policy
 from kelpye.interfaces.runtime.plugin import KeyOffer
 from kelpye.interfaces.ui.keymap import KeyBind, KeyBindGroup
 
@@ -95,7 +94,6 @@ CORE_KEYS: tuple[KeyOffer, ...] = (
 CORE_AGENT_PERMISSIONS: Mapping[PermissionKey, Policy] = MappingProxyType({
     ATTACH: "prompt",          # an agent attaching asks you yes or no
     session_stop: "allow",          # stops only the agent itself
-    session_restart: "deny",        # hands agents the MCP servers you turned on
     session_log_show: "allow",
     plugins_show: "allow",
     requirements_list: "allow",
@@ -125,6 +123,4 @@ CORE_AGENT_PERMISSIONS: Mapping[PermissionKey, Policy] = MappingProxyType({
     notification_acknowledge: "allow",
     notifications_acknowledge: "allow",
     notifications_show: "allow",
-    # A launched agent's own tools (advisory: it runs as you). Others prompt.
-    **{p: "allow" for p in ACP_PERMISSIONS if p.name in ("acp-read", "acp-search", "acp-think")},
 })

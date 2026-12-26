@@ -35,7 +35,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from kelpye.implementations.core.agent_permissions import check_rules
-from kelpye.interfaces.runtime.agent_permissions import Glob
 from kelpye.implementations.core.owners import Owner, check_configuration_write, config_file, run_as
 from kelpye.implementations.core.registrar import PluginApiImpl, RegistrarImpl, UserApiImpl
 from kelpye.implementations.core.reload import (
@@ -52,6 +51,7 @@ from kelpye.implementations.core.reload import (
 )
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Scope
 from kelpye.interfaces.core_defaults import CORE_KEYS
+from kelpye.interfaces.runtime.agent_permissions import Glob
 from kelpye.interfaces.runtime.events import EventId, EventRecord, KeyInput, LoadEnded
 from kelpye.interfaces.runtime.plugin import KeyConflict, KeyDefault, KeyOffer, Patch, Plugin, UserApi
 from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeyBindGroup, KeySequence, format_keys

@@ -6,17 +6,16 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
-from abc import ABC, abstractmethod
+from pathlib import PurePosixPath
 from typing import Any, ClassVar
 
 import pytest
 
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, Provenance, directory
 from kelpye.interfaces.config.settings import Setting
-from pathlib import PurePosixPath
-
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.events import (
     BufferCreated,
@@ -36,7 +35,6 @@ from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
 from kelpye.interfaces.ui.view import ViewId
 from tests.unit.interfaces.harness import async_test, cmd, core, logged, register
-
 
 
 @dataclass(frozen=True, kw_only=True)

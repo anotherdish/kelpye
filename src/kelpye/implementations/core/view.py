@@ -22,15 +22,15 @@ from kelpye.interfaces.text.buffer import BufferId
 from kelpye.interfaces.text.selection import Selection, SelectionSet, map_position
 from kelpye.interfaces.text.text import Position, Range
 from kelpye.interfaces.text.undo import Batch
-from kelpye.interfaces.ui.view_type import ViewType
 from kelpye.interfaces.ui.view import Anchor, AtPosition, Extent, ViewDedicated, ViewId, Wrap
+from kelpye.interfaces.ui.view_type import ViewType
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.buffer import BufferImpl
-    from kelpye.implementations.core.geometry import LaidLine
     from kelpye.implementations.core.clients import ClientState
     from kelpye.implementations.core.core import Core
     from kelpye.implementations.core.embeds import EmbedImpl
+    from kelpye.implementations.core.geometry import LaidLine
 
 _ids = count(1)
 ORIGIN = Position(0, 0)

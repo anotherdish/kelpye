@@ -20,10 +20,10 @@ from pathlib import Path
 from typing import Any
 
 from kelpye._native import RopeStorage
-from kelpye.implementations.conversations.manager import AgentSessionsImpl
 from kelpye.implementations.core import builtins, requirements, workspace_commands
 from kelpye.implementations.core.activities import ActivitiesImpl
 from kelpye.implementations.core.agent_permissions import AgentPermissionsImpl
+from kelpye.implementations.core.agent_sessions import AgentSessionsImpl
 from kelpye.implementations.core.agents import AgentManager, SessionChannel
 from kelpye.implementations.core.buffer_types import BufferTypesImpl
 from kelpye.implementations.core.buffers import Buffers
@@ -310,7 +310,6 @@ class Core:
         self.closed = True
         self.visits.close()
         await self.clients.close_all()
-        await self.agent_sessions.shutdown()
         self.agents.close_all()
         await self.plugins.close()
         await self.terminals.close()

@@ -1,5 +1,5 @@
 """The ``console`` Plugin: typing in a Console (``CONSOLE``) and browsing it,
-the same in a terminal, the Python Console and an Assistant Buffer
+the same in a terminal and the Python Console
 (``console/interfaces``). ``ESC`` browses with vim's keys, except in a
 terminal, whose program needs it (``C-\\ C-n`` there); ``i``, ``a``, ``A`` and
 ``q`` type again.

@@ -89,7 +89,7 @@ async def anchored(ctx: ToolContext, items: Sequence[Annotation]) -> tuple[Annot
     the Current Workspace's root inside it, else absolute."""
     directory = ctx.session.directory
     current = ctx.client.workspace if ctx.client is not None else None
-    own = ctx.session.conversation is not None and ctx.api.workspaces.workspace_of(directory) is not None
+    own = ctx.session.launched and ctx.api.workspaces.workspace_of(directory) is not None
     here = own or current is not None and current.root.host == directory.host
     roots: list[PurePosixPath] = []
     if current is not None and current.root.host == directory.host:

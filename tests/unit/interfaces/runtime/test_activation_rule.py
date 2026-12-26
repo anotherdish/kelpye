@@ -8,8 +8,8 @@ import pytest
 
 from kelpye.interfaces.config.scope import BufferScope, DirectoryScope, GlobalScope, ViewScope
 from kelpye.interfaces.hosts.location import LOCAL, Location
-from kelpye.interfaces.runtime.extension import ActivationRule, Extension
 from kelpye.interfaces.runtime.activity import Activity
+from kelpye.interfaces.runtime.extension import ActivationRule, Extension
 from kelpye.interfaces.text.buffer_type import SPECIAL, TEXT, BufferType
 
 

@@ -4,8 +4,6 @@
 
 from __future__ import annotations
 
-from kelpye_core_plugins import starter
-
 import asyncio
 from collections.abc import Callable
 from typing import Any, ClassVar
@@ -17,12 +15,11 @@ from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime.command import Invocation, Next, command
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
-from kelpye.interfaces.ui.notification import Level
 from kelpye.interfaces.ui.client import start_core
 from kelpye.interfaces.ui.keymap import KeyBind, Unbound, parse_keys
+from kelpye.interfaces.ui.notification import Level
+from kelpye_core_plugins import starter
 from tests.unit.interfaces.harness import HELLO, async_test, cmd, core, register, view
-
-
 
 
 def plugin(

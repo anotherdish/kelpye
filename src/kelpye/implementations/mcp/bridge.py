@@ -10,7 +10,9 @@ list tools right after connecting. Tool list changes go out both as
 
 Started by an agent kelpye launched, the bridge carries its launch token
 (``ui/agent.py`` ``TOKEN_ENV``, taken out of the environment by
-``kelpye mcp``) in ``AgentHello``, so it binds without asking.
+``kelpye mcp``) in ``AgentHello``, so it binds without asking. Nobody has to
+approve it, so its first request waits for that instead of listing no tools:
+some hosts, such as Codex, ignore tool list changes.
 
 A refused or failed attach, or an ``Exit``, ends the bridge (``Ended``):
 until approval the tool list is empty, so an error result would never
@@ -42,6 +44,8 @@ from kelpye.interfaces.ui.client import PROTOCOL_VERSION, connect
 WAITING = "waiting for approval in kelpye"
 INSTRUCTIONS = "kelpye's tools appear once the user approves this agent in kelpye."
 MAX_LISTENERS = 4
+ATTACH_SECONDS = 8.0
+"""How long a launched agent's request waits to be attached; Codex gives a server 10 seconds to start."""
 
 _NOT_NAME = re.compile(r"[^A-Za-z0-9 ._-]")
 
@@ -104,18 +108,19 @@ class _Bridge:
         self._tasks = tasks
         self._session: ServerSession | None = None
         self.channel: AgentChannel | None = None
+        self._attached = anyio.Event()
         self.ended: Ended | None = None
         self.bus = InMemorySubscriptionBus()
 
     async def list_tools(
         self, ctx: ServerRequestContext[Any], params: types.PaginatedRequestParams | None
     ) -> types.ListToolsResult:
-        self._attach_once(ctx)
+        await self._attach_once(ctx)
         tools = self.channel.tools() if self.channel is not None else ()
         return types.ListToolsResult(tools=[to_tool(t) for t in tools])
 
     async def call_tool(self, ctx: ServerRequestContext[Any], params: types.CallToolRequestParams) -> types.CallToolResult:
-        self._attach_once(ctx)
+        await self._attach_once(ctx)
         if self.channel is None:
             return _error(WAITING)
         try:
@@ -124,16 +129,20 @@ class _Bridge:
             return _error("the kelpye session has ended")
         return to_result(result)
 
-    def _attach_once(self, ctx: ServerRequestContext[Any]) -> None:
+    async def _attach_once(self, ctx: ServerRequestContext[Any]) -> None:
         if self._session is None:
             self._session = ctx.session
             params = ctx.session.client_params
             self._tasks.start_soon(self._attach, hello_from(params.client_info if params else None, self._token))
+        if self._token is not None:
+            with anyio.move_on_after(ATTACH_SECONDS):
+                await self._attached.wait()
 
     async def _attach(self, hello: AgentHello) -> None:
         try:
             core = await connect(self._socket)
             self.channel = await core.attach_agent(hello)
+            self._attached.set()
         except AgentRefused as e:
             return self._end(Ended(f"kelpye refused the attach: {e}"))
         except Exception as e:

@@ -65,12 +65,14 @@ from urllib.parse import urlsplit
 from kelpye.implementations.core.owners import Owner
 from kelpye.implementations.textsafe import joins_emoji, render_char, sanitize
 from kelpye.interfaces import core_settings
+from kelpye.interfaces.ui.cells import graphemes
 from kelpye.interfaces.ui.client import (
     MAX_MESSAGE_BYTES,
     AssetError,
     AssetRef,
     AssetRequest,
     ClientReport,
+    CursorShape,
     EmbedClose,
     EmbedGone,
     EmbedInputReport,
@@ -84,8 +86,6 @@ from kelpye.interfaces.ui.client import (
     OpenScreencast,
     ScreencastFrame,
 )
-from kelpye.interfaces.ui.cells import graphemes
-from kelpye.interfaces.ui.client import CursorShape
 from kelpye.interfaces.ui.embed import (
     IMAGE_TYPES,
     MAX_EMBED_BYTES,

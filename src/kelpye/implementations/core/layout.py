@@ -489,13 +489,15 @@ class LayoutImpl:
         found = next((v for v in self._history if v in views and not v.closed and v.focusable), None)
         return found or next((v for v in views if v.focusable), views[0])
 
+    def recent(self) -> list[ViewImpl]:
+        """The open focusable tree Views outside hidden docks, most recently active first."""
+        return [v for v in self._history if v in self._leaf and not v.closed and v.focusable
+                and self.region_of(v) not in self._hidden]
+
     def _history_view(self) -> ViewImpl:
         """The most recently active focusable tree View outside hidden
         docks; else ``recent_view()``."""
-        for v in self._history:
-            if v in self._leaf and not v.closed and v.focusable and self.region_of(v) not in self._hidden:
-                return v
-        return self.recent_view()
+        return next(iter(self.recent()), None) or self.recent_view()
 
     # --- arranging ----------------------------------------------------------------------
 

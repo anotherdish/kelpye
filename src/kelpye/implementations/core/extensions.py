@@ -26,14 +26,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.owners import Owner, run_as
-from kelpye.implementations.core.scopes import holds
 from kelpye.implementations.core.registrar import RegistrarImpl
+from kelpye.implementations.core.scopes import holds
 from kelpye.implementations.core.settings import READS
 from kelpye.interfaces.config.scope import GLOBAL, GLOBAL_PATH, BufferScope, Provenance, Scope, ScopePath, ViewScope
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.runtime import agent as runtime_agent
-from kelpye.interfaces.runtime.events import EventId, ExtensionAttached, ExtensionDetached
 from kelpye.interfaces.runtime.agent_permissions import ATTACH, MAX_CONSEQUENCE
+from kelpye.interfaces.runtime.events import EventId, ExtensionAttached, ExtensionDetached
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension, ScopeTarget
 from kelpye.interfaces.ui.keymap import check_text
 

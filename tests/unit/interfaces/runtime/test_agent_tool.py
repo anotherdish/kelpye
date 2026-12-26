@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 
 import pytest
 
+from kelpye.interfaces.commands import session_log_show
 from kelpye.interfaces.config.scope import GLOBAL_PATH, BufferScope
 from kelpye.interfaces.config.settings import ConfigurationRefused
 from kelpye.interfaces.core_settings import TAB_WIDTH
@@ -31,14 +32,13 @@ from kelpye.interfaces.runtime.plugin import PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer, BufferId
 from kelpye.interfaces.ui.agent import AgentChannel, JsonObject, ToolResult
 from kelpye.interfaces.ui.keymap import KeyBind
-from kelpye.interfaces.commands import session_log_show
 from tests.unit.interfaces.harness import (
-    cmd,
     Driver,
     EchoTool,
     agent,
     allow_agents,
     async_test,
+    cmd,
     core,
     logged,
     register,
@@ -49,7 +49,6 @@ from tests.unit.interfaces.harness import (
 )
 from tests.unit.interfaces.runtime.trace_harness import named
 from tests.unit.interfaces.ui.ui_helpers import client, until
-
 
 
 @dataclass(frozen=True, kw_only=True)

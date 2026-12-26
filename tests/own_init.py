@@ -18,6 +18,7 @@ from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, PREFIX_HELP_KEY, 
 from kelpye.interfaces.runtime.declaration import Runnable
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, UserApi
 from kelpye.interfaces.text.buffer_type import CONSOLE, PROMPT, SPECIAL
+from kelpye.interfaces.ui.console import Caret
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins import (
@@ -34,12 +35,11 @@ from kelpye_core_plugins import (
 )
 from kelpye_core_plugins.annotations import interfaces as annotations
 from kelpye_core_plugins.annotations.interfaces import commands as annotations_commands
-from kelpye_core_plugins.assistant import interfaces as assistant
-from kelpye_core_plugins.assistant.interfaces import commands as assistant_commands
 from kelpye_core_plugins.bufferline import interfaces as bufferline
 from kelpye_core_plugins.bufferline.interfaces import commands as bufferline_commands
 from kelpye_core_plugins.completion.interfaces import MENU, MenuAction
 from kelpye_core_plugins.completion.interfaces.commands import completion
+from kelpye_core_plugins.console.interfaces import commands as console_commands
 from kelpye_core_plugins.editing.interfaces import Unit
 from kelpye_core_plugins.editing.interfaces import commands as editing_commands
 from kelpye_core_plugins.evil.interfaces import EMACS, INSERT, NORMAL, OPERATOR_PENDING, VISUAL
@@ -53,8 +53,6 @@ from kelpye_core_plugins.findandpick.interfaces import commands as findandpick_c
 from kelpye_core_plugins.lang.interfaces import commands as lang_commands
 from kelpye_core_plugins.notify.interfaces import TOASTS
 from kelpye_core_plugins.notify.interfaces.commands import notify__click
-from kelpye_core_plugins.console.interfaces import commands as console_commands
-from kelpye.interfaces.ui.console import Caret
 from kelpye_core_plugins.repl import interfaces as repl
 from kelpye_core_plugins.repl.interfaces import commands as repl_commands
 from kelpye_core_plugins.terminal import interfaces as terminal
@@ -188,21 +186,6 @@ CONSOLES = (
     }), scope=CONSOLE & NORMAL),
 )
 
-ASSISTANTS = (
-    KeyOffer(core.AGENTS, KeyBind("r", assistant_commands.assistant_rewind_pick), KeyBind("c", assistant_commands.assistant_context_pick)),
-    KeyOffer(core.CTL_C, KeyBind("C-c", assistant_commands.assistant_submit), KeyBind("C-k", assistant_commands.assistant_cancel), scope=assistant.ASSISTANT),
-    KeyOffer(None, *binds({
-        "RET": assistant_commands.assistant_submit, "M-RET": assistant_commands.assistant_submit_now, "S-RET": editing_commands.newline_insert, "C-j": editing_commands.newline_insert,
-        "<up>": assistant_commands.assistant_input_recall.with_args(delta=-1), "<down>": assistant_commands.assistant_input_recall.with_args(delta=1),
-    }), scope=assistant.ASSISTANT & LIVE_INPUT),
-    KeyOffer(None, *binds({
-        "RET": assistant_commands.assistant_entry_open, "TAB": assistant_commands.assistant_entry_toggle, 
-    }), scope=assistant.ASSISTANT & NORMAL),
-    KeyOffer(None, *binds({
-        "RET": assistant_commands.assistant_turn_goto, "TAB": assistant_commands.assistant_turn_toggle, "d": assistant_commands.assistant_turn_diff,
-    }), scope=assistant.BRANCHES),
-)
-
 ANNOTATING = (
     KeyOffer(annotations.ANNOTATIONS, KeyBind("m", annotations_commands.annotations_show)),
     KeyOffer(annotations.WALKTHROUGH_KEYS, KeyBind("s", annotations_commands.annotations_walkthrough_save),
@@ -238,7 +221,7 @@ FILEDIAL = (
 )
 
 KEYS: tuple[KeyOffer, ...] = (
-    *EVIL, *CONSOLES, *TERMINALS, *ASSISTANTS, *ANNOTATING, *REPL, *FILEDIAL,
+    *EVIL, *CONSOLES, *TERMINALS, *ANNOTATING, *REPL, *FILEDIAL,
     KeyOffer(None, KeyBind("M-x", core_commands.command_execute)),
     KeyOffer(None, KeyBind("q", editing_commands.view_close), scope=SPECIAL),
     KeyOffer(None, KeyBind("<mouse-1>", notify__click), scope=TOASTS),

@@ -7,11 +7,11 @@ from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any, ClassVar
 
 from kelpye.interfaces.config.scope import Provenance, Scope
-from kelpye_core_plugins.findandpick.interfaces import SOURCE, Entry, FindContext, Picker, Preview
 from kelpye.interfaces.ui.keymap import MAX_SEQUENCE, ArgValue, Bound, KeySequence, format_keys, group_trail
 from kelpye.interfaces.ui.prompt import Answerer
-from kelpye_core_plugins.findandpick.implementations.search import clean
 from kelpye_core_plugins.editing.interfaces.commands import setting_describe
+from kelpye_core_plugins.findandpick.implementations.search import clean
+from kelpye_core_plugins.findandpick.interfaces import SOURCE, Entry, FindContext, Picker, Preview
 from kelpye_core_plugins.findandpick.interfaces.commands import (
     findandpick_commands,
     findandpick_keymaps,

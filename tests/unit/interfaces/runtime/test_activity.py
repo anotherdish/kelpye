@@ -19,8 +19,7 @@ from kelpye.interfaces.runtime.command import UnavailableRule, command
 from kelpye.interfaces.runtime.events import ActivityEnded, ActivityStarted, CommandInvoked
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.runtime.service import ServiceUnavailable
-from kelpye.interfaces.text.buffer_type import PROMPT
-from kelpye.interfaces.text.buffer_type import BufferType
+from kelpye.interfaces.text.buffer_type import PROMPT, BufferType
 from kelpye.interfaces.ui.keymap import Bound, KeyBind, parse_keys
 from kelpye.interfaces.ui.prompt import PromptCancelled
 from kelpye.interfaces.ui.view_type import ViewType

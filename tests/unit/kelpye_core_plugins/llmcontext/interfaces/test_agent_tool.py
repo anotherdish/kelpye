@@ -39,7 +39,7 @@ async def test_built_for_and_gated_by_the_calling_session(tmp_path: Path) -> Non
         got = payload(await channel.call(AGENT_GET, {}))
         assert set(got) == {"context", "parts", "entries"}
         [kept] = e.builder.recent(e.api.agent_sessions.of_source(owner).id)
-        assert kept.id == got["context"] and kept.session.live.owner == owner and kept.question == ""
+        assert kept.id == got["context"] and kept.session.owner == owner and kept.question == ""
         [active] = [x for x in got["entries"] if x["reason"] == "active-view"]
         assert (active["inclusion"], active["why"]) == ("linked", "needs-ask")
         assert {"title", "uri", "reason", "inclusion", "why", "tokens"} <= set(active)

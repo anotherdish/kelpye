@@ -79,6 +79,7 @@ class FakePty:
 
     def __init__(self, size: PtySize,
                  on_write: Callable[[FakePty, bytes], None] | None = None) -> None:
+        self.pid: int | None = None
         self.size = size
         self.on_write = on_write
         self.written = bytearray()
