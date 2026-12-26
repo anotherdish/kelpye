@@ -35,6 +35,7 @@ from kelpye.interfaces.commands import (
     requirements_list,
     requirements_review,
     session_log_show,
+    session_restart,
     session_stop,
     view_chrome_set,
     view_wrap_toggle,
@@ -94,6 +95,7 @@ CORE_KEYS: tuple[KeyOffer, ...] = (
 CORE_AGENT_PERMISSIONS: Mapping[PermissionKey, Policy] = MappingProxyType({
     ATTACH: "prompt",          # an agent attaching asks you yes or no
     session_stop: "allow",          # stops only the agent itself
+    session_restart: "deny",        # hands agents the MCP servers you turned on
     session_log_show: "allow",
     plugins_show: "allow",
     requirements_list: "allow",

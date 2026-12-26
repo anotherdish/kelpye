@@ -74,7 +74,9 @@ from kelpye.interfaces.runtime.agent_sessions import (
     ForkPoint,
     LaunchRefusal,
     LaunchRefused,
+    McpOffer,
     McpServer,
+    McpUnavailable,
     NoticeLevel,
     PermissionAsk,
     PermissionOutcome,
@@ -84,6 +86,7 @@ from kelpye.interfaces.runtime.agent_sessions import (
     Queued,
     QueueFull,
     Restored,
+    SessionBusy,
     SessionChanged,
     SessionId,
     SessionState,
@@ -101,9 +104,18 @@ from kelpye.interfaces.runtime.agent_sessions import (
     clean_title,
     permission_of,
 )
-from kelpye.interfaces.runtime.events import BufferSaved, EventId, EventRecord, WorkspaceTrustChanged
+from kelpye.interfaces.runtime.events import (
+    BufferSaved,
+    EventId,
+    EventRecord,
+    LoadEnded,
+    SettingChanged,
+    WorkspaceTrustChanged,
+)
+from kelpye.interfaces.runtime.requirement import RequirementChanged
 from kelpye.interfaces.runtime.trace import Label
 from kelpye.interfaces.ui.client import default_state_dir
+from kelpye.interfaces.ui.notification import Level
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.agents import LiveSession
@@ -182,6 +194,7 @@ class _Session:
         self.epoch = 0  # counts its stops, so an ``_open`` under way sees one
         self.record = _Record()
         self.no_bridge_told = False
+        self.problems_told: set[str] = set()  # why offered MCP servers were missing when last opened
         self.no_checkpoint_told = False
         self.queue: list[_Waiting] = []
         self.opening: list[tuple[str, bool]] | None = None  # cursors named while its session is opened
@@ -284,6 +297,10 @@ class AgentSessionsImpl(AgentSessions):
         registrar = RegistrarImpl(core, core.owner, GLOBAL)
         registrar.subscribe(WorkspaceTrustChanged, self._trust_changed)
         registrar.subscribe(BufferSaved, self._saved)
+        self._offers: dict[str, McpOffer] = {}
+        self._told_outdated: set[tuple[SessionId, tuple[str, ...]]] = set()
+        for changed in (SettingChanged, RequirementChanged, LoadEnded):
+            registrar.subscribe(changed, self._tell_outdated)
 
     # --- reading ---------------------------------------------------------------------------
 
@@ -564,10 +581,100 @@ class AgentSessionsImpl(AgentSessions):
             await asyncio.wait([session.ending])
 
     def outdated(self) -> Sequence[AgentSessionInfo]:
-        raise NotImplementedError
+        running = [s for s in self._sessions.values()
+                   if s.live is not None and s.backend is not None and s.model.directory.host == LOCAL]
+        if not running:
+            return []
+        now = {server.name for server in self._offered()[0]}
+        return [s.model.info() for s in running if set(s.model.mcp_servers) != now]
 
     async def restart(self, id: SessionId) -> Sequence[AgentSessionInfo]:
-        raise NotImplementedError
+        self._refuse_agent("restart")
+        session = self._session(id)
+        if session.live is None:
+            raise ValueError(f"session {id} isn't live")
+        conn = session.conn
+        together = [session] if conn is None else [s for s in self._sessions.values() if s.conn is conn]
+        busy = [s.model.info() for s in together if self._busy(s) or s.lock.locked()]
+        if busy:
+            raise SessionBusy(busy)
+        refused: LaunchRefused | None = None
+        with self.core.tracer.span("agent.session.restart", owner="core") as span:
+            span.set("sessions", len(together))
+            if conn is not None:
+                await self._stop(conn, None)
+            for s in together:
+                if s.live is None:
+                    continue  # it was stopped meanwhile
+                try:
+                    await self._open(s)
+                except LaunchRefused as e:  # its Notice says so too
+                    refused = refused or e
+        if refused is not None:
+            raise refused
+        return [s.model.info() for s in together]
+
+    # --- MCP servers Plugins offer ---------------------------------------------------------
+
+    def offer(self, offer: McpOffer) -> Callable[[], None]:
+        """``PluginApi.offer_mcp_server``; the result withdraws it."""
+        if offer.name in self._offers:
+            raise ValueError(f"an MCP server named {offer.name} is already offered")
+        if self.core.settings.find(offer.gate.name) is not offer.gate:
+            raise KeyError(f"declare {offer.gate.name} before offering {offer.name}")
+        self._offers[offer.name] = offer
+
+        def withdraw() -> None:
+            if self._offers.get(offer.name) is offer:
+                del self._offers[offer.name]
+
+        return withdraw
+
+    def _offered(self) -> tuple[list[McpServer], list[str]]:
+        """The servers now on, and why each other one that is on can't be used."""
+        servers: list[McpServer] = []
+        problems: list[str] = []
+        for o in self._offers.values():
+            if not self.core.settings.get(o.gate):
+                continue
+            try:
+                servers.append(replace(o.server(), name=o.name))
+            except McpUnavailable as e:
+                problems.append(f"{o.name} isn't available to this agent: {e}")
+            except Exception as e:  # a Plugin's own code never blocks a launch
+                log.exception("the offered MCP server %s failed", o.name)
+                problems.append(f"{o.name} isn't available to this agent: it failed with {e!r:.200}")
+        return servers, problems
+
+    def _mcp_servers(self, session: _Session, host: Host, token: bytes) -> tuple[list[McpServer], tuple[str, ...]]:
+        """What the agent is handed, and the names of the offered ones among them."""
+        if host.id == LOCAL:
+            offered, problems = self._offered()
+        else:
+            offered = []
+            problems = [f"{o.name} isn't available to this agent: it runs on the Host {host.id}"
+                        for o in self._offers.values() if self.core.settings.get(o.gate)]
+        for problem in problems:
+            if problem not in session.problems_told:
+                session.model.notice(NoticeLevel.WARNING, problem)
+        session.problems_told = set(problems)
+        return [*self._bridge(session, host, token), *offered], tuple(s.name for s in offered)
+
+    def _tell_outdated(self, r: EventRecord[Any]) -> None:
+        """Tell the user which running agents a change doesn't reach until they restart."""
+        if self.core.plugins.reloading and not isinstance(r.event, LoadEnded):
+            return  # offers and Settings are still coming back
+        outdated = self.outdated()
+        now = {(i.id, i.need_conversation().mcp_servers) for i in outdated}
+        if outdated and now != self._told_outdated:
+            on = {server.name for server in self._offered()[0]}
+            kept = sorted({name for _, names in now for name in names if name not in on})
+            who = ", ".join(i.label for i in outdated)[:1000]
+            self.core.notifications.notify(
+                self.core.owner, f"Until session-restart, {who} " + (
+                    f"can still use {', '.join(kept)}" if kept else f"can't use {', '.join(sorted(on))}"),
+                Level.WARNING if kept else Level.INFO, key="mcp-outdated")
+        self._told_outdated = now
 
     async def delete(self, id: SessionId) -> None:
         self._refuse_agent("delete")
@@ -759,7 +866,7 @@ class AgentSessionsImpl(AgentSessions):
                 conn.users.add(model.id)  # at once: whoever used it last may be releasing it
                 self._refuse_stopped(session, epoch)
                 token = agents.set_process(live, conn.backend.pid if host.id == LOCAL else None)
-                mcp = self._bridge(session, host, token)
+                mcp, offered = self._mcp_servers(session, host, token)
                 backend = await self._opened(session, conn, mcp, replay=replay)
                 self._refuse_stopped(session, epoch)
                 session.backend, session.conn = backend, conn
@@ -767,7 +874,7 @@ class AgentSessionsImpl(AgentSessions):
                 cursors, session.opening = session.opening, None
                 for cursor, can_fork in cursors:
                     model.cursor(ForkPoint(backend.acp_session, cursor), can_fork)
-                model.set_info(capabilities=conn.backend.capabilities)
+                model.set_info(capabilities=conn.backend.capabilities, mcp_servers=offered)
                 if held is conn:  # the same agent, another branch: its options are the session's
                     await self._keep_options(session, backend, options)
                     self._refuse_stopped(session, epoch)
@@ -807,6 +914,8 @@ class AgentSessionsImpl(AgentSessions):
                       replay: bool) -> BackendSession:
         """The ACP session the conversation continues in, as far as the agent can: reopened, forked or new."""
         model, agent, cwd = session.model, conn.backend, session.model.directory.path
+        if model.head is None and not replay and not model.replayed:
+            model.tips = {s: tip for s, tip in model.tips.items() if tip is not None}  # empty, and agents don't keep those
         ended_here, fork = model.session_at(model.head), model.fork_at(model.head)
         if replay and not agent.can_load:
             raise RuntimeError(f"{model.server} can't load its sessions")
@@ -928,6 +1037,7 @@ class AgentSessionsImpl(AgentSessions):
         if session.backend is not None:
             session.backend.detach()
         session.backend = None
+        session.model.set_info(mcp_servers=())
         if stay:
             return
         if session.conn is not None:

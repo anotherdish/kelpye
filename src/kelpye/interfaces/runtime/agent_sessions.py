@@ -49,8 +49,9 @@ draws from ``watch``.
 
 Beside the bridge, a launched agent on the local Host is handed the MCP
 servers Plugins offer (``McpOffer``) whose gates the user has turned on. The
-agent runs these itself: their tools are not Agent Tools, so no Agent
-Permission is checked and the Agent Log doesn't show them. That is why each
+agent runs these itself: their tools are not Agent Tools, so kelpye checks
+no Agent Permission (beyond what the agent asks about on its own) and the
+Agent Log doesn't show them. That is why each
 needs a Setting only ``init.py`` can turn on, and says its ``consequence``.
 
 - An agent has the servers it was given when its ACP session was last opened
@@ -864,8 +865,8 @@ class AgentSessions(ABC):
         servers now on. Sessions sharing the process restart with it; all of
         them are returned. Each stays live and keeps its history, queue and
         grants. One never sent a message gets a new ACP session. Raises
-        SessionBusy, changing nothing, while any of them runs a turn; and
-        LaunchRefused."""
+        SessionBusy, changing nothing, while any of them runs a turn;
+        ValueError when it isn't live; and LaunchRefused."""
 
     @abstractmethod
     async def delete(self, id: SessionId) -> None:

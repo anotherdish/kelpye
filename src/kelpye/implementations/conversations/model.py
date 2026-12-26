@@ -102,6 +102,7 @@ class ConversationModel:
         self.commands: tuple[AgentCommand, ...] = ()
         self.usage: Usage | None = None
         self.queue: tuple[Queued, ...] = ()
+        self.mcp_servers: tuple[str, ...] = ()
         self.entries: dict[EntryId, Entry] = {}
         self.turns: dict[TurnId, Turn] = {}
         self.turn: TurnId | None = None  # the running turn
@@ -120,7 +121,7 @@ class ConversationModel:
             self.id, self.server, self.directory, self.state, self.created, self.updated, self.title, live=self.live,
             conversation=Conversation(tuple(self.tips), len(self.turns), self.head, self.files_at,
                                       self.undo is not None, self.options, self.capabilities, self.commands,
-                                      self.usage, self.queue))
+                                      self.usage, self.queue, self.mcp_servers))
 
     def snapshot(self, seq: int) -> SessionUpdate:
         return SessionUpdate(seq, self.info(), tuple(self.entries.values()), tuple(self.turns.values()))

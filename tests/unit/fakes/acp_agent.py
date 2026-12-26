@@ -377,7 +377,7 @@ class ScriptedAgent:
             case Stop(reason):
                 return reason
             case CallKelpye(tool, args):
-                [entry] = self.mcp[sid]
+                entry = next(e for e in self.mcp[sid] if e.name == "kelpye")
                 assert self.bridge is not None
                 self.seen["kelpye"].append(await self.bridge(entry, tool, args))
             case Crash(status):

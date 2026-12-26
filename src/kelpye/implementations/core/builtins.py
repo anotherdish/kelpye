@@ -53,14 +53,15 @@ from __future__ import annotations
 
 import asyncio
 import posixpath
-from pathlib import PurePosixPath
 from collections.abc import Mapping, Sequence
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Any
 
 from kelpye.implementations.core.agent_permissions import approval
 from kelpye.implementations.core.geometry import owners_of
 from kelpye.implementations.core.owners import Owner, actor, session_of
 from kelpye.implementations.core.settings import validate
+from kelpye.interfaces import commands as declared
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL, Provenance, ViewScope
 from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYS
@@ -68,7 +69,9 @@ from kelpye.interfaces.hosts.host import HostError
 from kelpye.interfaces.hosts.location import LOCAL, Location
 from kelpye.interfaces.runtime.agent import DetachReason
 from kelpye.interfaces.runtime.agent_permissions import Glob, PermissionDenied, PermissionKey, Policy, key_text
+from kelpye.interfaces.runtime.agent_sessions import LaunchRefused, SessionBusy, SessionId
 from kelpye.interfaces.runtime.command import Ask, CommandContext
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.events import CommandInvoked
 from kelpye.interfaces.runtime.plugin import KeyOffer
 from kelpye.interfaces.text.buffer import Buffer
@@ -87,8 +90,6 @@ from kelpye.interfaces.ui.notification import Ack, Level, Notification, Notifica
 from kelpye.interfaces.ui.prompt import Candidate
 from kelpye.interfaces.ui.view import PLACEMENTS, Wrap
 from kelpye.interfaces.ui.view_type import ViewType
-from kelpye.interfaces import commands as declared
-from kelpye.interfaces.runtime.declaration import implements
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
@@ -370,6 +371,34 @@ def register(core: Core) -> None:
         chosen.end(DetachReason.STOPPED)
         return chosen.label
 
+    @implements(declared.session_restart)
+    async def restart_sessions(session: str | None) -> str:
+        own = core.agents.session_of(actor())
+        if own is not None:
+            raise PermissionError(f"{own.label} is an Agent Session and can't restart Agent Sessions")
+        sessions = core.agent_sessions
+        if session is None:
+            targets = sessions.outdated()
+            if not targets:
+                return "Every running agent is up to date."
+        else:
+            targets = [i for i in sessions.live() if session in (i.label, i.id)]
+            if not targets:
+                raise ValueError(f"no live Agent Session {session!r:.80}")
+        done: dict[SessionId, str] = {}
+        left: list[str] = []
+        for i in targets:
+            if i.id in done:
+                continue  # it shared a process
+            try:
+                done |= {r.id: r.label for r in await sessions.restart(i.id)}
+            except SessionBusy:
+                left.append(f"{i.label} (still working)")
+            except LaunchRefused as e:
+                left.append(f"{i.label} ({e})")
+        parts = [f"Restarted {', '.join(done.values())}."] if done else []
+        return " ".join([*parts, f"Left {', '.join(left)}."] if left else parts)
+
     @implements(declared.session_log_show)
     async def show_agent_log(ctx: CommandContext, session: str | None) -> None:
         logs = {g.label: g for g in core.agents.logs()}
@@ -514,7 +543,7 @@ def register(core: Core) -> None:
 
     for fn in (show_keys, key_history, open_config, close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, describe_providers,
                reload_config, close_init_report, set_buffer_type, show_buffer,
-               set_view_chrome, toggle_view_wrap, agent_stop, show_agent_log,
+               set_view_chrome, toggle_view_wrap, agent_stop, restart_sessions, show_agent_log,
                raise_notification, list_notifications, open_notification, acknowledge_notification,
                acknowledge_all_notifications, show_notifications):
         core.commands.register(fn, core.owner)

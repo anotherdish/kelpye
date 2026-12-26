@@ -90,7 +90,7 @@ program that asked for the mouse. A link is an OSC 8 hyperlink, else the
 token of plain text under the cell, read as ``resolve_link`` reads it
 (``terminal/interfaces/links.py``):
 
-- http and https open in a Browser to the right of the View after a
+- http and https open in the user's browser (``browser-open``) after a
   confirmation showing the target; other schemes are refused.
 - A file opens as a Buffer on the terminal's Host, at ``path:line:col``
   if given, placed by ``terminal.open_file_in``, or the View already

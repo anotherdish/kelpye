@@ -141,7 +141,7 @@ def session_stop(session: str | None = None) -> str:
 
 
 @abstract_command("session-restart")
-async def session_restart(session: str | None = None) -> str:
+def session_restart(session: str | None = None) -> str:
     """Restart an agent kelpye launched, named by label or id, so it has the
     MCP servers now turned on and no others; the conversation goes on. With
     none named, restart every one that is out of date. Those sharing its

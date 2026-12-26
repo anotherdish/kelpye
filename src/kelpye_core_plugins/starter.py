@@ -47,6 +47,7 @@ from kelpye_core_plugins import (
     AgentPlugin,
     AnnotationsPlugin,
     AssistantPlugin,
+    BrowserPlugin,
     BufferlinePlugin,
     CompletionPlugin,
     ConsolePlugin,
@@ -98,6 +99,7 @@ PLUGINS = (
     AssistantPlugin,    # talk to the agents in agent.servers, one buffer per session (SPC a)
     ReplPlugin,         # the Python Console and eval commands
     ImagePlugin,        # image-show
+    BrowserPlugin,      # your browser: links open in it, and agents can control it (browser-show)
     TerminalPlugin,     # terminals (SPC o t; SPC o T the default one)
     BufferlinePlugin,   # a row of tabs
     PrettyviewPlugin,   # View chrome presets
@@ -113,6 +115,10 @@ def activate(api: UserApi) -> None:
     # against a digest built into kelpye. The Setting's default asks first; this installs the
     # missing syntax.languages without asking. KELPYE_OFFLINE=1 downloads nothing.
     api.enable(SyntaxPlugin, install="auto")
+
+    # Let agents started from kelpye see and control every tab of your running Chrome, signed in
+    # as you, without kelpye asking or logging. browser-show says what is still missing.
+    # api.enable(BrowserPlugin, mcp=True, default="chrome")  # or "system", when Chrome is the default
 
     # Language servers: uncomment a line to start that server for Buffers of its type. Each is a
     # program you install yourself (kelpye never downloads one); in a Workspace you haven't

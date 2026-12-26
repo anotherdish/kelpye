@@ -65,6 +65,8 @@ def mode_line(assistant: Assistant) -> ModeLine:
         out = [StyledRun(f"{state} {title(info)}  "), StyledRun(f"[{STATES[info.state]}]", face)]
         if shown is not None:
             out.append(StyledRun(f"  mode: {shown}"))
+        if servers := info.need_conversation().mcp_servers:
+            out.append(StyledRun(f"  can use: {', '.join(servers)}"))
         if (u := info.need_conversation().usage) is not None:
             out += [StyledRun("  "), StyledRun(usage(u), ("warning",) if u.size and u.used >= FULL * u.size else ())]
         if tv.without:

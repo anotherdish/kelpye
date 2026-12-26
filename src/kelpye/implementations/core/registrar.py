@@ -19,7 +19,7 @@ from kelpye.implementations.core.faces import FacesImpl
 from kelpye.implementations.core.implementations.trace.otel import check_attr
 from kelpye.implementations.core.keys import EachKeymap
 from kelpye.implementations.core.notifications import NotificationsView
-from kelpye.implementations.core.owners import Owner, acting, actor, command_body
+from kelpye.implementations.core.owners import Owner, acting, actor, check_configuration_write, command_body
 from kelpye.implementations.core.scopes import refuse_view_types
 from kelpye.interfaces.config.scope import AnyOf, At, Provenance, Scope, ScopePath, alternatives, directory
 from kelpye.interfaces.config.settings import Setting, Settings, SettingValues
@@ -228,6 +228,13 @@ class ChildRegistrarImpl(RegistrarImpl):
         self._owner.close()
 
 
+class _Withdrawal:
+    __slots__ = ("cancel",)
+
+    def __init__(self, cancel: Callable[[], None]) -> None:
+        self.cancel = cancel
+
+
 class _Subscription:
     __slots__ = ("_sub", "_untrack")
 
@@ -399,7 +406,9 @@ class PluginApiImpl(RegistrarImpl):
         return self._core.agent_sessions
 
     def offer_mcp_server(self, offer: McpOffer) -> Subscription:
-        raise NotImplementedError
+        check_configuration_write("offer MCP servers")
+        withdraw = self._core.agent_sessions.offer(offer)
+        return _Subscription(_Withdrawal(withdraw), self._core.scopes.own(self._owner, self._scope, withdraw))
 
     @property
     def requirements(self) -> Requirements:

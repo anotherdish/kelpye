@@ -10,6 +10,7 @@ from kelpye_core_plugins.findandpick.interfaces import Entry, FindContext, Picke
 from kelpye_core_plugins.agent import AgentPlugin
 from kelpye_core_plugins.annotations import AnnotationsPlugin
 from kelpye_core_plugins.assistant import AssistantPlugin
+from kelpye_core_plugins.browser import BrowserPlugin
 from kelpye_core_plugins.bufferline import BufferlinePlugin
 from kelpye_core_plugins.completion import CompletionPlugin
 from kelpye_core_plugins.console import ConsolePlugin
@@ -51,6 +52,7 @@ __all__ = [
     "AgentPlugin",
     "AnnotationsPlugin",
     "AssistantPlugin",
+    "BrowserPlugin",
     "BufferlinePlugin",
     "BuffersPicker",
     "CommandsPicker",

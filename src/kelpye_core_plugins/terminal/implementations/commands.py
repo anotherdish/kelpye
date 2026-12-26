@@ -8,31 +8,30 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
-from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location, host_id
-from kelpye_core_plugins.console.interfaces import ConsoleStart
-from kelpye_core_plugins.editing.interfaces import Editing
-from kelpye_core_plugins.terminal.interfaces import OPEN_FILE_IN
 from kelpye.interfaces.runtime.command import CommandContext, Invocation, MouseRegion
+from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.events import EventRecord, ViewClosed
 from kelpye.interfaces.runtime.plugin import PluginApi
-from kelpye.interfaces.text.buffer_type import SPECIAL
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.client import MouseKind
-from kelpye.interfaces.ui.embed import Browser, Embed
 from kelpye.interfaces.ui.keymap import Key, Mod, parse_keys
+from kelpye.interfaces.ui.notification import Ack, Level
 from kelpye.interfaces.ui.prompt import USER, PromptCancelled
-from kelpye.interfaces.ui.view import Direction, View, ViewId
+from kelpye.interfaces.ui.view import View, ViewId
+from kelpye.interfaces.ui.view_type import LIVE_INPUT
+from kelpye_core_plugins.browser.interfaces.commands import browser_open
+from kelpye_core_plugins.console.interfaces import ConsoleStart
+from kelpye_core_plugins.editing.interfaces import Editing
 from kelpye_core_plugins.terminal.implementations import policy
 from kelpye_core_plugins.terminal.implementations.default_terminal import DefaultTerminals
-from kelpye_core_plugins.terminal.implementations.session import AGENT, Session
 from kelpye_core_plugins.terminal.implementations.links import resolve_link
+from kelpye_core_plugins.terminal.implementations.session import AGENT, Session
 from kelpye_core_plugins.terminal.implementations.terminals import Terminals
-from kelpye_core_plugins.terminal.interfaces.links import FileLink, UrlLink
-from kelpye.interfaces.ui.notification import Ack, Level
-from kelpye.interfaces.runtime.declaration import implements
+from kelpye_core_plugins.terminal.interfaces import OPEN_FILE_IN
 from kelpye_core_plugins.terminal.interfaces import commands as declared
+from kelpye_core_plugins.terminal.interfaces.links import FileLink, UrlLink
 
 WHEEL_ROWS = 3
 _MOUSE = re.compile(r"(double-|triple-)?mouse-([0-9]+)(-release|-drag)?|wheel-(up|down|left|right)")
@@ -45,7 +44,6 @@ _DRIVING = frozenset({declared.terminal_new.name, declared.terminal_default.name
 
 
 def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> None:
-    browsers: dict[ViewId, tuple[Any, Embed[Browser]]] = {}
     pressed: dict[ViewId, tuple[int, int]] = {}  # the live screen's cell mouse-1 went down on
 
     def session(ctx: CommandContext, terminal: str | None = None) -> Session:
@@ -206,13 +204,7 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
         shown = _shown(target)
         if not await _confirm(ctx, f"Open {shown} ? "):
             return ""
-        embed = api.embed(Browser(target, alt=shown))
-        buf = api.buffers.create(f"*browser: {policy.display(url.netloc, 64)}*", type=SPECIAL, text=shown,
-                                 listed=False, read_only=True)
-        opened = ctx.layout.open(buf, beside=view, side=Direction.RIGHT, focus=True)
-        opened.set_embed(embed)
-        browsers[opened.id] = (buf, embed)
-        return target
+        return await api.commands.run(browser_open.with_args(url=target), view=view) or ""
 
     async def _open_file(ctx: CommandContext, view: View, s: Session, link: FileLink) -> str:
         if s.cwd_elsewhere:
@@ -299,13 +291,6 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
 
     def on_closed(r: EventRecord[ViewClosed]) -> None:
         pressed.pop(r.event.view, None)
-        entry = browsers.pop(r.event.view, None)
-        if entry is None:
-            return
-        buf, embed = entry
-        embed.close()
-        if api.buffers.get(buf.id) is buf:
-            api.buffers.close(buf)
 
     api.add_middleware(which_agent)
     api.subscribe(ViewClosed, on_closed)

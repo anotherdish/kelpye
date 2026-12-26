@@ -67,7 +67,7 @@ def terminal_link_open(row: int | None = None, col: int | None = None, terminal:
     """Open the link at a terminal cell and return its target ("" if
     declined): ``row``/``col`` on the live screen as
     ``agent-terminal-screen-read`` counts them, else the cell clicked,
-    else point in copy mode. http(s) opens in a Browser after a
+    else point in copy mode. http(s) runs ``browser-open`` after a
     confirmation; a file opens as a Buffer on the terminal's Host, placed
     by ``terminal.open_file_in``.
 

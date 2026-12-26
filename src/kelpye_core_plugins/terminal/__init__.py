@@ -20,6 +20,7 @@ from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy, T
 from kelpye.interfaces.runtime.plugin import KeyDefault, KeyOffer, Plugin, PluginApi
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.view_type import LIVE_INPUT
+from kelpye_core_plugins.browser import BrowserPlugin
 from kelpye_core_plugins.console import ConsolePlugin
 from kelpye_core_plugins.evil.interfaces import NORMAL
 from kelpye_core_plugins.terminal.interfaces import (
@@ -41,7 +42,7 @@ from kelpye_core_plugins.terminal.interfaces.keys import COPY_MODE_KEYS, ESCAPE_
 
 class TerminalPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
-    requires: ClassVar[tuple[type[Plugin], ...]] = (ConsolePlugin,)
+    requires: ClassVar[tuple[type[Plugin], ...]] = (ConsolePlugin, BrowserPlugin)
     keys: ClassVar[tuple[KeyOffer, ...]] = (
         KeyOffer(OPEN, KeyBind("t", terminal_new), KeyBind("T", terminal_default)),
         KeyOffer(None, *TERMINAL_KEYS, KeyDefault(terminal__input, keys="all"),
