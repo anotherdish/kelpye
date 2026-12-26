@@ -15,7 +15,7 @@ from kelpye.interfaces.core_settings import DOCK_LEFT_SIZE
 from kelpye.interfaces.runtime.command import Ask, command
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.ui.agent import AgentChannel, ImageContent, Peer, TextContent, ToolResult
-from kelpye.interfaces.ui.embed import EmbedKind, Image
+from kelpye.interfaces.ui.embed import Asset, EmbedContent, EmbedKind, Image, Page, Screencast, Terminal
 from kelpye.interfaces.ui.keymap import KeyBind
 from kelpye.interfaces.ui.prompt import PromptCancelled
 from kelpye.interfaces.ui.view import Region
@@ -145,6 +145,27 @@ async def test_get_screen_with_embeds_attaches_images_and_text_alternatives() ->
         [entry] = payload(result)["embeds"]
         assert entry["view"] == v.id and entry["kind"] == "image" and entry["alt"] == "a dot" and entry["image"] == 0
         assert result.content[1] == ImageContent(PNG, "image/png")
+
+
+@async_test
+async def test_state_names_each_kind_of_embed() -> None:
+    contents: dict[EmbedKind, EmbedContent] = {
+        EmbedKind.IMAGE: Image(PNG, "image/png", "a dot"),
+        EmbedKind.PAGE: Page({"index.html": Asset(b"", "text/html")}, "a page"),
+        EmbedKind.SCREENCAST: Screencast("a cast"),
+        EmbedKind.TERMINAL: Terminal("a terminal"),
+    }
+    assert contents.keys() == set(EmbedKind)
+    async with core(setup, hello=EMBEDS) as (api, d):
+        assert d is not None
+        channel = await agent(api, d)
+        v = view(api)
+        for kind, content in contents.items():
+            embed = api.embed(content)  # type: ignore[call-overload]
+            v.set_embed(embed)
+            got = payload(await channel.call("agent-state-get", {"view": v.id}))
+            shown = [x["embed"] for x in got["clients"][0]["views"] if x["id"] == v.id]
+            assert shown == [{"id": embed.id, "kind": kind.value}]
 
 
 @async_test

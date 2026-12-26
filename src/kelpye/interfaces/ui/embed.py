@@ -345,6 +345,9 @@ class Embed[C: EmbedContent](Protocol):
     def owner(self) -> str: ...
 
     @property
+    def kind(self) -> EmbedKind: ...
+
+    @property
     def content(self) -> C: ...
 
     def update(self, content: C) -> None:

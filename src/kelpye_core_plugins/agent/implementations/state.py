@@ -9,7 +9,6 @@ from __future__ import annotations
 import dataclasses
 import enum
 from collections.abc import Sequence
-from typing import Any
 
 from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.location import Location
@@ -23,7 +22,6 @@ from kelpye.interfaces.text.selection import SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.agent import Json
 from kelpye.interfaces.ui.client import Frame, safe_text
-from kelpye.interfaces.ui.embed import Embed, EmbedKind, Image, Page
 from kelpye.interfaces.ui.prompt import ActivePrompt
 from kelpye.interfaces.ui.view import Container, Layout, LayoutNode, View
 
@@ -42,15 +40,6 @@ def selections(s: SelectionSet) -> Json:
             "selections": [{"anchor": position(x.anchor), "head": position(x.head)} for x in s.selections]}
 
 
-def embed_kind(embed: Embed[Any]) -> str:
-    content = embed.content
-    if isinstance(content, Image):
-        return EmbedKind.IMAGE.value
-    if isinstance(content, Page):
-        return EmbedKind.PAGE.value
-    return EmbedKind.SCREENCAST.value
-
-
 def view(v: View, layout: Layout) -> Json:
     region = layout.region_of(v)
     out: dict[str, Json] = {
@@ -59,7 +48,7 @@ def view(v: View, layout: Layout) -> Json:
         "scroll": {"top_line": v.top_line + 1, "left_col": v.left_col, "height": v.height, "width": v.width},
     }
     if v.embed is not None:
-        out["embed"] = {"id": v.embed.id, "kind": embed_kind(v.embed)}
+        out["embed"] = {"id": v.embed.id, "kind": v.embed.kind.value}
     return out
 
 
