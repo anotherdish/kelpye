@@ -24,18 +24,17 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import unquote
 
-from kelpye_core_plugins.terminal.interfaces import MAX_CLIPBOARD_BYTES
-from kelpye.interfaces.ui.client import MouseKind
-from kelpye.interfaces.ui.keymap import Key, Mod
-from kelpye_core_plugins.terminal.interfaces.engine import (
+from kelpye.implementations.core.interfaces.terminal_engine import (
     Bell,
     ClipboardRead,
     ClipboardWrite,
     Cwd,
     EngineEvent,
-    MouseMode,
     Title,
 )
+from kelpye.interfaces.runtime.terminal import MAX_CLIPBOARD_BYTES, MouseMode
+from kelpye.interfaces.ui.client import MouseKind
+from kelpye.interfaces.ui.keymap import Key, Mod
 
 type ReplyKind = Literal["device-attributes", "cursor-position", "mode", "colour", "keyboard", "other"]
 

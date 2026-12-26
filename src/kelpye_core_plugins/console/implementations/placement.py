@@ -65,6 +65,9 @@ class Placement(ConsolePlacement):
             layout.close(v)
         return view
 
+    def adopt(self, buffer: Buffer) -> None:
+        self._placed.add(buffer.id)
+
     def on_shown(self, r: EventRecord[ViewCreated] | EventRecord[ViewSwitched]) -> None:
         """Text appeared in a main area: the Consoles there give way to it."""
         view = self._api.view(r.event.view)

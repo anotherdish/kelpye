@@ -56,6 +56,11 @@ class Services:
             raise ServiceUnavailable(interface)
         return found.impl
 
+    def provider(self, interface: type, path: ScopePath) -> tuple[Any, Owner] | None:
+        """The Service and whose it is, for core code that calls it unasked."""
+        found = self._find(interface, path)
+        return (found.impl, found.owner) if found is not None else None
+
     def provenance(self, interface: type, path: ScopePath) -> Provenance | None:
         found = self._find(interface, path)
         return Provenance(found.owner.name, found.scope) if found is not None else None

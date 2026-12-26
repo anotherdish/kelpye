@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from kelpye.interfaces.core_defaults import LOCAL, OPEN
 from kelpye.interfaces.runtime.agent_permissions import PermissionKey, Policy, Tool
@@ -39,6 +39,9 @@ from kelpye_core_plugins.terminal.interfaces.commands import (
 )
 from kelpye_core_plugins.terminal.interfaces.keys import COPY_MODE_KEYS, ESCAPE_KEYS, TERMINAL_KEYS
 
+if TYPE_CHECKING:
+    from kelpye.interfaces.runtime.terminal import LiveTerminal
+
 
 class TerminalPlugin(Plugin):
     name: ClassVar[str] = PLUGIN
@@ -63,37 +66,42 @@ class TerminalPlugin(Plugin):
 
     def activate(self, api: PluginApi) -> None:
         from kelpye.interfaces import core_settings
-        from kelpye.interfaces.ui.console import Console
-        from kelpye_core_plugins.terminal.interfaces import SETTINGS, CommandOutput
         from kelpye.interfaces.runtime.agent import AgentDetached
-        from kelpye.interfaces.runtime.events import BufferClosed, EventRecord, ViewTypesChanged, ViewCreated, ViewSwitched
+        from kelpye.interfaces.runtime.events import (
+            EventRecord,
+            TerminalEnded,
+            ViewCreated,
+            ViewSwitched,
+            ViewTypesChanged,
+        )
+        from kelpye.interfaces.runtime.terminal import TerminalClipboard
+        from kelpye.interfaces.ui.console import Console
         from kelpye.interfaces.ui.style import StyledRun
         from kelpye.interfaces.ui.view import View
+        from kelpye_core_plugins.console.interfaces import ConsolePlacement
         from kelpye_core_plugins.terminal.implementations import commands, llm_context
+        from kelpye_core_plugins.terminal.implementations.clipboard import Clipboard
         from kelpye_core_plugins.terminal.implementations.default_terminal import DefaultTerminals
-        from kelpye_core_plugins.terminal.implementations.par_term import FACTORY
-        from kelpye_core_plugins.terminal.implementations.terminals import Terminals
+        from kelpye_core_plugins.terminal.implementations.terminals import Terminals, view_title
         from kelpye_core_plugins.terminal.implementations.tools import make_tools
+        from kelpye_core_plugins.terminal.interfaces import SETTINGS
 
         for setting in SETTINGS:
             api.declare_setting(setting)
-        api.register_buffer_type(TERMINAL)
-        terms = Terminals(api, FACTORY)
-        default = DefaultTerminals(api, terms)
+        terms = Terminals(api)
 
         scoped = api.in_scope(TERMINAL)
         scoped.provide(Console, terms)
+        scoped.provide(TerminalClipboard, Clipboard(api))
 
         def title(view: View) -> tuple[StyledRun, ...]:
-            s = terms.of(view.buffer)
-            return (StyledRun(s.view_title() if s is not None else view.buffer.name),)
+            t = api.terminals.get(view.buffer)
+            return (StyledRun(view_title(t) if t is not None else view.buffer.name),)
 
         scoped.values.set(core_settings.VIEW_TITLE, title)
-        scoped.view_decorator(terms.decorate)
-        scoped.add_provider(PLUGIN, CommandOutput.answered_by(terms.command_output))
-        scoped.add_provider("view", llm_context.source(terms))  # shadows the generic LLM Context view source
+        scoped.add_provider("view", llm_context.source(api.terminals))  # shadows the generic LLM Context view source
 
-        commands.register(api, terms, default)
+        commands.register(api, terms, DefaultTerminals(api, terms))
         for tool in make_tools(terms):
             api.register_extension(tool)
 
@@ -102,8 +110,21 @@ class TerminalPlugin(Plugin):
             if view is not None:
                 terms.sync(view)
 
+        def on_ended(r: EventRecord[TerminalEnded]) -> None:
+            for t in api.terminals.all():
+                if t.buffer.id == r.event.buffer:
+                    sync_views(t)
+
+        def sync_views(t: LiveTerminal) -> None:
+            for view in list(terms.views(t)):
+                terms.sync(view)
+
         api.subscribe(ViewTypesChanged, on_shown)
-        api.subscribe(ViewSwitched, on_shown)  # from a View already in LIVE_INPUT, such as the Python Console's
-        api.subscribe(ViewCreated, on_shown)  # one ConsolePlacement opened
-        api.subscribe(BufferClosed, lambda r: terms.closed(r.event.buffer))
-        api.subscribe(AgentDetached, lambda r: terms.agent_gone(r.source))
+        api.subscribe(ViewSwitched, on_shown)
+        api.subscribe(ViewCreated, on_shown)
+        api.subscribe(TerminalEnded, on_ended)
+        api.subscribe(AgentDetached, lambda r: terms.forget(r.event.session))
+        for t in api.terminals.all():  # kept over a Reload
+            if t.root is not None:
+                api.service(ConsolePlacement).adopt(t.buffer)
+            sync_views(t)

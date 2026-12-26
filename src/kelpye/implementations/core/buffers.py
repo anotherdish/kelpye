@@ -106,10 +106,16 @@ class Buffers:
 
     def create(self, name: str, *, type: BufferType = TEXT, text: str = "", listed: bool = True,
                read_only: bool = False, directory: Location | None = None) -> BufferImpl:
+        return self.create_for(running(), name, type=type, text=text, listed=listed, read_only=read_only,
+                               directory=directory)
+
+    def create_for(self, owner: Owner | None, name: str, *, type: BufferType = TEXT, text: str = "",
+                   listed: bool = True, read_only: bool = False, directory: Location | None = None) -> BufferImpl:
+        """``create``, for ``owner`` to own. The running owner must still be
+        one that may create Buffers of ``type``."""
         if directory is not None and not isinstance(directory, Location):
             raise TypeError(f"directory takes a Location, not {directory.__class__.__name__}")
-        owner = running()
-        t = self.core.buffer_types.given(type, creator=owner, creating=True)
+        t = self.core.buffer_types.given(type, creator=running(), creating=True)
         b = BufferImpl(self.core, self._new_id(), self._unique(name), owner=owner, text=text,
                        listed=listed, read_only=read_only, type=t, directory=directory)
         if t != TEXT:  # TEXT is the fallback: a created Buffer saved under a file name takes that file's type
@@ -379,7 +385,9 @@ class Buffers:
         if directory.host != previous.host:
             raise ValueError(f"{b.name} is on {previous.host}; a Buffer never changes Host")
         owner = running()
-        if b.owner_ is None or owner is None or not owner.within(b.owner_):
+        # Every Agent Session is within the core, whose Buffers still aren't its own.
+        if (b.owner_ is None or owner is None or not owner.within(b.owner_)
+                or (owner.agent_session and not b.owner_.agent_session)):
             raise PermissionError(f"only {b.name}'s owner may move it")
         if directory == previous:
             return

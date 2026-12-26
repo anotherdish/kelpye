@@ -376,6 +376,7 @@ class ViewImpl:
         self.core.extensions.reconcile(self)
         if not self.is_prompt:
             self.take_initial_types()
+            self.core.terminals.sync(self)
             self.core.publish(ViewSwitched(scope=self.scope_path, view=self.id, previous=previous.id, buffer=buffer.id))
             self.client.layout.recheck_focus()
             if self.client.layout.active is self:
@@ -464,6 +465,7 @@ class ViewImpl:
         if types == previous:  # by name; a label may have changed
             return
         self.client.keyboard.types_changed(self)
+        self.core.terminals.sync(self)
         self.core.publish(ViewTypesChanged(scope=self.scope_path, view=self._id, types=types,
                                            entered=tuple(t for t in types if t not in previous),
                                            left=tuple(t for t in previous if t not in types)))

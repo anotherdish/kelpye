@@ -28,22 +28,20 @@ from par_term_emu_core_rust import MouseEncoding as _LibMouseEncoding
 from par_term_emu_core_rust import NormalizationForm as _NormalizationForm
 from par_term_emu_core_rust import Terminal as _Library
 
+from kelpye.implementations.core.implementations.terminal import vt
+from kelpye.implementations.core.interfaces.terminal_engine import (
+    EngineEvent,
+    EngineFactory,
+    Mark,
+    Reply,
+    TerminalEngine,
+)
 from kelpye.interfaces.hosts.host import PTY_MAX
-from kelpye_core_plugins.terminal.interfaces import MAX_CLIPBOARD_BYTES, MAX_SCROLLBACK_BYTES
+from kelpye.interfaces.runtime.terminal import MAX_CLIPBOARD_BYTES, MAX_SCROLLBACK_BYTES, Modes, MouseMode
 from kelpye.interfaces.ui.cells import cell_width
 from kelpye.interfaces.ui.client import CursorShape, MouseKind
 from kelpye.interfaces.ui.embed import TermColor, TermRow, TermScreen, TermSpan, TermStyle
 from kelpye.interfaces.ui.keymap import Key, Mod
-from kelpye_core_plugins.terminal.implementations import vt
-from kelpye_core_plugins.terminal.interfaces.engine import (
-    EngineEvent,
-    EngineFactory,
-    Mark,
-    Modes,
-    MouseMode,
-    Reply,
-    TerminalEngine,
-)
 
 _log = logging.getLogger(__name__)
 

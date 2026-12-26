@@ -37,6 +37,7 @@ from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.workspace import Workspace
 from kelpye_core_plugins.console.interfaces import START, StartIn
 from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL
+from kelpye.interfaces.runtime.terminal import CommandRecord, MAX_CLIPBOARD_BYTES, MAX_TITLE
 from kelpye_core_plugins.terminal.interfaces import (
     AGENT_HISTORY,
     AGENT_READ_SCREEN,
@@ -45,8 +46,6 @@ from kelpye_core_plugins.terminal.interfaces import (
     CLIPBOARD_READ,
     CLIPBOARD_WRITE,
     ENV,
-    MAX_CLIPBOARD_BYTES,
-    MAX_TITLE,
     OPEN_FILE_IN,
     PLUGIN,
     SCROLLBACK_LINES,
@@ -55,7 +54,6 @@ from kelpye_core_plugins.terminal.interfaces import (
     SHELL_INTEGRATION,
     AGENT_OUTPUT_MAX,
     TERMINAL,
-    CommandRecord,
 )
 from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
@@ -379,7 +377,7 @@ async def test_terminal_new_names_buffers_terminal_then_terminal_2() -> None:
 async def test_terminal_new_shows_a_terminal_embed_in_terminal_state() -> None:
     async with core(sh()) as (api, _):
         name, v = await new_terminal(api)
-        assert v.buffer.type == TERMINAL and v.buffer.owner == PLUGIN
+        assert v.buffer.type == TERMINAL and v.buffer.owner == "core"
         assert LIVE_INPUT in v.types
         assert v.embed is not None and isinstance(v.embed.content, Terminal)
 

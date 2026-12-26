@@ -3,12 +3,14 @@
 import pytest
 
 from kelpye.interfaces.text.buffer_type import (
-    CORE_TYPES, CONSOLE,
+    CONSOLE,
+    CORE_TYPES,
     MAX_TYPE_DEPTH,
     MAX_TYPE_LABEL,
     MAX_TYPE_NAME,
     PROMPT,
     SPECIAL,
+    TERMINAL,
     TEXT,
     BufferType,
 )
@@ -73,6 +75,7 @@ def test_owned_types_descend_from_special_or_prompt() -> None:
     assert not TEXT.owned and not PYTHON.owned
 
 
-def test_the_core_types_are_three_roots_and_console_which_is_special() -> None:
-    assert CORE_TYPES == (TEXT, SPECIAL, PROMPT, CONSOLE)
-    assert [t for t in CORE_TYPES if t.parent is not None] == [CONSOLE] and CONSOLE.parent == SPECIAL
+def test_the_core_types_are_three_roots_and_the_consoles_under_special() -> None:
+    assert CORE_TYPES == (TEXT, SPECIAL, PROMPT, CONSOLE, TERMINAL)
+    assert CONSOLE.parent == SPECIAL and TERMINAL.parent == CONSOLE
+    assert [t for t in CORE_TYPES if t.parent is None] == [TEXT, SPECIAL, PROMPT]

@@ -282,6 +282,14 @@ class BufferClosed(BufferEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class TerminalEnded(BufferEvent):
+    """The program of a live terminal (``runtime/terminal.py``) exited; its Buffer stays.
+    ``exit_code`` is negative for a signal, None when it isn't known."""
+
+    exit_code: int | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class ViewEvent(Event):
     view: ViewId
 

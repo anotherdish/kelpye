@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from kelpye.interfaces.hosts.location import HostId
     from kelpye.interfaces.hosts.workspace import Workspaces
     from kelpye.interfaces.runtime.agent_sessions import AgentSessions, McpOffer
+    from kelpye.interfaces.runtime.terminal import LiveTerminals
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
 
@@ -409,6 +410,10 @@ class PluginApiImpl(RegistrarImpl):
         check_configuration_write("offer MCP servers")
         withdraw = self._core.agent_sessions.offer(offer)
         return _Subscription(_Withdrawal(withdraw), self._core.scopes.own(self._owner, self._scope, withdraw))
+
+    @property
+    def terminals(self) -> LiveTerminals:
+        return self._core.terminals
 
     @property
     def requirements(self) -> Requirements:

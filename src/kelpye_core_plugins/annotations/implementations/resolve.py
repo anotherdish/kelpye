@@ -39,7 +39,7 @@ from kelpye_core_plugins.annotations.interfaces.models import (
 )
 from kelpye_core_plugins.annotations.interfaces.service import Resolved, Stale, StaleReason
 from kelpye_core_plugins.lang.interfaces.requests import Symbol, Symbols, WorkspaceSymbols
-from kelpye_core_plugins.terminal.interfaces import TERMINAL, CommandOutput
+from kelpye_core_plugins.terminal.interfaces import TERMINAL
 
 MAX_NEARBY = 5
 
@@ -196,7 +196,7 @@ class Resolver:
                 case SymbolSelector():
                     return await self._symbol(selector, buffer)
                 case TerminalCommandSelector():
-                    return await self._command(selector, buffer)
+                    return self._command(selector, buffer)
             raise AssertionError(selector)
 
     def _range(self, s: RangeSelector, b: Buffer) -> Resolved | Stale:
@@ -269,15 +269,13 @@ class Resolver:
                 opened.append(b)
         return await self._symbol(s, b)
 
-    async def _command(self, s: TerminalCommandSelector, b: Buffer) -> Resolved | Stale:
-        async with self.api.ask(CommandOutput(buffer=b, command=s.command)) as asking:
-            first = await asking.first()
-            asked = bool(asking.providers)
-        if not asked:
-            return Stale(StaleReason.NO_PROVIDER, "nothing answers for terminal commands here")
-        if first is None:
+    def _command(self, s: TerminalCommandSelector, b: Buffer) -> Resolved | Stale:
+        terminal = self.api.terminals.get(b)
+        try:
+            found = terminal.output_range(s.command) if terminal is not None else None
+        except KeyError:
             return Stale(StaleReason.NOT_FOUND, f"no command {s.command} in {b.name}")
-        if first.value.range is None:
+        if found is None:
             return Stale(StaleReason.NOT_SHOWN, "its output isn't in the copy-mode text; enter copy mode to see it",
                          buffer=b.id)
-        return Resolved(None, b.id, first.value.range, b.version)
+        return Resolved(None, b.id, found, b.version)

@@ -1,6 +1,6 @@
 """The bundled ``terminal`` Plugin's contract: terminal emulators on any Host.
 
-A terminal is a ``TERMINAL`` Buffer the Plugin owns, named
+A terminal is a live terminal of the core's (``runtime/terminal.py``), named
 ``*terminal*``, ``*terminal<2>*``, ..., running a shell on a pseudo-terminal
 (``Host.spawn_pty``) of the Host it was started on. Its screen is a Terminal
 Embed (``ui/embed.py``) over the View; the Buffer's text is the screen and
@@ -45,10 +45,9 @@ started in and follows the directory the program reports (OSC 7, through
 ``Buffers.set_directory``, on the same Host only), for the title, search
 roots and ``BufferMoved``. What the program reports is
 untrusted, so the Plugin's Settings (``SETTINGS``: ``shell``, ``env``,
-clipboard policy ...) read at ``"directory"`` are resolved once, at the
-directory the shell started in (``at=Location``), and are not read again
-when the reported directory moves; ``r`` restarts with them resolved at the
-directory it starts in. ``open_file_in`` is read at the View, when a link
+clipboard policy ...) read at ``"directory"`` are read at the directory the
+shell started in (``at=Location``), never the reported one; ``r`` restarts
+with them read at the directory it starts in. ``open_file_in`` is read at the View, when a link
 opens.
 
 View Types (a terminal is a ``CONSOLE``, ``console/interfaces``):
@@ -156,28 +155,21 @@ use and labelled with the session; it ends with the session, its Buffer kept.
 Every Command and Agent Tool is configured only through ``agent.permissions``,
 like any other; the Plugin adds no rules of its own.
 
-Requests: the Plugin answers ``CommandOutput`` for its terminals, so other
-Plugins can point at a command's output (the annotations Plugin does).
+Lifetime across a Reload: the core owns the terminals (``runtime/terminal.py``),
+so they and their Views stay, and the Plugin takes them up again.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import ClassVar, Literal
+from typing import Literal
 
 from kelpye.interfaces.config.settings import Setting
-from kelpye.interfaces.runtime.provider import BufferRequest
-from kelpye.interfaces.text.text import Range
-from kelpye.interfaces.text.buffer_type import CONSOLE, BufferType
+from kelpye.interfaces.text.buffer_type import TERMINAL as TERMINAL
 from kelpye.interfaces.ui.keymap import KeyBindGroup
 from kelpye.interfaces.ui.view import PLACEMENTS, Placement
 
 PLUGIN = "terminal"
-TERMINAL = BufferType(
-    "terminal", "Terminal", parent=CONSOLE,
-    doc="A terminal emulator; its text is the screen and scrollback as of the last copy mode.",
-)
 TERMINAL_ESCAPE = KeyBindGroup("terminal-escape", "terminal escape",
                            "Keys after C-\\ in a terminal: copy mode, and keys kelpye would take sent to the program.")
 
@@ -186,52 +178,6 @@ AGENT_RUN = "agent-terminal-run"
 AGENT_HISTORY = "agent-terminal-history-get"
 AGENT_SEND_KEYS = "agent-terminal-keys-send"
 AGENT_READ_SCREEN = "agent-terminal-screen-read"
-
-MAX_HISTORY = 1000  # CommandRecords kept per terminal
-MAX_SCROLLBACK_BYTES = 16 * 1024 * 1024  # per terminal, whatever terminal.scrollback_lines says
-MAX_TITLE = 256
-MAX_CLIPBOARD_BYTES = 1024 * 1024  # OSC 52 text, either way
-
-@dataclass(frozen=True, slots=True)
-class CommandRecord:
-    """One command a shell reported running (``agent-terminal-history-get``).
-
-    ``exit_code`` is None while it runs. ``output_lines`` is the
-    [first, last) range of its output in the terminal's scrollback, or None
-    once that has scrolled away. ``command`` and ``cwd`` are what the shell
-    reported: untrusted.
-    """
-
-    id: int
-    terminal: str
-    host: str
-    cwd: str | None
-    command: str
-    started_ms: int  # Unix time
-    duration_ms: int | None
-    exit_code: int | None
-    output_lines: tuple[int, int] | None
-
-
-@dataclass(frozen=True, slots=True)
-class CommandSpan:
-    """A command's record and where its output is in the terminal Buffer's
-    text, as of the last copy mode: lines [first, last) of the scrollback,
-    or the command's own line when it wrote nothing. ``range`` is None while
-    that text doesn't hold it (copy mode hasn't started since it ran, or it
-    has scrolled away)."""
-
-    record: CommandRecord
-    range: Range | None
-
-
-@dataclass(frozen=True, kw_only=True)
-class CommandOutput(BufferRequest[CommandSpan]):
-    """The command whose ``CommandRecord.id`` is ``command`` in the terminal
-    ``buffer``; no Answer when there is none."""
-
-    name: ClassVar[str] = "terminal-command-output"
-    command: int
 
 
 type Permission = Literal["allow", "prompt", "deny"]
@@ -275,8 +221,8 @@ def _bounded(lo: int, hi: int):  # noqa: ANN202
 
 
 # Every Setting is the user's alone (user_only: no config file sets it). Those
-# read at "directory" are read once, at the directory a shell starts in (see
-# the module docstring), so they may be set per Host or start directory with
+# read at "directory" are read at the directory a shell started in (see the
+# module docstring), so they may be set per Host or start directory with
 # ``api.in_scope(directory(host, path))``; a nearer value replaces a wider one,
 # mappings included. A directory the program reports later (OSC 7) never
 # changes them.

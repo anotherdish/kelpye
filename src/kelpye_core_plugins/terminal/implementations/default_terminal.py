@@ -7,16 +7,15 @@ import asyncio
 from kelpye.interfaces.hosts.location import Location, where
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.runtime.terminal import LiveTerminal, TerminalState, display
 from kelpye.interfaces.ui.view import Region, View
 from kelpye_core_plugins.console.interfaces import START, ConsolePlacement, ConsoleStart, StartIn
-from kelpye_core_plugins.terminal.implementations import policy
-from kelpye_core_plugins.terminal.implementations.session import AGENT, Session
 from kelpye_core_plugins.terminal.implementations.terminals import Terminals
 
 
 def name_of(root: Location) -> str:
     """The Buffer's name; ``root`` is a directory's own name, so untrusted."""
-    return f"default-terminal: {policy.display(where(root), 1024)}"
+    return f"default-terminal: {display(where(root), 1024)}"
 
 
 class DefaultTerminals:
@@ -26,43 +25,43 @@ class DefaultTerminals:
         self._starting: dict[Location, asyncio.Lock] = {}  # per root, so a slow Host holds up only its own
         self._opening: dict[tuple[int, Location], asyncio.Future[str]] = {}  # per Layout and root: ``_another`` running
 
-    def _all(self) -> list[Session]:
-        """Those whose Buffer is open."""
-        return [s for s in self._terms.sessions.values()
-                if s.default_for is not None and self._api.buffers.get(s.buffer.id) is not None]
+    def _all(self) -> list[LiveTerminal]:
+        return [t for t in self._api.terminals.all() if t.root is not None]
 
     def _focused(self, ctx: CommandContext) -> View | None:
         """The View the user is in: from the prompt, the one it acts in (MAIN's recent View); None
         without a Client or when an Agent Session runs it."""
-        if not ctx.has_client or AGENT.get() is not None:
+        asked = self._api.events.get(ctx.invocation)
+        by_agent = asked is not None and self._api.agent_sessions.of_source(asked.source) is not None
+        if not ctx.has_client or by_agent:
             return None
         view = ctx.view
         return ctx.layout.recent_view() if view.prompt else view
 
-    async def _root(self, ctx: CommandContext, here: Session | None) -> Location:
+    async def _root(self, ctx: CommandContext, here: LiveTerminal | None) -> Location:
         """Where a Console would start; from a default terminal under ``console.start = effective``,
         that one's root, wherever its shell went since."""
-        if here is not None and here.default_for is not None and self._api.settings.get(START) is StartIn.EFFECTIVE:
-            return here.default_for
+        if here is not None and here.root is not None and self._api.settings.get(START) is StartIn.EFFECTIVE:
+            return here.root
         return await self._api.service(ConsoleStart).root(ctx.view if ctx.has_client else None)
 
     async def go(self, ctx: CommandContext) -> str:
         focused = self._focused(ctx)
-        here = self._terms.of(focused.buffer) if focused is not None else None
+        here = self._api.terminals.get(focused.buffer) if focused is not None else None
         root = await self._root(ctx, here)
-        if focused is not None and here is not None and here.default_for == root and here.state != "ended":
+        if focused is not None and here is not None and here.root == root and here.state is not TerminalState.ENDED:
             return await self._another(ctx, focused, root)
         async with self._starting.setdefault(root, asyncio.Lock()):
-            s = next((s for s in self._all() if s.default_for == root), None)
+            s = next((s for s in self._all() if s.root == root), None)
             if s is None:
                 view = ctx.view if ctx.has_client else None
                 size = (view.width, view.height) if view is not None and view.width > 0 and view.height > 0 else None
-                s = await self._terms.start(root, AGENT.get(), size, name_of(root), default=True)
-            elif s.state == "ended":
+                s = await self._terms.start(root, size, name=name_of(root), root=root)
+            elif s.state is TerminalState.ENDED:
                 await self._terms.restart(s, root.path)
         if ctx.has_client:
             others = [o.buffer for o in self._all() if o is not s]
-            self._terms.sync(self._api.service(ConsolePlacement).show(ctx.layout, s.buffer, instead_of=others))
+            self._api.service(ConsolePlacement).show(ctx.layout, s.buffer, instead_of=others)
         return s.buffer.name
 
     async def _another(self, ctx: CommandContext, default: View, root: Location) -> str:
@@ -94,11 +93,10 @@ class DefaultTerminals:
         in_main = layout.region_of(default) is Region.MAIN
         target = default if in_main else layout.recent_view()
         size = (target.width, target.height) if target.width > 0 and target.height > 0 else None
-        s = await self._terms.start(root, AGENT.get(), size)
+        s = await self._terms.start(root, size)
         try:
-            shown = layout.place(s.buffer, "right" if in_main else "replace", beside=target)
+            layout.place(s.buffer, "right" if in_main else "replace", beside=target)
         except BaseException:
             self._api.buffers.close(s.buffer)
             raise
-        self._terms.sync(shown)
         return s.buffer.name

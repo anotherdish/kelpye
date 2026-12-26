@@ -291,6 +291,7 @@ class PluginManager:
             return InitReport("reload", outcome, plugins=tuple(self._enabled), asked_by=asked_by,
                               approved_by=approved_by, restart=restart,
                               sessions=tuple(s.label for s in self.core.agents.sessions),
+                              terminals=self.core.terminals.running(),
                               unknown_permissions=tuple(self.core.agent_permissions.unknown_keys()), **fields)
 
         # Load: the new code is imported while the old still runs.

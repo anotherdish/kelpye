@@ -9,11 +9,11 @@ import random
 import par_term_emu_core_rust as lib
 import pytest
 
+from kelpye.implementations.core.implementations.terminal import vt
+from kelpye.implementations.core.implementations.terminal.par_term import FACTORY, _rewrite_sgr
+from kelpye.implementations.core.interfaces.terminal_engine import Bell, Mark, Title
 from kelpye.interfaces.ui.client import CursorShape, MouseKind
 from kelpye.interfaces.ui.keymap import Key, Mod, parse_keys
-from kelpye_core_plugins.terminal.implementations import vt
-from kelpye_core_plugins.terminal.implementations.par_term import FACTORY, _rewrite_sgr
-from kelpye_core_plugins.terminal.interfaces.engine import Bell, Mark, Title
 
 
 def library_stream(chunks: list[bytes]) -> bytes:

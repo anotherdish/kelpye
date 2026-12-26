@@ -75,5 +75,10 @@ class ConsolePlacement(ABC):
         """
         ...
 
+    @abstractmethod
+    def adopt(self, buffer: Buffer) -> None:
+        """Treat ``buffer`` as shown here before, as after a Reload it outlived."""
+        ...
+
 
 __all__ = ["PLUGIN", "START", "ConsolePlacement", "ConsoleStart", "StartIn"]

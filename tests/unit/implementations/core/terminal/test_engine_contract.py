@@ -20,18 +20,11 @@ from __future__ import annotations
 import base64
 import importlib
 import random
-import unicodedata
 from collections.abc import Callable, Sequence
 
 import pytest
 
-from kelpye.interfaces.hosts.host import PTY_MAX
-from kelpye_core_plugins.terminal.interfaces import MAX_CLIPBOARD_BYTES
-from kelpye.interfaces.ui.cells import cell_width, graphemes
-from kelpye.interfaces.ui.client import MouseKind
-from kelpye.interfaces.ui.embed import TermRow, TermScreen, TermStyle
-from kelpye.interfaces.ui.keymap import Key, Mod, parse_keys
-from kelpye_core_plugins.terminal.interfaces.engine import (
+from kelpye.implementations.core.interfaces.terminal_engine import (
     Bell,
     ClipboardRead,
     ClipboardWrite,
@@ -39,11 +32,16 @@ from kelpye_core_plugins.terminal.interfaces.engine import (
     EngineEvent,
     EngineFactory,
     Mark,
-    MouseMode,
     Reply,
     TerminalEngine,
     Title,
 )
+from kelpye.interfaces.hosts.host import PTY_MAX
+from kelpye.interfaces.runtime.terminal import MAX_CLIPBOARD_BYTES, MouseMode
+from kelpye.interfaces.ui.cells import cell_width, graphemes
+from kelpye.interfaces.ui.client import MouseKind
+from kelpye.interfaces.ui.embed import TermRow, TermScreen, TermStyle
+from kelpye.interfaces.ui.keymap import Key, Mod, parse_keys
 
 ENGINE_NAMES = ["par_term"]
 
@@ -51,7 +49,7 @@ type New = Callable[..., TerminalEngine]
 
 
 def load(name: str) -> EngineFactory:
-    module = importlib.import_module(f"kelpye_core_plugins.terminal.implementations.{name}")
+    module = importlib.import_module(f"kelpye.implementations.core.implementations.terminal.{name}")
     return module.FACTORY
 
 

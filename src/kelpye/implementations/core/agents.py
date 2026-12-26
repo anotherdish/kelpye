@@ -912,6 +912,7 @@ class AgentManager:
         if session in self.sessions:
             self.sessions.remove(session)
         self.core.agent_sessions.session_ended(session, reason)
+        self.core.terminals.session_ended(session.id)
         for client in self.core.clients.all():
             client.prompt.ended(session.owner)
         session.log.discard()

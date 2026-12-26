@@ -1,5 +1,4 @@
-"""Annotating a terminal command's output: the terminal Plugin answers
-``CommandOutput`` with the output's lines in the copy-mode text, so the
+"""Annotating a terminal command's output: it is found in the copy-mode text, so the
 annotation shows once copy mode does, and follows later snapshots."""
 
 from __future__ import annotations

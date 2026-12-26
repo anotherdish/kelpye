@@ -255,6 +255,8 @@ class InitReport:
     not_reloaded: tuple[str, ...] = ()
     sessions: tuple[str, ...] = ()
     """Agent Sessions attached through the Reload; what they created survives it."""
+    terminals: tuple[str, ...] = ()
+    """Live terminals whose programs ran on through the Reload."""
     unknown_permissions: tuple[str, ...] = ()
     """Exact ``agent.permissions`` keys that name no registered Command or Agent Tool (a typo, or a Plugin not enabled)."""
     warnings: tuple[tuple[str, str], ...] = ()
@@ -288,6 +290,7 @@ class InitReport:
         section("Changed, but only a restart loads them (kelpye or a library):", self.restart)
         section("Not reloaded (compiled extension modules):", self.not_reloaded)
         section("Kept, with what they created (Agent Sessions):", self.sessions)
+        section("Still running (terminals):", self.terminals)
         section("agent.permissions keys that name no Command or Agent Tool:", self.unknown_permissions)
         section("Warnings and errors:", (f"{plugin}: {message}" for plugin, message in self.warnings))
         lines.append("")

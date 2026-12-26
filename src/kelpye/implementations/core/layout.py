@@ -185,6 +185,7 @@ class LayoutImpl:
             view.untrack_opener = opener.track(lambda: self._owner_gone(view))
         if not view.is_prompt:
             self.core.buffers.touch(buffer)
+        self.core.terminals.sync(view)
         if not silent:
             self.core.publish(ViewCreated(scope=view.scope_path, view=view.id))
         self.core.extensions.reconcile(view)
@@ -795,9 +796,10 @@ class LayoutImpl:
 
     def _owner_gone(self, view: ViewImpl) -> None:
         """The View's opener went away: close it, or, as the last View in
-        the tree, switch it to another Buffer.
+        the tree, switch it to another Buffer. One of a live terminal stays,
+        as the terminal does, unless it floats.
         """
-        if view.closed:
+        if view.closed or (view in self._leaf and self.core.terminals.keeps(view)):
             return
         if not self._closable(view):
             self.client.show_other(view, excluding=None)

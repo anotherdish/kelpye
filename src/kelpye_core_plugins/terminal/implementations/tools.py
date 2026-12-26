@@ -6,26 +6,22 @@ started on first use. Keys go through ``terminal--input`` and
 
 from __future__ import annotations
 
-import asyncio
-import time
 from pathlib import PurePosixPath
 from typing import ClassVar
 
+from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
+from kelpye.interfaces.runtime.terminal import MAX_HISTORY, LiveTerminal, RunResult
+from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
+from kelpye_core_plugins.terminal.implementations import shell
+from kelpye_core_plugins.terminal.implementations.terminals import Terminals
 from kelpye_core_plugins.terminal.interfaces import (
     AGENT_HISTORY,
     AGENT_OUTPUT_MAX,
     AGENT_READ_SCREEN,
     AGENT_RUN,
     AGENT_SEND_KEYS,
-    MAX_HISTORY,
     SHELL_INTEGRATION,
 )
-from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
-from kelpye.interfaces.ui.agent import Json, JsonObject, ToolResult
-from kelpye_core_plugins.terminal.implementations import policy
-from kelpye_core_plugins.terminal.implementations.capture import Capture
-from kelpye_core_plugins.terminal.implementations.session import Session
-from kelpye_core_plugins.terminal.implementations.terminals import Terminals
 from kelpye_core_plugins.terminal.interfaces.commands import terminal__input, terminal_keys_send
 
 DEFAULT_TIMEOUT = 60
@@ -44,20 +40,11 @@ def _bad_command(command: str) -> bool:
 def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
     """The tool classes, bound to this load's terminals."""
 
-    async def own(ctx: ToolContext) -> Session:
-        owner = ctx.session.need_live().owner
-        b = terms.agent_terminals.get(owner)
-        s = terms.sessions.get(b) if b is not None else None
-        if s is None or s.state == "ended":
-            s = await terms.start(ctx.session.directory, ctx.session.label)
-            terms.agent_terminals[owner] = s.buffer.id
-        return s
-
-    async def target(args: JsonObject, ctx: ToolContext) -> Session:
+    async def target(args: JsonObject, ctx: ToolContext) -> LiveTerminal:
         name = args.get("terminal")
         if isinstance(name, str):
             return terms.named(name)
-        return await own(ctx)
+        return await terms.own(ctx.session)
 
     async def integrated(args: JsonObject, ctx: ToolContext) -> None:
         """Refuse before starting anything when shell integration is off."""
@@ -66,21 +53,13 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
             if not terms.named(name).integrated:
                 raise ValueError(f"{name} has no shell integration (terminal.shell_integration, bash, zsh or fish)")
             return
-        b = terms.agent_terminals.get(ctx.session.need_live().owner)
-        s = terms.sessions.get(b) if b is not None else None
-        if s is not None and s.state != "ended":
+        s = terms.owned(ctx.session)
+        if s is not None:
             if not s.integrated:
                 raise ValueError("your terminal has no shell integration (bash, zsh or fish)")
             return
         if not ctx.api.settings.get(SHELL_INTEGRATION, ctx.session.directory):
             raise ValueError("terminal.shell_integration is off")
-
-    async def shell_reads(s: Session) -> None:
-        """Refuse unless the shell itself holds the terminal. The prompt marks
-        (OSC 133) are output any program can forge, so without this a command
-        could be typed into whatever program is running (ssh, a REPL)."""
-        if await s.running():
-            raise ValueError(f"{s.buffer.name}: a job is running")
 
     class Run(AgentTool):
         name: ClassVar[str] = AGENT_RUN
@@ -114,47 +93,31 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
             if cwd is not None and (not isinstance(cwd, str) or not cwd or _bad_command(cwd) or "\n" in cwd):
                 raise ValueError("cwd must be a path without control characters")
             await integrated(args, ctx)
-            loop = asyncio.get_running_loop()
             s = await target(args, ctx)
-            if not s.alive:
-                raise ValueError(f"{s.buffer.name}: the shell has exited")
-            if not s.integrated:
-                raise ValueError(f"{s.buffer.name} has no shell integration")
-            if s.current is not None:
-                raise ValueError(f"{s.buffer.name}: a command is running")
-            s.agents.add(ctx.session.label)
+            left = float(timeout)  # for the commands themselves: a new shell may take a while to be ready
+            output_max = ctx.api.settings.get(AGENT_OUTPUT_MAX, s.start)
+
+            async def run(line: str) -> RunResult:
+                return await s.run(line, timeout=left, prompt_timeout=max(left, PROMPT_SECONDS), output_max=output_max)
+
             with ctx.api.span("terminal.agent-run") as span:
-                ready = loop.time() + max(float(timeout), PROMPT_SECONDS)  # a new shell may take a while
-                await s.wait_prompt(ready)
-                await shell_reads(s)
-                deadline = loop.time() + float(timeout)
                 if cwd is not None:
                     path = cwd
                     if s.home is not None and (cwd == "~" or cwd.startswith("~/")):
                         path = str(s.home / cwd[2:]) if len(cwd) > 2 else str(s.home)
                     if not PurePosixPath(path).is_absolute():
                         raise ValueError("cwd must be absolute or start with ~")
-                    status = await s.type_and_wait(f"cd -- {policy.shell_quote(path, s.shell_kind == 'fish')}",
-                                                   deadline, None)
-                    if status != 0:
+                    moved = await run(f"cd -- {shell.quote(path)}")
+                    if moved.exit_code != 0:
                         raise ValueError(f"couldn't change to {cwd!r}")
-                    await s.wait_prompt(ready)
-                    await shell_reads(s)
-                capture = Capture(s.setting(AGENT_OUTPUT_MAX))
-                started = time.monotonic()
-                before = s.records[-1].id if s.records else 0
-                status = await s.type_and_wait(command, deadline, capture)
-                record = next((r for r in s.records if r.id > before), None)
-                output, cut = capture.text()
-                span.set("output_chars", len(output))
-                span.set("cut", cut)
-            exited = status != "timeout"
+                    left = max(0.0, left - moved.duration_ms / 1000)
+                done = await run(command)
+                span.set("output_chars", len(done.output))
+                span.set("cut", done.cut)
             value: dict[str, Json] = {
-                "terminal": s.buffer.name, "host": str(s.host_id),
-                "cwd": record.cwd if record is not None else s.cwd, "command": command,
-                "status": "exited" if exited else "timeout", "exit_code": status if exited else None,
-                "output": output, "cut": cut, "duration_ms": int((time.monotonic() - started) * 1000),
-                "untrusted": True,
+                "terminal": s.buffer.name, "host": str(s.start.host), "cwd": done.cwd, "command": command,
+                "status": "timeout" if done.timed_out else "exited", "exit_code": done.exit_code,
+                "output": done.output, "cut": done.cut, "duration_ms": done.duration_ms, "untrusted": True,
             }
             return ToolResult.json(value)
 
@@ -186,8 +149,7 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
             assert isinstance(limit, int) and isinstance(since, int)
             found = [r for r in s.records if r.id > since][-limit:]
             records: list[Json] = []
-            for r in found:
-                rec = s.record(r)
+            for rec in found:
                 records.append({
                     "id": rec.id, "terminal": rec.terminal, "host": rec.host, "cwd": rec.cwd,
                     "command": rec.command, "started_ms": rec.started_ms, "duration_ms": rec.duration_ms,
@@ -223,7 +185,7 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
             elif isinstance(text, str):
                 await ctx.api.commands.run(terminal__input.with_args(text=text, terminal=s.buffer.name))
             await s.drained()
-            return ToolResult.json({"running": await s.running()})
+            return ToolResult.json({"running": (await s.foreground()).busy})
 
     class ReadScreen(AgentTool):
         name: ClassVar[str] = AGENT_READ_SCREEN
@@ -244,21 +206,21 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
 
         async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
             s = await target(args, ctx)
-            engine = s.engine
-            if engine is None:
+            reader = s.reader
+            if reader is None:
                 raise ValueError(f"{s.buffer.name} hasn't started")
             more = args.get("scrollback", 0)
             assert isinstance(more, int)
             cols, rows = s.size
-            screen = s.refresh()
+            screen = s.screen()
             rows = len(screen.rows) if screen is not None else rows
             cols = screen.cols if screen is not None else cols
-            lines = engine.text(scrollback=more > 0).split("\n")
+            lines = reader.text(scrollback=more > 0).split("\n")
             lines = lines[-(rows + more):]
             cursor: Json = list(screen.cursor) if screen is not None and screen.cursor is not None else None
             value: dict[str, Json] = {
                 "lines": list(lines), "cursor": cursor, "cols": cols, "rows": rows,
-                "alt_screen": engine.modes.alt_screen, "running": await s.running(), "exit_code": s.exit_code,
+                "alt_screen": reader.modes.alt_screen, "running": (await s.foreground()).busy, "exit_code": s.exit_code,
                 "untrusted": True,
             }
             return ToolResult.json(value)

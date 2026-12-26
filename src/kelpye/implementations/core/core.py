@@ -50,6 +50,7 @@ from kelpye.implementations.core.requirements import RequirementsImpl
 from kelpye.implementations.core.scopes import ScopeTargets
 from kelpye.implementations.core.services import Services
 from kelpye.implementations.core.settings import SettingsStore
+from kelpye.implementations.core.terminals import LiveTerminalsImpl
 from kelpye.implementations.core.tunnels import TunnelManager
 from kelpye.implementations.core.view_types import ViewTypesImpl
 from kelpye.implementations.core.visits import VisitingImpl, Visits
@@ -136,6 +137,7 @@ class Core:
         self.notifications = Notifications(self)
         self.decorations = DecorationRegistry(self)
         self.embeds = EmbedRegistry(self)
+        self.terminals = LiveTerminalsImpl(self)
         self.tunnels = TunnelManager(self)
         self.visits = Visits(self)
         self.frames = FrameBuilder(self)
@@ -311,6 +313,7 @@ class Core:
         await self.agent_sessions.shutdown()
         self.agents.close_all()
         await self.plugins.close()
+        await self.terminals.close()
         await self.stop_tasks()
         await self.tunnels.close()
         await self.hosts.close()

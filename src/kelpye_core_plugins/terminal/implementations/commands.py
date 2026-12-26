@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable
 from pathlib import PurePosixPath
-from typing import Any
 from urllib.parse import urlsplit
 
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location, host_id
-from kelpye.interfaces.runtime.command import CommandContext, Invocation, MouseRegion
+from kelpye.interfaces.runtime.command import CommandContext, MouseRegion
 from kelpye.interfaces.runtime.declaration import implements
 from kelpye.interfaces.runtime.events import EventRecord, ViewClosed
 from kelpye.interfaces.runtime.plugin import PluginApi
+from kelpye.interfaces.runtime.terminal import LiveTerminal, TerminalState, display
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
 from kelpye.interfaces.ui.client import MouseKind
@@ -24,10 +23,9 @@ from kelpye.interfaces.ui.view_type import LIVE_INPUT
 from kelpye_core_plugins.browser.interfaces.commands import browser_open
 from kelpye_core_plugins.console.interfaces import ConsoleStart
 from kelpye_core_plugins.editing.interfaces import Editing
-from kelpye_core_plugins.terminal.implementations import policy
+from kelpye_core_plugins.terminal.implementations import copy_mode
 from kelpye_core_plugins.terminal.implementations.default_terminal import DefaultTerminals
 from kelpye_core_plugins.terminal.implementations.links import resolve_link
-from kelpye_core_plugins.terminal.implementations.session import AGENT, Session
 from kelpye_core_plugins.terminal.implementations.terminals import Terminals
 from kelpye_core_plugins.terminal.interfaces import OPEN_FILE_IN
 from kelpye_core_plugins.terminal.interfaces import commands as declared
@@ -37,41 +35,23 @@ WHEEL_ROWS = 3
 _MOUSE = re.compile(r"(double-|triple-)?mouse-([0-9]+)(-release|-drag)?|wheel-(up|down|left|right)")
 _WORD = re.compile(r"\S+")
 
-# Commands that start a terminal or send its program input: run for an Agent Session, they set
-# ``session.AGENT`` to its label.
-_DRIVING = frozenset({declared.terminal_new.name, declared.terminal_default.name, declared.terminal__input.name, declared.terminal_keys_send.name, declared.terminal_key_quote.name, declared.terminal_paste.name,
-                      declared.terminal__mouse.name})
 
 
 def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> None:
     pressed: dict[ViewId, tuple[int, int]] = {}  # the live screen's cell mouse-1 went down on
 
-    def session(ctx: CommandContext, terminal: str | None = None) -> Session:
-        if terminal is not None:
-            return terms.named(terminal)
-        s = terms.of(ctx.view.buffer)
-        if s is None:
-            raise ValueError(f"{ctx.view.buffer.name} isn't a terminal")
-        return s
+    def shown(view: View) -> LiveTerminal:
+        t = api.terminals.get(view.buffer)
+        if t is None:
+            raise ValueError(f"{view.buffer.name} isn't a terminal")
+        return t
+
+    def session(ctx: CommandContext, terminal: str | None = None) -> LiveTerminal:
+        return terms.named(terminal) if terminal is not None else shown(ctx.view)
 
     def scroll(view: View, rows: int) -> None:
         view.scroll_rows(rows)
         api.service(Editing).keep_visible(view)
-
-    def of_view(view: View) -> Session:
-        s = terms.of(view.buffer)
-        if s is None:
-            raise ValueError(f"{view.buffer.name} isn't a terminal")
-        return s
-
-    async def which_agent(inv: Invocation, next: Callable[[Invocation], Awaitable[Any]]) -> Any:
-        if inv.spec.name not in _DRIVING:
-            return await next(inv)
-        token = AGENT.set(terms.agent(inv.source))
-        try:
-            return await next(inv)
-        finally:
-            AGENT.reset(token)
 
     @implements(declared.terminal_new)
     async def terminal_new(ctx: CommandContext, host: str | None, cwd: str | None) -> str:
@@ -80,9 +60,9 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
         if cwd is not None:
             start = Location(start.host, await _cwd(api, start.host, cwd))
         size = (view.width, view.height) if view is not None and view.width > 0 and view.height > 0 else None
-        s = await terms.start(start, AGENT.get(), size)
+        s = await terms.start(start, size)
         if view is not None:
-            terms.sync(ctx.layout.show_buffer(s.buffer, view=view))
+            ctx.layout.show_buffer(s.buffer, view=view)
         return s.buffer.name
 
     @implements(declared.terminal_default)
@@ -92,14 +72,14 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
     @implements(declared.terminal__input)
     def terminal_input(ctx: CommandContext, text: str | None, terminal: str | None) -> None:
         s = session(ctx, terminal)
-        if s.engine is None:
+        if s.reader is None:
             return
         if text is not None:
-            data = s.engine.encode_text(text)
+            data = s.reader.encode_text(text)
         elif ctx.key is not None:
-            data = s.engine.encode_key(ctx.key)
+            data = s.reader.encode_key(ctx.key)
         elif ctx.text is not None:
-            data = s.engine.encode_text(ctx.text)
+            data = s.reader.encode_text(ctx.text)
         else:
             data = None
         if data:
@@ -108,11 +88,11 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
     @implements(declared.terminal_keys_send)
     def terminal_send_key(ctx: CommandContext, keys: str, terminal: str | None) -> None:
         s = session(ctx, terminal)
-        if s.engine is None:
+        if s.reader is None:
             return
         out = b""
         for chord in parse_keys(keys):
-            data = s.engine.encode_key(Key(chord, chord.key if chord.printable else None))
+            data = s.reader.encode_key(Key(chord, chord.key if chord.printable else None))
             if data is None:
                 raise ValueError(f"a terminal can't send {keys!r}")
             out += data
@@ -122,7 +102,7 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
     async def terminal_quote(ctx: CommandContext, terminal: str | None) -> None:
         s = session(ctx, terminal)
         key = await ctx.keyboard.read_key()
-        data = s.engine.encode_key(key) if s.engine is not None else None
+        data = s.reader.encode_key(key) if s.reader is not None else None
         if data:
             s.send(data)
 
@@ -130,14 +110,14 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
     async def terminal_paste(ctx: CommandContext, terminal: str | None) -> None:
         s = session(ctx, terminal)
         text = await ctx.read_clipboard()
-        if not text or s.engine is None:
+        if not text or s.reader is None:
             return
         lines = text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n").count("\n") + 1
-        if lines > 1 and not s.engine.modes.bracketed_paste:
+        if lines > 1 and not s.reader.modes.bracketed_paste:
             if not await ctx.prompt.confirm(f"Paste {lines} lines into {s.buffer.name}, each run as typed? ",
                                             answerer=USER):
                 return
-        s.send(s.engine.encode_paste(text))
+        s.send(s.reader.encode_paste(text))
 
     @implements(declared.terminal_copy)
     def terminal_copy(ctx: CommandContext) -> None:
@@ -146,15 +126,15 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
                          if not sel.range.empty)
         if text:
             ctx.set_clipboard(text)
-        if s.state == "ended":  # no program to go back to
+        if s.state is TerminalState.ENDED:  # no program to go back to
             view.select(SelectionSet.cursor(view.selections.main.head))
         elif LIVE_INPUT not in view.types:
-            s.leave_copy(view)
+            copy_mode.leave(s, view)
 
     @implements(declared.terminal_restart)
     async def terminal_restart(view: View) -> None:
-        s = of_view(view)
-        if s.state != "ended":
+        s = shown(view)
+        if s.state is not TerminalState.ENDED:
             raise ValueError(f"{s.buffer.name}: the shell is still running")
         await terms.restart(s)
 
@@ -169,7 +149,7 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
             raise ValueError("give both row and col, or neither")
         m = ctx.mouse if terminal is None else None
         view = m.view if m is not None else ctx.view
-        s = terms.named(terminal) if terminal is not None else of_view(view)
+        s = terms.named(terminal) if terminal is not None else shown(view)
         at: tuple[int, int] | Position
         if row is not None and col is not None:
             at = (row, col)
@@ -185,8 +165,8 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
             at = view.selections.main.head
         else:
             raise ValueError("give row and col: there is no point outside copy mode")
-        with api.span("terminal.open-link", live=not isinstance(at, Position), local=s.host_id == LOCAL) as span:
-            link = resolve_link(*s.link_input(at), s.link_base())
+        with api.span("terminal.open-link", live=not isinstance(at, Position), local=s.start.host == LOCAL) as span:
+            link = resolve_link(*copy_mode.link_input(s, at), copy_mode.link_base(s))
             if link is None:
                 raise ValueError("no link here")
             span.set("url", isinstance(link, UrlLink))
@@ -206,15 +186,15 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
             return ""
         return await api.commands.run(browser_open.with_args(url=target), view=view) or ""
 
-    async def _open_file(ctx: CommandContext, view: View, s: Session, link: FileLink) -> str:
-        if s.cwd_elsewhere:
-            raise ValueError(f"the shell's directory is on {policy.display(s.cwd_host, 64)}, not {s.host_id}: "
+    async def _open_file(ctx: CommandContext, view: View, s: LiveTerminal, link: FileLink) -> str:
+        if s.elsewhere:
+            raise ValueError(f"the shell's directory is on {display(s.cwd_host, 64)}, not {s.start.host}: "
                              "its files can't be opened from here yet")
         loc = link.location
         shown = _shown(f"{loc.host}:{loc.path}")
         if not link.text_matches and not await _confirm(ctx, f"Open {shown} ? "):
             return ""
-        name, where = policy.display(loc.path.name or "/", 255), policy.display(str(loc.path.parent), 255)
+        name, where = display(loc.path.name or "/", 255), display(str(loc.path.parent), 255)
         try:
             b = await api.buffers.open(loc, create=False)
         except FileNotFoundError:
@@ -236,7 +216,7 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
         if m is None or key is None:
             return
         found = _MOUSE.fullmatch(key.chord.key)
-        s = terms.of(m.view.buffer)
+        s = api.terminals.get(m.view.buffer)
         if found is None or s is None:
             return
         click, button, suffix, wheel = found.groups()
@@ -244,15 +224,15 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
         if LIVE_INPUT in view.types:
             if button == "1" and suffix != "-drag":
                 pressed.pop(view.id, None)
-            if s.alive and s.engine is not None and m.region is MouseRegion.TEXT:
+            if s.state is TerminalState.RUNNING and s.reader is not None and m.region is MouseRegion.TEXT:
                 kind = (MouseKind(f"wheel-{wheel}") if wheel else MouseKind.RELEASE if suffix == "-release"
                         else MouseKind.DRAG if suffix == "-drag" else MouseKind.PRESS)
-                data = s.engine.encode_mouse(kind, int(button or 0), m.row, m.col, key.chord.mods & ~Mod.SHIFT)
+                data = s.reader.encode_mouse(kind, int(button or 0), m.row, m.col, key.chord.mods & ~Mod.SHIFT)
                 if data:
                     s.send(data)
                     return
             if wheel == "up":
-                s.enter_copy(view)
+                copy_mode.enter(s, view)
                 scroll(view, -WHEEL_ROWS)
             if button != "1" or suffix == "-release":
                 return
@@ -263,13 +243,13 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
             if start is None or (not click and start == cell):
                 return
             del pressed[view.id]
-            s.enter_copy(view, start)
-            pos = s.copy_position(cell)  # m.pos is from before copy mode's text
+            copy_mode.enter(s, view, start)
+            pos = copy_mode.position(s, cell)  # m.pos is from before copy mode's text
         if wheel in ("up", "down"):
             text = view.buffer.text
             shown = view.visible_rows()
-            if wheel == "down" and s.alive and (not shown or shown[-1].end == text.clamp(Position(text.line_count, 0))):
-                s.leave_copy(view)
+            if wheel == "down" and s.state is TerminalState.RUNNING and (not shown or shown[-1].end == text.clamp(Position(text.line_count, 0))):
+                copy_mode.leave(s, view)
                 return
             scroll(view, WHEEL_ROWS if wheel == "down" else -WHEEL_ROWS)
             return
@@ -292,7 +272,6 @@ def register(api: PluginApi, terms: Terminals, default: DefaultTerminals) -> Non
     def on_closed(r: EventRecord[ViewClosed]) -> None:
         pressed.pop(r.event.view, None)
 
-    api.add_middleware(which_agent)
     api.subscribe(ViewClosed, on_closed)
     for fn in (terminal_new, terminal_default, terminal_input, terminal_send_key, terminal_quote, terminal_paste,
                terminal_copy, terminal_restart, terminal_read_only, terminal_open_link, terminal_mouse):
@@ -311,7 +290,7 @@ async def _confirm(ctx: CommandContext, label: str) -> bool:
 
 
 def _shown(target: str) -> str:
-    shown = policy.display(target, MAX_SHOWN_LINK)
+    shown = display(target, MAX_SHOWN_LINK)
     return shown if shown == target else shown + " [...]"
 
 

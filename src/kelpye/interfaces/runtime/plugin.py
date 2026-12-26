@@ -46,6 +46,7 @@ from kelpye.interfaces.ui.view import View, ViewId
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.agent_permissions import AgentPermissions, PermissionKey, Policy
     from kelpye.interfaces.runtime.agent_sessions import AgentSessions, McpOffer
+    from kelpye.interfaces.runtime.terminal import LiveTerminals
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
 
@@ -354,6 +355,11 @@ class PluginApi(Registrar, Protocol):
         Subscription, or disabling the Plugin, withdraws it. Raises
         ValueError if the name is taken, KeyError if its gate isn't
         declared, and ConfigurationRefused for an Agent Session."""
+        ...
+
+    @property
+    def terminals(self) -> LiveTerminals:
+        """Every live terminal, whoever started it (``runtime/terminal.py``)."""
         ...
 
     @property

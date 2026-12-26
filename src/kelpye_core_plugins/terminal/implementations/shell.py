@@ -241,11 +241,8 @@ async def _private_dir(host: Host, path: PurePosixPath, *, follow: bool) -> None
     await host.mkdir(path, mode=0o700)
 
 
-@dataclass(frozen=True, slots=True)
-class Launch:
-    argv: tuple[str, ...]
-    env: Mapping[str, str]
-    integrated: bool  # whether the shell will report through shell integration
+type Wrapped = tuple[tuple[str, ...], Mapping[str, str], bool]
+"""An argv, its environment, and whether the shell will report through shell integration."""
 
 
 def shell_kind(argv: Sequence[str]) -> str | None:
@@ -256,9 +253,9 @@ def shell_kind(argv: Sequence[str]) -> str | None:
     return name if name in SHELLS else None
 
 
-def launch(
+def wrapped(
     configured: Sequence[str], login: LoginShell | None, env: Mapping[str, str], integration: PurePosixPath | None
-) -> Launch:
+) -> Wrapped:
     """The argv and environment for a terminal. ``configured`` is
     ``terminal.shell`` (empty: ``login``'s shell, started as a login shell).
     ``env`` is the environment so far; ``integration`` the wrappers'
@@ -270,17 +267,23 @@ def launch(
     kind = shell_kind(argv)
     out = dict(env)
     if integration is None or kind is None:
-        return Launch((*argv, "-l") if as_login else argv, out, False)
+        return (*argv, "-l") if as_login else argv, out, False
     out["KELPYE_SHELL_INTEGRATION"] = str(integration)
     if kind == "bash":
         if as_login:
             out["KELPYE_LOGIN"] = "1"
-        return Launch((argv[0], "--init-file", str(integration / "kelpye.bash"), "-i"), out, True)
+        return (argv[0], "--init-file", str(integration / "kelpye.bash"), "-i"), out, True
     if kind == "zsh":
         original = env.get("ZDOTDIR") if "ZDOTDIR" in env else (login.zdotdir if login else None)
         if original is not None:
             out["KELPYE_ZDOTDIR"] = original
         out["ZDOTDIR"] = str(integration / "zsh")
-        return Launch((*argv, "-l") if as_login else argv, out, True)
+        return (*argv, "-l") if as_login else argv, out, True
     fish = (argv[0], "-C", "source $KELPYE_SHELL_INTEGRATION/kelpye.fish")
-    return Launch((argv[0], "-l", *fish[1:]) if as_login else fish, out, True)
+    return (argv[0], "-l", *fish[1:]) if as_login else fish, out, True
+
+
+def quote(text: str) -> str:
+    """``text`` as one word for bash, zsh and fish alike: quotes and backslashes,
+    which fish reads differently inside quotes, are escaped outside them."""
+    return "'" + "".join(f"'\\{c}'" if c in "\\'" else c for c in text) + "'"
