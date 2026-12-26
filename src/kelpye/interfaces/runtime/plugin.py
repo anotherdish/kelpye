@@ -45,7 +45,7 @@ from kelpye.interfaces.ui.view import View, ViewId
 
 if TYPE_CHECKING:
     from kelpye.interfaces.runtime.agent_permissions import AgentPermissions, PermissionKey, Policy
-    from kelpye.interfaces.runtime.agent_sessions import AgentSessions
+    from kelpye.interfaces.runtime.agent_sessions import AgentSessions, McpOffer
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
 
@@ -346,6 +346,14 @@ class PluginApi(Registrar, Protocol):
     @property
     def agent_sessions(self) -> AgentSessions:
         """Every Agent Session, live or kept (``runtime/agent_sessions.py``)."""
+        ...
+
+    def offer_mcp_server(self, offer: McpOffer) -> Subscription:
+        """Offer an MCP server to the agents kelpye launches, while the user
+        has turned it on (``runtime/agent_sessions.py``). Closing the
+        Subscription, or disabling the Plugin, withdraws it. Raises
+        ValueError if the name is taken, KeyError if its gate isn't
+        declared, and ConfigurationRefused for an Agent Session."""
         ...
 
     @property

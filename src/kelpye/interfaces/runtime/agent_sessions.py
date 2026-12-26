@@ -46,21 +46,37 @@ draws from ``watch``.
   Tool when it runs. Recognising one is heuristic, so it only saves the
   user a redundant question.
 - A turn's MCP tool calls carry it (``AgentToolCalled.turn``).
+
+Beside the bridge, a launched agent on the local Host is handed the MCP
+servers Plugins offer (``McpOffer``) whose gates the user has turned on. The
+agent runs these itself: their tools are not Agent Tools, so no Agent
+Permission is checked and the Agent Log doesn't show them. That is why each
+needs a Setting only ``init.py`` can turn on, and says its ``consequence``.
+
+- An agent has the servers it was given when its ACP session was last opened
+  (``Conversation.mcp_servers``). Turning a gate on or off changes nothing
+  for one that is running: the user is told which are ``outdated``, and
+  ``restart`` brings one up to date. Until then, an agent keeps a server
+  that was turned off.
+- An offer that is on but can't be used never blocks a launch: a Notice in
+  the conversation says why. So does one for an agent on another Host.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 import unicodedata
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, ClassVar, NewType, Self
 
+from kelpye.interfaces.config.settings import Setting
 from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime.content import Capabilities, Mention, Part, TextPart
 from kelpye.interfaces.runtime.events import EventId
@@ -133,16 +149,22 @@ class LaunchRefused(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class BridgeServer:
-    """The MCP Bridge as a stdio MCP server for an agent (ACP ``McpServerStdio``):
-    an absolute ``command`` (no PATH lookup), the socket in ``args``, and the
-    launch token only in ``env``, never in ``args``, where any process could
-    read it."""
+class McpServer:
+    """A stdio MCP server an agent is to run (ACP ``McpServerStdio``).
+    ``command`` is an absolute path (no PATH lookup). A secret goes only in
+    ``env``, never in ``args``, where any process could read it. Raises
+    ValueError for a relative ``command`` or an invalid ``name``."""
 
     name: str
     command: str
     args: tuple[str, ...]
-    env: Mapping[str, str] = field(repr=False)
+    env: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}), repr=False)
+
+    def __post_init__(self) -> None:
+        if not SERVER_NAME.fullmatch(self.name):
+            raise ValueError(f"invalid MCP server name {self.name!r:.40}")
+        if not os.path.isabs(self.command):
+            raise ValueError(f"an MCP server's command is an absolute path, not {self.command!r:.80}")
 
     def to_acp(self) -> dict[str, object]:
         """The ACP ``session/new`` ``mcpServers`` entry."""
@@ -150,13 +172,51 @@ class BridgeServer:
                 "env": [{"name": k, "value": v} for k, v in self.env.items()]}
 
 
-def bridge_server(socket: Path, token: bytes, name: str = "kelpye") -> BridgeServer:
+class McpUnavailable(Exception):
+    """An offered MCP server can't be used now; the message tells the user why
+    and what to do about it."""
+
+
+BRIDGE_NAME = "kelpye"
+"""The MCP Bridge's server name, which no offer may take."""
+
+
+@dataclass(frozen=True, slots=True)
+class McpOffer:
+    """An MCP server a Plugin offers the agents kelpye launches
+    (``PluginApi.offer_mcp_server``).
+
+    ``gate`` turns it on: a global, ``user_only`` Setting that is False by
+    default, so neither a Plugin, a repository nor an agent can. ``consequence``
+    tells the user what an agent can do with it. ``server`` is called for each
+    ACP session opened while the gate is on; it is quick, and raises
+    McpUnavailable when there is nothing to run. Raises ValueError for any
+    other kind of ``gate``, an empty ``consequence``, or a ``name`` that is
+    invalid or ``BRIDGE_NAME``."""
+
+    name: str
+    gate: Setting[bool]
+    consequence: str
+    server: Callable[[], McpServer]
+
+    def __post_init__(self) -> None:
+        if not SERVER_NAME.fullmatch(self.name) or self.name == BRIDGE_NAME:
+            raise ValueError(f"invalid or reserved MCP server name {self.name!r:.40}")
+        g = self.gate
+        if g.type is not bool or g.default is not False or not g.user_only or g.read_at != "global":
+            raise ValueError(f"{g.name} can't turn on an MCP server: it must be a global, user_only bool, "
+                             "False by default")
+        if not self.consequence:
+            raise ValueError(f"the MCP server {self.name} needs a consequence")
+
+
+def bridge_server(socket: Path, token: bytes, name: str = BRIDGE_NAME) -> McpServer:
     """``kelpye mcp`` run by this Python (``sys.executable -m kelpye``) for the
     core at ``socket`` (made absolute), carrying ``token``. Raises ValueError
     for a token that isn't ``TOKEN_BYTES`` long."""
     if len(token) != TOKEN_BYTES:
         raise ValueError(f"a launch token is {TOKEN_BYTES} bytes")
-    return BridgeServer(name, sys.executable, ("-m", "kelpye", "mcp", "--socket", str(socket.absolute())),
+    return McpServer(name, sys.executable, ("-m", "kelpye", "mcp", "--socket", str(socket.absolute())),
                         MappingProxyType({TOKEN_ENV: token.hex()}))
 
 
@@ -540,7 +600,9 @@ class Conversation:
     agent's own sessions behind it, one per branch.
     ``turns`` counts its turns, and the conversation stands after ``head``
     (None: at the start), the files after ``files_at``; ``capabilities`` say what a prompt may carry. ``commands`` and
-    ``usage`` are as the agent last reported them; ``queue`` is in sending order."""
+    ``usage`` are as the agent last reported them; ``queue`` is in sending order.
+    ``mcp_servers`` names the offered MCP servers it was given and still has;
+    empty while no process runs it."""
 
     acp_sessions: tuple[str, ...] = ()
     turns: int = 0
@@ -552,6 +614,7 @@ class Conversation:
     commands: tuple[AgentCommand, ...] = ()
     usage: Usage | None = None
     queue: tuple[Queued, ...] = ()
+    mcp_servers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -706,6 +769,14 @@ class QueueFull(RuntimeError):
     """``MAX_QUEUED`` messages already wait."""
 
 
+class SessionBusy(RuntimeError):
+    """A turn is running in ``sessions``."""
+
+    def __init__(self, sessions: Sequence[AgentSessionInfo]) -> None:
+        super().__init__(f"{', '.join(s.label for s in sessions)} still working")
+        self.sessions = tuple(sessions)
+
+
 class SessionChanged(RuntimeError):
     """What a Prompt was ``built_for`` is no longer live: build it again."""
 
@@ -783,6 +854,20 @@ class AgentSessions(ABC):
         disconnected and gone; its process is its own."""
 
     @abstractmethod
+    def outdated(self) -> Sequence[AgentSessionInfo]:
+        """The live ones whose ``mcp_servers`` aren't the offers now turned on
+        and available, so a ``restart`` would change what they can use."""
+
+    @abstractmethod
+    async def restart(self, id: SessionId) -> Sequence[AgentSessionInfo]:
+        """Stop the agent's process and reopen the conversation with the MCP
+        servers now on. Sessions sharing the process restart with it; all of
+        them are returned. Each stays live and keeps its history, queue and
+        grants. One never sent a message gets a new ACP session. Raises
+        SessionBusy, changing nothing, while any of them runs a turn; and
+        LaunchRefused."""
+
+    @abstractmethod
     async def delete(self, id: SessionId) -> None:
         """Stop it, forget it and its record, and delete the agent's own sessions
         where the agent offers that."""
@@ -853,6 +938,7 @@ class AgentSessions(ABC):
 
 
 __all__ = [
+    "BRIDGE_NAME",
     "MAX_COMMANDS",
     "MAX_QUEUED",
     "MAX_TITLE",
@@ -865,7 +951,6 @@ __all__ = [
     "AgentServer",
     "AgentSessionInfo",
     "AgentSessions",
-    "BridgeServer",
     "CantGoBack",
     "Conversation",
     "Diff",
@@ -882,6 +967,9 @@ __all__ = [
     "LaunchRefusal",
     "LaunchRefused",
     "Live",
+    "McpOffer",
+    "McpServer",
+    "McpUnavailable",
     "NoConversation",
     "Notice",
     "NoticeLevel",
@@ -896,6 +984,7 @@ __all__ = [
     "QueueFull",
     "Queued",
     "Restored",
+    "SessionBusy",
     "SessionChanged",
     "SessionId",
     "SessionState",

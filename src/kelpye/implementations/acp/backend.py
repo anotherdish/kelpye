@@ -27,10 +27,10 @@ from kelpye.interfaces.hosts.host import Process
 from kelpye.interfaces.runtime.agent_sessions import (
     AcpPage,
     AgentOption,
-    BridgeServer,
     ForkPoint,
     LaunchRefusal,
     LaunchRefused,
+    McpServer,
     NoticeLevel,
     StopReason,
 )
@@ -207,7 +207,7 @@ class AcpConnection(BackendConnection):
                 route.apply(update)
         return AcpSession(self, acp_session)
 
-    async def new(self, cwd: PurePosixPath, mcp: Sequence[BridgeServer], sink: BackendSink) -> AcpSession:
+    async def new(self, cwd: PurePosixPath, mcp: Sequence[McpServer], sink: BackendSink) -> AcpSession:
         with self._making():
             try:
                 response = await self.conn.new_session(cwd=str(cwd), mcp_servers=[convert.mcp_server(m) for m in mcp])
@@ -215,7 +215,7 @@ class AcpConnection(BackendConnection):
                 raise self._refused(e, "start a session") from None
             return self._route(response.session_id, sink, response.modes, response.config_options)
 
-    async def reopen(self, acp_session: str, cwd: PurePosixPath, mcp: Sequence[BridgeServer], sink: BackendSink,
+    async def reopen(self, acp_session: str, cwd: PurePosixPath, mcp: Sequence[McpServer], sink: BackendSink,
                      *, replay: bool) -> AcpSession:
         servers: list[convert.McpServer] = [convert.mcp_server(m) for m in mcp]
         try:
@@ -236,7 +236,7 @@ class AcpConnection(BackendConnection):
         return self._route(acp_session, sink, loaded.modes if loaded else None,
                            loaded.config_options if loaded else None)
 
-    async def fork(self, at: ForkPoint, cwd: PurePosixPath, mcp: Sequence[BridgeServer],
+    async def fork(self, at: ForkPoint, cwd: PurePosixPath, mcp: Sequence[McpServer],
                    sink: BackendSink) -> AcpSession:
         servers: list[convert.McpServer] = [convert.mcp_server(m) for m in mcp]
         with self._making():

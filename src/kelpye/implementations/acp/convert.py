@@ -82,7 +82,7 @@ def blocks(parts: Sequence[Part], capabilities: Capabilities) -> list[Block]:
 
 
 def mcp_server(entry: Any) -> schema.McpServerStdio:
-    """A ``BridgeServer`` as ``session/new``'s stdio ``mcpServers`` entry."""
+    """A ``McpServer`` as ``session/new``'s stdio ``mcpServers`` entry."""
     raw = entry.to_acp()
     return schema.McpServerStdio(name=raw["name"], command=raw["command"], args=raw["args"],
                                  env=[schema.EnvVariable(name=e["name"], value=e["value"]) for e in raw["env"]])

@@ -140,6 +140,16 @@ def session_stop(session: str | None = None) -> str:
     ...
 
 
+@abstract_command("session-restart")
+async def session_restart(session: str | None = None) -> str:
+    """Restart an agent kelpye launched, named by label or id, so it has the
+    MCP servers now turned on and no others; the conversation goes on. With
+    none named, restart every one that is out of date. Those sharing its
+    process restart too. One still working is left alone. Only the user can.
+    Returns which restarted and which were left."""
+    ...
+
+
 @abstract_command("session-log-show")
 def session_log_show(session: str | None = None) -> None:
     """Show an Agent Session's Agent Log, chosen by its label or named by label or

@@ -6,7 +6,7 @@ from acp import schema
 
 from kelpye.implementations.acp.convert import blocks, options, tool_patch
 from kelpye.implementations.conversations.backend import MODE_OPTION, ToolPatch
-from kelpye.interfaces.runtime.agent_sessions import BridgeServer, ToolKind, ToolLocation, ToolStatus
+from kelpye.interfaces.runtime.agent_sessions import McpServer, ToolKind, ToolLocation, ToolStatus
 from kelpye.interfaces.runtime.content import Capabilities, LinkPart, ResourcePart, TextPart
 
 PARTS = (ResourcePart("file:///m.py", "text/x-python", "x = ```1```", 0.5),
@@ -61,6 +61,6 @@ def test_modes_become_one_option_unless_the_agent_gives_config_options() -> None
 def test_the_bridge_entry_is_a_stdio_server_with_the_token_in_env() -> None:
     from kelpye.implementations.acp.convert import mcp_server
 
-    entry = mcp_server(BridgeServer("kelpye", "/usr/bin/python3", ("-m", "kelpye", "mcp"), {"KELPYE_AGENT_TOKEN": "ab"}))
+    entry = mcp_server(McpServer("kelpye", "/usr/bin/python3", ("-m", "kelpye", "mcp"), {"KELPYE_AGENT_TOKEN": "ab"}))
     assert entry == schema.McpServerStdio(name="kelpye", command="/usr/bin/python3", args=["-m", "kelpye", "mcp"],
                                           env=[schema.EnvVariable(name="KELPYE_AGENT_TOKEN", value="ab")])

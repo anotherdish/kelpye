@@ -15,35 +15,34 @@ from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
-from kelpye.implementations.core.implementations.trace.otel import check_attr
 from kelpye.implementations.core.faces import FacesImpl
+from kelpye.implementations.core.implementations.trace.otel import check_attr
+from kelpye.implementations.core.keys import EachKeymap
 from kelpye.implementations.core.notifications import NotificationsView
 from kelpye.implementations.core.owners import Owner, acting, actor, command_body
+from kelpye.implementations.core.scopes import refuse_view_types
 from kelpye.interfaces.config.scope import AnyOf, At, Provenance, Scope, ScopePath, alternatives, directory
-from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.config.settings import Setting, Settings, SettingValues
+from kelpye.interfaces.hosts.location import Location
 from kelpye.interfaces.runtime import agent as _agent
-from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.runtime import events as _events
 from kelpye.interfaces.runtime import python as _python
+from kelpye.interfaces.runtime.activity import Activity
 from kelpye.interfaces.runtime.command import ClientContext, Commands, Middleware, SaveTransform
 from kelpye.interfaces.runtime.events import Callback, Event, EventId, EventRecord, Subscription
 from kelpye.interfaces.runtime.extension import ActivationRule, Extension, ScopeTarget
 from kelpye.interfaces.runtime.plugin import KeyConflict, Patch, Plugin
 from kelpye.interfaces.runtime.provider import Asking, BufferRequest, Handler, ProviderInfo, ProviderRef, Request
-from kelpye.interfaces.runtime.service import interface_name
 from kelpye.interfaces.runtime.requirement import Requirements
+from kelpye.interfaces.runtime.service import interface_name
 from kelpye.interfaces.runtime.trace import Cost, Span, SpanId, SpanRecord, SpanValue
 from kelpye.interfaces.text.buffer import Buffer, Buffers
-from kelpye.interfaces.text.buffer_type import BufferTypes
+from kelpye.interfaces.text.buffer_type import BufferType, BufferTypes
 from kelpye.interfaces.ui.decoration import DecorationLayer, ViewDecorator
 from kelpye.interfaces.ui.embed import EmbedInstance, EmbedSnapshot
-from kelpye.interfaces.text.buffer_type import BufferType
 from kelpye.interfaces.ui.keymap import KeyBindGroup, Keymap, KeyResolver
 from kelpye.interfaces.ui.view import View, ViewId
 from kelpye.interfaces.ui.view_type import ViewType, ViewTypes
-from kelpye.implementations.core.keys import EachKeymap
-from kelpye.implementations.core.scopes import refuse_view_types
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -54,7 +53,7 @@ if TYPE_CHECKING:
     from kelpye.interfaces.hosts.host import Host, HostFactory
     from kelpye.interfaces.hosts.location import HostId
     from kelpye.interfaces.hosts.workspace import Workspaces
-    from kelpye.interfaces.runtime.agent_sessions import AgentSessions
+    from kelpye.interfaces.runtime.agent_sessions import AgentSessions, McpOffer
     from kelpye.interfaces.runtime.python import PythonShell
     from kelpye.interfaces.ui.faces import Faces
 
@@ -398,6 +397,9 @@ class PluginApiImpl(RegistrarImpl):
     @property
     def agent_sessions(self) -> AgentSessions:
         return self._core.agent_sessions
+
+    def offer_mcp_server(self, offer: McpOffer) -> Subscription:
+        raise NotImplementedError
 
     @property
     def requirements(self) -> Requirements:

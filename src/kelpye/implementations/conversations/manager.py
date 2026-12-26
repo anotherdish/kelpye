@@ -64,7 +64,6 @@ from kelpye.interfaces.runtime.agent_sessions import (
     AgentServer,
     AgentSessionInfo,
     AgentSessions,
-    BridgeServer,
     CantGoBack,
     Entry,
     EntryId,
@@ -75,6 +74,7 @@ from kelpye.interfaces.runtime.agent_sessions import (
     ForkPoint,
     LaunchRefusal,
     LaunchRefused,
+    McpServer,
     NoticeLevel,
     PermissionAsk,
     PermissionOutcome,
@@ -563,6 +563,12 @@ class AgentSessionsImpl(AgentSessions):
         if session.ending is not None:
             await asyncio.wait([session.ending])
 
+    def outdated(self) -> Sequence[AgentSessionInfo]:
+        raise NotImplementedError
+
+    async def restart(self, id: SessionId) -> Sequence[AgentSessionInfo]:
+        raise NotImplementedError
+
     async def delete(self, id: SessionId) -> None:
         self._refuse_agent("delete")
         session = self._session(id)
@@ -797,7 +803,7 @@ class AgentSessionsImpl(AgentSessions):
             if not queued:
                 self._advance(session)  # what was queued meanwhile, unless the caller sends something first
 
-    async def _opened(self, session: _Session, conn: _Conn, mcp: Sequence[BridgeServer], *,
+    async def _opened(self, session: _Session, conn: _Conn, mcp: Sequence[McpServer], *,
                       replay: bool) -> BackendSession:
         """The ACP session the conversation continues in, as far as the agent can: reopened, forked or new."""
         model, agent, cwd = session.model, conn.backend, session.model.directory.path
@@ -843,7 +849,7 @@ class AgentSessionsImpl(AgentSessions):
                 except Exception as e:  # the agent's refusal, in whatever form
                     session.model.notice(NoticeLevel.WARNING, f"{o.name} is no longer {o.value}: {e}")
 
-    def _bridge(self, session: _Session, host: Host, token: bytes) -> list[BridgeServer]:
+    def _bridge(self, session: _Session, host: Host, token: bytes) -> list[McpServer]:
         socket = self.core.socket
         if host.id == LOCAL and socket is not None:
             return [bridge_server(socket, token)]

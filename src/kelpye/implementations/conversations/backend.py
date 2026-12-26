@@ -19,9 +19,9 @@ from kelpye.interfaces.runtime.agent_sessions import (
     AcpPage,
     AgentCommand,
     AgentOption,
-    BridgeServer,
     EntryKind,
     ForkPoint,
+    McpServer,
     NoticeLevel,
     PermissionOutcome,
     PlanItem,
@@ -119,18 +119,18 @@ class BackendConnection(ABC):
     can_delete: bool
 
     @abstractmethod
-    async def new(self, cwd: PurePosixPath, mcp: Sequence[BridgeServer], sink: BackendSink) -> BackendSession:
+    async def new(self, cwd: PurePosixPath, mcp: Sequence[McpServer], sink: BackendSink) -> BackendSession:
         """A new session. Raises LaunchRefused (``AUTH_REQUIRED``, ``PROTOCOL``)."""
 
     @abstractmethod
-    async def reopen(self, acp_session: str, cwd: PurePosixPath, mcp: Sequence[BridgeServer], sink: BackendSink,
+    async def reopen(self, acp_session: str, cwd: PurePosixPath, mcp: Sequence[McpServer], sink: BackendSink,
                      *, replay: bool) -> BackendSession:
         """An existing session; with ``replay`` its history goes to ``sink``
         first, else none of it does. Raises LaunchRefused, RuntimeError when
         the agent can't reopen sessions."""
 
     @abstractmethod
-    async def fork(self, at: ForkPoint, cwd: PurePosixPath, mcp: Sequence[BridgeServer],
+    async def fork(self, at: ForkPoint, cwd: PurePosixPath, mcp: Sequence[McpServer],
                    sink: BackendSink) -> BackendSession:
         """A new session continuing from ``at``. Raises LaunchRefused."""
 
