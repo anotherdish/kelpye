@@ -47,8 +47,8 @@ class BrowserChoice(StrEnum):
 
 
 DEFAULT: Setting[BrowserChoice] = Setting(
-    f"{PLUGIN}.default", BrowserChoice, BrowserChoice.SYSTEM,
-    "The browser kelpye opens links in and agents control: system (your desktop's default), chrome or firefox. "
+    f"{PLUGIN}.default", BrowserChoice, BrowserChoice.CHROME,
+    "The browser kelpye opens links in and agents control: chrome, firefox or system (your desktop's default). "
     "Agents can control only Chrome so far.",
     read_at="global", user_only=True, validate=BrowserChoice)
 MCP: Setting[bool] = Setting(
