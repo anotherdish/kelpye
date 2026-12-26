@@ -27,12 +27,18 @@ first, then report prompts, commands, exit codes and the working directory
 (OSC 133 and OSC 7); the user's dotfiles are never edited.
 
 The default terminals: ``terminal-default()`` goes to the one every Client
-shares for the root a Console would start in (``ConsoleStart``), or, run in a
-default terminal, to that one, wherever its shell went since. It starts one
-there if none is open, or its shell again, at that root, if it ended, and
-returns its name, ``default-terminal: <root>``. It takes the place of another
-root's where one is shown; that one keeps running. ``ConsolePlacement``
-(``console/interfaces``) says where it goes otherwise.
+shares for the root a Console would start in (``ConsoleStart``); run in a
+default terminal under ``console.start = effective``, that root is the
+terminal's own, wherever its shell went since. It starts one there if none is
+open, or its shell again, at that root, if it ended, and returns its name,
+``default-terminal: <root>``. It takes the place of another root's where one
+is shown; that one keeps running. ``ConsolePlacement`` (``console/interfaces``)
+says where it goes otherwise. Run by the user from the live default terminal
+of that root itself (from the prompt: when that is the main area's recent
+View), it starts an ordinary terminal at the root instead, in the main area
+(beside the default one when that is there), goes to it and returns its name;
+a second run while that one starts returns the same name. An Agent Session's
+run never starts another.
 
 Directory: the Buffer's ``directory`` starts as the directory the shell
 started in and follows the directory the program reports (OSC 7, through

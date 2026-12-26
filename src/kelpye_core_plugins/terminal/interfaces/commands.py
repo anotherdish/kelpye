@@ -17,9 +17,17 @@ def terminal_new(host: str | None = None, cwd: str | None = None) -> str:
 def terminal_default() -> str:
     """Go to the default terminal of this Buffer's Workspace (as
     ``console.start`` says), starting it (or its ended shell) there if
-    needed, and return its name. In a default terminal, stay in it. It takes
-    the place of another Workspace's, else opens in the main area, or in the
-    bottom dock while the main area shows a file or other text."""
+    needed, and return its name. It takes the place of another Workspace's,
+    else opens in the main area, or in the bottom dock while the main area
+    shows a file or other text.
+
+    Run by the user from that Workspace's own default terminal while its
+    shell is live, it starts an ordinary terminal at the Workspace's root
+    instead, in the main area (beside the default terminal when that is
+    there), goes to it and returns its name. Under ``effective`` a default
+    terminal's Workspace stays its own wherever its shell went. From the
+    prompt, the View that counts is the main area's recent one. Run by an
+    Agent Session, or without a Client, it never starts another."""
     ...
 
 

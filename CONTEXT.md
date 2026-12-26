@@ -69,7 +69,7 @@ A fixed-size Region beside (LEFT, RIGHT) or under (BOTTOM) the main area, sized 
 _Avoid_: sidebar, panel, drawer
 
 **Default terminal**:
-The terminal every Client shares for one Workspace (or for home, without one), named by its root and reached by `terminal-default` from any Buffer of that Workspace. It stays that Workspace's wherever its shell goes. Going to another Workspace's shows it in the same place, and the one replaced keeps running. It sits in the main area until text is shown there, then gives way to the bottom Dock. Other terminals open in the main area.
+The terminal every Client shares for one Workspace (or for home, without one), named by its root and reached by `terminal-default` from any Buffer of that Workspace; run by the user from the default terminal itself while its shell is live, `terminal-default` opens an ordinary terminal at its root instead (an ended one's shell starts again). It stays that Workspace's wherever its shell goes. Going to another Workspace's shows it in the same place, and the one replaced keeps running. It sits in the main area until text is shown there, then gives way to the bottom Dock. Other terminals open in the main area.
 _Avoid_: main terminal, terminal panel
 
 **Container**:

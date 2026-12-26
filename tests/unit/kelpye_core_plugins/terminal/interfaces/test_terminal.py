@@ -24,7 +24,7 @@ import socket
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -35,6 +35,7 @@ from kelpye.interfaces.core_settings import AGENT_PERMISSIONS, HOSTS, REGION, VI
 from kelpye.interfaces.hosts.host import Host
 from kelpye.interfaces.hosts.location import LOCAL, HostId, Location
 from kelpye.interfaces.hosts.workspace import Workspace
+from kelpye_core_plugins.console.interfaces import START, StartIn
 from kelpye_core_plugins.evil.interfaces import NORMAL, VISUAL
 from kelpye_core_plugins.terminal.interfaces import (
     AGENT_HISTORY,
@@ -56,13 +57,13 @@ from kelpye_core_plugins.terminal.interfaces import (
     TERMINAL,
     CommandRecord,
 )
-from kelpye.interfaces.runtime.agent import AgentTool
+from kelpye.interfaces.runtime.agent import AgentTool, ToolContext
 from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import TEXT
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
-from kelpye.interfaces.ui.agent import AgentChannel, TextContent, ToolResult
+from kelpye.interfaces.ui.agent import AgentChannel, JsonObject, TextContent, ToolResult
 from kelpye.interfaces.ui.client import Clipboard, Mouse, MouseKind
 from kelpye.interfaces.ui.embed import Terminal
 from kelpye.interfaces.ui.keymap import Bound, Mod, parse_keys
@@ -434,8 +435,6 @@ async def test_the_default_terminal_opens_in_main_over_an_untouched_scratch() ->
     async with core(sh()) as (api, _):
         v = await default_terminal(api)
         assert placed(api, v.buffer) == [Region.MAIN]
-        assert await default_terminal(api) is v  # one terminal, gone to again
-        assert placed(api, v.buffer) == [Region.MAIN]
 
 
 @pytest.mark.parametrize("what", ["file", "scratch"])
@@ -496,6 +495,7 @@ async def test_closing_the_last_file_leaves_the_terminal_docked_until_the_next_c
         api.buffers.close(b)
         await settle(d)
         assert placed(api, terminal) == [Region.BOTTOM] and main.buffer.type == TEXT
+        layout.focus(main)
         assert await default_terminal(api) is main
         assert placed(api, terminal) == [Region.MAIN] and not layout.docks()
 
@@ -513,6 +513,7 @@ async def test_the_default_terminal_stays_in_a_dock_the_user_moved_it_to(tmp_pat
         assert await default_terminal(api) is v and layout.region_of(v) is Region.LEFT
         for b in [b for b in api.buffers.all() if b.location is not None]:
             api.buffers.close(b)
+        layout.focus(layout.recent_view())
         assert await default_terminal(api) is v and layout.region_of(v) is Region.LEFT
 
 
@@ -544,6 +545,109 @@ async def test_an_ended_default_terminal_restarts_and_a_closed_one_starts_afresh
         await until(lambda: LIVE_INPUT in v.types)
         api.buffers.close(first)
         assert (await default_terminal(api)).buffer is not first
+
+
+@async_test
+async def test_terminal_default_in_the_default_terminal_opens_another_beside_it() -> None:
+    async with core(sh()) as (api, _):
+        layout = client(api).layout
+        v = await default_terminal(api)
+        default = v.buffer
+        name = await api.commands.run(terminal_default)
+        assert isinstance(name, str) and name != default.name
+        new = layout.active
+        assert new is not v and new.buffer.name == name and new.buffer.type == TERMINAL
+        assert new.buffer.directory == default.directory and not new.buffer.name.startswith("default-terminal")
+        assert layout.region_of(new) is Region.MAIN and v.buffer is default and placed(api, default) == [Region.MAIN]
+        assert [x for x in layout.views() if layout.region_of(x) is Region.MAIN and x.buffer.type == TERMINAL] == [v, new]
+
+
+@async_test
+async def test_terminal_default_in_a_docked_default_terminal_opens_another_in_main(tmp_path: Path) -> None:
+    async with core(sh()) as (api, _):
+        layout = client(api).layout
+        shown = await file(api, tmp_path)
+        main = layout.show_buffer(shown)
+        v = await default_terminal(api)
+        default = v.buffer
+        assert placed(api, default) == [Region.BOTTOM]
+        await api.commands.run(terminal_default)
+        new = layout.active
+        assert new is main and new.buffer is not default and new.buffer.type == TERMINAL  # in the file's place
+        assert new.buffer.directory == default.directory and placed(api, shown) == []
+        assert placed(api, default) == [Region.BOTTOM]
+
+
+@async_test
+async def test_terminal_default_in_an_ordinary_terminal_goes_to_the_default_one() -> None:
+    async with core(sh()) as (api, _):
+        v = await default_terminal(api)
+        default = v.buffer
+        await new_terminal(api)
+        assert (await default_terminal(api)).buffer is default
+        assert len([b for b in api.buffers.all() if b.type == TERMINAL]) == 2
+
+
+@async_test
+async def test_terminal_default_without_a_client_never_opens_another() -> None:
+    async with core(sh(), attach=False) as (api, d):
+        assert d is None
+        names = [await api.commands.run(terminal_default) for _ in range(3)]
+        assert len(set(names)) == 1 and names[0].startswith("default-terminal")
+        assert len([b for b in api.buffers.all() if b.type == TERMINAL]) == 1
+
+
+@async_test
+async def test_two_runs_in_the_default_terminal_open_one_other() -> None:
+    async with core(sh()) as (api, _):
+        await default_terminal(api)
+        names = await asyncio.gather(*(api.commands.run(terminal_default) for _ in range(2)))
+        assert len(set(names)) == 1 and not names[0].startswith("default-terminal")
+        assert len([b for b in api.buffers.all() if b.type == TERMINAL]) == 2
+
+
+@async_test
+async def test_m_x_terminal_default_from_the_default_terminal_opens_another() -> None:
+    async with core(sh()) as (api, d):
+        assert d is not None
+        v = await default_terminal(api)
+        await d.press("M-x")
+        await until(lambda: client(api).prompt.active is not None)
+        await d.type("terminal-default")
+        await d.press("RET")
+        await until(lambda: client(api).layout.active is not v and client(api).layout.active.buffer.type == TERMINAL)
+        assert len([b for b in api.buffers.all() if b.type == TERMINAL]) == 2
+
+
+class DefaultTool(AgentTool):
+    """Runs ``terminal-default`` as the Agent Session; keeps the names."""
+
+    name: ClassVar[str] = "agent-t-default"
+    description: ClassVar[str] = "Run terminal-default."
+    targets: ClassVar[bool] = False
+    input_schema: ClassVar[JsonObject] = {"type": "object", "properties": {}, "additionalProperties": False}
+    got: ClassVar[list[Any]] = []
+
+    async def call(self, args: JsonObject, ctx: ToolContext) -> ToolResult:
+        DefaultTool.got.append(await ctx.api.commands.run(terminal_default))
+        return ToolResult.json(None)
+
+
+@async_test
+async def test_an_agent_running_terminal_default_with_a_client_never_opens_another() -> None:
+    DefaultTool.got = []
+
+    def tool(api: UserApi) -> None:
+        api.register_extension(DefaultTool)
+        allow_agents(api, Tool(DefaultTool.name))
+
+    async with core(sh(agents=True, then=tool)) as (api, d):
+        channel = await attached(api, d)
+        for _ in range(3):
+            result = await channel.call(DefaultTool.name, {})
+            assert not result.is_error, result
+        assert len(set(DefaultTool.got)) == 1 and DefaultTool.got[0].startswith("default-terminal")
+        assert len([b for b in api.buffers.all() if b.type == TERMINAL]) == 1
 
 
 def at(path: Path) -> Location:
@@ -587,7 +691,7 @@ async def test_each_workspace_has_its_own_default_terminal_in_one_place(tmp_path
 
 
 @async_test
-async def test_terminal_default_in_one_stays_there_wherever_its_shell_went(tmp_path: Path) -> None:
+async def test_terminal_default_in_one_opens_another_at_its_root_wherever_its_shell_went(tmp_path: Path) -> None:
     a, b = project(tmp_path, "one"), project(tmp_path, "two")
     async with core(sh(), hello=WIDE) as (api, d):
         assert d is not None
@@ -595,11 +699,32 @@ async def test_terminal_default_in_one_stays_there_wherever_its_shell_went(tmp_p
         v = await default_terminal(api)
         first = v.buffer
         await goes(d, v, b)
-        assert (await default_terminal(api)).buffer is first
+        other = (await default_terminal(api)).buffer
+        assert other is not first and other.type == TERMINAL and other.directory == at(a)
+        assert not other.name.startswith("default-terminal")
         await visit(api, a)
         assert (await default_terminal(api)).buffer is first
         await visit(api, b)
         assert (await default_terminal(api)).buffer is not first
+
+
+@async_test
+async def test_under_current_the_current_workspaces_default_terminal_opens_another_wherever_its_shell_went(
+    tmp_path: Path,
+) -> None:
+    a, b = project(tmp_path, "one"), project(tmp_path, "two")
+
+    def current(api: UserApi) -> None:
+        api.values.set(START, StartIn.CURRENT)
+
+    async with core(sh(then=current), hello=dataclasses.replace(WIDE, cwd=str(a))) as (api, d):
+        assert d is not None
+        v = await default_terminal(api)
+        first = v.buffer
+        assert first.name == f"default-terminal: {a}"
+        await goes(d, v, b)
+        other = (await default_terminal(api)).buffer
+        assert other is not first and other.directory == at(a)
 
 
 @async_test
