@@ -1,5 +1,5 @@
-"""Installed Plugins aren't enabled; the starter configuration (the first
-run's ``init.py``, ``--no-init`` and the fallback), the defaults Plugins
+"""Installed Plugins aren't enabled; the starter configuration (without an
+``init.py``, with ``--no-init``, as the fallback, and saved), the defaults Plugins
 offer, the ``*init*`` Init Report and plugins-show.
 """
 
@@ -16,6 +16,7 @@ import pytest
 
 from kelpye.implementations.core.plugins import STARTER
 from kelpye.interfaces import commands
+from kelpye.interfaces.commands import config_open, starter_config_save
 from kelpye.interfaces.config.scope import GLOBAL
 from kelpye.interfaces.core_defaults import CORE_AGENT_PERMISSIONS, CORE_KEYS, FILE
 from kelpye.interfaces.core_settings import AGENT_PERMISSIONS
@@ -111,35 +112,74 @@ async def test_no_init_runs_the_starter() -> None:
         await c.close()
 
 
-@pytest.mark.security
 @async_test
-async def test_first_run_writes_the_starter_as_a_private_init(tmp_path: Path) -> None:
+async def test_without_an_init_the_starter_runs_and_nothing_is_written(tmp_path: Path) -> None:
     config = tmp_path / "kelpye"
     c = await start_core(config_dir=config)
     try:
-        init = config / "init.py"
-        assert init.read_bytes() == STARTER.read_bytes()
-        assert stat.S_IMODE(config.stat().st_mode) == 0o700
-        assert stat.S_IMODE(init.stat().st_mode) == 0o600
+        assert not config.exists()
         assert BUNDLED <= set(c.plugins.enabled())
-        assert c.plugins.starter is None  # it runs as the user's own init.py
-        assert key_files(c) == {"init.py"}
-        assert any("starter" in n.text for n in c.notifications.history())
+        assert key_files(c) == {"starter.py"}
+        assert c.plugins.report is not None and c.plugins.report.ok
+        assert starter_config_save.name in c.plugins.report.render()
+        with pytest.raises(ValueError, match=starter_config_save.name):
+            await c.plugins.user_api.commands.run(config_open.name)
     finally:
         await c.close()
 
 
 @pytest.mark.security
 @async_test
-async def test_starter_never_overwrites_or_follows_a_symlink(tmp_path: Path) -> None:
+async def test_saving_the_starter_writes_a_private_init(tmp_path: Path) -> None:
     config = tmp_path / "kelpye"
-    config.mkdir()
-    target = tmp_path / "elsewhere.py"
-    os.symlink(target, config / "init.py")  # dangling: exists() is False
     c = await start_core(config_dir=config)
     try:
+        init = config / "init.py"
+        assert await c.plugins.user_api.commands.run(starter_config_save.name) == str(init)
+        assert init.read_bytes() == STARTER.read_bytes()
+        assert stat.S_IMODE(config.stat().st_mode) == 0o700
+        assert stat.S_IMODE(init.stat().st_mode) == 0o600
+        assert c.plugins.changed_since_load() == ["init.py"]  # an agent's config-reload ask names it
+    finally:
+        await c.close()
+    c = await start_core(config_dir=config)
+    try:
+        assert c.plugins.starter is None  # it runs as the user's own init.py
+        assert key_files(c) == {"init.py"}
+        init.unlink()
+        assert c.plugins.changed_since_load() == ["init.py"]
+    finally:
+        await c.close()
+
+
+@pytest.mark.security
+@async_test
+async def test_saving_the_starter_never_overwrites_or_follows_a_symlink(tmp_path: Path) -> None:
+    config = tmp_path / "kelpye"
+    config.mkdir()
+    init, target = config / "init.py", tmp_path / "elsewhere.py"
+    os.symlink(target, init)  # dangling: exists() is False
+    c = await start_core(config_dir=config)
+    try:
+        run = c.plugins.user_api.commands.run
+        with pytest.raises(ValueError, match="already exists"):
+            await run(starter_config_save.name)
         assert not target.exists()
-        assert c.plugins.starter is not None and "no init.py" in c.plugins.starter
+        init.unlink()
+        init.write_text("mine")
+        with pytest.raises(ValueError, match="already exists"):
+            await run(starter_config_save.name)
+        assert init.read_text() == "mine"
+    finally:
+        await c.close()
+
+
+@async_test
+async def test_saving_the_starter_needs_a_config_directory() -> None:
+    c = await start_core(config_dir=None)
+    try:
+        with pytest.raises(ValueError, match="--no-init"):
+            await c.plugins.user_api.commands.run(starter_config_save.name)
     finally:
         await c.close()
 

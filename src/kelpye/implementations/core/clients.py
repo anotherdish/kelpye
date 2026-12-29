@@ -411,6 +411,9 @@ class ClientRegistry:
         return [v for c in self._clients for v in c.layout.all_views() if v.buffer is buffer]
 
     def buffer_closing(self, buffer: BufferImpl) -> None:
+        for v in [v for c in self._clients for v in c.layout.all_views()]:
+            if v.peeking is not None and v.peeking.buffer is buffer:
+                v.peeking.close()
         for c in self._clients:
             c.layout.buffer_closing(buffer)
 

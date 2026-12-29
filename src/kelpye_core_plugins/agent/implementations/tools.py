@@ -150,6 +150,10 @@ class GetScreen(AgentTool):
             if v is not None:
                 # A Terminal's screen is drawn as the View's lines; its Buffer's Selections aren't shown.
                 terminal = v.embed is not None and isinstance(v.embed.content, Terminal)
+                if v.peeking is not None:  # drawn in place of its own Buffer
+                    b = v.peeking.buffer
+                    infos[vf.view] = ViewInfo(b.id, b.name, (), None, (0, 0))
+                    continue
                 infos[vf.view] = ViewInfo(v.buffer.id, v.buffer.name, tuple(t.name for t in v.types),
                                           None if terminal else v.selections, (v.top_line, v.top_row))
         screen = render_screen(frame, infos)

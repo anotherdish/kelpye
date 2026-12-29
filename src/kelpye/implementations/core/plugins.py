@@ -14,7 +14,8 @@ first takes the configuration's modules out of ``sys.modules``
 once the new code has loaded. If activating it fails, the old modules go back and the previous
 load's ``activate`` runs again; if that fails too, the starter
 configuration (``kelpye_core_plugins/starter.py``). The starter is also what
-a first run writes as the user's ``init.py``, and what ``--no-init`` runs.
+runs when there is no ``init.py``, or with ``--no-init``; only
+``starter-config-save`` writes it as the user's ``init.py``.
 """
 
 from __future__ import annotations
@@ -58,7 +59,7 @@ from kelpye.interfaces.ui.keymap import C_G, KeyBind, KeyBindGroup, KeySequence,
 from kelpye.interfaces.ui.notification import Level
 
 type _Target = tuple[Scope, KeyBindGroup | None]
-from kelpye.interfaces.commands import init_report_close
+from kelpye.interfaces.commands import init_report_close, starter_config_save
 from kelpye.interfaces.ui.view import AtCenter
 
 if TYPE_CHECKING:
@@ -74,9 +75,10 @@ ENTRY_POINT_GROUP = "kelpye.plugins"
 RESERVED = frozenset({"user", "core"})
 """Owner names no Plugin may take: the user's config and the core's own Commands."""
 INIT_REPORT = "*init*"
+NO_CONFIG_DIR = "kelpye is running without a config directory (--no-init)"
 _SRC = Path(__file__).resolve().parents[3]
 STARTER = _SRC / "kelpye_core_plugins" / "starter.py"
-"""The starter configuration: a new user's ``init.py``, and the fallback.
+"""The starter configuration: what runs without an ``init.py``, and the fallback.
 Run from source by path, so the core imports no Plugin."""
 _PACKAGES = (f"{_SRC / 'kelpye'}{os.sep}", f"{_SRC / 'kelpye_core_plugins'}{os.sep}")
 """kelpye's own code: never the user's config code (``PluginManager.config_site``)."""
@@ -197,11 +199,11 @@ class PluginManager:
         """Load the configuration at startup: ``init`` (or ``config_dir/init.py``)
         as the ``user`` Plugin.
 
-        A missing ``init.py`` is first written from the starter. With no
-        ``init.py`` to run (``--no-init``) the ``user`` Plugin runs the
-        starter. If loading fails, what it registered is removed, the core
-        runs the starter instead, and the Init Report holds the traceback and
-        is shown to the first Client.
+        With no ``init.py`` to run (none there, or ``--no-init``) the
+        ``user`` Plugin runs the starter, and nothing is written. If loading
+        fails, what it registered is removed, the core runs the starter
+        instead, and the Init Report holds the traceback and is shown to the
+        first Client.
         """
         self._init, self._config_dir = init, config_dir
         self.core.notifications.begin_load()
@@ -368,23 +370,22 @@ class PluginManager:
         return PurgeRule(frozenset(packages), self._config_dir)
 
     def _init_path(self) -> Path | None:
-        """``config_dir/init.py``, written as a starter if missing; None if
-        there is none to run."""
+        """``config_dir/init.py``; None if there is none to run."""
         if self._config_dir is None:
             return None
         path = self._config_dir / "init.py"
-        if not path.exists():
-            self._write_starter(self._config_dir)
         return path if path.is_file() else None
 
     def _config_hashes(self, rule: PurgeRule, old: Mapping[str, object] | None = None) -> dict[Path, str]:
         """The configuration's files as they are now: its modules' (loaded
-        now, or in ``old``, the previous load's) and the init files."""
+        now, or in ``old``, the previous load's) and the init files. A
+        missing ``init.py`` is ``""``, so one that appears or goes is a change."""
         files = matching_files(rule, {**(old or {}), **sys.modules})
         if self.starter is not None:
             files.append(STARTER)
         if self._init is None and self._config_dir is not None:
-            files.append(self._config_dir / "init.py")
+            init = self._config_dir / "init.py"
+            return {init: "", **sha256_files([*files, init])}
         return sha256_files(files)
 
     def _load(self) -> _Load:
@@ -394,7 +395,8 @@ class PluginManager:
             return _Load(self._init)
         path = self._init_path()
         if path is None:
-            reason = "--no-init" if self._config_dir is None else f"no init.py in {self._config_dir}"
+            reason = ("--no-init" if self._config_dir is None
+                      else f"no init.py in {self._config_dir}; {starter_config_save.name} writes one")
             return _Load(self._exec(STARTER, "kelpye_starter", "starter.py"), reason)
         return _Load(self._exec(path, "kelpye_user_init", "init.py"))
 
@@ -440,24 +442,27 @@ class PluginManager:
         self.user = Owner("user", layer="user")
         self.user_api = UserApiImpl(self.core, self.user, GLOBAL)
 
-    def _write_starter(self, config_dir: Path) -> None:
-        """Write ``init.py`` as a copy of the starter: the directory made 0700
-        if new, the file created exclusively and never through a symlink,
-        never overwritten."""
+    def save_starter(self) -> Path:
+        """Write the starter as ``config_dir/init.py`` and return its path:
+        the directory made 0700 if new, the file created exclusively and
+        never through a symlink. ValueError if there is one already, or no
+        config directory."""
+        config_dir = self._config_dir
+        if config_dir is None:
+            raise ValueError(NO_CONFIG_DIR)
+        path = config_dir / "init.py"
+        source = STARTER.read_bytes()
+        config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        dfd = os.open(config_dir, os.O_RDONLY | os.O_DIRECTORY)
         try:
-            config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-            dfd = os.open(config_dir, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                fd = os.open("init.py", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
-            finally:
-                os.close(dfd)
-            with os.fdopen(fd, "wb") as f:
-                f.write(STARTER.read_bytes())
-        except OSError as e:
-            log.warning("couldn't write a starter init.py in %s: %s", config_dir, e)
-            return
-        self.core.notifications.notify(
-            self.core.owner, f"Wrote a starter {config_dir / 'init.py'}; edit it to configure kelpye", Level.INFO)
+            fd = os.open("init.py", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+        except FileExistsError:
+            raise ValueError(f"{path} already exists; it was left as it is") from None
+        finally:
+            os.close(dfd)
+        with os.fdopen(fd, "wb") as f:
+            f.write(source)
+        return path
 
     # --- the Init Report ---------------------------------------------------------
 

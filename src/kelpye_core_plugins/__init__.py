@@ -33,6 +33,7 @@ from kelpye_core_plugins.findandpick import (
     MarksPicker,
     RegistersPicker,
     SettingsPicker,
+    WorkspaceBuffersPicker,
     WorkspacesPicker,
 )
 from kelpye_core_plugins.image import ImagePlugin
@@ -89,6 +90,7 @@ __all__ = [
     "TerminalPlugin",
     "ThemePlugin",
     "WhichKeyPlugin",
+    "WorkspaceBuffersPicker",
     "WorkspacesPicker",
     "keys_field",
 ]

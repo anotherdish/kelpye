@@ -118,6 +118,11 @@ class TerminalEngine(TerminalReader, Protocol):
         returns: the oldest scrollback line still kept."""
         ...
 
+    @property
+    def screen_line(self) -> int:
+        """The ``Mark.line`` of the screen's first row."""
+        ...
+
 
 type EngineFactory = Callable[[int, int, int], TerminalEngine]
 """``factory(cols, rows, scrollback_lines)``; the engine also keeps no more

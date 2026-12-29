@@ -1026,8 +1026,8 @@ async def start_core(
     init: Callable[[UserApi], None | Awaitable[None]] | None = None,
 ) -> Core:
     """Start a core in this process. It loads ``config_dir/init.py`` as the
-    ``user`` Plugin (see ``plugin.UserApi``), first writing a starter
-    ``init.py`` there if there is none. Used by tests and,
+    ``user`` Plugin (see ``plugin.UserApi``), or the starter configuration
+    if there is none, writing nothing. Used by tests and,
     through ``serve``, by Clients in other processes.
 
     ``init``, when given, is the ``user`` Plugin's ``activate`` in place of

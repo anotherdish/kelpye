@@ -126,6 +126,18 @@ def findandpick_buffers(query: str = "", cwd: Annotated[str, RootArg()] = "", li
     The buffers picker: see ``findandpick``."""
 
 
+@abstract_command("findandpick-workspace-buffers", label="find workspace buffers")
+def findandpick_workspace_buffers(query: str = "", cwd: Annotated[str, RootArg()] = "",
+                                  limit: int = DEFAULT_LIMIT) -> Any:
+    """Open Buffers of this Buffer's Workspace, terminals and agents included; dd (normal) or M-d (insert) kills.
+
+    A Buffer is listed under its Effective Workspace, a terminal or agent under the one it was
+    started in, wherever it has gone since. Opened from a Buffer with none, it lists the Current
+    Workspace's; ``cwd`` lists those of the Workspace holding that directory.
+
+    The workspace-buffers picker: see ``findandpick``."""
+
+
 @abstract_command("findandpick-lines", label="find lines")
 def findandpick_lines(query: str = "", cwd: Annotated[str, RootArg()] = "", limit: int = DEFAULT_LIMIT) -> Any:
     """Lines of the current Buffer.

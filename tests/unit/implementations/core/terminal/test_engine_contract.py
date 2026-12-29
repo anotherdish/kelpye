@@ -677,6 +677,14 @@ def test_scrollback_range_counts_from_the_first_line_and_includes_the_screen(new
     assert all(width_of(r) == 10 for r in e.scrollback(0, 10))
 
 
+def test_screen_line_is_where_the_screen_starts_whatever_is_kept(new: New):
+    for kept in (100, 2):
+        e = new(10, 3, kept)
+        assert e.screen_line == 0
+        e.feed(TEN_LINES)
+        assert [text_of(r).rstrip() for r in e.scrollback(e.screen_line, 10)] == lines(e.screen())
+
+
 def test_scrollback_is_capped_at_scrollback_lines(new: New):
     e = new(10, 3, 2)
     e.feed(TEN_LINES)

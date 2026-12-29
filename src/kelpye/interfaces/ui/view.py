@@ -99,6 +99,20 @@ class ViewDedicated(ValueError):
         self.provenance = provenance
 
 
+class Peek(Protocol):
+    """A Buffer drawn in a View that doesn't show it (``View.peek``)."""
+
+    @property
+    def buffer(self) -> Buffer: ...
+
+    @property
+    def closed(self) -> bool: ...
+
+    def close(self) -> None:
+        """Draw the View's own Buffer again. Closing twice does nothing."""
+        ...
+
+
 class View(Protocol):
     """A View belongs to exactly one Client's Layout for its whole life.
     Changing anything here schedules a new Frame.
@@ -187,7 +201,9 @@ class View(Protocol):
     def scroll_rows(self, rows: int) -> int:
         """Scroll down ``rows`` rows (up if negative), counting text and
         ``EmbedBlock`` rows, clamped to the Buffer's first and last rows.
-        Returns the rows actually scrolled, signed."""
+        Returns the rows actually scrolled, signed. While the View peeks,
+        this scrolls what is peeked at: a live terminal goes through its
+        scrollback and follows its output again at the end."""
         ...
 
     def line_layout(self, line: int) -> LineLayout:
@@ -212,6 +228,30 @@ class View(Protocol):
 
         Raises ValueError for a closed Buffer, and ``ViewDedicated`` for
         another Buffer when the View is dedicated (``ui.dedicated``).
+        """
+        ...
+
+    @property
+    def peeking(self) -> Peek | None:
+        """What it draws in place of ``buffer``, if anything."""
+        ...
+
+    def peek(self, buffer: Buffer, *, at: Position | None = None) -> Peek:
+        """Draw ``buffer`` live in this View without showing it, e.g. as a
+        preview. This View's ``buffer``, Selections, ``top_line``, View Types
+        and Keymaps stay its own, and nothing else learns of it: no Event,
+        no Extension, no change to the recently shown order.
+
+        A live terminal is drawn at the size it has, its last rows that
+        aren't blank in sight, clipped on the right. With ``at`` the
+        Buffer's text is drawn instead, around that position. An Embed over
+        a whole View isn't drawn, only the Buffer's text, and a Page between
+        lines gives its text alternative.
+
+        It replaces an earlier peek here, and ends with ``Peek.close``, the
+        owner that asked, either Buffer, this View, or ``show``. Raises
+        ValueError for a closed Buffer, one that may hold a secret (masked,
+        or a ``PROMPT``), and for the prompt View.
         """
         ...
 

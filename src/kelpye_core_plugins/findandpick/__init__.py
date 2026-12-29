@@ -18,6 +18,7 @@ An agent running it unattended gets the ranked entries.
 ``workspace-list`` lists Workspaces, known ones first, then those found
 beneath ``workspace.search_roots``; picking one runs ``workspace-open``,
 and ``s`` (``M-s`` while typing) ``workspace-select``.
+``findandpick-workspace-buffers`` lists one Workspace's open Buffers, its terminals and agents included.
 
 Searching runs ``rg`` on the search root's Host (never through a shell), else
 ``git ls-files`` in a trusted Workspace, else a walk in Python; see
@@ -60,6 +61,7 @@ from kelpye_core_plugins.findandpick.implementations.pickers import (
     MarksPicker,
     RegistersPicker,
     SettingsPicker,
+    WorkspaceBuffersPicker,
     WorkspacesPicker,
 )
 from kelpye_core_plugins.findandpick.interfaces import RESULTS
@@ -80,6 +82,7 @@ from kelpye_core_plugins.findandpick.interfaces.commands import (
     findandpick_result_previous,
     findandpick_resume,
     findandpick_settings,
+    findandpick_workspace_buffers,
 )
 
 
@@ -93,7 +96,8 @@ class FindAndPickPlugin(Plugin):
         KeyOffer(BUFFER, KeyBind("b", findandpick_buffers)),
         KeyOffer(HELP, KeyBind("k", findandpick_keymaps), KeyBind("c", findandpick_commands)),
         KeyOffer(SEARCH, KeyBind("s", findandpick_lines)),
-        KeyOffer(PROJECT, KeyBind("l", workspace_list), KeyBind("f", workspace_favorite_list)),
+        KeyOffer(PROJECT, KeyBind("l", workspace_list), KeyBind("f", workspace_favorite_list),
+                 KeyBind("b", findandpick_workspace_buffers)),
         KeyOffer(NEXT_KEYS, KeyBind("q", findandpick_result_next), scope=RESULTS),
         KeyOffer(PREVIOUS_KEYS, KeyBind("q", findandpick_result_previous), scope=RESULTS),
     )
@@ -108,6 +112,7 @@ class FindAndPickPlugin(Plugin):
         findandpick_keymaps,                     # the Command picked is checked itself
         findandpick_lines, findandpick_marks, findandpick_result_next, findandpick_result_previous,
         findandpick_result_goto, findandpick_resume, findandpick_settings,
+        findandpick_workspace_buffers,
     ), "allow"))
 
     def activate(self, api: PluginApi) -> None:
@@ -144,5 +149,6 @@ __all__ = [
     "MarksPicker",
     "RegistersPicker",
     "SettingsPicker",
+    "WorkspaceBuffersPicker",
     "WorkspacesPicker",
 ]

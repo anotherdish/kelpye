@@ -51,6 +51,9 @@ A View showing a Terminal Embed draws its screen instead of Buffer text
 clipped to the text area, with the screen's cursor when the View is active.
 Its styles come from ``StyleTable.terminal``.
 
+A View that peeks (``View.peek``) draws ``ViewImpl.drawn``'s content in its
+own place, under its own headers, outline and base face.
+
 Core rows inside a tree View (labels, the Pass-through row, block labels
 and alt text) are ``Bar``s. Inside a Floating View they are ``Line``s with ``number`` -1, because Bars are drawn beneath every
 float and a lower float could cover a higher float's label.
@@ -72,7 +75,7 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from kelpye.implementations.core.decorations import Block, Source
-from kelpye.implementations.core.embeds import TerminalEmbedImpl
+from kelpye.implementations.core.embeds import TerminalEmbedImpl, styles_of
 from kelpye.implementations.core.faces import StyleTable, plain
 from kelpye.implementations.core.geometry import (
     LABEL,
@@ -92,6 +95,7 @@ from kelpye.implementations.core.geometry import (
 )
 from kelpye.implementations.core.keyboard import escape_chords
 from kelpye.implementations.core.owners import run_as
+from kelpye.implementations.core.peek import PeekImpl
 from kelpye.implementations.textsafe import TAB, sanitize, units
 from kelpye.interfaces import core_settings
 from kelpye.interfaces.config.scope import GLOBAL_PATH, ScopePath
@@ -265,9 +269,10 @@ class _Build:
                 box = geometry.views.get(view.id)
                 if box is None or view.id in self._prepared:
                     continue
-                inline = view.inline_cells
-                prepared = self._prepared[view.id] = self._prepare(view, box)
-                if prepared.gutter != view.gutter_width or view.inline_cells != inline:
+                drawn = view.drawn
+                inline = drawn.inline_cells
+                prepared = self._prepared[view.id] = self._prepare(drawn, box)
+                if prepared.gutter != view.gutter_width or drawn.inline_cells != inline:
                     view.gutter_width = prepared.gutter
                     changed = True
             if not changed:
@@ -356,14 +361,15 @@ class _Build:
     # --- one View ---------------------------------------------------------------------
 
     def _view(self, view: ViewImpl, box: ViewBox, *, tree: bool) -> ViewFrame:
-        path = view.scope_path
+        drawn = view.drawn
+        path = drawn.scope_path
         base_face = "default" if tree else view.face
         base = self.table.style((), path, base_face)
         tab = self.core.settings.get_path(core_settings.TAB_WIDTH, path)
         prepared = self._prepared.get(view.id)
         if (prepared is None or prepared.height != box.text.height
                 or prepared.width != max(box.text.width - clamp_gutter(prepared.gutter, box.text.width), 0)):
-            prepared = self._prepare(view, box)
+            prepared = self._prepare(drawn, box)
             view.gutter_width = prepared.gutter
         rows, columns = prepared.rows, prepared.columns
         gutter_width = clamp_gutter(prepared.gutter, box.text.width)
@@ -379,23 +385,23 @@ class _Build:
             for i, kind in enumerate(box.headers):
                 core_rows.add(box.head.top + i, *self._header(view, kind, path), header=True)
 
-        if isinstance(view.embed, TerminalEmbedImpl):
-            lines = self._terminal(view, view.embed, box, path, base_face)
+        if isinstance(drawn.embed, TerminalEmbedImpl):
+            lines = self._terminal(drawn, drawn.embed, box, path, base_face)
             lines.extend(core_rows.lines())
             lines.sort(key=lambda line: line.row)
             mode_line = self._mode_line(view, box, path) if box.mode_line else None
             return ViewFrame(view.id, box.area, base, tuple(lines), origin, 0, mode_line, outline=outline)
 
         # Text rows and blocks
-        sels = view.selections
-        is_active = view is self.cursor_view
-        shown_embed = view.embed is not None and self.core.embeds.shown(self.client, view.embed.id, view.id)
+        sels = drawn.selections
+        is_active = drawn is self.cursor_view
+        shown_embed = drawn.embed is not None and self.core.embeds.shown(self.client, drawn.embed.id, view.id)
         embeds: list[EmbedPlacement] = []
         if shown_embed and box.text.height > 0 and box.text.width > 0:
-            assert view.embed is not None
-            embeds.append(EmbedPlacement(view.embed.id, box.text, box.text))
+            assert drawn.embed is not None
+            embeds.append(EmbedPlacement(drawn.embed.id, box.text, box.text))
         lines: list[Line] = []
-        text = view.buffer.text
+        text = drawn.buffer.text
         heads = [_drawn_head(sel, text) for sel in sels.selections] if self.core.settings.get(core_settings.CURSOR_SHAPE, view) == "block-within" else None
         main_head = heads[sels.primary] if heads is not None else sels.main.head
         top = box.text.top
@@ -412,7 +418,7 @@ class _Build:
                 i += n
                 continue
             laid = prepared.lay(r.line)
-            bounds = [laid.cells(r.offset + k, text_width, view.left_col) for k in range(n)]
+            bounds = [laid.cells(r.offset + k, text_width, drawn.left_col) for k in range(n)]
             head = main_head.col if is_active and main_head.line == r.line else None
             clip = _Clip(bounds[0][0], bounds[-1][1] - bounds[0][0])
             x = self._line(clip, text.line(r.line), tab, path, base_face, unsafe, r.line, sels.selections,
@@ -464,7 +470,11 @@ class _Build:
             return []
         width, height = box.text.width, box.text.height
         top = box.text.top - box.origin.top
+        rows = term.lines[:height]
         styles = term.styles
+        if isinstance(view, PeekImpl):  # its last rows, or scrolled back
+            rows = view.term_lines(height)
+            styles = styles_of(rows)
         plain = TermStyle()
         memo: dict[TermStyle, int] = {}
 
@@ -477,7 +487,7 @@ class _Build:
         lines: list[Line] = []
         fits = screen.cols <= width
         with self.core.tracer.span("frame.terminal", owner="core") as span:
-            for r, line in enumerate(term.lines[:height]):
+            for r, line in enumerate(rows):
                 if fits:  # each span's Cells are already exact: no clipping
                     runs: list[list[Any]] = []
                     for text, style in line.spans:

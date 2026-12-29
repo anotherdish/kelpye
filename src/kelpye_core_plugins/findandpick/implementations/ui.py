@@ -128,7 +128,7 @@ class PickerUI:
                                             face="findandpick")
             anchor, w, h = self._preview_place(mode)
             self.preview = layout.float(self.preview_buffer, anchor, width=w, height=h, face="findandpick")
-            for view in (self.results, self.preview):  # the View's Scope: the preview shows other Buffers too
+            for view in (self.results, self.preview):  # the View's Scope: the preview draws other Buffers too
                 owner.in_scope(view).values.set(FOCUSABLE, False)
                 owner.in_scope(view).values.set(WRAP, Wrap.OFF)  # a row per result; the preview clips
 
@@ -152,7 +152,7 @@ class PickerUI:
         with self.owner.acting():
             if placed != self.placed and self.alive(self.preview):
                 anchor, w, h = self._preview_place(placed)
-                self.layout.float(self.preview.buffer, anchor, width=w, height=h, face="findandpick")
+                self.layout.float(self.preview_buffer, anchor, width=w, height=h, face="findandpick")
                 self.placed = placed
             height = self.results.height or 20
             width = self.results.width or 80
@@ -171,15 +171,15 @@ class PickerUI:
         """Scroll the preview by ``halves`` half pages (negative: up)."""
         if self.alive(self.preview):
             step = max((self.preview.height or 10) // 2, 1)
-            self.preview.scroll_to(max(self.preview.top_line + halves * step, 0))
+            self.preview.scroll_rows(halves * step)
 
     def clear(self) -> None:
         self._text("", None, ())
 
     async def load(self, preview: Preview | None, current: Callable[[], bool] = lambda: True, *,
                    context: Buffer | Workspace | None = None) -> None:
-        """Show ``preview``: read its file (capped, cached), copy its Buffer's
-        text, or show its text. Nothing is shown once ``current()`` is False,
+        """Show ``preview``: read its file (capped, cached), peek at its
+        Buffer, or show its text. Nothing is shown once ``current()`` is False,
         so a slow read can't replace a newer preview. A file Buffer opened
         for it is opened with ``context`` (``Picker.open_context``)."""
         if preview is None:
@@ -187,7 +187,7 @@ class PickerUI:
         elif preview.text is not None:
             self._text(preview.text, preview.line, preview.matches)
         elif preview.buffer is not None:
-            self._text(str(preview.buffer.text)[: self.max_bytes], preview.line, preview.matches)
+            self._peek(preview.buffer, preview.line, preview.matches)
         elif preview.location is not None:
             if self.opens_buffers:
                 await self._open(preview, current, context)
@@ -236,19 +236,29 @@ class PickerUI:
             return
         if before is None:
             self.preview_opened.add(buffer.id)
-        if current() and self.alive(self.preview):
+        if current():
+            self._peek(buffer, preview.line, preview.matches)
+
+    def _peek(self, buffer: Buffer, line: int | None, matches: Sequence[Range]) -> None:
+        if not self.alive(self.preview):
+            return
+        try:
             with self.owner.acting():
-                self.preview.show(buffer)
-            self._decorate(buffer, preview.line, preview.matches)
+                self.preview.peek(buffer, at=Position(line, 0) if line is not None else None)
+        except ValueError as e:  # it closed meanwhile, or may hold a secret
+            self._text(f"[can't preview: {e}]", None, ())
+            return
+        self._decorate(buffer, line, matches)
 
     def _text(self, text: str, line: int | None, matches: Sequence[Range]) -> None:
         if not self.alive(self.preview):
             return
+        if self.preview.peeking is not None:
+            self.preview.peeking.close()
         with self.owner.acting():
-            if self.preview.buffer is not self.preview_buffer:
-                self.preview.show(self.preview_buffer)
             set_text(self.preview_buffer, text)
         self._decorate(self.preview_buffer, line, matches)
+        self.preview.scroll_to(max((line or 0) - (self.preview.height or 10) // 2, 0), 0)
 
     def _decorate(self, buffer: Buffer, line: int | None, matches: Sequence[Range]) -> None:
         text = buffer.text
@@ -264,5 +274,3 @@ class PickerUI:
         with self.owner.acting():
             layer = self.owner.decoration_layer(buffer, "findandpick-preview", view=self.preview, priority=1)
             layer.replace(spans, version=buffer.version)
-            top = max((line or 0) - max((self.preview.height or 10) // 2, 0), 0)
-            self.preview.scroll_to(top, 0)

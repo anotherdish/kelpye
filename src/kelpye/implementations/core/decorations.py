@@ -294,7 +294,7 @@ class DecorationRegistry:
     def layers_for(self, view: ViewImpl) -> list[DecorationLayerImpl]:
         """Layers drawn in ``view``, lowest priority first."""
         return sorted(
-            (l for l in self._layers.values() if l.buffer is view.buffer and (l.view is None or l.view is view)),
+            (l for l in self._layers.values() if l.buffer is view.buffer and (l.view is None or l.view.id == view.id)),
             key=lambda l: (l.priority, l.order),
         )
 

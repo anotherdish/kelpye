@@ -400,13 +400,14 @@ def cell_of(rows: Sequence[Row], lay: Callable[[int], LaidLine], pos: Position, 
 
 
 def owners_of(view: ViewImpl) -> tuple[Owner, ...]:
-    """The labelled owners that opened ``view``, made its Buffer or made
-    its Embed, each once: its sub-owners, whose labels it shows and whose
+    """The labelled owners that opened ``view``, made its Buffer, the one it
+    peeks at or its Embed, each once: its sub-owners, whose labels it shows and whose
     Agent Session may style it (ui/chrome.py).
     """
     out: list[Owner] = []
-    embed = view.embed
-    for owner in (view.opener, view.buffer.owner_, embed.owner_ if embed is not None else None):
+    drawn = view.drawn
+    embed = drawn.embed
+    for owner in (view.opener, view.buffer.owner_, drawn.buffer.owner_, embed.owner_ if embed is not None else None):
         if owner is not None and owner.label is not None and all(o is not owner for o in out):
             out.append(owner)
     return tuple(out)
@@ -601,7 +602,8 @@ def _box(view: ViewImpl, area: Rect, *, is_float: bool) -> ViewBox:
         lines_at = Rect(head_top, text.left, text.width, top + text.height)
     elif top:
         head = Rect(head_top, area.left, area.width, top)
-    terminal = view.embed is not None and isinstance(view.embed.content, Terminal)  # drawn edge to edge
+    embed = view.drawn.embed
+    terminal = embed is not None and isinstance(embed.content, Terminal)  # drawn edge to edge
     gutter = 0 if terminal else clamp_gutter(getattr(view, "gutter_width", 0), text.width)
     return ViewBox(area, text, gutter, mode_line, headers[:top], head, lines_at)
 
@@ -627,6 +629,7 @@ def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBo
     headers = headers_of(view, is_float=True)
     gutter = getattr(view, "gutter_width", 0)
     px, py = padding_of(view)
+    outer, view = view, view.drawn
     if view.embed is not None:
         w, h = max_w, max_h
     else:
@@ -641,7 +644,7 @@ def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBo
                     default=0,
                 )
                 if LABEL in headers:  # the label row is as wide as the label, so it can't be cut
-                    widest = max(widest, cell_width(label_text(view)) - gutter)
+                    widest = max(widest, cell_width(label_text(outer)) - gutter)
                 w = min(min(max(widest + gutter, 1), max_w) + 2 * px, screen.width)
             if fixed_h is None:
                 text_w = w - 2 * px
@@ -676,7 +679,7 @@ def _float(view: ViewImpl, screen: Rect, views: dict[ViewId, ViewBox]) -> ViewBo
     top = max(min(top, screen.top + screen.height - h), screen.top)
     left = max(min(left, screen.left + screen.width - w), screen.left)
     area = Rect(top, left, max(w, 0), max(h, 0))
-    return _box(view, area, is_float=True)
+    return _box(outer, area, is_float=True)
 
 
 def _position_cell(view: ViewImpl, anchor: AtPosition, text_area: Rect) -> tuple[int, int] | None:

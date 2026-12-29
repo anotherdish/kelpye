@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from kelpye.implementations.core.embeds import TerminalEmbedImpl
+from kelpye.implementations.core.embeds import TerminalEmbedImpl, TermLine, term_line
 from kelpye.implementations.core.implementations.terminal.capture import Capture
 from kelpye.implementations.core.implementations.terminal.par_term import FACTORY
 from kelpye.implementations.core.interfaces.terminal_engine import (
@@ -399,6 +399,38 @@ class LiveTerminalImpl:
     def screen(self) -> TermScreen | None:
         self._show()
         return self._screen
+
+    def scroll_range(self, height: int) -> tuple[int, int]:
+        """The first and last ``Mark.line`` a text area ``height`` rows high
+        can start at: the oldest line kept, and where it ends on the last
+        row that isn't blank."""
+        engine = self._engine
+        if engine is None:
+            return 0, 0
+        first = engine.first_line
+        return first, max(engine.screen_line + self._used_rows() - max(height, 1), first)
+
+    def lines_from(self, line: int | None, height: int) -> Sequence[TermLine]:
+        """``height`` rows from the ``Mark.line`` ``line``, or the last ones
+        that aren't blank with None. Neither draws the screen nor touches
+        the Buffer's text."""
+        first, last = self.scroll_range(height)
+        line = last if line is None else min(max(line, first), last)
+        engine = self._engine
+        if engine is None or self._screen is None:
+            return ()
+        at = line - engine.screen_line
+        if at >= 0:
+            return self.embed.lines[at : at + height]
+        above = engine.scrollback(line, min(line + height, engine.screen_line))
+        return (*(term_line(row, self._screen.cols) for row in above), *self.embed.lines[: height - len(above)])
+
+    def _used_rows(self) -> int:
+        rows = self.embed.lines
+        n = len(rows)
+        while n and rows[n - 1].blank:
+            n -= 1
+        return n
 
     def _ended(self, status: int | None, lost: bool) -> None:
         self.state, self.exit_code = TerminalState.ENDED, status

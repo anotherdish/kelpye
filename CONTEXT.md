@@ -84,6 +84,10 @@ _Avoid_: split, pane group, window
 A View drawn over the Container tree, anchored to a text position or a screen corner. Popups, overlays and panels are Floating Views showing ordinary Buffers.
 _Avoid_: popup, overlay, child frame, tooltip
 
+**Peek**:
+Another Buffer drawn live in a View that doesn't show it, such as a picker's preview. The View's own Buffer, Selections and Keymaps stay, no Event says so and the recently shown order doesn't change. A terminal peeked at keeps its size: its last rows are drawn, and its scrollback when scrolled.
+_Avoid_: preview (a picker's pane), mirror
+
 **Embed**:
 Content that isn't Buffer text, drawn by the Client in a rectangle the core assigns: over a whole View, or in rows reserved between lines. Every Embed has a text alternative, and each View showing it has its own instance.
 _Avoid_: widget, webview, xwidget, attachment
@@ -194,7 +198,7 @@ A Plugin's child owner (`api.preset`) for values the user chose from that Plugin
 _Avoid_: profile, variant
 
 **Starter Configuration**:
-`kelpye_core_plugins/starter.py`, an `init.py` shipped with kelpye: it enables the bundled Plugins, binds the keys they offer (`bind_keys`, a later Plugin winning a conflict), places the Key Bind Groups those keys are in (`SPC` and `M-SPC` to the leader, `C-h` to help, ...), and merges the Agent Permission rules they offer (`Plugin.agent_permissions`). Language servers stay off: it has one commented line per catalogued server to uncomment. A first run copies it as the user's `init.py`, which the user then owns; it also runs with `--no-init`, and in place of an `init.py` that fails with no earlier load to fall back to. Plugins never bind or permit their offers themselves, so `init.py` says everything that is bound and allowed.
+`kelpye_core_plugins/starter.py`, an `init.py` shipped with kelpye: it enables the bundled Plugins, binds the keys they offer (`bind_keys`, a later Plugin winning a conflict), places the Key Bind Groups those keys are in (`SPC` and `M-SPC` to the leader, `C-h` to help, ...), and merges the Agent Permission rules they offer (`Plugin.agent_permissions`). Language servers stay off: it has one commented line per catalogued server to uncomment. It runs while there is no `init.py`, which `starter-config-save` writes as a copy the user then owns; it also runs with `--no-init`, and in place of an `init.py` that fails with no earlier load to fall back to. Plugins never bind or permit their offers themselves, so `init.py` says everything that is bound and allowed.
 _Avoid_: system init, default plugins, built-in config
 
 **Reload**:

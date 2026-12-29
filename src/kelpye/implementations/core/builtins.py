@@ -25,6 +25,8 @@ A Plugin can shadow any of them by name, as with any Command.
   ``plugins.PluginManager``) and shows the Init Report. For an Agent
   Session it is an ordinary Agent Permission; the core's ask for it lists the
   config files changed since the last load. Returns the report's text.
+- ``starter-config-save``: writes the starter configuration as ``init.py``,
+  never over one that exists. Returns its path.
 - ``init-report-close``: closes the Init Report's Floating View (``q`` and
   C-g in that View).
 - ``buffer-type-set``: gives this View's Buffer a registered file type by
@@ -60,6 +62,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from kelpye.implementations.core.agent_permissions import approval
 from kelpye.implementations.core.geometry import owners_of
 from kelpye.implementations.core.owners import Owner, actor, session_of
+from kelpye.implementations.core.plugins import NO_CONFIG_DIR
 from kelpye.implementations.core.settings import validate
 from kelpye.interfaces import commands as declared
 from kelpye.interfaces import core_settings
@@ -508,11 +511,21 @@ def register(core: Core) -> None:
     async def open_config(ctx: CommandContext) -> None:
         config_dir = core.config_dir
         if config_dir is None:
-            raise ValueError("kelpye is running without a config directory (--no-init)")
-        buffer = await core.buffers.open(Location(LOCAL, PurePosixPath(config_dir / "init.py")))
+            raise ValueError(NO_CONFIG_DIR)
+        path = config_dir / "init.py"
+        if not path.is_file():
+            raise ValueError(f"no {path}: the starter configuration runs; {declared.starter_config_save.name} writes it there")
+        buffer = await core.buffers.open(Location(LOCAL, PurePosixPath(path)))
         ctx.layout.show_buffer(buffer, view=ctx.view)
 
-    for fn in (show_keys, key_history, open_config, close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, describe_providers,
+    @implements(declared.starter_config_save)
+    def save_starter_config(ctx: CommandContext) -> str:
+        path = core.plugins.save_starter()
+        core.notifications.notify(core.owner, f"Saved the starter configuration as {path}; edit it to configure kelpye",
+                                  Level.INFO)
+        return str(path)
+
+    for fn in (show_keys, key_history, open_config, save_starter_config, close_window, exit_kelpye, visit_files, visit_done, visit_abort, describe_plugins, describe_providers,
                reload_config, close_init_report, set_buffer_type, show_buffer,
                set_view_chrome, toggle_view_wrap, agent_stop, show_agent_log,
                raise_notification, list_notifications, open_notification, acknowledge_notification,

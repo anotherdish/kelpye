@@ -90,7 +90,7 @@ CORE_KEYS: tuple[KeyOffer, ...] = (
 
 # Prompt (unlisted): config-reload (its ask lists the changed config files), kelpye-exit,
 # window-close (detaches or exits), files-visit (opens files), visit-done and visit-cancel
-# (save or close a Buffer a Visit waits for), buffer-type-set.
+# (save or close a Buffer a Visit waits for), buffer-type-set, starter-config-save (writes init.py).
 CORE_AGENT_PERMISSIONS: Mapping[PermissionKey, Policy] = MappingProxyType({
     ATTACH: "prompt",          # an agent attaching asks you yes or no
     session_stop: "allow",          # stops only the agent itself

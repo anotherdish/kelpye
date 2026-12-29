@@ -400,6 +400,13 @@ class FindAndPick:
         return FindContext(self.api, view, host, root, self._options(Location(host.id, root)),
                            workspace=workspace, effective=effective)
 
+    async def _started(self, picker: AnyPicker, fctx: FindContext, *, given: bool) -> FindContext:
+        """``fctx`` where ``picker`` opens. Raises ValueError when it can't."""
+        if not picker.available(fctx):
+            raise ValueError(f"{picker.short} isn't available here")
+        root = picker.start(fctx, given=given)
+        return fctx if root is None else await self._rerooted(fctx, root)
+
     async def _rerooted(self, fctx: FindContext, root: Location) -> FindContext:
         return replace(fctx, host=await self.api.host(root.host), root=root.path, options=self._options(root))
 
@@ -436,9 +443,12 @@ class FindAndPick:
             raise ValueError("no Client for this View")
         start = self.api.settings.get(S.SEARCH_START) if state.picker.uses_search_start else SearchStart.CURRENT
         fctx = await self.context(ctx, state.cwd, start)
+        picker = self.build(state.picker)
+        if not resumed:
+            fctx = await self._started(picker, fctx, given=state.cwd is not None)
+        elif not picker.available(fctx):
+            raise ValueError(f"{picker.short} isn't available here")
         state.cwd = Location(fctx.host.id, fctx.root)  # so resume searches there again, wherever the focus is then
-        if not self.build(state.picker).available(fctx):
-            raise ValueError(f"{state.picker.short} isn't available here")
         child = self.api.child(f"pick-{next(self._seq)}")
         try:
             session = Session(self, ctx, fctx, state, child, resumed=resumed)
@@ -491,10 +501,8 @@ class FindAndPick:
     async def unattended(self, ctx: CommandContext, cls: type[AnyPicker], query: str,
                          cwd: str | Location | None, limit: int) -> list[dict[str, Any]]:
         """Ranked Entries for an agent, without opening anything."""
-        fctx = await self.context(ctx, cwd)
         picker = self.build(cls)
-        if not picker.available(fctx):
-            raise ValueError(f"{cls.short} isn't available here")
+        fctx = await self._started(picker, await self.context(ctx, cwd), given=cwd is not None)
         limit = min(max(limit, 1), fctx.options.max_results)
         entries: list[AnyEntry] = []
         with self.api.span(span_name("find", cls), live=cls.live, unattended=True) as span:

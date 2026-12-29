@@ -56,9 +56,9 @@ import struct
 import time
 import zlib
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
-from itertools import count
+from itertools import count, islice
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -345,6 +345,16 @@ class TermLine:
     text: str
     styles: tuple[TermStyle, ...]  # its distinct styles, in order
 
+    @property
+    def blank(self) -> bool:
+        """Nothing to see: no text and no colour behind it."""
+        return not self.text and all(s.bg is None and not s.reverse for s in self.styles)
+
+
+def styles_of(lines: Iterable[TermLine]) -> frozenset[TermStyle]:
+    """The styles drawn as given in ``lines``, the first ``MAX_TERMINAL_STYLES``."""
+    return frozenset(islice(dict.fromkeys(s for line in lines for s in line.styles), MAX_TERMINAL_STYLES))
+
 
 def _unsafe_cluster(cluster: str) -> bool:
     if len(cluster) > MAX_CLUSTER_CHARS:
@@ -352,7 +362,7 @@ def _unsafe_cluster(cluster: str) -> bool:
     return any(render_char(ch)[1] and not joins_emoji(cluster, i) for i, ch in enumerate(cluster))
 
 
-def _term_line(row: TermRow, cols: int) -> TermLine:
+def term_line(row: TermRow, cols: int) -> TermLine:
     """Check that ``row`` is ``cols`` Cells wide and convert it."""
     if not isinstance(row, tuple):
         raise TypeError("a TermRow is a tuple of TermSpans")
@@ -417,21 +427,16 @@ class TerminalEmbedImpl(EmbedImpl):
                 key = id(row)
                 hit = by_row.get(key) or old.get(key)
                 if hit is None or hit[0] is not row:
-                    hit = (row, _term_line(row, cols))
+                    hit = (row, term_line(row, cols))
                     converted += 1
                 by_row[key] = hit
                 lines.append(hit[1])
-            styles: dict[TermStyle, None] = {}
-            for line in lines:
-                for style in line.styles:
-                    if len(styles) >= MAX_TERMINAL_STYLES:
-                        break
-                    styles.setdefault(style)
+            styles = styles_of(lines)
             span.set_core("kelpye.rows", len(rows))
             span.set_core("kelpye.converted", converted)
         if self.closed:
             return
-        self.screen, self.lines, self.styles, self._by_row = screen, tuple(lines), frozenset(styles), by_row
+        self.screen, self.lines, self.styles, self._by_row = screen, tuple(lines), styles, by_row
         self._registry.shown_screen(self)
 
     def text(self) -> str | None:
@@ -566,7 +571,7 @@ class EmbedRegistry:
         out: list[tuple[EmbedImpl, ViewImpl]] = []
         seen: set[tuple[EmbedId, ViewId]] = set()
         layout = client.layout
-        for view in [*layout.views(), *layout.floats()]:
+        for view in (v.drawn for v in [*layout.views(), *layout.floats()]):
             found = [view.embed] if view.embed is not None else []
             found += [b.embed for bs in self.core.decorations.blocks(view).values() for b in bs]
             for embed in found:
@@ -580,6 +585,8 @@ class EmbedRegistry:
         """Bring ``client``'s instances up to date with its Layout, queuing
         ``EmbedOpen`` and ``EmbedClose`` ahead of the Frame about to be built.
         """
+        from kelpye.implementations.core.peek import PeekImpl
+
         state = self._state(client)
         placed = self._placed(client)
         keys = {(e.id, v.id) for e, v in placed}
@@ -596,7 +603,7 @@ class EmbedRegistry:
             if embed.kind not in drawable or key in state.refused:
                 continue
             if embed.kind is EmbedKind.PAGE:
-                if web >= web_cap:
+                if web >= web_cap or isinstance(view, PeekImpl):  # another instance would run its scripts
                     continue
                 web += 1
             wanted[key] = (embed, view)
@@ -707,6 +714,7 @@ class EmbedRegistry:
         """``embed`` is placed in ``view``: over it, or in rows between its lines."""
         if embed.closed:
             return False
+        view = view.drawn
         if view.embed is embed:
             return True
         return any(b.embed is embed for bs in self.core.decorations.blocks(view).values() for b in bs)
@@ -883,7 +891,7 @@ class EmbedRegistry:
         view = self.core.clients.view(instance.view)
         if embed is None or view is None or view.client is not client:
             raise ValueError("the instance isn't in this Client's Layout")
-        if (embed.id, view.id) not in {(e.id, v.id) for e, v in self._placed(client)}:
+        if view.peeking is not None or (embed.id, view.id) not in {(e.id, v.id) for e, v in self._placed(client)}:
             raise ValueError("the instance isn't in this Client's Layout")
         if isinstance(embed.content, (Image, Terminal)) or (isinstance(embed.content, Page) and not embed.content.keys):
             raise ValueError("this Embed doesn't take keys")

@@ -382,6 +382,10 @@ class ParTermEngine:
     def first_line(self) -> int:
         return self._lines - self._term.scrollback_len()
 
+    @property
+    def screen_line(self) -> int:
+        return self._lines
+
     def text(self, *, scrollback: bool) -> str:
         lines: list[str] = list(self._term.scrollback()) if scrollback else []
         # get_line reads the primary screen even while the alternate one shows.

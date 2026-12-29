@@ -173,7 +173,8 @@ class Preview:
 
     - ``location``: the file, read through its Host (up to
       ``findandpick.preview_max_bytes``, ``[binary]`` for binary files);
-    - ``buffer``: an open Buffer's live text;
+    - ``buffer``: an open Buffer, live (``View.peek``): its text with its
+      highlighting, or a terminal's screen and scrollback unless ``line`` is given;
     - ``text``: text such as a command's documentation.
 
     ``line`` is centred and drawn in ``findandpick-preview-line``;
@@ -323,6 +324,13 @@ class Picker[T](Extension):
         if entry.location is None:
             return None
         return Preview(location=entry.location, line=entry.line)
+
+    def start(self, ctx: FindContext, *, given: bool) -> Location | None:
+        """The root it opens at instead of ``ctx.root``, or None to keep that.
+        ``given``: a ``cwd=`` was passed, which gave ``ctx.root``. Called once
+        as it opens, not on resume, so what it does later can't move it.
+        Raises ValueError, saying what to do, when it can't open here."""
+        return None
 
     def open_context(self, ctx: FindContext) -> Buffer | Workspace | None:
         """What the default open actions and the preview pass as

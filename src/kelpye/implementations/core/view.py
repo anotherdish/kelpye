@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from kelpye.implementations.core.core import Core
     from kelpye.implementations.core.embeds import EmbedImpl
     from kelpye.implementations.core.geometry import LaidLine
+    from kelpye.implementations.core.peek import PeekImpl
 
 _ids = count(1)
 ORIGIN = Position(0, 0)
@@ -98,6 +99,7 @@ class ViewImpl:
         self._top_row = 0
         self._left_col = 0
         self._embed: EmbedImpl | None = None
+        self._peek: PeekImpl | None = None
         self.gutter_width = 0  # what its GutterMarks want, from the latest Frame (see geometry)
         # Each line's inline Virtual Text as ``(col, cells)``, from the latest Frame (see ``geometry.layouter``).
         self.inline_cells: dict[int, tuple[tuple[int, int], ...]] = {}
@@ -240,6 +242,8 @@ class ViewImpl:
         self.core.invalidate()
 
     def scroll_rows(self, rows: int) -> int:
+        if self._peek is not None:
+            return self._peek.scroll_rows(rows)
         total = self._rows_of()
         line, row = self._top_line, min(self._top_row, total(self._top_line) - 1)
         last, moved = self._buffer.text.line_count - 1, 0
@@ -360,6 +364,8 @@ class ViewImpl:
         Buffer closes). Publishes ``ViewSwitched`` except for the prompt View."""
         if buffer is self._buffer:
             return
+        if self._peek is not None:
+            self._peek.close()
         self.client.layout.close_positioned_at(self)
         previous = self._buffer
         self._saved[self._buffer.id] = self._selections
@@ -382,6 +388,35 @@ class ViewImpl:
             if self.client.layout.active is self:
                 self.client.focused(buffer)
         self.core.invalidate()
+
+    @property
+    def peeking(self) -> PeekImpl | None:
+        return self._peek
+
+    @property
+    def drawn(self) -> ViewImpl:
+        """The View whose Buffer, Embed and scrolling the Frame draws here."""
+        return self._peek or self
+
+    def peek(self, buffer: Any, *, at: Position | None = None) -> PeekImpl:
+        from kelpye.implementations.core.peek import PeekImpl
+
+        b = self.core.buffers.get(buffer.id)
+        if b is None or b is not buffer:
+            raise ValueError(f"{buffer.name} is closed")
+        if self.is_prompt or self.closed:
+            raise ValueError("the prompt View or a closed one can't peek")
+        peek = PeekImpl(self, b, at)
+        if self._peek is not None:
+            self._peek.close()
+        self._peek = None if peek.closed else peek  # closed: its owner is gone
+        self.core.invalidate()
+        return peek
+
+    def peek_closed(self, peek: PeekImpl) -> None:
+        if self._peek is peek:
+            self._peek = None
+            self.core.invalidate()
 
     @property
     def embed(self) -> EmbedImpl | None:
@@ -475,6 +510,8 @@ class ViewImpl:
 
     def detach_buffer(self) -> None:
         """Stop following the Buffer (the View closed)."""
+        if self._peek is not None:
+            self._peek.close()
         self._unlisten()
         self._unlisten_anchor()
         self.closed = True
