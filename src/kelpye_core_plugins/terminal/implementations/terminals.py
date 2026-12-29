@@ -113,6 +113,17 @@ class Terminals(Console):
             if NORMAL in v.types:
                 copy_mode.leave(t, v)
 
+    def close_ended(self, t: LiveTerminal) -> bool:
+        """Close a terminal whose shell exited, and say whether it did. One that was killed or
+        lost, or that failed before anyone used it, stays to be read and restarted."""
+        code = t.exit_code
+        if t.buffer.type.is_a(HARNESS) or t.state is not TerminalState.ENDED or code is None or code < 0:
+            return False
+        if code != 0 and not t.used:
+            return False
+        self.api.buffers.close(t.buffer)
+        return True
+
     def owned(self, session: AgentSessionInfo) -> LiveTerminal | None:
         """The Agent Session's own terminal, if it has a live one."""
         return next((t for t in self.api.terminals.all()

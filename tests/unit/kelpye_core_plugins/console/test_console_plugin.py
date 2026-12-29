@@ -149,7 +149,7 @@ async def test_an_ended_shell_cant_be_typed_into() -> None:
     async with core(setup) as (api, d):
         await api.commands.run(terminal_new)
         v = client(api).view
-        await d.type("exit")
+        await d.type("kill -KILL $$")
         await d.press("RET")
         await until(lambda: NORMAL in v.types)
         with pytest.raises(ValueError, match="exited"):

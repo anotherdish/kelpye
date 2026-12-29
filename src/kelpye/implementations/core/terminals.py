@@ -159,6 +159,7 @@ class LiveTerminalImpl:
         self.integrated = launch.integrated
         self.state = TerminalState.STARTING
         self.exit_code: int | None = None
+        self.used = False
         self.title = ""
         self.cwd: str | None = None
         self.cwd_host = ""
@@ -242,6 +243,7 @@ class LiveTerminalImpl:
             self.harness.starting.set_result(pty.pid)
         self._engine, self._pty, self._screen = engine, pty, None
         self.state, self.exit_code, self.title = TerminalState.RUNNING, None, ""
+        self.used = False
         self.cwd, self.cwd_host = str(launch.cwd.path), ""
         self._current, self._at_prompt = None, None
         self._base = self.snapshot = None
@@ -466,6 +468,7 @@ class LiveTerminalImpl:
         self._driven()
         if self._input_bytes + len(data) > MAX_INPUT_BYTES:
             raise ValueError(f"{self.buffer.name}: the program isn't reading its input")
+        self.used = True
         self._queue(data)
 
     def _driven(self) -> None:

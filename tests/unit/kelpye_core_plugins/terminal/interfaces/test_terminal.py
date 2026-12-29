@@ -104,6 +104,8 @@ WIDE = dataclasses.replace(HELLO, width=240)
 """A Client wide enough that an echoed temporary path never wraps, however
 deep pytest (or pytest-xdist's per-worker directories) puts ``tmp_path``."""
 BASH = shutil.which("bash")
+KILL_SHELL = "kill -KILL $$"
+"""Ends a shell so that its terminal stays; one that exits closes."""
 needs_bash = pytest.mark.skipif(BASH is None, reason="bash isn't installed")
 
 PROBE = r"""
@@ -537,7 +539,7 @@ async def test_an_ended_default_terminal_restarts_and_a_closed_one_starts_afresh
         v = await default_terminal(api)
         first = v.buffer
         await shows(d, v, r"\S")
-        await command(d, "exit")
+        await command(d, KILL_SHELL)
         await until(lambda: NORMAL in v.types)
         assert (await default_terminal(api)).buffer is first
         await until(lambda: LIVE_INPUT in v.types)
@@ -733,13 +735,13 @@ async def test_an_ended_default_terminal_restarts_at_its_root(tmp_path: Path) ->
         await visit(api, a)
         v = await default_terminal(api)
         await goes(d, v, b)
-        await command(d, "exit")
+        await command(d, KILL_SHELL)
         await until(lambda: NORMAL in v.types)
         await default_terminal(api)
         assert v.buffer.directory == at(a)
         await until(lambda: LIVE_INPUT in v.types)
         await goes(d, v, b)
-        await command(d, "exit")
+        await command(d, KILL_SHELL)
         await until(lambda: NORMAL in v.types)
         await api.commands.run(terminal_restart)  # this one goes back to where the shell was
         assert v.buffer.directory == at(b)
@@ -1163,15 +1165,56 @@ async def test_closing_a_view_leaves_the_shell_running() -> None:
         await shows(d, other, "t-4-again")
 
 
+@pytest.mark.parametrize("status", [0, 3])
+@pytest.mark.parametrize("browsing", [False, True])
 @async_test
-async def test_shell_exit_shows_a_final_line_and_enters_copy_mode() -> None:
+async def test_a_shell_that_exits_closes_its_buffer(status: int, browsing: bool) -> None:
     async with core(sh()) as (api, d):
         assert d is not None
         _, v = await new_terminal(api)
+        b = v.buffer
         await shows(d, v, r"\S")  # the prompt
-        await command(d, "exit 3")
+        if browsing:
+            await d.type(f"sleep 0.3; exit {status}")
+            await d.press("RET")
+            await api.commands.run("console-browse", view=v)
+            assert NORMAL in v.types
+        else:
+            await command(d, f"exit {status}")
+        await until(lambda: b not in api.buffers.all())
+        assert v in client(api).layout.views() and v.buffer is not b  # the main area's View shows another
+
+
+@async_test
+async def test_a_default_terminal_whose_shell_exits_closes_and_starts_afresh() -> None:
+    async with core(sh()) as (api, d):
+        assert d is not None
+        v = await default_terminal(api)
+        first = v.buffer
+        await shows(d, v, r"\S")
+        await command(d, "exit")
+        await until(lambda: first not in api.buffers.all())
+        again = (await default_terminal(api)).buffer
+        assert again is not first and again.name == first.name
+
+
+@async_test
+async def test_a_killed_shell_stays_with_a_final_line_in_copy_mode() -> None:
+    async with core(sh()) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await shows(d, v, r"\S")
+        await command(d, KILL_SHELL)
         await until(lambda: NORMAL in v.types)
-        assert v.embed is not None or str(v.buffer.text).strip()  # the screen stays
+        assert "killed by signal 9" in str(v.buffer.text)
+
+
+@async_test
+async def test_a_shell_that_fails_before_any_input_stays() -> None:
+    async with core(with_terminal(shell=("/bin/sh", "-c", "echo t-broken; exit 2"))) as (api, _):
+        _, v = await new_terminal(api)
+        await until(lambda: NORMAL in v.types)
+        assert "t-broken" in str(v.buffer.text) and v.buffer in api.buffers.all()
 
 
 @needs_bash
@@ -1183,7 +1226,7 @@ async def test_r_restarts_the_shell_in_the_last_reported_directory(tmp_path: Pat
         assert d is not None
         _, v = await new_terminal(api, cwd=str(tmp_path))
         await command(d, f"cd {sub}")
-        await command(d, "exit")
+        await command(d, KILL_SHELL)
         await until(lambda: NORMAL in v.types)
         await d.press("r")
         await until(lambda: LIVE_INPUT in v.types)
@@ -1554,7 +1597,7 @@ async def test_c_c_after_the_shell_ended_copies_and_stays() -> None:
     async with core(sh()) as (api, d):
         assert d is not None
         _, v = await new_terminal(api)
-        await command(d, "echo t-last; exit")
+        await command(d, f"echo t-last; {KILL_SHELL}")
         await until(lambda: NORMAL in v.types)
         row = [line.rstrip() for line in str(v.buffer.text).splitlines()].index("t-last")
         v.select(SelectionSet((Selection(Position(row, 0), Position(row, 6)),)))

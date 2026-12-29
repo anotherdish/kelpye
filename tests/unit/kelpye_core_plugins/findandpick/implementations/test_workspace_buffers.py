@@ -203,7 +203,7 @@ def test_previewing_only_looks(tmp_path: Path, picker: Any) -> None:
     async def go() -> None:
         async with world(tmp_path) as w:
             t = await w.terminal("shell", tmp_path / "one")
-            ended = await w.terminal("ended", tmp_path / "one", "pass")
+            ended = await w.terminal("ended", tmp_path / "one", "raise SystemExit(1)")
             await until(lambda: ended.state is TerminalState.ENDED)
             b, a = await w.open("one/b.py", "live = 1\n"), await w.open("one/a.py")
             w.client.view.show(a)

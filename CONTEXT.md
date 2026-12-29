@@ -69,11 +69,11 @@ A fixed-size Region beside (LEFT, RIGHT) or under (BOTTOM) the main area, sized 
 _Avoid_: sidebar, panel, drawer
 
 **Live terminal**:
-A program running on a Host's pseudo-terminal behind a Buffer of a type under `terminal`. The core owns it, so it runs on through a Reload, whichever Plugin started it, until its program exits, its Buffer closes, its Agent Session ends or kelpye does. The `terminal` Plugin runs shells in them and decides their keys, copy mode, links and clipboard access.
+A program running on a Host's pseudo-terminal behind a Buffer of a type under `terminal`. The core owns it, so it runs on through a Reload, whichever Plugin started it, until its program exits, its Buffer closes, its Agent Session ends or kelpye does. The `terminal` Plugin runs shells in them, closes the Buffer of one whose shell exits (one killed, lost, or failed before any input stays), and decides their keys, copy mode, links and clipboard access.
 _Avoid_: terminal session, shell buffer
 
 **Default terminal**:
-The terminal every Client shares for one Workspace (or for home, without one), named by its root and reached by `terminal-default` from any Buffer of that Workspace; run by the user from the default terminal itself while its shell is live, `terminal-default` opens an ordinary terminal at its root instead (an ended one's shell starts again). It stays that Workspace's wherever its shell goes. Going to another Workspace's shows it in the same place, and the one replaced keeps running. It sits in the main area until text is shown there, then gives way to the bottom Dock. Other terminals open in the main area.
+The terminal every Client shares for one Workspace (or for home, without one), named by its root and reached by `terminal-default` from any Buffer of that Workspace; run by the user from the default terminal itself while its shell is live, `terminal-default` opens an ordinary terminal at its root instead (one kept after its shell ended starts it again). It stays that Workspace's wherever its shell goes. Going to another Workspace's shows it in the same place, and the one replaced keeps running. It sits in the main area until text is shown there, then gives way to the bottom Dock. Other terminals open in the main area.
 _Avoid_: main terminal, terminal panel
 
 **Container**:

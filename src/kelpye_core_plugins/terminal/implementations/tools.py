@@ -192,7 +192,7 @@ def make_tools(terms: Terminals) -> tuple[type[AgentTool], ...]:
         description: ClassVar[str] = (
             "A terminal's screen as text (untrusted), after up to scrollback lines above it. Returns lines, "
             "cursor ([row, col] or null), cols, rows, alt_screen, running (a job holds the terminal) and "
-            "exit_code (once the shell has exited).")
+            "exit_code (once the shell was killed or failed at startup; other exits close the terminal).")
         input_schema: ClassVar[JsonObject] = {
             "type": "object",
             "properties": {

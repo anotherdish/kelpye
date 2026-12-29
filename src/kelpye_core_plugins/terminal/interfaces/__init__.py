@@ -69,10 +69,12 @@ Lifetime: closing a View leaves the shell running. Closing the Buffer kills
 the shell's session. Its ``Buffers.guard_close`` reason is "<job> is
 running" when ``PtyProcess.foreground`` says a job is running, or "a job may
 be running" when it can't tell, so ``buffer-kill`` and every other closer
-ask first; an idle shell closes without a question. When the shell exits, or its Host's
-connection is lost, the screen stays with a final line saying so, the View
-goes to copy mode, and ``r`` (``terminal-restart``) starts a new shell in the
-last directory the shell reported.
+ask first; an idle shell closes without a question. When the shell exits, with
+any status, its Buffer closes. It stays when the shell was killed by a signal,
+its Host's connection was lost, or it failed before anyone sent it input (a
+bad ``terminal.shell``, say): the screen keeps a final line saying so, the
+View goes to copy mode, and ``r`` (``terminal-restart``) starts a new shell in
+the last directory the shell reported.
 
 What the program sends is untrusted. Clipboard writes and reads use the
 Client's clipboard, at most ``MAX_CLIPBOARD_BYTES``, and follow

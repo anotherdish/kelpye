@@ -283,7 +283,7 @@ class BufferClosed(BufferEvent):
 
 @dataclass(frozen=True, kw_only=True)
 class TerminalEnded(BufferEvent):
-    """The program of a live terminal (``runtime/terminal.py``) exited; its Buffer stays.
+    """The program of a live terminal (``runtime/terminal.py``) exited. The core keeps its Buffer; a Plugin may close it.
     ``exit_code`` is negative for a signal, None when it isn't known."""
 
     exit_code: int | None

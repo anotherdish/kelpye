@@ -63,6 +63,20 @@ async def test_any_program_runs_with_its_environment_and_says_how_it_ended(tmp_p
 
 
 @async_test
+async def test_only_input_makes_it_used_until_it_restarts(tmp_path: Path) -> None:
+    async with core() as (api, _):
+        t = await api.terminals.start(python(tmp_path, ASKS_TO_READ), name="t")
+        await until(lambda: "t-refused" in shown(t))  # it read automatic replies
+        assert not t.used
+        t.send(b"x")
+        assert t.used
+        await until(lambda: t.state is TerminalState.ENDED)
+        assert t.used
+        await t.restart(python(tmp_path, "input()"))
+        assert not t.used
+
+
+@async_test
 async def test_a_view_draws_it_with_no_plugin_and_types_when_live(tmp_path: Path) -> None:
     async with core() as (api, d):
         assert d is not None

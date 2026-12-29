@@ -220,6 +220,11 @@ class LiveTerminal(Protocol):
     @property
     def exit_code(self) -> int | None: ...
     @property
+    def used(self) -> bool:
+        """Whether its current program was sent input (``send``, ``run``); automatic
+        replies to the program don't count, and a restart starts over."""
+        ...
+    @property
     def title(self) -> str:
         """The program's, made safe to show."""
         ...

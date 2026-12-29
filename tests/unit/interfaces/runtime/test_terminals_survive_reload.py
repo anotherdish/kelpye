@@ -254,12 +254,22 @@ def whole(view: View) -> Range:
 
 
 @async_test
-async def test_a_program_that_exits_during_a_reload_shows_its_end(config: Path) -> None:
+async def test_a_shell_that_exits_during_a_reload_closes(config: Path) -> None:
     async with running(config) as r:
+        b = r.view.buffer
         await r.driver.type("sleep 0.2; exit 4")
         await r.driver.press("RET")
         await reload(r.core)
-        await r.shows("the program exited with")
+        await until(lambda: b not in r.api.buffers.all())
+
+
+@async_test
+async def test_a_shell_killed_during_a_reload_shows_its_end(config: Path) -> None:
+    async with running(config) as r:
+        await r.driver.type("sleep 0.2; kill -KILL $$")
+        await r.driver.press("RET")
+        await reload(r.core)
+        await r.shows("the program was killed by")
         await until(lambda: "normal" in {t.name for t in r.view.types})
 
 

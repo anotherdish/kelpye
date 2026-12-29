@@ -112,7 +112,7 @@ class TerminalPlugin(Plugin):
 
         def on_ended(r: EventRecord[TerminalEnded]) -> None:
             for t in api.terminals.all():
-                if t.buffer.id == r.event.buffer:
+                if t.buffer.id == r.event.buffer and not terms.close_ended(t):
                     sync_views(t)
 
         def sync_views(t: LiveTerminal) -> None:
@@ -125,6 +125,8 @@ class TerminalPlugin(Plugin):
         api.subscribe(TerminalEnded, on_ended)
         api.subscribe(AgentDetached, lambda r: terms.forget(r.event.session))
         for t in api.terminals.all():  # kept over a Reload
+            if terms.close_ended(t):
+                continue
             if t.root is not None:
                 api.service(ConsolePlacement).adopt(t.buffer)
             sync_views(t)
