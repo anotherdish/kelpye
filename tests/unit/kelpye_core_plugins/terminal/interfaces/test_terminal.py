@@ -1127,6 +1127,24 @@ async def test_leaving_copy_mode_returns_to_terminal_state(keys: str) -> None:
 
 
 @async_test
+async def test_copy_mode_again_after_the_scrollback_was_cleared() -> None:
+    async with core(sh()) as (api, d):
+        assert d is not None
+        _, v = await new_terminal(api)
+        await command(d, "seq 1 200; echo t-$((1+2))-done")
+        await shows(d, v, "t-3-done")
+        await d.press("C-\\ C-n")
+        before = v.buffer.text.line_count
+        assert v.top_line > 0
+        await d.press("i")
+        await command(d, "printf '\\033[3J\\033[H\\033[2J'; echo t-$((2+2))-clear")
+        await shows(d, v, "t-4-clear")
+        await d.press("C-\\ C-n")
+        assert NORMAL in v.types and v.buffer.text.line_count < before
+        assert any("t-4-clear" in line for line in d.lines(v.id))
+
+
+@async_test
 async def test_other_views_keep_updating_during_copy_mode() -> None:
     async with core(sh()) as (api, d):
         assert d is not None

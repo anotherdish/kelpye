@@ -183,6 +183,9 @@ class ViewImpl:
         except ValueError:
             mapped = self._selections
         self._selections = clamp_selections(mapped, self._buffer)
+        last = self._buffer.text.line_count - 1
+        if self._top_line > last:
+            self._top_line, self._top_row = last, 0
 
     # --- scrolling --------------------------------------------------------------------
 

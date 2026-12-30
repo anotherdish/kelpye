@@ -23,14 +23,14 @@ def enter(t: LiveTerminal, view: View, at: tuple[int, int] | None = None) -> Non
 
 
 def prepare(t: LiveTerminal, view: View, at: tuple[int, int] | None = None) -> None:
-    """Ready ``view`` for copy mode, with the cursor at the live screen's (row, col)
-    cell ``at``, the text staying where it was drawn; else at the program's cursor."""
+    """Ready ``view`` for copy mode, the text staying where it was drawn, with the
+    cursor at the live screen's (row, col) cell ``at``, else at the program's cursor."""
     snapshot = t.take_snapshot()
     view.set_embed(None)
     if snapshot is None:
         return
+    view.scroll_to(snapshot.top, 0)
     if at is not None:
-        view.scroll_to(snapshot.top, 0)
         view.select(SelectionSet.cursor(position(t, at)))
         return
     pos = position(t, snapshot.screen.cursor) if snapshot.screen.cursor is not None else (

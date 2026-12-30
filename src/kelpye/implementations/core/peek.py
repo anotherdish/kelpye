@@ -17,7 +17,6 @@ from kelpye.implementations.core.owners import running
 from kelpye.implementations.core.view import ViewImpl
 from kelpye.interfaces.text.buffer_type import PROMPT
 from kelpye.interfaces.text.text import Position
-from kelpye.interfaces.text.undo import Batch
 from kelpye.interfaces.ui.view_type import ViewType
 
 if TYPE_CHECKING:
@@ -47,10 +46,6 @@ class PeekImpl(ViewImpl):
 
     def _with_initial(self) -> tuple[ViewType, ...]:
         return ()  # nobody uses the Buffer here
-
-    def _edited(self, batch: Batch) -> None:
-        super()._edited(batch)
-        self._top_line = min(self._top_line, self._buffer.text.line_count - 1)
 
     def _reveal(self, pos: Position, height: int, width: int) -> None:
         pass  # it has no cursor to keep in sight

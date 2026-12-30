@@ -96,6 +96,7 @@ from kelpye.interfaces.ui.client import (
     WindowFocus,
 )
 from kelpye.interfaces.ui.keymap import C_G, MAX_FEED, Key, KeyChord
+from kelpye.interfaces.ui.notification import Level
 
 if TYPE_CHECKING:
     from kelpye.implementations.core.clients import ClientState
@@ -220,6 +221,7 @@ class SessionImpl:
         self._frame_ids = count(1)
         self._tasks: list[asyncio.Task[Any]] = []
         self._closed = False
+        self._undrawable = False  # the latest Frame couldn't be built
         self._overflowed = False
         self._pointer = Pointer(client)
 
@@ -353,7 +355,7 @@ class SessionImpl:
                 log.exception("handling input %s of %s failed", item.seq, self.id)
                 if item.seq is not None:
                     self.client.handled_seq = item.seq
-                self.queue(self._build())
+                self._draw()
             finally:
                 self._handling = None
                 if item.done is not None and not item.done.done():
@@ -418,8 +420,8 @@ class SessionImpl:
                     client.handled_seq = item.seq
                 if not self._inputs:
                     with self.core.tracer.span("frame.build", owner="core"):
-                        self.queue(self._build())
-                    self._dirty.clear()
+                        if self._draw():
+                            self._dirty.clear()
         finally:
             user_input.reset(by_user)
             secret_input.reset(token)
@@ -445,7 +447,7 @@ class SessionImpl:
             wait = self.core.visits.wait(client, opened if isinstance(opened, dict) else {})
             wait.result.add_done_callback(lambda f: self.queue(VisitDone(f.result())))
         if not self._inputs:
-            self.queue(self._build())
+            self._draw()
 
     def _keeps_focus(self, item: _Input) -> ViewImpl | None:
         """The View an Agent Session's submit should leave focused
@@ -595,6 +597,29 @@ class SessionImpl:
         self.core.notifications.shown(self.client)
         return frame
 
+    def _draw(self) -> bool:
+        """Queue a new Frame. False if it couldn't be built: the Client keeps
+        its last one until a later Frame can be. Only the first failure in a
+        row is reported, as raising a notification asks for another Frame.
+        """
+        try:
+            frame = self._build()
+        except Exception:  # noqa: BLE001 - the session outlives a Frame it can't build
+            first, self._undrawable = not self._undrawable, True
+            log.log(logging.ERROR if first else logging.DEBUG, "building a Frame for %s failed", self.id, exc_info=True)
+            if first and not self._closed:
+                token = secret_input.set(False)  # a fixed text: publish it during a secret prompt too
+                try:
+                    self.core.notifications.notify(
+                        self.core.owner, "This window couldn't be redrawn for a while; the core's log has the error",
+                        Level.ERROR, key=f"frame-{self.id}", client=self.id)
+                finally:
+                    secret_input.reset(token)
+            return False
+        self._undrawable = False
+        self.queue(frame)
+        return True
+
     def mark_dirty(self) -> None:
         self._dirty.set()
 
@@ -612,10 +637,9 @@ class SessionImpl:
             token = secret_input.set(self.client.secret_active)
             try:
                 with self.core.tracer.span("frame.build", owner="core"):
-                    frame = self._build()
+                    self._draw()
             finally:
                 secret_input.reset(token)
-            self.queue(frame)
 
     async def output(self) -> AsyncIterator[ServerOutput]:
         # A fresh start: what was queued about Frames and Embed instances is
@@ -626,7 +650,7 @@ class SessionImpl:
         token = secret_input.set(self.client.secret_active)
         try:
             with self.core.tracer.span("frame.build", owner="core"):
-                self.queue(self._build())
+                self._draw()
         finally:
             secret_input.reset(token)
         while True:

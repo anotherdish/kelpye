@@ -10,6 +10,7 @@ from kelpye.interfaces.config.scope import ViewScope
 from kelpye.interfaces.runtime.events import SelectionChanged, ViewCreated, ViewFocused
 from kelpye.interfaces.text.selection import Selection, SelectionSet
 from kelpye.interfaces.text.text import Position
+from kelpye.interfaces.ui.client import WindowFocus
 from kelpye.interfaces.ui.embed import Asset, Page
 from tests.unit.interfaces.harness import async_test, core, edit, logged, view
 from tests.unit.interfaces.ui.ui_helpers import agent, client, start_prompt
@@ -135,6 +136,20 @@ async def test_scroll_to_clamps_line_into_the_buffer():
         edit(v.buffer, P(0, 0), "a\nb\nc")
         v.scroll_to(100)
         assert v.top_line == 2
+
+
+@async_test
+async def test_a_view_scrolled_past_the_end_of_a_shrunk_buffer_shows_its_last_line():
+    async with core() as (api, d):
+        v = view(api)
+        v.show(api.buffers.create("t", text="\n".join(["x" * 200] * 100)))
+        api.in_scope(v).values.set(WRAP, Wrap.WORD)
+        v.scroll_to(50, row=1)
+        assert (v.top_line, v.top_row) == (50, 1)
+        v.buffer.replace_all("a\n" + "y" * 200)
+        assert (v.top_line, v.top_row) == (1, 0)
+        await d.send(WindowFocus(True))
+        assert d.lines(v.id)[0].strip().startswith("y")
 
 
 @async_test

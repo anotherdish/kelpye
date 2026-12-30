@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import logging
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from kelpye.implementations.core.frame import FrameBuilder
 from kelpye.interfaces import core_settings as cs
 from kelpye.interfaces.runtime.command import CommandContext
 from kelpye.interfaces.runtime.events import AppearanceChanged, CommandFailed, CommandInvoked, KeyInput
@@ -22,6 +25,7 @@ from kelpye.interfaces.ui.client import (
     MAX_PENDING_INPUTS,
     MAX_PENDING_OUTPUTS,
     Exit,
+    Frame,
     Mouse,
     MouseKind,
     Resize,
@@ -30,8 +34,9 @@ from kelpye.interfaces.ui.client import (
     WindowFocus,
 )
 from kelpye.interfaces.ui.keymap import Key, KeyBind, KeyChord, Mod
+from kelpye.interfaces.ui.notification import Level, Notified
 from kelpye.interfaces.ui.view import Direction
-from tests.unit.interfaces.harness import HELLO, Driver, async_test, core, editing, file, logged, register, view
+from tests.unit.interfaces.harness import HELLO, Driver, async_test, clients_core, core, edit, editing, file, logged, register, view
 from tests.unit.interfaces.ui.ui_helpers import client, start_prompt, until
 
 C_G = Key(KeyChord("g", Mod.CTRL))
@@ -356,3 +361,118 @@ async def test_one_code_point_of_text_is_handled_exactly_like_its_key() -> None:
         assert [r.event.chord for r in logged(api, KeyInput)] == [KeyChord("é")]
         assert [r.event.command for r in logged(api, CommandInvoked)] == ["t-e-acute", "t-insert"]
         assert view(api).buffer.text.line(0) == "日本"
+
+
+# --- a Frame that can't be built ------------------------------------------------------------------
+
+
+class Broken:
+    """Makes building any Frame fail while ``on``, counting the attempts."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.on = False
+        self.failures = 0
+        build = FrameBuilder.build
+
+        def failing(builder: FrameBuilder, *args: Any, **kwargs: Any) -> Frame:
+            if self.on:
+                self.failures += 1
+                raise IndexError("t-broken")
+            return build(builder, *args, **kwargs)
+
+        monkeypatch.setattr(FrameBuilder, "build", failing)
+
+
+@pytest.fixture
+def broken(monkeypatch: pytest.MonkeyPatch) -> Broken:
+    return Broken(monkeypatch)
+
+
+def test_input_is_handled_while_frames_fail_and_drawing_resumes(broken: Broken) -> None:
+    @async_test
+    async def go() -> None:
+        events: list[str] = []
+        async with core(busy_command(events)) as (api, d):
+            assert d is not None
+            broken.on = True
+            await d.session.send(TextInput("x"))
+            await until(lambda: view(api).buffer.text.line(0) == "x")
+            await d.session.send(Key(KeyChord("b"), "b"))
+            await until(lambda: "started" in events)
+            await d.session.send(C_G)
+            await until(lambda: "cancelled" in events)
+            broken.on = False
+            await d.send(WindowFocus(True))
+            assert d.lines(view(api).id)[0].strip() == "x"
+
+    go()
+
+
+def test_a_change_without_input_is_drawn_once_frames_build_again(broken: Broken) -> None:
+    @async_test
+    async def go() -> None:
+        async with core(editing) as (api, d):
+            assert d is not None
+            await d.send(WindowFocus(True))
+            broken.on = True
+            edit(view(api).buffer, P(0, 0), "a")
+            await until(lambda: broken.failures >= 1)
+            broken.on = False
+            edit(view(api).buffer, P(0, 0), "b")
+            await until(lambda: d.lines(view(api).id)[0].strip() == "ba")
+
+    go()
+
+
+def test_an_outage_is_reported_once_and_not_retried_forever(
+        broken: Broken, caplog: pytest.LogCaptureFixture) -> None:
+    @async_test
+    async def go() -> None:
+        async with core(editing) as (api, d):
+            assert d is not None
+            broken.on = True
+            for _ in range(3):
+                before = broken.failures
+                await d.session.send(TextInput("x"))
+                await until(lambda: broken.failures > before)
+            await asyncio.sleep(0.2)
+            settled = broken.failures
+            await asyncio.sleep(0.2)
+            assert broken.failures == settled
+            assert [n.level for n in api.notifications.history()] == [Level.ERROR]
+            errors = [r for r in caplog.records if r.name == "kelpye.session" and r.levelno >= logging.ERROR]
+            assert len(errors) == 1
+
+    go()
+
+
+def test_a_client_that_attaches_while_frames_fail_is_drawn_later(broken: Broken) -> None:
+    @async_test
+    async def go() -> None:
+        async with core(editing) as (api, _):
+            broken.on = True
+            second = Driver(await clients_core(api).attach(HELLO))
+            await until(lambda: broken.failures >= 1)
+            broken.on = False
+            await second.send(WindowFocus(True))
+            assert second.frame is not None
+            await second.close()
+
+    go()
+
+
+def test_an_outage_during_a_secret_prompt_is_announced(broken: Broken) -> None:
+    @async_test
+    async def go() -> None:
+        async with core(editing) as (api, d):
+            assert d is not None
+            task = await start_prompt(api, lambda ctx: ctx.prompt.read_text("Password: ", secret=True))
+            await d.send(WindowFocus(True))
+            broken.on = True
+            await d.session.send(TextInput("x"))
+            await until(lambda: len(logged(api, Notified)) == 1)
+            broken.on = False
+            client(api).prompt.cancel()
+            await task
+
+    go()
