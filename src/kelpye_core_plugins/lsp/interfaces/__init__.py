@@ -121,6 +121,7 @@ CATALOGUE: Mapping[str, ServerSpec] = MappingProxyType({
     "typescript-language-server": ServerSpec(
         ("typescript-language-server", "--stdio"), ("tsconfig.json", "jsconfig.json", "package.json"),
         single_file=True, language_ids={"tsx": "typescriptreact", "jsx": "javascriptreact"}),
+    "buf": ServerSpec(("buf", "lsp", "serve"), ("buf.yaml",), single_file=True),
 })
 """Specs for common servers, none used until ``lsp.language_servers`` names them."""
 

@@ -33,6 +33,7 @@ TOML = BufferType("toml", "TOML", parent=TEXT)
 YAML = BufferType("yaml", "YAML", parent=TEXT)
 MARKDOWN = BufferType("markdown", "Markdown", parent=TEXT)
 BASH = BufferType("bash", "Bash", parent=TEXT)
+PROTO = BufferType("proto", "Protocol Buffers", parent=TEXT)
 
 FILES: Mapping[BufferType, tuple[str, ...]] = MappingProxyType({
     PYTHON: ("*.py", "*.pyi"),
@@ -49,5 +50,6 @@ FILES: Mapping[BufferType, tuple[str, ...]] = MappingProxyType({
     YAML: ("*.yaml", "*.yml"),
     MARKDOWN: ("*.md", "*.markdown"),
     BASH: ("*.sh", "*.bash"),
+    PROTO: ("*.proto",),
 })
 """Every language type, parents first, with the file names it is chosen for."""

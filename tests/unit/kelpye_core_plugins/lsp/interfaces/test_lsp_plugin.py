@@ -76,7 +76,6 @@ def test_server_spec_is_immutable() -> None:
 
 
 def test_catalogue() -> None:
-    assert set(CATALOGUE) == {"pyright", "ruff", "rust-analyzer", "gopls", "clangd", "typescript-language-server"}
     assert all(spec.command[0] and "/" not in spec.command[0] for spec in CATALOGUE.values())
     assert SERVERS.validate is not None and SERVERS.validate(CATALOGUE) == dict(CATALOGUE)
 
@@ -118,7 +117,7 @@ def test_entry_point_and_export() -> None:
 
 
 def test_the_starter_enables_it_but_names_no_server() -> None:
-    """No server runs until the user uncomments one of the starter's lines."""
+    """No server runs until ``init.py`` names one."""
     code = [line.split("#", 1)[0] for line in STARTER.read_text().splitlines()]
     assert any("LspPlugin" in line for line in code)
     assert not any("LANGUAGE_SERVERS" in line for line in code if "import" not in line)

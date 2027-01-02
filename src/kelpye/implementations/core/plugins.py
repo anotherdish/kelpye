@@ -14,13 +14,14 @@ first takes the configuration's modules out of ``sys.modules``
 once the new code has loaded. If activating it fails, the old modules go back and the previous
 load's ``activate`` runs again; if that fails too, the starter
 configuration (``kelpye_core_plugins/starter.py``). The starter is also what
-runs when there is no ``init.py``, or with ``--no-init``; only
-``starter-config-save`` writes it as the user's ``init.py``.
+runs when there is no ``init.py``, or with ``--no-init``;
+``starter-config-save`` writes an ``init.py`` that runs it and then the user's own lines.
 """
 
 from __future__ import annotations
 
 import asyncio
+import functools
 import importlib
 import importlib.metadata
 import inspect
@@ -80,6 +81,8 @@ _SRC = Path(__file__).resolve().parents[3]
 STARTER = _SRC / "kelpye_core_plugins" / "starter.py"
 """The starter configuration: what runs without an ``init.py``, and the fallback.
 Run from source by path, so the core imports no Plugin."""
+INIT_TEMPLATE = STARTER.with_name("init_template.py")
+"""The ``init.py`` that ``starter-config-save`` writes: it runs the starter, then the user's own lines."""
 _PACKAGES = (f"{_SRC / 'kelpye'}{os.sep}", f"{_SRC / 'kelpye_core_plugins'}{os.sep}")
 """kelpye's own code: never the user's config code (``PluginManager.config_site``)."""
 
@@ -102,6 +105,9 @@ class PluginManager:
         """``*init*``, rewritten in place by each load; looked up by reference, never by name."""
         self.starter: str | None = None
         """Why the starter configuration runs in place of ``init.py``; None if it doesn't."""
+        self._starter_wrote = False  # the shipped starter made a write in the running load
+        self._disabled_offers: set[str] = set()  # Permissions offered by Plugins the running load disabled
+        self._core_keys_for: Owner | None = None  # whose Keymaps hold the core's offers (``bind_keys``)
         self.idle = asyncio.Event()
         """Set except while a Reload runs; Clients' input waits for it."""
         self.idle.set()
@@ -158,6 +164,7 @@ class PluginManager:
         while frame is not None:
             shown = self._config_code(frame.f_code.co_filename)
             if shown is not None:
+                self._starter_wrote |= _is_starter(frame.f_code.co_filename)
                 return shown or file, frame.f_lineno
             frame = frame.f_back
         return file, None
@@ -167,13 +174,18 @@ class PluginManager:
         relative to the config directory, ``"starter.py"``, or ``""``
         for code passed as a function (``run_init``'s ``init``, named by
         ``config_file``). None for any other file."""
-        if filename == str(STARTER):
+        if _is_starter(filename):
             return "starter.py"
         if self._config_dir is not None and filename.startswith(f"{self._config_dir}{os.sep}"):
             return filename[len(str(self._config_dir)) + 1:]
         if self._init is not None and not filename.startswith(_PACKAGES):
             return ""
         return None
+
+    @property
+    def includes_starter(self) -> bool:
+        """``init.py`` ran the starter configuration as part of itself."""
+        return self.starter is None and self._starter_wrote
 
     def plugin_class(self, name: str) -> type[Plugin]:
         """The enabled Plugin class named ``name``; KeyError if it isn't enabled."""
@@ -230,7 +242,8 @@ class PluginManager:
         self._check_offers_all()
         self._check_keys()
         report = InitReport("startup", outcome, plugins=tuple(self._enabled), error=error, starter=self.starter,
-                            unknown_permissions=tuple(self.core.agent_permissions.unknown_keys()),
+                            includes_starter=self.includes_starter,
+                            unknown_permissions=self._unknown_permissions(),
                             warnings=self.core.notifications.end_load())
         self._publish(report, client=None, show=not report.ok or bool(report.warnings))
         if error is not None:
@@ -275,7 +288,7 @@ class PluginManager:
                 await self._load_ended("reload", cause)
                 self._check_offers_all()
                 self._check_keys()
-            report = replace(report, starter=self.starter, warnings=self.core.notifications.end_load())
+            report = replace(report, starter=self.starter, includes_starter=self.includes_starter, warnings=self.core.notifications.end_load())
             self._publish(report, client=client, show=True)
             self.core.python.reloaded()
             await self.core.bus.drain()
@@ -296,7 +309,7 @@ class PluginManager:
                               approved_by=approved_by, restart=restart,
                               sessions=tuple(s.label for s in self.core.agents.sessions),
                               terminals=self.core.terminals.running(),
-                              unknown_permissions=tuple(self.core.agent_permissions.unknown_keys()), **fields)
+                              unknown_permissions=self._unknown_permissions(), **fields)
 
         # Load: the new code is imported while the old still runs.
         with tracer.span("reload.load", owner="core"):
@@ -415,6 +428,8 @@ class PluginManager:
     async def _activate(self, load: _Load) -> str | None:
         """Run ``load`` as the ``user`` Plugin; the traceback if it raised."""
         self.starter = load.starter
+        self._starter_wrote = False
+        self._disabled_offers.clear()
         file = "init.py" if load.starter is None else "starter.py"
         try:
             with run_as(self.user), _config_file(file), self.core.tracer.span("plugin.activate", owner="user"):
@@ -443,7 +458,7 @@ class PluginManager:
         self.user_api = UserApiImpl(self.core, self.user, GLOBAL)
 
     def save_starter(self) -> Path:
-        """Write the starter as ``config_dir/init.py`` and return its path:
+        """Write ``INIT_TEMPLATE`` as ``config_dir/init.py`` and return its path:
         the directory made 0700 if new, the file created exclusively and
         never through a symlink. ValueError if there is one already, or no
         config directory."""
@@ -451,7 +466,7 @@ class PluginManager:
         if config_dir is None:
             raise ValueError(NO_CONFIG_DIR)
         path = config_dir / "init.py"
-        source = STARTER.read_bytes()
+        source = INIT_TEMPLATE.read_bytes()
         config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         dfd = os.open(config_dir, os.O_RDONLY | os.O_DIRECTORY)
         try:
@@ -584,15 +599,18 @@ class PluginManager:
         return None
 
     def bind_keys(self, plugins: Sequence[type[Plugin]], by: Owner) -> list[KeyConflict]:
-        """``UserApi.bind_keys`` for ``by``: the core's offers, then each
-        Plugin's in enable order, so a later one wins a conflict."""
+        """``UserApi.bind_keys`` for ``by``: the core's offers (in its first
+        call only), then each Plugin's in enable order, so a later one wins a conflict."""
         check_configuration_write("bind keys")
         for plugin in plugins:
             name = _name(plugin)
             if name not in self._enabled or self._enabled[name][0] is not plugin:
                 raise ValueError(f"{name} isn't enabled: enable it before binding its keys")
         ordered = sorted({_name(p): p for p in plugins}.values(), key=lambda p: self._enable_seq[_name(p)])
-        sources: list[tuple[str, tuple[KeyOffer, ...]]] = [("core", CORE_KEYS), *((p.name, p.keys) for p in ordered)]
+        sources: list[tuple[str, tuple[KeyOffer, ...]]] = [(p.name, p.keys) for p in ordered]
+        if self._core_keys_for is not by:
+            self._core_keys_for = by
+            sources.insert(0, ("core", CORE_KEYS))
         binds: dict[_Target, dict[KeySequence, tuple[KeyBind, str]]] = {}
         defaults: dict[_Target, tuple[KeyDefault, str]] = {}
         conflicts: list[KeyConflict] = []
@@ -624,6 +642,10 @@ class PluginManager:
                         continue
                     by_source.setdefault(source, []).append(kb)
                 for source, entries in by_source.items():
+                    for kb in entries:  # an offer bound by an earlier call that this one replaces
+                        was = km.offered(kb.keys)
+                        if was is not None and was[0] != source and was[1] != kb:
+                            conflicts.append(KeyConflict(kb.keys, group, scope, source, was[0]))
                     try:
                         km.bind_offered(source, entries)
                     except ValueError:  # what init.py bound before clashes: keep it, offer the rest
@@ -679,9 +701,16 @@ class PluginManager:
             entry = self._enabled.get(dependent)
             if entry is not None and name in (_name(r) for r in entry[0].requires):
                 self.disable(entry[0])
-        _, owner = self._enabled.pop(name)
+        cls, owner = self._enabled.pop(name)
         with self.core.view_types.held():
             owner.close()
+        self.core.keys.withdraw(name)
+        self._disabled_offers.update(k.name for k in cls.agent_permissions if not isinstance(k, Glob))
+
+    def _unknown_permissions(self) -> tuple[str, ...]:
+        """``InitReport.unknown_permissions``: not the rules a Plugin offered
+        before this load disabled it, which name nothing on purpose."""
+        return tuple(k for k in self.core.agent_permissions.unknown_keys() if k not in self._disabled_offers)
 
     async def close(self, *, save: bool = False) -> None:
         """Unload every Plugin and the ``user`` Plugin: their tasks are
@@ -750,6 +779,12 @@ class PluginManager:
 
     def patches(self) -> Sequence[Patch]:
         return list(self._patches)
+
+
+@functools.cache
+def _is_starter(filename: str) -> bool:
+    """``filename`` (a code object's) is the shipped starter, however its path is spelled."""
+    return filename == str(STARTER) or (filename.endswith(STARTER.name) and Path(filename).resolve() == STARTER)
 
 
 @contextmanager

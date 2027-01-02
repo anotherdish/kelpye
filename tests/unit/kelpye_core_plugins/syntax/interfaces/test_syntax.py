@@ -52,7 +52,8 @@ from kelpye_core_plugins.syntax.interfaces.commands import (
 )
 from tests.unit.interfaces.harness import agent, allow_agents, async_test, core, editing, logged, prompted
 
-STARTER_LANGUAGES = ("python", "rust", "javascript", "typescript", "json", "toml", "yaml", "markdown", "bash", "c")
+STARTER_LANGUAGES = ("python", "rust", "javascript", "typescript", "json", "toml", "yaml", "markdown", "bash", "c",
+                     "proto")
 """``syntax.languages``' default, which the starter installs without asking (``syntax.install = "auto"``)."""
 
 PLATFORMS = ("linux-x86_64", "linux-aarch64", "macos-arm64", "macos-x86_64", "windows-x86_64", "windows-aarch64")

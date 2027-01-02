@@ -56,7 +56,7 @@ A walkthrough is an ordered list of annotations the user steps through, with an 
 }
 ```
 
-Step 1 opens immediately. The user moves with `] w` / `[ w` from anywhere, or RET/click in the outline; `SPC a w` has outline, goto, save, load and stop.
+Step 1 opens immediately. The user moves with `] w` / `[ w` from anywhere, or RET/click in the outline; `M-m a w` has outline, goto, save, load and stop.
 
 ### How to build a good one
 

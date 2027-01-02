@@ -102,6 +102,23 @@
       "translated": [],
       "dropped": []
     },
+    "proto": {
+      "sha256": "2848f4804d6b0cbd2f099a53ac003f42386d4051048cbfeab992d840670f102c",
+      "sources": [
+        {
+          "path": "parsers/proto/queries/highlights.scm",
+          "repo": "https://github.com/coder3101/tree-sitter-proto",
+          "rev": "68a898a1715f1b0fce0d21ae6d1f4e24c60fcb2c",
+          "directory": null,
+          "license": "MIT",
+          "patches": [],
+          "sha256": "90d918dad99f076681aa035b6879f0c3d3dca207b8490a9ddd670200af68689d"
+        }
+      ],
+      "renamed": {},
+      "translated": [],
+      "dropped": []
+    },
     "python": {
       "sha256": "35894553ebc36c042fcba9ed134204323271b90c80020950a4e624a8e8a3093e",
       "sources": [

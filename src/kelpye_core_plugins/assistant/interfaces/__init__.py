@@ -44,7 +44,7 @@ def _harnesses(value: Any) -> Mapping[str, Harness]:
 
 HARNESSES: Setting[Mapping[str, Harness]] = Setting(
     f"{PLUGIN}.harnesses", Mapping, MappingProxyType({}),
-    "The coding agents SPC a n opens: names, which label their sessions agent:<name>#<n>, mapped to ClaudeCode(), "
+    "The coding agents M-m a n opens: names, which label their sessions agent:<name>#<n>, mapped to ClaudeCode(), "
     "Codex() or Harness(argv) (assistant/interfaces/harnesses.py). One attaches without asking, so only init.py "
     "sets it. Environment values are never shown.",
     read_at="global", user_only=True, validate=_harnesses, merge=True,

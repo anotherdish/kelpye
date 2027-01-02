@@ -19,7 +19,7 @@ from kelpye.interfaces.hosts.workspace import TrustSource
 from kelpye.interfaces.runtime.plugin import UserApi
 from kelpye.interfaces.text.buffer import Buffer
 from kelpye.interfaces.text.buffer_type import BufferType
-from kelpye_core_plugins.lang.interfaces.buffer_types import GO, PYTHON, C
+from kelpye_core_plugins.lang.interfaces.buffer_types import GO, PROTO, PYTHON, C
 from kelpye_core_plugins.lsp import LspPlugin
 from kelpye_core_plugins.lsp.interfaces import CATALOGUE, LANGUAGE_SERVERS, SERVERS
 from kelpye_core_plugins.lsp.interfaces.client import Clients, ClientState, Method
@@ -47,6 +47,10 @@ CASES = [
     Case("clangd", C, {"compile_flags.txt": "", "a.c": "int add(int a, int b) { return a + b; }\n"
                                                           "int main(void) { return add(1, 2); }\n"},
          "a.c", (1, 25)),
+    Case("buf", PROTO, {"buf.yaml": "version: v2\n",
+                        "a.proto": 'syntax = "proto3";\n\npackage a.v1;\n\nmessage Thing {\n  string name = 1;\n}\n\n'
+                                   "message Box {\n  Thing thing = 1;\n}\n"},
+         "a.proto", (5, 3)),  # the builtin string; buf says nothing of an undocumented message
 ]
 
 

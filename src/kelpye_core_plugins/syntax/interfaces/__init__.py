@@ -343,7 +343,7 @@ ENABLED: Setting[bool] = Setting(
 LANGUAGES: Setting[tuple[LanguageEntry, ...]] = Setting(
     f"{PLUGIN}.languages", tuple,
     tuple(LanguageEntry(n) for n in ("python", "rust", "javascript", "typescript", "json", "toml", "yaml",
-                                     "markdown", "bash", "c")),
+                                     "markdown", "bash", "c", "proto")),
     "The Grammars to have installed: names such as python, or {name, files} tables whose files globs replace "
     "the pack's extensions for that Grammar.",
     read_at="global", validate=_languages,

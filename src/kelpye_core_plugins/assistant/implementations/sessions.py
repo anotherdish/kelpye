@@ -55,7 +55,7 @@ class Harnesses:
     def configured(self) -> dict[str, Harness]:
         found = dict(self.api.settings.get(HARNESSES))
         if not found:
-            raise ValueError("no assistant.harnesses are configured: name one in init.py (the starter has examples)")
+            raise ValueError("no assistant.harnesses are configured: name one in init.py (the one starter-config-save writes has examples)")
         return found
 
     async def named(self, ctx: CommandContext, name: str) -> tuple[str, Harness]:

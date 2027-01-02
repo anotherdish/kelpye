@@ -1,9 +1,9 @@
 """The ``assistant`` Plugin: the coding agents you already use
 (``assistant.harnesses``: Claude Code, Codex, any other command), in kelpye.
 
-``SPC a n`` opens one in the right dock, ``SPC a o`` goes to the one working
-here, ``SPC a s`` picks among those running or resumes an earlier conversation,
-``SPC a q`` asks about where you are, and ``SPC a e`` asks for an explanation of
+``M-m a n`` opens one in the right dock, ``M-m a o`` goes to the one working
+here, ``M-m a s`` picks among those running or resumes an earlier conversation,
+``M-m a q`` asks about where you are, and ``M-m a e`` asks for an explanation of
 the selection or word at point, placed there as an annotation. A question waits
 in the agent's input until you press Enter, unless it is linked (below). Closing the terminal of a running
 agent asks first and ends it; hiding the dock leaves it running.

@@ -153,6 +153,13 @@ class KeymapImpl:
             else:
                 self.entries[seq] = _Run(item, site, offered_by)
 
+    def offered(self, seq: KeySequence) -> tuple[str, KeyBind] | None:
+        """Who offered the binding at ``seq`` and what it is; None if none is there or ``init.py`` bound it itself."""
+        entry = self.entries.get(seq)
+        if isinstance(entry, _Run) and entry.offered_by is not None:
+            return entry.offered_by, entry.bind
+        return None
+
     def check_bind(self, items: Sequence[KeyEntry]) -> dict[KeySequence, KeyEntry]:
         """``items`` by keys; raises if ``bind`` can't take them, changing nothing."""
         given: dict[KeySequence, KeyEntry] = {}
@@ -715,6 +722,16 @@ class KeyRegistry:
         return [BindSite(seq, km.owner.name, km.scope, km.of_group, e.offered_by, *e.site)
                 for km in self._all() for seq, e in km.entries.items()
                 if isinstance(e, _Run) and e.bind.target.command.name == name]
+
+    def withdraw(self, offered_by: str) -> None:
+        """Remove every binding and default that came from ``offered_by``'s
+        ``KeyOffer``s (its Plugin is disabled)."""
+        self.changed()
+        for km in self._all():
+            for seq in [s for s, e in km.entries.items() if isinstance(e, _Run) and e.offered_by == offered_by]:
+                km._remove(seq)
+            if km.default_offered_by == offered_by:
+                km.set_default_offered(None, None)
 
     def unregistered(self) -> list[str]:
         """A line for each binding whose Command no enabled Plugin provides."""

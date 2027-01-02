@@ -86,7 +86,7 @@ class Registrar(Protocol):
     def in_group(self, group: KeyBindGroup) -> Keymap:
         """This owner's Keymap for ``group`` at ``scope``,
         reached wherever the group is placed, e.g.
-        ``api.in_scope(PYTHON).in_group(LOCAL)`` for ``SPC m`` in Python Buffers.
+        ``api.in_scope(PYTHON).in_group(LOCAL)`` for ``M-m m`` in Python Buffers.
         Looks it up and places nothing; ``Keymap.group`` places.
         Raises TypeError unless ``group`` is a ``KeyBindGroup``.
         """

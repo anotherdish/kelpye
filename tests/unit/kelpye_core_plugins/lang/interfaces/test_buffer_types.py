@@ -10,7 +10,7 @@ from kelpye.interfaces.runtime.plugin import Plugin, PluginApi, UserApi
 from kelpye.interfaces.text.buffer_type import SPECIAL, TEXT, BufferType
 from kelpye_core_plugins.lang import LangPlugin
 from kelpye_core_plugins.lang.interfaces import PLUGIN
-from kelpye_core_plugins.lang.interfaces.buffer_types import FILES, GO, JSX, MARKDOWN, PYTHON, TSX, TYPESCRIPT
+from kelpye_core_plugins.lang.interfaces.buffer_types import FILES, GO, JSX, MARKDOWN, PROTO, PYTHON, TSX, TYPESCRIPT
 from kelpye_core_plugins.lsp.interfaces import CATALOGUE
 from tests.unit.interfaces.harness import async_test, core, file
 
@@ -33,7 +33,8 @@ def test_catalogue_language_ids_name_lang_types() -> None:
 @async_test
 async def test_files_take_lang_types(tmp_path: Path) -> None:
     async with core(lambda api: api.enable(LangPlugin), attach=False) as (api, _):
-        for name, t in (("a.py", PYTHON), ("main.go", GO), ("x.tsx", TSX), ("README.md", MARKDOWN)):
+        for name, t in (("a.py", PYTHON), ("main.go", GO), ("x.tsx", TSX), ("README.md", MARKDOWN),
+                        ("api.proto", PROTO)):
             b = await api.buffers.open(file(tmp_path, name))
             assert b.type == t, name
             p = api.buffer_types.provenance(b.type)

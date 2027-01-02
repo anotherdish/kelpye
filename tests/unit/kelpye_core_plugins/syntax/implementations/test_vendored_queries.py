@@ -30,7 +30,8 @@ def query(grammar: str) -> Path:
 def test_every_vendored_directory_has_provenance() -> None:
     dirs = sorted(p.name for p in BASE_QUERIES.iterdir() if p.is_dir() and not p.name.startswith("__"))
     assert dirs == VENDORED
-    assert {"python", "rust", "javascript", "typescript", "json", "toml", "yaml", "markdown", "bash", "c"} <= set(dirs)
+    assert {"python", "rust", "javascript", "typescript", "json", "toml", "yaml", "markdown", "bash", "c",
+            "proto"} <= set(dirs)
     assert all(GRAMMAR_NAME.match(name) for name in dirs)
     assert PROVENANCE["pack"]["sha256"] == ARCHIVE_SHA256
 

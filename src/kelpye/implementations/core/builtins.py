@@ -25,7 +25,7 @@ A Plugin can shadow any of them by name, as with any Command.
   ``plugins.PluginManager``) and shows the Init Report. For an Agent
   Session it is an ordinary Agent Permission; the core's ask for it lists the
   config files changed since the last load. Returns the report's text.
-- ``starter-config-save``: writes the starter configuration as ``init.py``,
+- ``starter-config-save``: writes an ``init.py`` that runs the starter configuration,
   never over one that exists. Returns its path.
 - ``init-report-close``: closes the Init Report's Floating View (``q`` and
   C-g in that View).
@@ -218,7 +218,8 @@ def register(core: Core) -> None:
         enabled = set(manager.enabled())
         rows = [f"{'enabled ' if n in enabled else 'disabled'}  {n:16}  {manager.describe(n)}"
                 for n in sorted({*manager.installed(), *enabled})]
-        init = "init.py" if manager.starter is None else f"the starter configuration: {manager.starter}"
+        init = (f"the starter configuration: {manager.starter}" if manager.starter is not None
+                else "init.py, which runs the starter configuration" if manager.includes_starter else "init.py")
         offers = [_offers("core", CORE_KEYS, CORE_AGENT_PERMISSIONS)]
         for name in manager.enabled():
             cls = manager.plugin_class(name)
@@ -514,14 +515,14 @@ def register(core: Core) -> None:
             raise ValueError(NO_CONFIG_DIR)
         path = config_dir / "init.py"
         if not path.is_file():
-            raise ValueError(f"no {path}: the starter configuration runs; {declared.starter_config_save.name} writes it there")
+            raise ValueError(f"no {path}: the starter configuration runs; {declared.starter_config_save.name} writes an init.py that runs it")
         buffer = await core.buffers.open(Location(LOCAL, PurePosixPath(path)))
         ctx.layout.show_buffer(buffer, view=ctx.view)
 
     @implements(declared.starter_config_save)
     def save_starter_config(ctx: CommandContext) -> str:
         path = core.plugins.save_starter()
-        core.notifications.notify(core.owner, f"Saved the starter configuration as {path}; edit it to configure kelpye",
+        core.notifications.notify(core.owner, f"Wrote {path}: it runs the starter configuration, then what you add to it",
                                   Level.INFO)
         return str(path)
 

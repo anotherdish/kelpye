@@ -198,7 +198,7 @@ A Plugin's child owner (`api.preset`) for values the user chose from that Plugin
 _Avoid_: profile, variant
 
 **Starter Configuration**:
-`kelpye_core_plugins/starter.py`, an `init.py` shipped with kelpye: it enables the bundled Plugins, binds the keys they offer (`bind_keys`, a later Plugin winning a conflict), places the Key Bind Groups those keys are in (`SPC` and `M-SPC` to the leader, `C-h` to help, ...), and merges the Agent Permission rules they offer (`Plugin.agent_permissions`). Language servers stay off: it has one commented line per catalogued server to uncomment. It runs while there is no `init.py`, which `starter-config-save` writes as a copy the user then owns; it also runs with `--no-init`, and in place of an `init.py` that fails with no earlier load to fall back to. Plugins never bind or permit their offers themselves, so `init.py` says everything that is bound and allowed.
+`kelpye_core_plugins/starter.py`, the configuration shipped with kelpye: its `activate` enables the bundled Plugins, binds the keys they offer (`bind_keys`, a later Plugin winning a conflict), places the Key Bind Groups those keys are in (`M-m` to the leader, `C-h` to help, ...), and merges the Agent Permission rules they offer (`Plugin.agent_permissions`). Language servers stay off until `init.py` names them. It runs while there is no `init.py`, with `--no-init`, and in place of an `init.py` that fails with no earlier load to fall back to. An `init.py` runs it as its first line (`starter.activate(api)`) and then changes what it wants to, so it follows the starter as kelpye is updated; `starter-config-save` writes that `init.py` (`kelpye_core_plugins/init_template.py`), with commented lines for language servers, Coding Harnesses and docks. What the starter binds and sets there is the user's, recorded at its own file and line, and the Init Report says `init.py` runs it. Plugins never bind or permit their offers themselves, so `init.py` and the starter it runs say everything that is bound and allowed.
 _Avoid_: system init, default plugins, built-in config
 
 **Reload**:
@@ -290,10 +290,10 @@ One owner's set of Key Binds, attached to a Scope and either to one Key Bind Gro
 _Avoid_: bindings table
 
 **Key Bind**:
-A key sequence that runs a Command, optionally with fixed arguments, or that leads to a Key Bind Group, such as `SPC` → `leader` in evil's normal state. It holds the Command or group itself, never its name; which implementation of a Command runs is decided when the key is pressed. It has no label of its own: displays show the group's label, or the Command's, else the first line of its docstring.
+A key sequence that runs a Command, optionally with fixed arguments, or that leads to a Key Bind Group, such as `M-m` → `leader`. It holds the Command or group itself, never its name; which implementation of a Command runs is decided when the key is pressed. It has no label of its own: displays show the group's label, or the Command's, else the first line of its docstring.
 
 **Key Bind Group**:
-A named group of related Key Binds, such as `file` (the keys after `SPC f`). Only the user's config places one: under keys, as often as it likes, or included in a root Keymap. Its bindings belong to the group, not to a path that reaches it: they work wherever it is placed, resolved along the Scopes and Layers the keys were typed in. A group never leads back to itself. key-describe shows the groups a key crossed and where each was placed, and why each other binding of the key lost; key-history shows the same for the last keys typed.
+A named group of related Key Binds, such as `file` (the keys after `M-m f`). Only the user's config places one: under keys, as often as it likes, or included in a root Keymap. Its bindings belong to the group, not to a path that reaches it: they work wherever it is placed, resolved along the Scopes and Layers the keys were typed in. A group never leads back to itself. key-describe shows the groups a key crossed and where each was placed, and why each other binding of the key lost; key-history shows the same for the last keys typed.
 _Avoid_: keyspace, key mount, prefix map, leader map
 
 **Key Offer**:

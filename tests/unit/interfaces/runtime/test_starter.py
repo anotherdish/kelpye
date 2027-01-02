@@ -1,5 +1,5 @@
 """Installed Plugins aren't enabled; the starter configuration (without an
-``init.py``, with ``--no-init``, as the fallback, and saved), the defaults Plugins
+``init.py``, with ``--no-init``, as the fallback, and run by an ``init.py``), the defaults Plugins
 offer, the ``*init*`` Init Report and plugins-show.
 """
 
@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from kelpye.implementations.core.plugins import STARTER
+from kelpye.implementations.core.plugins import INIT_TEMPLATE
 from kelpye.interfaces import commands
 from kelpye.interfaces.commands import config_open, starter_config_save
 from kelpye.interfaces.config.scope import GLOBAL
@@ -26,8 +26,8 @@ from kelpye.interfaces.runtime.command import CommandContext, command
 from kelpye.interfaces.runtime.declaration import AbstractCommand
 from kelpye.interfaces.runtime.plugin import KeyOffer, Plugin, PluginApi, UserApi
 from kelpye.interfaces.ui.client import start_core
-from kelpye.interfaces.ui.keymap import KeyBind
-from kelpye_core_plugins import EditingPlugin, starter
+from kelpye.interfaces.ui.keymap import KeyBind, format_keys
+from kelpye_core_plugins import BufferlinePlugin, EditingPlugin, starter
 from kelpye_core_plugins.editing.interfaces.commands import buffer_save, buffers_save, undo
 from kelpye_core_plugins.lsp.interfaces import CATALOGUE, LANGUAGE_SERVERS
 from kelpye_core_plugins.lsp.interfaces.client import Clients, NotStarted
@@ -130,13 +130,13 @@ async def test_without_an_init_the_starter_runs_and_nothing_is_written(tmp_path:
 
 @pytest.mark.security
 @async_test
-async def test_saving_the_starter_writes_a_private_init(tmp_path: Path) -> None:
+async def test_saving_writes_a_private_init_that_runs_the_starter(tmp_path: Path) -> None:
     config = tmp_path / "kelpye"
     c = await start_core(config_dir=config)
     try:
         init = config / "init.py"
         assert await c.plugins.user_api.commands.run(starter_config_save.name) == str(init)
-        assert init.read_bytes() == STARTER.read_bytes()
+        assert init.read_bytes() == INIT_TEMPLATE.read_bytes()
         assert stat.S_IMODE(config.stat().st_mode) == 0o700
         assert stat.S_IMODE(init.stat().st_mode) == 0o600
         assert c.plugins.changed_since_load() == ["init.py"]  # an agent's config-reload ask names it
@@ -145,7 +145,11 @@ async def test_saving_the_starter_writes_a_private_init(tmp_path: Path) -> None:
     c = await start_core(config_dir=config)
     try:
         assert c.plugins.starter is None  # it runs as the user's own init.py
-        assert key_files(c) == {"init.py"}
+        assert BUNDLED <= set(c.plugins.enabled())
+        assert key_files(c) == {"starter.py"}  # each key names the line that bound it
+        report = c.plugins.report
+        assert report is not None and report.ok and report.warnings == () and report.includes_starter
+        assert "init.py runs the starter configuration" in report.render()
         init.unlink()
         assert c.plugins.changed_since_load() == ["init.py"]
     finally:
@@ -198,6 +202,103 @@ async def test_init_py_error_falls_back_to_the_starter(tmp_path: Path) -> None:
         assert "ZeroDivisionError" in text and str(config / "init.py") in text
         assert "starter configuration: init.py failed" in text
         assert BUNDLED <= set(c.plugins.enabled())
+    finally:
+        await c.close()
+
+
+# --- an init.py that runs the starter ---------------------------------------------------------------
+
+
+OWN_INIT = """
+from kelpye.interfaces.ui.keymap import KeyBind
+from kelpye_core_plugins import BufferlinePlugin, starter
+from kelpye_core_plugins.editing.interfaces.commands import buffer_save
+
+def activate(api):
+    starter.activate(api)
+    {own}
+"""
+
+
+async def own_core(tmp_path: Path, own: str) -> Any:
+    config = tmp_path / "kelpye"
+    config.mkdir(mode=0o700)
+    (config / "init.py").write_text(OWN_INIT.format(own=own))
+    c = await start_core(config_dir=config)
+    assert c.plugins.report is not None and c.plugins.report.ok, c.plugins.report.render()
+    return c
+
+
+@async_test
+async def test_an_init_that_runs_the_starter_owns_only_its_own_lines(tmp_path: Path) -> None:
+    c = await own_core(tmp_path, 'api.keymap.bind(KeyBind("<f7>", buffer_save))')
+    try:
+        assert key_files(c) == {"starter.py", "init.py"}
+        [mine] = [kb for i in c.keys.keymaps(GLOBAL) for kb, file in i.bindings if file == "init.py"]
+        assert mine == KeyBind("<f7>", buffer_save)
+        assert c.settings.resolve(AGENT_PERMISSIONS).provenance.file == "starter.py"
+    finally:
+        await c.close()
+
+
+@async_test
+async def test_disabling_a_plugin_after_the_starter_unbinds_what_it_offered(tmp_path: Path) -> None:
+    c = await own_core(tmp_path, "api.disable(BufferlinePlugin)")
+    try:
+        assert "bufferline" not in c.plugins.enabled()
+        offered = [kb.target.command for o in BufferlinePlugin.keys for kb in o.entries if isinstance(kb, KeyBind)]
+        assert offered and not [site for command in offered for site in c.keys.binds(command) if site.offered_by == "bufferline"]
+        assert c.plugins.report.warnings == () and c.plugins.report.unknown_permissions == ()
+    finally:
+        await c.close()
+
+
+@async_test
+async def test_a_config_file_named_like_the_starter_isnt_the_starter(tmp_path: Path) -> None:
+    config = tmp_path / "kelpye"
+    config.mkdir(mode=0o700)
+    (config / "starter.py").write_text(
+        "from kelpye_core_plugins import EditingPlugin\n\ndef activate(api):\n    api.enable(EditingPlugin)\n"
+        "    api.bind_keys(EditingPlugin)\n")
+    (config / "init.py").write_text(
+        "from importlib.util import module_from_spec, spec_from_file_location\nfrom pathlib import Path\n\n"
+        "spec = spec_from_file_location('own_starter', Path(__file__).with_name('starter.py'))\n"
+        "own = module_from_spec(spec)\nspec.loader.exec_module(own)\n\ndef activate(api):\n    own.activate(api)\n")
+    c = await start_core(config_dir=config)
+    try:
+        assert c.plugins.report is not None and c.plugins.report.ok, c.plugins.report.render()
+        assert not c.plugins.report.includes_starter
+        assert key_files(c) == {"starter.py"}  # its own file, shown relative to the config directory
+    finally:
+        await c.close()
+
+
+@async_test
+async def test_an_offer_replacing_one_bound_by_an_earlier_call_is_a_conflict() -> None:
+    core_bind = next(e for o in CORE_KEYS if o.group is None for e in o.entries if isinstance(e, KeyBind))
+    plugin = offering({}, (KeyOffer(None, KeyBind(core_bind.keys, own_thing)),))
+    found: list[Any] = []
+
+    def setup(api: UserApi) -> None:
+        api.enable(EditingPlugin)
+        assert api.bind_keys(EditingPlugin) == []
+        api.enable(plugin)
+        found.extend(api.bind_keys(plugin))
+
+    async with core(setup, attach=False):
+        assert [(c.keys, c.kept, c.dropped) for c in found] == [(core_bind.keys, "offering", "core")]
+
+
+@async_test
+async def test_binding_another_plugins_keys_keeps_what_init_unbound_since(tmp_path: Path) -> None:
+    core_bind = next(e for o in CORE_KEYS if o.group is None for e in o.entries if isinstance(e, KeyBind))
+    own = (f'api.keymap.unbind({format_keys(core_bind.keys)!r}); api.disable(BufferlinePlugin); '
+           'api.enable(BufferlinePlugin); api.bind_keys(BufferlinePlugin)')
+    c = await own_core(tmp_path, own)
+    try:
+        assert not [site for site in c.keys.binds(core_bind.target.command) if site.offered_by == "core"]
+        assert [site for o in BufferlinePlugin.keys for kb in o.entries if isinstance(kb, KeyBind)
+                for site in c.keys.binds(kb.target.command) if site.offered_by == "bufferline"]
     finally:
         await c.close()
 
@@ -308,6 +409,14 @@ async def test_describe_plugins_lists_installed_and_enabled() -> None:
 
 
 @async_test
+async def test_describe_plugins_says_init_runs_the_starter() -> None:
+    async with core(starter.activate) as (api, _):
+        assert "init.py, which runs the starter configuration" in (await api.commands.run("plugins-show")).splitlines()[0]
+    async with core(lambda api: api.enable(EditingPlugin)) as (api, _):
+        assert "starter" not in (await api.commands.run("plugins-show")).splitlines()[0]
+
+
+@async_test
 async def test_describe_plugins_shows_offers_and_what_holds_now() -> None:
     plugin = offering({}, (KeyOffer(FILE, KeyBind("<f7>", buffer_save), KeyBind("<f8>", buffers_save)),))
 
@@ -372,27 +481,27 @@ async def test_the_starter_is_the_only_place_grammars_install_without_asking() -
 SERVER_LINE = re.compile(r"^(\s+)# (api\.in_scope\((\w+)\)\.values\.set\(LANGUAGE_SERVERS, .*\))$", re.MULTILINE)
 
 
-def uncommented_starter() -> ModuleType:
-    """The starter with every commented language-server line uncommented."""
-    source = Path(starter.__file__).read_text()
-    module = ModuleType("starter_uncommented")
-    module.__file__ = starter.__file__
-    exec(compile(SERVER_LINE.sub(r"\1\2", source), starter.__file__, "exec"), module.__dict__)  # noqa: S102
+def uncommented_init() -> ModuleType:
+    """The saved ``init.py`` with every commented language-server line uncommented."""
+    source = INIT_TEMPLATE.read_text()
+    module = ModuleType("init_uncommented")
+    module.__file__ = str(INIT_TEMPLATE)
+    exec(compile(SERVER_LINE.sub(r"\1\2", source), str(INIT_TEMPLATE), "exec"), module.__dict__)  # noqa: S102
     return module
 
 
-def test_the_starter_offers_a_line_for_every_catalogued_server() -> None:
-    lines = SERVER_LINE.findall(Path(starter.__file__).read_text())
+def test_the_saved_init_offers_a_line_for_every_catalogued_server() -> None:
+    lines = SERVER_LINE.findall(INIT_TEMPLATE.read_text())
     named = {s for _, line, _ in lines for s in re.findall(r'"([^"]+)"', line)}
     assert named == set(CATALOGUE)
 
 
 @async_test
-async def test_the_starters_language_server_lines_work_uncommented(tmp_path: Path) -> None:
+async def test_the_saved_inits_language_server_lines_work_uncommented(tmp_path: Path) -> None:
     from kelpye_core_plugins.lang.interfaces import buffer_types
 
-    module = uncommented_starter()
-    lines = SERVER_LINE.findall(Path(starter.__file__).read_text())
+    module = uncommented_init()
+    lines = SERVER_LINE.findall(INIT_TEMPLATE.read_text())
     async with core(module.activate, attach=False) as (api, _):
         clients = api.service(Clients)
         for _, line, name in lines:

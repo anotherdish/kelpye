@@ -73,7 +73,8 @@ QUERIES = ROOT / "src" / "kelpye_core_plugins" / "syntax" / "queries"
 PROVENANCE = "provenance.json"
 QUERY_FILE = "highlights.scm"
 
-STARTER = ("python", "rust", "javascript", "typescript", "json", "toml", "yaml", "markdown", "bash", "c")
+STARTER = ("python", "rust", "javascript", "typescript", "json", "toml", "yaml", "markdown", "bash", "c",
+           "proto")
 COMPOSE: Mapping[str, tuple[str, ...]] = {"typescript": ("javascript", "typescript")}
 LOCK_MEMBER = "sources/grammars.lock.json"
 LANGUAGE = re.compile(r"[a-z0-9_]{1,32}\Z")

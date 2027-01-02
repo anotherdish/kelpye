@@ -55,7 +55,7 @@ View Types (a terminal is a ``CONSOLE``, ``console/interfaces``):
 - ``LIVE_INPUT``: every key goes to the program (``terminal--input``, the
   Keymap's default taking every key) except C-g, which stays kelpye's quit,
   ``TERMINAL_KEYS``, and what ``init.py`` places there (the starter:
-  ``M-SPC`` for the leader, ``C-\\`` for ``TERMINAL_ESCAPE``). ``M-x`` stays
+  ``M-m`` for the leader, ``C-\\`` for ``TERMINAL_ESCAPE``). ``M-x`` stays
   kelpye's command picker, as in every other Buffer; ``ESCAPE_KEYS``, after
   ``C-\\``, send such keys to the program (``C-\\ M-x``, ``C-\\ C-v``) or the next key
   whatever it is (``C-\\ C-q``), and enter copy mode (``C-\\ C-n``).

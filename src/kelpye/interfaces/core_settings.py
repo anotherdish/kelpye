@@ -587,7 +587,7 @@ PREFIX_HELP_KEY: Setting[str] = Setting(
     "input.prefix_help_key",
     str,
     "C-h",
-    "The chord that, typed after a prefix it doesn't continue (SPC f C-h), lists the keys under that prefix.",
+    "The chord that, typed after a prefix it doesn't continue (M-m f C-h), lists the keys under that prefix.",
     read_at="global",
     validate=_chord,
 )

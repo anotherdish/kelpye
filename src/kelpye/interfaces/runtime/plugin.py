@@ -476,8 +476,8 @@ class UserApi(PluginApi, Protocol):
     """
 
     def bind_keys(self, *plugins: type[Plugin]) -> Sequence[KeyConflict]:
-        """Bind what the core (``core_defaults.CORE_KEYS``) and each of
-        ``plugins`` offer (``Plugin.keys``) in this api's own Keymaps: each
+        """Bind what the core (``core_defaults.CORE_KEYS``, in the first call
+        of a load only) and each of ``plugins`` offer (``Plugin.keys``) in this api's own Keymaps: each
         offer into its group's Keymap, or its root Keymap, at each of its
         ``scopes``. ``Bound.offered_by`` names who
         offered each binding, and its file and line are this call's.
@@ -527,8 +527,8 @@ class UserApi(PluginApi, Protocol):
 
     def disable(self, plugin: type[Plugin]) -> None:
         """Unload ``plugin`` and, first, every enabled Plugin that requires
-        it, newest first. Everything they registered or own is removed, and
-        commands they shadowed are back. Does nothing if it isn't enabled.
+        it, newest first. Everything they registered or own is removed, as are
+        the keys ``bind_keys`` bound from their offers, and commands they shadowed are back. Does nothing if it isn't enabled.
         Raises like ``enable`` for an invalid argument, so the ``user``
         Plugin can't be disabled.
         """
@@ -588,7 +588,7 @@ class Plugin(ABC):
     - ``keys``: ``KeyOffer`` values: bindings into Key Bind Groups (``FILE``,
       ``NEXT``, its own), and root bindings for its own Buffer Types, View
       Types and Activities. ``UserApi.bind_keys`` binds them; where a
-      group is reached from (``SPC f``) is ``init.py``'s to say.
+      group is reached from (``M-m f``) is ``init.py``'s to say.
     - ``agent_permissions``: Agent Permission rules for its own commands and
       Agent Tools, merged with ``api.values.update(AGENT_PERMISSIONS, ...)``.
       Every key must be a Permission of its own (a Command it only

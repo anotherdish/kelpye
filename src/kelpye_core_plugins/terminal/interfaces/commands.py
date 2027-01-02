@@ -45,7 +45,7 @@ def terminal_keys_send(keys: str, terminal: str | None = None) -> None:
 @abstract_command("terminal-key-quote", label="send next key")
 def terminal_key_quote(terminal: str | None = None) -> None:
     """Send the next key typed to the terminal's program as it is, even one kelpye binds
-    (C-h, M-SPC); C-g still quits."""
+    (C-h, M-m); C-g still quits."""
 
 
 @abstract_command("terminal-paste", label="paste to the program")

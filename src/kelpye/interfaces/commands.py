@@ -207,14 +207,14 @@ def key_history() -> str:
 @abstract_command("config-open", label="open init.py")
 def config_open() -> None:
     """Open init.py, the configuration kelpye runs at startup, from the config directory.
-    If there is none, the starter configuration runs: starter-config-save writes it there."""
+    If there is none, the starter configuration runs: starter-config-save writes an init.py that runs it."""
 
 
 @abstract_command("starter-config-save", label="save starter config",
                   consequence="writes init.py, which kelpye runs as you from its next load")
 def starter_config_save() -> str:
-    """Save the starter configuration as init.py in the config directory, to
-    edit as your own. Refuses if there is an init.py already. Returns its path."""
+    """Write an init.py in the config directory that runs the starter configuration,
+    to add your own lines to. Refuses if there is an init.py already. Returns its path."""
     ...
 
 

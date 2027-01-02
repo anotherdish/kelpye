@@ -5,7 +5,7 @@ the core offers, as a Plugin offers its own (``Plugin.keys``,
 
 The groups are shared vocabulary: Plugins offer keys into them and
 ``init.py`` places them (the starter: ``LEADER`` under
-``SPC`` and ``M-SPC``, ``FILE`` under ``f`` in ``LEADER``, ...).
+``M-m``, ``FILE`` under ``f`` in ``LEADER``, ...).
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ from kelpye.interfaces.runtime.agent_permissions import ATTACH, PermissionKey, P
 from kelpye.interfaces.runtime.plugin import KeyOffer
 from kelpye.interfaces.ui.keymap import KeyBind, KeyBindGroup
 
-LEADER = KeyBindGroup("leader", "leader", "Everything else, by topic: the keys init.py places under SPC and M-SPC.")
+LEADER = KeyBindGroup("leader", "leader", "Everything else, by topic: the keys init.py places under M-m.")
 FILE = KeyBindGroup("file", "file", "Files: find, save, write, revert.")
 BUFFER = KeyBindGroup("buffer", "buffer", "Buffers: pick, kill, arrange.")
 HELP = KeyBindGroup("help", "help", "Describe keys, commands, Settings, faces and Plugins (Emacs's C-h).")

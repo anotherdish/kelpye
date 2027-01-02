@@ -263,6 +263,8 @@ class InitReport:
     """WARNING and ERROR notifications raised during the load: (Plugin, text)."""
     starter: str | None = None
     """Why the starter configuration runs in place of ``init.py``, if it does."""
+    includes_starter: bool = False
+    """``init.py`` ran the starter configuration as part of itself."""
 
     @property
     def ok(self) -> bool:
@@ -275,6 +277,8 @@ class InitReport:
             lines.append(f"Asked by {self.asked_by}{approved}")
         if self.starter is not None:
             lines.append(f"Running the starter configuration: {self.starter}")
+        if self.includes_starter:
+            lines.append("init.py runs the starter configuration (kelpye_core_plugins/starter.py), then its own lines")
         lines.append("Plugins enabled: " + (", ".join(self.plugins) if self.plugins else "none"))
 
         def section(title: str, items: Iterable[object]) -> None:

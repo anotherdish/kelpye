@@ -37,7 +37,7 @@ ESCAPE_KEYS: tuple[KeyBind, ...] = (
     KeyBind("g", terminal_keys_send.with_args(keys="C-g")),  # C-g itself can't be bound, even after a prefix
     KeyBind("C-v", terminal_keys_send.with_args(keys="C-v")),
     KeyBind("M-x", terminal_keys_send.with_args(keys="M-x")),
-    KeyBind("M-SPC", terminal_keys_send.with_args(keys="M-SPC")),
+    KeyBind("M-m", terminal_keys_send.with_args(keys="M-m")),
     KeyBind("C-q", terminal_key_quote),
 )
 """For ``TERMINAL_ESCAPE``, placed at ``C-\\``."""

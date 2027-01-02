@@ -1,10 +1,10 @@
 """The ``annotations`` Plugin: agents anchor Markdown notes on code and run
 guided Walkthroughs through them (``annotations/interfaces``).
 
-It offers its keys in its ``ANNOTATIONS`` group (the starter: ``SPC a
+It offers its keys in its ``ANNOTATIONS`` group (the starter: ``M-m a
 m``): ``m`` shows the annotation at point, ``f`` asks a follow-up about it,
 ``t`` hides or shows one agent's, ``c`` clears them; and in
-``WALKTHROUGH_KEYS`` (``SPC a w``). ``] a`` / ``[ a`` move between
+``WALKTHROUGH_KEYS`` (``M-m a w``). ``] a`` / ``[ a`` move between
 annotations; while a Walkthrough runs, ``] w`` / ``[ w`` step it from any
 View. Its outline takes ``RET`` (or a click), ``n``, ``p``, ``a`` and
 ``q``, and a popup ``q`` and ``RET`` (on a follow-up line).
